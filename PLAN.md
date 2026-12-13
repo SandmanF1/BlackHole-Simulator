@@ -131,7 +131,7 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
   - **CA:** `npm test` ejecuta (0 tests = OK) y sale 0; `index.html` abre en Brave/Chrome sobre `file://` sin errores de consola; `npm run build` produce `dist/blackhole.js`; commit `T0.1`.
 - [x] **T0.2** (2026-12-13) Crear `AGENTS.md` del proyecto: estructura, comandos (`npm test`, `./verify.sh`, `npm run build`, `bash tools/browser-check.sh`), controles previstos, reglas A1–A8, contrato del oráculo, resumen de la especificación física, **presupuesto anti-compaction** y puntero a `PLAN.md` como plan maestro.
   - **CA:** un agente frío puede ejecutar la siguiente tarea solo con `PLAN.md` + `AGENTS.md` (leer y confirmar que no falta nada); commit `T0.2`.
-- [ ] **T0.3** `verify.sh` estricto (`set -eu`; `node tests/run.mjs && node tests/oracle.mjs`) + `tests/run.mjs` (descubre `tests/*.test.mjs` en orden alfabético, ejecuta export default si existe, exit ≠ 0 ante cualquier fallo) + `tests/oracle.mjs` base (esqueleto: sin casos todavía, con canonizador y estructura de doble replay).
+- [x] **T0.3** (2026-12-13) `verify.sh` estricto (`set -eu`; `node tests/run.mjs && node tests/oracle.mjs`) + `tests/run.mjs` (descubre `tests/*.test.mjs` en orden alfabético, ejecuta export default si existe, exit ≠ 0 ante cualquier fallo) + `tests/oracle.mjs` base (esqueleto: sin casos todavía, con canonizador y estructura de doble replay).
   - **CA:** con un test fallando a propósito (archivo temporal), `./verify.sh` sale ≠ 0 (probar y eliminar el temporal); nunca `|| true`; commit `T0.3`.
 
 ## Hito 1 — Núcleo físico determinista
@@ -265,8 +265,8 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Estado actual
 
-- **Fase activa:** **Hito 0 — Esqueleto del proyecto**. T0.1 y T0.2 completadas (2026-12-13).
-- **Siguiente tarea:** **T0.3** (`verify.sh` + runner de descubrimiento + oráculo base).
+- **Fase activa:** **Hito 0 completado** (T0.1–T0.3, 2026-12-13).
+- **Siguiente tarea:** **T1.1** (`src/config.js` + `src/units.js`).
 - **Bloqueos:** ninguno.
-- **Última verificación:** 2026-12-13 T0.1 — `npm test` exit 0; `npm run build` → `dist/blackhole.js`; Brave headless `file://` 0 errores de consola.
+- **Última verificación:** 2026-12-13 T0.3 — `./verify.sh` exit 0 en verde; exit 1 con test fallante temporal (creado y eliminado); oráculo esqueleto con canonizador + doble replay.
 - **Notas de diseño ya cerradas:** render = WebGL1 raymarching; se navega = nave con mecánica orbital; física = Schwarzschild (Kerr solo como extra T7.1). Unidades geométricas G=c=1, M default 1. Timestep fijo 1/120 s. Bundler propio para `file://` (patrón probado en el benchmark hermano `2.5DShooter`). **Tamaño de tarea regido por el contrato anti-compaction de la sección 0** (tareas ya subdivididas: geodésicas de fotón y de nave en 2 tareas cada una, shader en 3, bundler en 2, fixes de bugs en 2).
