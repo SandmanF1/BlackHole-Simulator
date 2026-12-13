@@ -14,3 +14,8 @@
 - **Cambió:** `verify.sh` estricto (`set -eu`, run.mjs && oracle.mjs); `tests/run.mjs` real (descubre `*.test.mjs` alfabético, exporta default opcional, exit ≠ 0 ante fallo); `tests/oracle.mjs` esqueleto (canonizador con claves ordenadas, `-0`→`0`, NaN/Infinity aborta; sha256; `doubleReplay`; CASES vacío).
 - **Verificación:** `./verify.sh` exit 0 (0 suites/0 casos); con `tests/zz_temp_fail.test.mjs` fallando a propósito exit 1; tras borrarlo exit 0 de nuevo.
 - **Restricción descubierta:** el runner cuenta como fallo cualquier error de import, no solo de ejecución.
+
+## 2026-12-13 — T1.1
+- **Cambió:** `src/config.js` (constantes físicas RS/PHOTON_SPHERE/ISCO/B_CRIT, DT_SIM, dominio, balance, render, HUD, semilla, factores CODATA) y `src/units.js` (conversores geom↔km/s con masa en masas solares, `convert` por nombre de unidad, `makePixelScale`; fail-fast en todo). Test `tests/config_units.test.mjs`.
+- **Verificación:** `./verify.sh` exit 0: `RS === 2M`, roundtrips < 1e-9, unidades/dimensiones desconocidas lanzan, lint A1 sin tokens DOM.
+- **Restricción descubierta:** el mensaje de error de masa usa el identificador `massSun`; los regex de test deben referirlo así (corregido en el test, no en el código).

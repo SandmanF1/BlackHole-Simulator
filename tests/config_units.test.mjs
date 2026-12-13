@@ -1,0 +1,54 @@
+// Tests T1.1: config.js (anclas físicas) + units.js (conversión sin deriva, fail-fast, lint A1).
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as cfg from '../src/config.js';
+import * as units from '../src/units.js';
+
+const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
+
+export default function () {
+  // Anclas físicas Schwarzschild (M = 1 -> r_s = 2).
+  assert.equal(cfg.M, 1);
+  assert.equal(cfg.RS, 2 * cfg.M);
+  assert.equal(cfg.PHOTON_SPHERE, 1.5 * cfg.RS);
+  assert.equal(cfg.ISCO, 3 * cfg.RS);
+  assert.ok(Math.abs(cfg.B_CRIT - Math.sqrt(27) * cfg.M) < 1e-12);
+  assert.equal(cfg.DT_SIM, 1 / 120);
+
+  // Todas las constantes numéricas de config son finitas.
+  for (const [k, v] of Object.entries(cfg)) {
+    if (typeof v === 'number') assert.ok(Number.isFinite(v), `config.${k} no es finito`);
+  }
+
+  // Conversión ida y vuelta sin deriva (< 1e-9 relativo).
+  const mass = 4.3e6; // masas solares (referencia Sgr A*)
+  for (const x of [0.5, 1, 2, 3, 27, 1000]) {
+    assert.ok(Math.abs(units.kmToGeom(units.geomToKm(x, mass), mass) - x) < 1e-9, `roundtrip km x=${x}`);
+    assert.ok(Math.abs(units.secondsToGeom(units.geomToSeconds(x, mass), mass) - x) < 1e-9, `roundtrip s x=${x}`);
+    assert.ok(Math.abs(units.convert(units.convert(x, 'geom', 'km', mass), 'km', 'geom', mass) - x) < 1e-9);
+    assert.ok(Math.abs(units.convert(units.convert(x, 'geot', 's', mass), 's', 'geot', mass) - x) < 1e-9);
+  }
+
+  // Escala de píxeles: ida y vuelta exacta en potencia de 2.
+  const scale = units.makePixelScale(64);
+  assert.equal(scale.toPx(scale.fromPx(123.5)), 123.5);
+
+  // Fail-fast: unidades desconocidas, dimensiones incompatibles, valores/masas inválidos.
+  assert.throws(() => units.convert(1, 'geom', 'parsec'), /desconocida/);
+  assert.throws(() => units.convert(1, 'lightyear', 'km'), /desconocida/);
+  assert.throws(() => units.convert(1, 'geom', 's'), /incompatibles/);
+  assert.throws(() => units.geomToKm(Number.NaN), /finito/);
+  assert.throws(() => units.geomToKm(1, 0), /massSun/);
+  assert.throws(() => units.makePixelScale(-3), /> 0/);
+
+  // Lint A1: sin identificadores DOM/WebGL en la capa pura.
+  const domTokens = ['document', 'window', 'navigator', 'requestAnimationFrame', 'WebGL', 'HTMLElement'];
+  for (const f of ['config.js', 'units.js']) {
+    const text = readFileSync(join(srcDir, f), 'utf8');
+    for (const tok of domTokens) {
+      assert.ok(!text.includes(tok), `${f} contiene token DOM prohibido: ${tok}`);
+    }
+  }
+}

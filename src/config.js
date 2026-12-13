@@ -1,0 +1,41 @@
+// Configuración global: TODAS las constantes (física, balance, render, HUD). Regla A4.
+// Unidades geométricas G = c = 1; masa del BH M (default 1 -> r_s = 2).
+
+// --- Física (Schwarzschild estático) ---
+export const M = 1;                    // masa del agujero negro (unidades geométricas)
+export const RS = 2 * M;               // radio de Schwarzschild
+export const PHOTON_SPHERE = 3 * M;    // esfera de fotones (1.5 r_s), inestable
+export const ISCO = 6 * M;             // última órbita circular estable (3 r_s)
+export const B_CRIT = Math.sqrt(27) * M; // parámetro de impacto crítico de captura
+
+// --- Simulación ---
+export const DT_SIM = 1 / 120;         // timestep fijo de simulación (s)
+export const MAX_TICKS_PER_FRAME = 8;  // tope de ticks por frame (acumulador)
+export const DOMAIN_R_MAX = 200;       // límite exterior del dominio (unidades geométricas)
+export const DOMAIN_R_MIN = 0;         // límite interior (horizonte/trajectoria)
+
+// --- Balance de vuelo ---
+export const SHIP_MASS_KG = 1000;      // masa de referencia de la nave (display)
+export const FUEL_MAX_KG = 500;        // combustible máximo
+export const FUEL_BURN_RATE = 1;       // consumo por segundo de empuje máximo
+export const THRUST_MAX = 0.5;         // aceleración máxima de propulsores (geométricas/s²)
+export const TIDAL_WARN_R = 6 * RS;    // radio donde arranca el warning de marea
+export const TIDAL_DESTROY_R = 1.2 * RS; // radio de destrucción estructural
+
+// --- Render ---
+export const RENDER_STEPS = 96;        // pasos de raymarching por píxel (budget)
+export const RENDER_DPR_CAP = 2;       // tope de devicePixelRatio
+export const DISK_INNER_R = 3 * RS;    // disco de acreción: radio interior
+export const DISK_OUTER_R = 12 * RS;   // disco de acreción: radio exterior
+export const BEAMING_STRENGTH = 0.6;   // intensidad del beaming doppler (uniform)
+
+// --- HUD ---
+export const HUD_Z_CLAMP = 1e4;        // clamp máximo del redshift (nunca Infinity)
+export const HUD_UPDATE_HZ = 20;       // frecuencia de actualización del HUD
+
+// --- Semilla ---
+export const DEFAULT_SEED = 0x414C4F4E; // "ALON" en ASCII; semilla por defecto del sim
+
+// --- Conversión geométricas ↔ display (CODATA; consumidas por units.js) ---
+export const GEO_KM_PER_SOLAR_MASS = 1.4766250385;   // GM_sun/c² en km
+export const GEO_S_PER_SOLAR_MASS = 4.925490947e-6;  // GM_sun/c³ en s
