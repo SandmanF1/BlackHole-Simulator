@@ -144,7 +144,7 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
   - **CA:** tests: convergencia de orden 4 contra solución exacta (oscilador `ẍ = −x`: error ~ dt⁴ en 50 pasos); frontera `dt` mínimo; NaN en entrada → aborta; commit `T1.3`.
 - [x] **T1.4** (2026-12-13) `src/gravity.js` (fotones, parte 1) — **CA corregido, ver bugs.md S1**: exactitud vs geodésica Binet < 0.5% en b = 10/20/50 r_s + fórmula débil < 2% en b ≥ 100 r_s + regresión.
   - **CA (reemplazada por bugs.md S1, 2026-12-13):** ~~deflexión débil `α ≈ 2r_s/b` con error < 2% para `b ≥ 10·r_s`~~ → exactitud vs geodésica exacta < 0.5% en b = 10/20/50 r_s; fórmula débil < 2% solo en b ≥ 100 r_s; sin NaN para `r → 0`; lint A1; commit `T1.4`.
-- [ ] **T1.5** `src/gravity.js` (fotones, parte 2): `tracePhotonRay(state0, dir, opts)` con RK4 y corte por horizonte, devolviendo `{captured, escapes, minR, samples}`.
+- [x] **T1.5** (2026-12-13) `src/gravity.js` (fotones, parte 2): `tracePhotonRay(state0, dir, M, opts)` con RK4 y corte por horizonte, devolviendo `{captured, escaped, minR, steps, samples}`.
   - **CA:** tests: `b_crit` bilateral exacto dentro de tolerancia (`b_crit − ε` captura, `b_crit + ε` escapa); esfera de fotones: rayo con `b` justo en el límite oscila N ticks cerca de `3M` antes de decidir; captura termina en ticks finitos; commit `T1.5`.
 - [ ] **T1.6** `src/gravity.js` (nave, parte 1): `shipAccel(r, v, L, M)` (ecuación temporal exacta) + `propagateShip(state, dt, thrustAccel)` con RK4; `L` recalculado del estado.
   - **CA:** tests: sin empuje `L` y `Ẽ` se conservan < 1e-6 relativo en 10 000 pasos; órbita circular a `r = 10M` permanece circular (error radial < 1e-3 tras 1000 ticks); frontera `dt` mínimo; commit `T1.6`.
@@ -265,8 +265,8 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Estado actual
 
-- **Fase activa:** **Hito 1 — Núcleo físico determinista**. T1.1–T1.4 completadas (2026-12-13).
-- **Siguiente tarea:** **T1.5** (`src/gravity.js` fotones parte 2: `tracePhotonRay`).
+- **Fase activa:** **Hito 1 — Núcleo físico determinista**. T1.1–T1.5 completadas (2026-12-13).
+- **Siguiente tarea:** **T1.6** (`src/gravity.js` nave parte 1: `shipAccel` + `propagateShip`).
 - **Bloqueos:** ninguno.
-- **Última verificación:** 2026-12-13 T1.4 — `./verify.sh` exit 0 (4 suites; CA corregido S1 documentado en bugs.md).
+- **Última verificación:** 2026-12-13 T1.5 — `./verify.sh` exit 0 (4 suites, 43 aserciones en gravity_photons).
 - **Notas de diseño ya cerradas:** render = WebGL1 raymarching; se navega = nave con mecánica orbital; física = Schwarzschild (Kerr solo como extra T7.1). Unidades geométricas G=c=1, M default 1. Timestep fijo 1/120 s. Bundler propio para `file://` (patrón probado en el benchmark hermano `2.5DShooter`). **Tamaño de tarea regido por el contrato anti-compaction de la sección 0** (tareas ya subdivididas: geodésicas de fotón y de nave en 2 tareas cada una, shader en 3, bundler en 2, fixes de bugs en 2).

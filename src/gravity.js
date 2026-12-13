@@ -57,6 +57,64 @@ export function photonAccelB2(r, b2, M) {
   return [r[0] * k, r[1] * k, r[2] * k];
 }
 
+// --- Traza de un rayo fotón con corte por horizonte ---
+// Integra [r⃗, v⃗] con RK4 (b² congelado) hasta: captura (r ≤ horizonR), escape
+// (r > escapeR y velocidad radial > 0), o agotar maxSteps (oscilación indeterminada
+// cerca de la esfera de fotones, b ≈ b_crit). Devuelve {captured, escaped, minR, steps, samples}.
+export function tracePhotonRay(state0, dir, M, opts = {}) {
+  assertVec3(state0, 'state0');
+  assertVec3(dir, 'dir');
+  if (!(typeof M === 'number' && Number.isFinite(M) && M > 0)) {
+    throw new Error(`M debe ser finita y > 0, recibido: ${String(M)}`);
+  }
+  const {
+    dt = 0.01,
+    maxSteps = 200000,
+    horizonR = 2 * M,
+    escapeR = null,
+    recordSamples = false,
+  } = opts;
+  if (!(typeof dt === 'number' && Number.isFinite(dt) && dt > 0)) {
+    throw new Error(`dt debe ser finito y > 0, recibido: ${String(dt)}`);
+  }
+  if (!Number.isInteger(maxSteps) || maxSteps <= 0) {
+    throw new Error(`maxSteps debe ser entero > 0, recibido: ${String(maxSteps)}`);
+  }
+  if (!(typeof horizonR === 'number' && Number.isFinite(horizonR) && horizonR > 0)) {
+    throw new Error(`horizonR debe ser finito y > 0, recibido: ${String(horizonR)}`);
+  }
+  const d0 = vNorm(dir);
+  const r0Len = vLen(state0);
+  if (r0Len === 0) throw new Error('tracePhotonRay: state0 = 0');
+  if (r0Len <= horizonR) throw new Error('tracePhotonRay: el rayo inicia dentro del horizonte');
+  const rEsc = escapeR === null ? 20 * r0Len : escapeR;
+  if (!(typeof rEsc === 'number' && Number.isFinite(rEsc) && rEsc > r0Len)) {
+    throw new Error(`escapeR debe ser finito y > |state0|, recibido: ${String(escapeR)}`);
+  }
+  const b2 = vDot(vCross(state0, d0), vCross(state0, d0));
+  const deriv = (s) => {
+    const a = photonAccelB2([s[0], s[1], s[2]], b2, M);
+    return [s[3], s[4], s[5], a[0], a[1], a[2]];
+  };
+  let s = [state0[0], state0[1], state0[2], d0[0], d0[1], d0[2]];
+  let minR = r0Len;
+  let steps = 0;
+  let captured = false;
+  let escaped = false;
+  const samples = recordSamples ? [] : null;
+  while (steps < maxSteps) {
+    s = step(s, dt, deriv);
+    steps++;
+    const rl = Math.sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+    if (rl < minR) minR = rl;
+    if (recordSamples) samples.push([s[0], s[1], s[2]]);
+    if (rl <= horizonR) { captured = true; break; }
+    const vRad = (s[3] * s[0] + s[4] * s[1] + s[5] * s[2]) / rl;
+    if (rl > rEsc && vRad > 0) { escaped = true; break; }
+  }
+  return { captured, escaped, minR, steps, samples: samples === null ? [] : samples };
+}
+
 // --- Deflexión total de un rayo en régimen débil ---
 // Integra el estado [r⃗, v⃗] con RK4 (b² congelado en t=0) hasta que el rayo escapa
 // (radio > K·radio inicial). Devuelve el ángulo de deflexión α entre la dirección

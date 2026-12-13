@@ -12,7 +12,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as g from '../src/gravity.js';
-import { RS } from '../src/config.js';
+import { RS, B_CRIT, PHOTON_SPHERE } from '../src/config.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -99,6 +99,103 @@ export default function () {
   // Fail-fast de dt inválido.
   assert.throws(() => g.deflectAngle([100, 5, 0], [1, 0, 0], 1, { dt: 0 }), /dt/);
   assert.throws(() => g.deflectAngle([100, 5, 0], [1, 0, 0], 1, { dt: -1 }), /dt/);
+
+  // ============ T1.5: tracePhotonRay ============
+  const M = 1;
+  // Rayo con parámetro de impacto asintótico b desde r0. La dirección debe ser la
+  // geodésica, no la recta: por la primera integral de Binet (du/dφ)² = 1/b² − u² + 2Mu³,
+  // la velocidad radial en r0 es dr/dλ = −b·du/dφ y la tangencial b/r0. Una dirección
+  // recta a r0 finito corresponde a un parámetro de impacto asintótico distinto
+  // (E² = 1 − 2Mb²/r0³ ≠ 1) y invierte el caso crítico (verificado numéricamente).
+  const rayFromB = (r0, b) => {
+    const u0 = 1 / r0;
+    const du = Math.sqrt(1 / (b * b) - u0 * u0 + 2 * M * u0 ** 3); // > 0: entrante
+    return { pos: [r0, 0, 0], dir: [-b * du, b / r0, 0] };
+  };
+
+  // Referencia analítica: periastron r_min desde la primera integral de Binet. Punto de
+  // giro: g(u) = 1/b² − u² + 2Mu³ = 0. Si g(1/(3M)) ≥ 0 no hay giro (captura); si no,
+  // la raíz menor u₁ da r_min = 1/u₁ (bisección: g monótona decreciente en (0, 1/(3M))).
+  const analyticRmin = (b) => {
+    const gc = (u) => 1 / (b * b) - u * u + 2 * M * u * u * u;
+    const uc = 1 / (3 * M);
+    if (gc(uc) >= 0) return null;
+    let lo = 1e-12, hi = uc;
+    for (let i = 0; i < 200; i++) {
+      const mid = (lo + hi) / 2;
+      if (gc(mid) > 0) lo = mid; else hi = mid;
+    }
+    return 1 / lo;
+  };
+
+  // b_crit bilateral: b_crit − ε captura en ticks finitos; b_crit + ε escapa.
+  const eps = 1e-3 * B_CRIT;
+  {
+    const { pos, dir } = rayFromB(10, B_CRIT - eps);
+    const t = g.tracePhotonRay(pos, dir, M, { dt: 0.01, maxSteps: 400000 });
+    assert.ok(t.captured && !t.escaped, `b_crit−ε debe capturar: ${JSON.stringify({ c: t.captured, e: t.escaped, steps: t.steps })}`);
+    assert.ok(t.steps < 400000, 'captura debe terminar en ticks finitos');
+    assert.ok(t.minR <= RS + 0.05, `minR=${t.minR} debe tocar el horizonte`);
+  }
+  {
+    const { pos, dir } = rayFromB(10, B_CRIT + eps);
+    const t = g.tracePhotonRay(pos, dir, M, { dt: 0.01, maxSteps: 400000 });
+    assert.ok(t.escaped && !t.captured, `b_crit+ε debe escapar: ${JSON.stringify({ c: t.captured, e: t.escaped, steps: t.steps })}`);
+    assert.ok(t.steps < 400000, 'escape debe terminar en ticks finitos');
+    assert.ok(t.minR > PHOTON_SPHERE, `rayo con b>b_crit no debe cruzar la esfera de fotones: minR=${t.minR}`);
+    // Periastron coincide con la referencia analítica de Binet.
+    const ref = analyticRmin(B_CRIT + eps);
+    assert.ok(Math.abs(t.minR - ref) < 1e-3, `minR=${t.minR} vs analítico ${ref}`);
+  }
+
+  // Esfera de fotones: b == b_crit (fp) asymptota a 3M y permanece muchos ticks cerca
+  // antes de decidir. El desenlace (captura/escape) depende de la representación fp de
+  // √27 (~1e-16) y NO se afirma; las firmas sí: alcanza r ≈ 3M y permanece allí
+  // (muchos más ticks con r < 3.5 que los casos claros b=2 y b=8).
+  {
+    const { pos, dir } = rayFromB(10, B_CRIT);
+    const t = g.tracePhotonRay(pos, dir, M, { dt: 0.01, maxSteps: 400000, recordSamples: true });
+    assert.ok(t.minR <= PHOTON_SPHERE + 0.01, `el rayo crítico debe alcanzar r ≈ 3M: minR=${t.minR}`);
+    let n35 = 0;
+    for (const [x, y, z] of t.samples) {
+      const r = Math.sqrt(x * x + y * y + z * z);
+      if (r < 3.5 * M) n35++;
+    }
+    assert.ok(n35 >= 1500, `el rayo crítico debe permanecer cerca de la esfera de fotones: n35=${n35}`);
+  }
+
+  // Casos claros: b=2 cae rápido; b=8 escapa sin llegar a 3M, con periastron
+  // coincidente con la referencia analítica.
+  {
+    const a = rayFromB(10, 2);
+    const ta = g.tracePhotonRay(a.pos, a.dir, M, { dt: 0.01, maxSteps: 400000 });
+    assert.ok(ta.captured && ta.steps < 100000, 'b=2 debe capturar rápido');
+    const c = rayFromB(10, 8);
+    const tc = g.tracePhotonRay(c.pos, c.dir, M, { dt: 0.01, maxSteps: 400000 });
+    assert.ok(tc.escaped && tc.minR > PHOTON_SPHERE, `b=8 debe escapar con minR > 3M: minR=${tc.minR}`);
+    const ref8 = analyticRmin(8);
+    assert.ok(Math.abs(tc.minR - ref8) < 1e-3, `minR(b=8)=${tc.minR} vs analítico ${ref8}`);
+  }
+
+  // Determinismo: misma entrada -> mismo resultado bit a bit.
+  {
+    const { pos, dir } = rayFromB(10, B_CRIT + eps);
+    const t1 = g.tracePhotonRay(pos, dir, M, { dt: 0.01 });
+    const t2 = g.tracePhotonRay(pos, dir, M, { dt: 0.01 });
+    assert.equal(t1.steps, t2.steps);
+    assert.equal(t1.minR, t2.minR);
+    assert.equal(t1.captured, t2.captured);
+    assert.equal(t1.escaped, t2.escaped);
+  }
+
+  // Fail-fast: dt/maxSteps inválidos; inicio dentro del horizonte; escapeR <= |r0|.
+  {
+    const { pos, dir } = rayFromB(10, 3);
+    assert.throws(() => g.tracePhotonRay(pos, dir, M, { dt: 0 }), /dt/);
+    assert.throws(() => g.tracePhotonRay(pos, dir, M, { maxSteps: 0 }), /maxSteps/);
+    assert.throws(() => g.tracePhotonRay([1, 0, 0], dir, M), /horizonte/);
+    assert.throws(() => g.tracePhotonRay(pos, dir, M, { escapeR: 5 }), /escapeR/);
+  }
 
   // Lint A1: sin identificadores DOM/WebGL en gravity.js.
   const text = readFileSync(join(srcDir, 'gravity.js'), 'utf8');
