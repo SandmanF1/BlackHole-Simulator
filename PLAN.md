@@ -1,0 +1,272 @@
+# PLAN.md — Simulación Navegable de Agujero Negro (Schwarzschild) — "ALONE"
+
+> **Propósito de este archivo:** plan maestro ejecutado con **sesiones de contexto limpio**. Cada corrida DEBE: (1) leer este archivo, (2) localizar **Estado actual**, (3) ejecutar **una sola tarea atómica** pendiente, (4) verificar con pruebas reproducibles (`./verify.sh`), (5) actualizar marcadores, `bugs.md` y `progress.md`, (6) hacer commit y dejar el repo coherente. **Nunca marcar una tarea `[x]` sin evidencia de verificación.** Ninguna tarea puede requerir memoria de sesiones anteriores: todo lo necesario vive en este archivo + `AGENTS.md`.
+
+---
+
+## 0. Metadatos
+
+| Campo | Valor |
+|---|---|
+| Proyecto | `BlackHole/Alone` — simulación navegable de agujero negro Schwarzschild |
+| Entrada ejecutable | `index.html` (100% offline, `file://`, cero dependencias externas) |
+| Stack | HTML5 + **WebGL1** (shaders GLSL ES 1.0 embebidos como strings JS) + JS vanilla (ES modules); Node ≥ 20 para tests/oráculo; bundler propio para `file://` |
+| Plan maestro | `PLAN.md` en la raíz (este archivo) |
+| Bugs | `bugs.md` (top 10 problemas, se llena desde el ciclo de debug) |
+| Progreso | `progress.md` (3–5 líneas por corrida: qué cambió, qué falló, qué restricción se descubrió) |
+| Documentación final | `Documentación.html` + `docs/` (convención v2 del AGENTS.md global; se crea al cerrar el proyecto) |
+
+### Requisitos del usuario (contrato mínimo)
+- [R1] Agujero negro **navegable**: el usuario pilota una **nave** con propulsores e inercia alrededor de un BH Schwarzschild.
+- [R2] **WebGL raymarching** con lente gravitacional por integración de geodésicas (fotones), no una distorsión de pantalla falsa.
+- [R3] Física **Schwarzschild** (estático, no rotante): radio de Schwarzschild, esfera de fotones (1.5 r_s), ISCO (3 r_s), redshift gravitacional y dilatación temporal visibles/medibles.
+- [R4] Mecánica orbital de la nave: órbitas elípticas con **preceso de perihelio**, fuerzas de marea, captura por el horizonte, caída libre relativista.
+- [R5] Planificación por **hitos + tareas atómicas** con estado y criterios de aceptación (este archivo).
+- [R6] Verificación **reproducible** por tarea: tests Node + oráculo determinista (doble replay, hash canónico, invariantes).
+- [R7] `bugs.md` (top 10) + `progress.md` (3–5 líneas por vuelta).
+- [R8] Cada corrida de modelo local debe poder cerrar **exactamente una tarea** con `./verify.sh` en verde y commit.
+- [R9] **Ninguna tarea puede provocar compactación de contexto antes de terminarse** (ver contrato anti-compaction más abajo): las tareas ya están dimensionadas para caber holgadamente en una sesión.
+
+### Hitos (fases, en orden estricto)
+1. **Hito 0** — Esqueleto y contrato de verificación.
+2. **Hito 1** — Núcleo físico determinista (unidades, geodésicas, integradores, observables).
+3. **Hito 2** — Simulación de vuelo (nave, propulsores, colisión con horizonte, telemetría).
+4. **Hito 3** — Render WebGL (escena, shader de lente gravitacional, disco de acreción).
+5. **Hito 4** — Integración jugable (input, cámara, bundle, gate de navegador headless).
+6. **Hito 5** — Contenido y pulido (estrellas, presets de órbita, telemetría completa, audio opcional).
+7. **Hito 6** — Debug, refactor y oráculo final.
+8. **Hito 7** — Extras opcionales (Kerr aproximado, etc.).
+9. **Hito 8** — Cierre: documentación v2 + purga de comentarios técnicos.
+
+### Convenciones de estado de tareas
+`[ ]` pendiente · `[~]` en progreso (máximo 1 a la vez) · `[x]` completada con verificación · `[!]` bloqueada (explicar) · `[-]` cancelada (explicar)
+
+### Presupuesto de tamaño por tarea — CONTRATO ANTI-COMPACTION
+> **Modo de fallo que esto evita:** una tarea grande encola decenas de tool calls, el contexto se satura, el harness compacta **a mitad de la tarea**, el modelo pierde el estado de lo ya implementado y reinicia o repite trabajo → **bucle infinito**. Por eso el tamaño es un **contrato duro**, no una sugerencia, y las tareas de este plan ya fueron subdivididas a propósito bajo él (geodésicas de fotón en 2 tareas, geodésicas de nave en 2, shader en 3, bundler en 2, fixes de bugs en 2).
+
+**Límites por tarea (duros):**
+- ≤ **3 archivos** `src/` creados o modificados (los tests no cuentan).
+- ≤ **1 archivo de test nuevo** por tarea (ampliar uno existente está permitido).
+- ≤ **~250 líneas netas** de código + tests combinados.
+- ≤ **4 archivos leídos** para entender la tarea (PLAN.md, progress.md, AGENTS.md + los archivos del módulo).
+
+**Reglas asociadas:**
+1. **Subdividir antes de implementar, no después de fallar.** Si al leer la tarea se advierte que excede el presupuesto, se PARA, se subdivide en `PLAN.md` (T<id>a, T<id>b, … o renumeración secuencial), se hace commit de la subdivisión y se ejecuta solo la primera sub-tarea.
+2. **Higiene de contexto:** no leer el repo completo ni volcar archivos enteros a la conversación; editar con cambios quirúrgicos; correr `./verify.sh` (salida compacta) en vez de inspeccionar código a mano.
+3. **Commits incrementales:** cada commit debe dejar el repo **verde**; ante duda, commitear pedazos pequeños y verificables.
+4. **Tarea enterrada a mitad:** si una corrida se acerca a compactación sin cerrar la tarea, dejarla `[~]` con una nota exacta de dónde quedó (archivo, función, siguiente paso) en `progress.md` y cerrar la sesión; la siguiente corrida la retoma sin re-derivar.
+5. Si una tarea sigue siendo demasiado grande tras subdividir (caso raro: T3.3 shader, T7.1 Kerr), se parte en sub-tareas **con artefacto verificable propio cada una** (mask de sombra, readPixels, fixture…).
+
+### Estructura de archivos objetivo
+```
+index.html            # entrada; carga dist/blackhole.js (script clásico) sobre file://
+package.json          # {"type":"module"}; scripts: test / verify / build
+tools/
+  bundle.mjs          # bundler propio sin dependencias: grafo ES de src/ → IIFE clásico
+  browser-check.sh    # gate headless: Brave/Chrome sobre file:// + ?probe=N
+dist/
+  blackhole.js        # bundle generado (versionado; lo único que carga index.html)
+src/
+  config.js           # TODAS las constantes (física, balance, render, HUD) — A4
+  units.js            # conversión unidades geométricas ↔ unidades de display
+  rng.js              # PRNG mulberry32 con semilla + streams deterministas
+  state.js            # estado del sim + máquina de estados + serialización canónica
+  gravity.js          # campo gravitatorio + geodésicas (fotón/nave) — FUNCIÓN PURA
+  integrator.js       # RK4 + helpers de paso fijo — FUNCIÓN PURA
+  observables.js      # redshift, dilatación temporal, mareas, capture radius — PURA
+  ship.js             # nave: estado, propulsores, integración, captura — PURA
+  sim.js              # composición pura del tick (orden canónico de fases) — PURA
+  input.js            # teclado/ratón → comandos abstractos (testable sin DOM)
+  gl.js               # capa WebGL mínima: shaders, buffers, uniforms (DOM)
+  render.js           # composición de la escena: uniforms por frame (DOM)
+  hud.js              # telemetría y pantallas (DOM)
+  main.js             # bootstrap + loop de timestep fijo (única capa DOM de entrada)
+shaders/
+  (embedidos como strings en src/gl.js o src/render.js; sin fetch en runtime)
+tests/
+  run.mjs             # runner: descubre tests/*.test.mjs, exit 0 solo si todo pasa
+  oracle.mjs          # oráculo: doble replay + hash canónico + invariantes + fronteras
+  harness.mjs         # fábrica de simuladores para tests/oráculo (orden canónico)
+  *.test.mjs          # suites por módulo
+verify.sh             # contrato estricto: node tests/run.mjs && node tests/oracle.mjs
+PLAN.md  bugs.md  progress.md  AGENTS.md (a crear en T0.2)
+```
+
+### Reglas de arquitectura (no negociables)
+- **A1.** Física y simulación = módulos puros importables por Node **sin DOM ni WebGL**. Render/audio = capa separada que solo consume el estado.
+- **A2.** Timestep fijo (dt = 1/120 s de simulación). El loop inyecta dt; nada de `requestAnimationFrame` dentro de la lógica. El shader es **función pura del estado** (misma entrada → misma imagen).
+- **A3.** Toda aleatoriedad (estrellas, jitter) pasa por el PRNG con semilla inyectada. `Math.random` prohibido en lógica (lint en T6.x).
+- **A4.** Magic numbers prohibidos en lógica: viven en `config.js` (incluidas constantes físicas y de render).
+- **A5.** Cero `new` por frame en steady-state en la capa lógica (pooling de comandos/eventos); en el shader, cero allocations (todo uniforms/varyings).
+- **A6.** Commits de git por tarea completada (mensaje: `T<id> <resumen>`). El repo ya existe.
+- **A7.** El GLSL se valida al menos con `node --check` del string JS que lo envuelve; la compilación real se verifica en el gate de navegador (creado en T3.2).
+- **A8.** Nada de `fetch`/CDN/módulos ES en runtime: `file://` debe funcionar con un solo `<script>`.
+
+### Especificación física (contrato de referencias — los tests la anclan)
+Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s = 2`). La nave y los fotones se integran en coordenadas cartesianas planas con radio areal `r`:
+
+- **Geodésica de fotones (null, exacta en Schwarzschild):** con `d` dirección unitaria del rayo y `b² = |r⃗ × d|²` (parámetro de impacto al infinito),
+  `a⃗ = −3M·b²·r⃗ / r⁵`  (equivalente a la ecuación de Binet `u'' + u = 3M·u²`, `u = 1/r`).
+  Anclas analíticas (tests de Hito 1):
+  - Deflexión débil: `α ≈ 4M/b = 2·r_s/b`.
+  - Captura: `b_crit = √27·M = 3√3·M`; rayo con `b < b_crit` cae al horizonte, con `b > b_crit` escapa.
+  - Esfera de fotones inestable en `r = 3M = 1.5·r_s`.
+- **Geodésica temporal (nave sin propulsión, exacta en plano ecuatorial):** con `L = |r⃗ × v⃗|` (momento angular específico),
+  `a⃗ = (−M/r² + L²/r³ − 3M·L²/r⁴)·r̂`.
+  Anclas analíticas:
+  - Preceso de perihelio: `Δφ ≈ 6πM / (a(1−e²))` por órbita (régimen débil).
+  - ISCO circular: `r = 6M = 3·r_s`; dentro de ISCO la órbita circular es inestable (test: signo de `V_eff''(6M)`).
+  - Caída libre desde el reposo en `r₀`: `r(t)` contra la solución cicloidal de Schwarzschild (nuevotoniano) y la integral `τ(r)` cerrada (relativista).
+- **Observables (HUD y tests):**
+  - Redshift gravitacional emisora→observador estático: `1 + z = 1/√(1 − r_s/r_emit)` (Doppler por separado si el observador se mueve).
+  - Dilatación temporal de la nave vs observador estático en `r`: `dτ/dt = √(1 − r_s/r)` (estático) / `f·ṫ` con `Ẽ = f·ṫ` conservado (en órbita).
+  - Marea (tidal): magnitud de referencia `~2M/r³` para el warning de espaguetización.
+- **Convención de unidades de display:** `units.js` es la única fuente de conversión (px, km, proper time vs coordinate time). Prohibido convertir en otros módulos.
+
+---
+
+## Hito 0 — Esqueleto del proyecto
+
+- [ ] **T0.1** Inicializar estructura de directorios y `package.json` (`{"type":"module"}`, scripts `test`/`verify`/`build`), `index.html` mínimo (fondo negro + `<canvas>` + `<script src="dist/blackhole.js">` con stub), `src/main.js` stub, `tools/bundle.mjs` stub que copie `src/main.js` a `dist/blackhole.js` (el bundler real llega en T4.5/T4.6).
+  - **CA:** `npm test` ejecuta (0 tests = OK) y sale 0; `index.html` abre en Brave/Chrome sobre `file://` sin errores de consola; `npm run build` produce `dist/blackhole.js`; commit `T0.1`.
+- [ ] **T0.2** Crear `AGENTS.md` del proyecto: estructura, comandos (`npm test`, `./verify.sh`, `npm run build`, `bash tools/browser-check.sh`), controles previstos, reglas A1–A8, contrato del oráculo, resumen de la especificación física, **presupuesto anti-compaction** y puntero a `PLAN.md` como plan maestro.
+  - **CA:** un agente frío puede ejecutar la siguiente tarea solo con `PLAN.md` + `AGENTS.md` (leer y confirmar que no falta nada); commit `T0.2`.
+- [ ] **T0.3** `verify.sh` estricto (`set -eu`; `node tests/run.mjs && node tests/oracle.mjs`) + `tests/run.mjs` (descubre `tests/*.test.mjs` en orden alfabético, ejecuta export default si existe, exit ≠ 0 ante cualquier fallo) + `tests/oracle.mjs` base (esqueleto: sin casos todavía, con canonizador y estructura de doble replay).
+  - **CA:** con un test fallando a propósito (archivo temporal), `./verify.sh` sale ≠ 0 (probar y eliminar el temporal); nunca `|| true`; commit `T0.3`.
+
+## Hito 1 — Núcleo físico determinista
+
+- [ ] **T1.1** `src/config.js` + `src/units.js`: constantes físicas (`M`, `RS`, `PHOTON_SPHERE`, `ISCO`, `B_CRIT`, `DT_SIM = 1/120`, límites del dominio) y conversores geométricas↔display (km, s, px) como funciones puras con validación fail-fast.
+  - **CA:** tests: `RS === 2M`; conversión ida y vuelta sin deriva (|roundtrip − x| < 1e-9); fail-fast ante unidades desconocidas; lint A1 (sin DOM); commit `T1.1`.
+- [ ] **T1.2** `src/rng.js`: mulberry32 puro (`rngNext` estado uint32 → `{value, state}`) + helpers `randFloat/randInt/pick` + streams por subsistema (`streamState(seed, name)`).
+  - **CA:** tests: misma semilla → misma secuencia (1000 valores); semillas distintas → secuencias distintas; sin NaN/Infinity en `[0,1)`; streams aislados (ids/semillas no colisionan); `Math.random` prohibido (grep en tests); commit `T1.2`.
+- [ ] **T1.3** `src/integrator.js`: RK4 de paso fijo para el sistema de 1ª/2ª orden genérico (`step(state, dt, deriv)`), con validación fail-fast de `dt > 0` y estado finito.
+  - **CA:** tests: convergencia de orden 4 contra solución exacta (oscilador `ẍ = −x`: error ~ dt⁴ en 50 pasos); frontera `dt` mínimo; NaN en entrada → aborta; commit `T1.3`.
+- [ ] **T1.4** `src/gravity.js` (fotones, parte 1): `photonAccel(r, dir, M)` + `deflectAngle(r0, dir, M)` (integra un rayo en régimen débil y mide el ángulo de deflexión total).
+  - **CA:** tests: deflexión débil `α ≈ 2r_s/b` con error < 2% para `b ≥ 10·r_s` (3 valores de `b`); sin NaN para `r → 0`; lint A1; commit `T1.4`.
+- [ ] **T1.5** `src/gravity.js` (fotones, parte 2): `tracePhotonRay(state0, dir, opts)` con RK4 y corte por horizonte, devolviendo `{captured, escapes, minR, samples}`.
+  - **CA:** tests: `b_crit` bilateral exacto dentro de tolerancia (`b_crit − ε` captura, `b_crit + ε` escapa); esfera de fotones: rayo con `b` justo en el límite oscila N ticks cerca de `3M` antes de decidir; captura termina en ticks finitos; commit `T1.5`.
+- [ ] **T1.6** `src/gravity.js` (nave, parte 1): `shipAccel(r, v, L, M)` (ecuación temporal exacta) + `propagateShip(state, dt, thrustAccel)` con RK4; `L` recalculado del estado.
+  - **CA:** tests: sin empuje `L` y `Ẽ` se conservan < 1e-6 relativo en 10 000 pasos; órbita circular a `r = 10M` permanece circular (error radial < 1e-3 tras 1000 ticks); frontera `dt` mínimo; commit `T1.6`.
+- [ ] **T1.7** `src/gravity.js` (nave, parte 2): anclas orbitales — preceso de perihelio y caída libre.
+  - **CA:** tests: preceso `Δφ ≈ 6πM/(a(1−e²))` con error < 5% (`a = 20M`, `e = 0.3`, medir por vuelta); caída desde reposo `r₀ = 10M` contra la integral `τ(r)` cerrada (error < 1%); ISCO: perturbación radial dentro de `6M` crece, fuera oscila; commit `T1.7`.
+- [ ] **T1.8** `src/observables.js`: `gravRedshift(zEmitter)`, `timeDilation(state)`, `tidalMagnitude(r)`, `isInsideHorizon(r)`, `isInsidePhotonSphere(r)`.
+  - **CA:** tests: `z(r)` monótono, clampado a un máximo de config nunca Infinity, `z(r_s·(1+ε)) ≈ 1/√ε`; dilatación estática = `√(1−r_s/r)` exacto; mareas `∝ 1/r³`; fronteras `r = r_s`, `r = 0`; commit `T1.8`.
+- [ ] **T1.9** `src/state.js`: estado dato puro `{seed, rngState, tick, simTime, phase, ship}` + máquina de estados (`boot → flying → captured`) + serialización canónica (claves ordenadas, números exactos, `-0`→`0`, NaN aborta).
+  - **CA:** tests: transiciones válidas/inválidas (comando inválido = no-op); `canonicalState` determinista; doble replay mismo seed → string idéntico; commit `T1.9`.
+- [ ] **T1.10** Oráculo físico base (`tests/oracle.mjs` + `tests/harness.mjs`): doble replay con semilla de geodésicas (nave en órbita + paquete de 50 rayos fotones con `b` variado) exigiendo `canonicalState` idéntico (string exacto + sha256) a los 3600 ticks; semillas distintas divergen; invariantes: sin NaN/Infinity, fotones capturados/escapados nunca "fantasma", `r ≥ 0`; frontera `ticks = 0` y listas vacías.
+  - **CA:** `./verify.sh` verde; sabotear el integrador (p. ej. `dt` fijo errado) en copia externa `/tmp/opencode` → exit 1 con semilla y estados exactos; commit `T1.10`.
+
+## Hito 2 — Simulación de vuelo
+
+- [ ] **T2.1** `src/ship.js` (parte 1): estado de la nave `{pos, vel, orient, fuel, thrust, alive}` + `createShip(seed, opts)` con spawn en órbita circular configurable (`r`, `e`, inclinación).
+  - **CA:** tests: spawn determinista por semilla; órbita inicial circular estable (error radial < 1e-3 tras 1000 ticks sin input); fail-fast de parámetros fuera de dominio; commit `T2.1`.
+- [ ] **T2.2** `src/ship.js` (parte 2): propulsores — comandos abstractos `{thrustForward, thrustLeft, thrustUp, brake}` → aceleración en el frame de la nave; consumo de combustible; `stepShip` con RK4.
+  - **CA:** tests: empuje constante → `Δv = a·t` en línea recta lejos del BH (forma cerrada); combustible monótono decreciente y nunca negativo; empuje sin combustible = no-op; frame rotado 45° → dirección exacta; commit `T2.2`.
+- [ ] **T2.3** Colisión con el horizonte y captura: `r ≤ r_s` → `alive = false`, fase `captured`, evento `ship_consumed` (una sola vez); telemetría de "última señal" (posición/tiempo del último tick).
+  - **CA:** tests: caída radial desde `5r_s` termina en `captured` en ticks finitos y deterministas; evento emitido exactamente 1×; tras captura el sim sigue corriendo sin errores; frontera `r = r_s` exacto (sí captura) y `r_s + ε` (no); commit `T2.3`.
+- [ ] **T2.4** Fuerzas de marea: `tidalMagnitude` alimentando warning progresivo (`tidalWarning ∈ [0,1]` según `r` vs umbral de config) + daño estructural acumulado → destrucción a `r < r_tidal`.
+  - **CA:** tests: warning 0 lejos, →1 al acercarse al umbral (monótono); daño acumulado determinista; umbral configurable; commit `T2.4`.
+- [ ] **T2.5** `src/sim.js`: composición pura del tick con orden canónico documentado (comandos → física nave → observables → eventos → compactar) + `createSim(seed, opts)` / `stepSim(sim, frame)` / `simSnapshot(sim)` reutilizados por tests y por `main.js`.
+  - **CA:** tests: doble replay con guion de input sintético → `canonicalState` idéntico; orden canónico verificable (evento de captura antes que compactación); sin import de DOM/WebGL (lint A1); commit `T2.5`.
+- [ ] **T2.6** Telemetría de datos puros (sin render): `telemetry(sim)` → `{r, v, z_grav, dilation, tidal, fuel, phase, missionTime, properTime}` como dato serializable.
+  - **CA:** tests: valores contra anclas analíticas en órbita conocida (r circular a 10M: `z` y dilatación exactos); monotonicidad de `properTime`; snapshot incluye telemetría; commit `T2.6`.
+
+## Hito 3 — Render WebGL (capa DOM)
+
+- [ ] **T3.1** `src/gl.js`: contexto WebGL1 + shader utils (compilar, link, error explícito con log) + quad a pantalla completa + pipeline de uniforms; **sin lógica de juego** (solo primitivas).
+  - **CA:** test Node con stub de WebGL que graba llamadas (compilar/link/uniform) y verifica el orden y que un shader inválido aborta con mensaje; lint A1 (gl.js es la única capa GPU); commit `T3.1`.
+- [ ] **T3.2** Shader mínimo + gate de navegador: fragment shader trivial (quad a pantalla completa, disco negro = horizonte proyectado, color de fondo plano) + creación de `tools/browser-check.sh` (Brave/Chrome headless sobre `file://`, `?probe=N`, exit 0 solo si: sin errores de consola + `data-ready="1"` + log de compilación GLSL vacío).
+  - **CA:** `bash tools/browser-check.sh` exit 0 en la máquina local; sabotear el shader (glitch intencional en copia externa) → exit ≠ 0; test de humo Node con stub verificando uniforms obligatorios; commit `T3.2`.
+- [ ] **T3.3** Raymarching de geodésicas (la tarea más pesada del plan; si excede presupuesto, subdividir en 3a/3b antes de empezar): integración null por píxel con la ecuación `a⃗ = −3M·b²·r⃗/r⁵` (uniforms `camPos`, `camBasis`, `M`, `steps`, `horizonR`); salida = máscara de sombra (captura → negro, escape → fondo).
+  - **CA:** gate headless con `?probe`: readPixels de una fila de referencia muestra el borde de la sombra en la posición esperada para `camPos` conocido (comparar contra `b_crit` analítico con tolerancia de píxeles); el número de steps es uniform (budget de config); commit `T3.3`.
+- [ ] **T3.4** Fondo estelar lensado: campo de estrellas procedural en el shader (hash 3D determinista por dirección, sin textura externa) muestreado a lo largo del rayo lenteado → las estrellas se curvan alrededor del BH.
+  - **CA:** test determinista del hash en Node (misma dirección → misma estrella); verificación visual documentada en `progress.md` (anillo de Einstein con `b ≈ b_crit`); commit `T3.4`.
+- [ ] **T3.5** Disco de acreción: plano ecuatorial con emissivity procedural (ruido determinista semillado, gradiente de temperatura `∝ r^{-3/4}` simplificado), beaming doppler opcional como uniform `beamingStrength`; el disco se ve deformado por la lente (imágenes por encima/debajo del BH).
+  - **CA:** test del gradiente de temperatura en Node (forma cerrada); verificación visual: el disco aparece en BOTH lados del horizonte (imagen secondary); commit `T3.5`.
+- [ ] **T3.6** `src/render.js`: composición de escena por frame — arma uniforms desde `simSnapshot` (cámara = nave o libre), resolution/DPR, y dibuja; cero estado de juego en render (solo lectura).
+  - **CA:** test con stub WebGL: los uniforms recibidos coinciden con el snapshot (p. ej. `camPos` = posición de la nave); lint: render.js no muta el sim; `browser-check.sh` verde; commit `T3.6`.
+
+## Hito 4 — Integración jugable
+
+- [ ] **T4.1** `src/input.js`: capa pura sin DOM — `createInput` + `keyPress/keyRelease/mouseMove/mousePress` + `buildFrame` → comandos abstractos (`thrust*`, `brake`, `cameraToggle`, `pause`, `confirm`); tablas de mapeo congeladas (WASD + flechas, ratón para orientar, Shift = brake, C = cámara, P = pausa, Enter = confirmar).
+  - **CA:** tests: eventos sintéticos → frame → `stepSim` responde; edges vs niveles; cancelación de opuestos; lint A1; commit `T4.1`.
+- [ ] **T4.2** Loop de timestep fijo: función pura `advanceAccumulator(elapsed, dt)` (acumulador con máx. N ticks/frame) + modo sonda `?probe=N` (simula N ticks sin rAF y publica `data-probe`/`data-ready` en el canvas); `main.js` mínimo cableando `sim.js`.
+  - **CA:** test Node del acumulador (frames largos no desbordan; N ticks exactos con elapsed conocido); `browser-check.sh` exit 0 con `data-probe` mostrando ticks simulados y fase `flying`; commit `T4.2`.
+- [ ] **T4.3** Canvas escalable + cableado DOM completo: resize + DPR cap, `input.js → sim.js → render.js` cableados en `main.js`.
+  - **CA:** test de lógica de escala (escala entera ≥ 1 en cualquier ventana); `browser-check.sh` verde; verificación visual documentada; commit `T4.3`.
+- [ ] **T4.4** `src/hud.js`: telemetría en pantalla (r en r_s, v, z_grav, dilatación, tidal, combustible, fase, mission/proper time) + pantallas `boot/flying/captured` con tipografía monospace; actualizado solo desde `telemetry(sim)`.
+  - **CA:** test con stub DOM: el HUD refleja los valores de `telemetry`; pantallas conmutan con la fase; sin solapamiento a 720p/1080p (verificación visual documentada); commit `T4.4`.
+- [ ] **T4.5** Bundler real, parte 1 (`tools/bundle.mjs`): resolver el grafo ES desde `src/main.js` (grafo acíclico) y emitir `dist/blackhole.js` como IIFE clásico (sin `eval`, determinista).
+  - **CA:** tests con fixture de 3 módulos evaluado vía `node:vm` (valor exportado correcto); reejecutar produce bytes idénticos; `npm run build` genera el bundle; commit `T4.5`.
+- [ ] **T4.6** Bundler real, parte 2: errores explícitos (spec bare, ciclo de imports, archivo inexistente) + `index.html` conmutado a `dist/blackhole.js` + integration gate.
+  - **CA:** tests de los 3 modos de error (mensaje explícito, sin output parcial); `browser-check.sh` exit 0 con el bundle real; commit `T4.6`.
+- [ ] **T4.7** Cámara: modo nave (seguimiento con amortiguación) y modo libre (WASD + ratón 6 DOF) conmutables con C; la cámara es solo lectura del snapshot.
+  - **CA:** test: con guion sintético, la secuencia de poses de cámara es determinista; cambio de modo = no-op fuera de `flying`; `browser-check.sh` verde; commit `T4.7`.
+- [ ] **T4.8** Pausa/confirm/reinicio: `P` pausa (freeze del sim, el render sigue), `Enter` en `captured` reinicia con nueva semilla (registrada en el snapshot) o misma semilla con R; sin estado residual entre reinicios.
+  - **CA:** tests: pausa congela `simTime`; reinicio produce snapshot sin entidades muertas residuales; doble replay tras reinicio con la nueva semilla sigue determinista; commit `T4.8`.
+
+## Hito 5 — Contenido y pulido
+
+- [ ] **T5.1** Presets de órbita (teclas 1–4): circular a 5r_s, elíptica e=0.5, sobrevuelo hiperbólico, caída radial desde 20r_s — cada preset con su nombre en HUD.
+  - **CA:** tests: cada preset genera la órbita esperada (verificar `r_min/r_max` o `e` contra forma cerrada); deterministas; commit `T5.1`.
+- [ ] **T5.2** Estrellas de fondo no lensadas + nebula procedural sutil (hash semillado, sin textura) y parallax de cámara en modo libre.
+  - **CA:** determinismo del hash (test Node); verificación visual documentada; commit `T5.2`.
+- [ ] **T5.3** Efectos de captura: espaguetización visual en el último frame antes de `captured`, flash de redshift (el disco se pone rojo), "last message" con telemetría final en pantalla.
+  - **CA:** test: el efecto se activa una sola vez por captura y decae; snapshot incluye el estado final; verificación visual documentada; commit `T5.3`.
+- [ ] **T5.4** Audio procedural WebAudio (opcional, con guard): drone grave de fondo (oscilador + filtro, volumen ∝ marea 1/r³), beep de warning de marea, silencio en pausa; mute con M; no-op si no hay `AudioContext`.
+  - **CA:** test headless: módulo no rompe Node (guard ausente → no-op); eventos consumen cola (sin acoplamiento directo); commit `T5.4`.
+- [ ] **T5.5** Panel de física en HUD (toggle F): radios de referencia r_s / photon sphere / ISCO como guías en pantalla y posición actual relativa a cada uno.
+  - **CA:** test: las guías se calculan desde `config.js` (no magic numbers); conmutación determinista; verificación visual documentada; commit `T5.5`.
+
+## Hito 6 — Debug, refactor y oráculo final
+
+- [ ] **T6.1** Auditoría de código: duplicación, código muerto, constantes sueltas, acoplar lógica/render; `Math.random` en lógica = 0 (grep); magic numbers → `config.js`. Hallazgos → `bugs.md` (numerados B1–B10).
+  - **CA:** `bugs.md` con los 10 principales problemas con reproducción; lint de grep en test; commit `T6.1`.
+- [ ] **T6.2** Corregir bugs **B1–B5** de `bugs.md`, uno por uno, cada uno con test de regresión que falle antes del fix.
+  - **CA:** 5/5 cerrados con test de regresión verde; `./verify.sh` verde tras cada fix; commit por fix.
+- [ ] **T6.3** Corregir bugs **B6–B10** de `bugs.md`, ídem T6.2.
+  - **CA:** 5/5 cerrados con test de regresión verde; `./verify.sh` verde tras cada fix; commit por fix.
+- [ ] **T6.4** Frontera de módulos: `src/*` lógicos (salvo `gl.js/render.js/hud.js/main.js/input.js`) no importan DOM; render solo lee estado.
+  - **CA:** test de audit que inspecciona imports de los módulos puros; `npm test` pasa sin jsdom ni stubs de navegador; commit `T6.4`.
+- [ ] **T6.5** Rendimiento: budget de render documentado (pasos de raymarching, DPR cap), pooling confirmado, sin allocations por frame en steady-state; benchmark headless del sim (10 000 ticks) dentro del presupuesto.
+  - **CA:** benchmark en `tests/bench.mjs` (opcional `npm run bench`) con números en `progress.md`; `browser-check.sh` verde a 1080p; commit `T6.5`.
+- [ ] **T6.6** Oráculo final ampliado: ≥ 200 casos semillados (geodésicas + vuelos con input), invariantes universales (conservación de `L` y `Ẽ` sin empuje, sin entidades muertas residuales, `r ≥ 0`, sin NaN), idempotencia de captura, fronteras (`ticks=0`, listas vacías, esquinas exactas), doble replay + hash canónico.
+  - **CA:** `./verify.sh` verde con exit code estricto verificado (sabotaje bilateral en copia externa → exit 1); commit `T6.6`.
+
+## Hito 7 — Extras opcionales (solo si sobra alcance; cada uno con su test)
+
+- [ ] **T7.1** Kerr aproximado: arrastre de marcos como términos adicionales en la geodésica (precesión nodal + lensado asimétrico), con `spin` uniform y anclas analíticas (frecuencias orbitales Kerr en el horizonte). **Tarea grande: subdividir en 7.1a (términos + ancla spin=0 ≡ Schwarzschild) y 7.1b (spin>0 + shader) antes de empezar.**
+  - **CA:** test: con `spin = 0` reduce exactamente a Schwarzschild (mismo canonicalState); con `spin > 0` diverge; documentación del límite de validez (aproximación, no solución exacta de Kerr); commit `T7.1`.
+- [ ] **T7.2** Modo "fotografía": tecla F12 congela y exporta el frame actual como PNG (`canvas.toBlob` + download), con metadatos de telemetría en el nombre del archivo.
+  - **CA:** test con stub DOM; export determinista (mismo estado → mismos bytes de PNG); commit `T7.2`.
+- [ ] **T7.3** Grabación de telemetría: registrar `r(t), v(t), z(t)` en array semillado y exportar CSV; gráfico simple en HUD.
+  - **CA:** test: CSV determinista y parseable; commit `T7.3`.
+
+## Hito 8 — Cierre del proyecto
+
+- [ ] **T8.1** Purgar comentarios técnicos del código → moverlos a `Documentación.html` (`docs/data-*.js` + `docs/changelog.js`, esquema v2 del AGENTS.md global) dejando `source: {file, lines, symbols}` unívoco; en el código solo títulos cortos. **Ejecutar vía script mapeo+aplicador en `/tmp/opencode` (patrón probado en el benchmark hermano), en 2 commits: purga y docs.**
+  - **CA:** verificación de docs en verde (`node --check docs/*.js`, `DOC_VERIFY()` = 0 duplicados/0 refs rotas, consola sin errores sobre `file://`); código queda con solo títulos; commit `T8.1`.
+- [ ] **T8.2** Cierre de `bugs.md`: los 10 problemas tienen fix o justificación documentada; `progress.md` con la lección final; AGENTS.md actualizado.
+  - **CA:** `./verify.sh` verde; `browser-check.sh` exit 0; repo limpio; commit `T8.2`.
+
+---
+
+## Protocolo de sesión (para cada corrida con contexto limpio)
+
+1. Leer `PLAN.md` (raíz) y `progress.md` (lecciones de la vuelta anterior). **No asumir nada fuera de estos dos archivos + `AGENTS.md`.** No leer el repo completo.
+2. Marcar la siguiente tarea `[ ]` como `[~]`. **Una sola a la vez.**
+3. **Chequeo de presupuesto (contrato anti-compaction):** si la tarea excede los límites (≤3 archivos src, ≤1 test nuevo, ~250 líneas, ≤4 lecturas), **subdividirla en `PLAN.md` antes de implementar** (commit de la subdivisión) y ejecutar solo la primera sub-tarea.
+4. Implementar la tarea mínima atómica. Tests ANTES o JUNTO (test que falle sin la feature; para cambios de física, la ancla analítica correspondiente).
+5. Correr `./verify.sh`. Debe salir 0. Si falla: **arreglar el código, nunca relajar el test/oráculo** (contrato anti reward-hacking del AGENTS.md global). Sabotajes bilaterales solo en copias externas `/tmp/opencode`, nunca en el repo.
+6. Actualizar: marcador `[x]` (+ fecha), `bugs.md` (si halló problema), `progress.md` (3–5 líneas: cambió / falló / restricción descubierta), commit git `T<id> <resumen>`.
+7. Si sobra tiempo, continuar con la siguiente tarea. Si una tarea queda a medias o la sesión se acerca a compactación, dejarla `[~]` con nota exacta de dónde quedó (archivo, función, siguiente paso) en `progress.md` y cerrar.
+8. Al final de la pasada: `verify.sh` en verde, o repo en estado rojo documentado en `progress.md`.
+
+## Estado actual
+
+- **Fase activa:** **Hito 0 — Esqueleto del proyecto**. Ninguna tarea ejecutada todavía.
+- **Siguiente tarea:** **T0.1** (estructura de directorios + `package.json` + `index.html` mínimo + stub del bundler).
+- **Bloqueos:** ninguno.
+- **Última verificación:** — (el proyecto aún no tiene código).
+- **Notas de diseño ya cerradas:** render = WebGL1 raymarching; se navega = nave con mecánica orbital; física = Schwarzschild (Kerr solo como extra T7.1). Unidades geométricas G=c=1, M default 1. Timestep fijo 1/120 s. Bundler propio para `file://` (patrón probado en el benchmark hermano `2.5DShooter`). **Tamaño de tarea regido por el contrato anti-compaction de la sección 0** (tareas ya subdivididas: geodésicas de fotón y de nave en 2 tareas cada una, shader en 3, bundler en 2, fixes de bugs en 2).
