@@ -29,3 +29,8 @@
 - **Cambió:** `src/integrator.js`: RK4 puro `step(state, dt, deriv)` + `integrate`; fail-fast dt>0 finito y estado/derivadas finitas. Test `tests/integrator.test.mjs`.
 - **Verificación:** `./verify.sh` exit 0: convergencia orden 4 (ratios err ~16 al doblar N, error final < 1e-6), fronteras dt (0/negativo/NaN/Inf lanzan; dt=1e-9 finito), NaN en entrada/derivadas aborta, pureza bit a bit.
 - **Restricción descubierta:** ninguna nueva.
+
+## 2026-12-13 — T1.4
+- **Cambió:** `src/gravity.js` (fotones parte 1): `photonAccel(r, dir, M)` + `photonAccelB2` (b² congelado) + `deflectAngle(r0, dir, M, opts)` con RK4 y escape por radio. Test `tests/gravity_photons.test.mjs` con referencia exacta independiente (Binet `u''+u = 3Mu²`, RK4 dt=1e-5, convergencia verificada vs dt=1e-6).
+- **Verificación:** `./verify.sh` exit 0: `photonAccel` contra valor a mano (−0.03,0,0); finito hacia r→0, lanza en r=0; deflectAngle vs geodésica exacta < 0.5% en b = 10/20/50 r_s; fórmula débil α ≈ 4M/b < 2% en b = 100/200/400 r_s; regresión: ratio α/(4M/b) = 1.18 en 10 r_s; lint A1.
+- **CA corregido (bugs.md S1):** el plan pedía "α ≈ 2r_s/b con error < 2% para b ≥ 10 r_s", pero la corrección de 2o orden (15π/16)(M/b) vale ~15-18% en b = 10 r_s: físicamente imposible. Se divide en (a) exactitud del integrador vs geodésica exacta y (b) fórmula débil donde es válida (b ≥ 100 r_s). Verificado además: forma vectorial ⟺ Binet acuerdo a 1e-9; la cuadratura de Simpson ingenua tiene error sistemático ~2e-6 (capa de contorno en el endpoint) — descartada como referencia.

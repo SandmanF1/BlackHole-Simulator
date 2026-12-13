@@ -142,8 +142,8 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
   - **CA:** tests: misma semilla → misma secuencia (1000 valores); semillas distintas → secuencias distintas; sin NaN/Infinity en `[0,1)`; streams aislados (ids/semillas no colisionan); `Math.random` prohibido (grep en tests); commit `T1.2`.
 - [x] **T1.3** (2026-12-13) `src/integrator.js`: RK4 de paso fijo para el sistema de 1ª/2ª orden genérico (`step(state, dt, deriv)`), con validación fail-fast de `dt > 0` y estado finito.
   - **CA:** tests: convergencia de orden 4 contra solución exacta (oscilador `ẍ = −x`: error ~ dt⁴ en 50 pasos); frontera `dt` mínimo; NaN en entrada → aborta; commit `T1.3`.
-- [ ] **T1.4** `src/gravity.js` (fotones, parte 1): `photonAccel(r, dir, M)` + `deflectAngle(r0, dir, M)` (integra un rayo en régimen débil y mide el ángulo de deflexión total).
-  - **CA:** tests: deflexión débil `α ≈ 2r_s/b` con error < 2% para `b ≥ 10·r_s` (3 valores de `b`); sin NaN para `r → 0`; lint A1; commit `T1.4`.
+- [x] **T1.4** (2026-12-13) `src/gravity.js` (fotones, parte 1) — **CA corregido, ver bugs.md S1**: exactitud vs geodésica Binet < 0.5% en b = 10/20/50 r_s + fórmula débil < 2% en b ≥ 100 r_s + regresión.
+  - **CA (reemplazada por bugs.md S1, 2026-12-13):** ~~deflexión débil `α ≈ 2r_s/b` con error < 2% para `b ≥ 10·r_s`~~ → exactitud vs geodésica exacta < 0.5% en b = 10/20/50 r_s; fórmula débil < 2% solo en b ≥ 100 r_s; sin NaN para `r → 0`; lint A1; commit `T1.4`.
 - [ ] **T1.5** `src/gravity.js` (fotones, parte 2): `tracePhotonRay(state0, dir, opts)` con RK4 y corte por horizonte, devolviendo `{captured, escapes, minR, samples}`.
   - **CA:** tests: `b_crit` bilateral exacto dentro de tolerancia (`b_crit − ε` captura, `b_crit + ε` escapa); esfera de fotones: rayo con `b` justo en el límite oscila N ticks cerca de `3M` antes de decidir; captura termina en ticks finitos; commit `T1.5`.
 - [ ] **T1.6** `src/gravity.js` (nave, parte 1): `shipAccel(r, v, L, M)` (ecuación temporal exacta) + `propagateShip(state, dt, thrustAccel)` con RK4; `L` recalculado del estado.
@@ -265,8 +265,8 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Estado actual
 
-- **Fase activa:** **Hito 1 — Núcleo físico determinista**. T1.1–T1.3 completadas (2026-12-13).
-- **Siguiente tarea:** **T1.4** (`src/gravity.js` fotones parte 1: `photonAccel` + `deflectAngle`).
+- **Fase activa:** **Hito 1 — Núcleo físico determinista**. T1.1–T1.4 completadas (2026-12-13).
+- **Siguiente tarea:** **T1.5** (`src/gravity.js` fotones parte 2: `tracePhotonRay`).
 - **Bloqueos:** ninguno.
-- **Última verificación:** 2026-12-13 T1.3 — `./verify.sh` exit 0 (3 suites: RK4 orden 4 con ratio ~16, fronteras dt, aborta ante NaN).
+- **Última verificación:** 2026-12-13 T1.4 — `./verify.sh` exit 0 (4 suites; CA corregido S1 documentado en bugs.md).
 - **Notas de diseño ya cerradas:** render = WebGL1 raymarching; se navega = nave con mecánica orbital; física = Schwarzschild (Kerr solo como extra T7.1). Unidades geométricas G=c=1, M default 1. Timestep fijo 1/120 s. Bundler propio para `file://` (patrón probado en el benchmark hermano `2.5DShooter`). **Tamaño de tarea regido por el contrato anti-compaction de la sección 0** (tareas ya subdivididas: geodésicas de fotón y de nave en 2 tareas cada una, shader en 3, bundler en 2, fixes de bugs en 2).
