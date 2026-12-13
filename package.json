@@ -1,0 +1,12 @@
+{
+  "name": "blackhole-alone",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Simulación navegable de agujero negro Schwarzschild (WebGL1, 100% offline)",
+  "scripts": {
+    "test": "node tests/run.mjs",
+    "verify": "bash verify.sh",
+    "build": "node tools/bundle.mjs"
+  }
+}

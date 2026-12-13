@@ -127,7 +127,7 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Hito 0 — Esqueleto del proyecto
 
-- [ ] **T0.1** Inicializar estructura de directorios y `package.json` (`{"type":"module"}`, scripts `test`/`verify`/`build`), `index.html` mínimo (fondo negro + `<canvas>` + `<script src="dist/blackhole.js">` con stub), `src/main.js` stub, `tools/bundle.mjs` stub que copie `src/main.js` a `dist/blackhole.js` (el bundler real llega en T4.5/T4.6).
+- [x] **T0.1** (2026-12-13) Inicializar estructura de directorios y `package.json` (`{"type":"module"}`, scripts `test`/`verify`/`build`), `index.html` mínimo (fondo negro + `<canvas>` + `<script src="dist/blackhole.js">` con stub), `src/main.js` stub, `tools/bundle.mjs` stub que copie `src/main.js` a `dist/blackhole.js` (el bundler real llega en T4.5/T4.6).
   - **CA:** `npm test` ejecuta (0 tests = OK) y sale 0; `index.html` abre en Brave/Chrome sobre `file://` sin errores de consola; `npm run build` produce `dist/blackhole.js`; commit `T0.1`.
 - [ ] **T0.2** Crear `AGENTS.md` del proyecto: estructura, comandos (`npm test`, `./verify.sh`, `npm run build`, `bash tools/browser-check.sh`), controles previstos, reglas A1–A8, contrato del oráculo, resumen de la especificación física, **presupuesto anti-compaction** y puntero a `PLAN.md` como plan maestro.
   - **CA:** un agente frío puede ejecutar la siguiente tarea solo con `PLAN.md` + `AGENTS.md` (leer y confirmar que no falta nada); commit `T0.2`.
@@ -155,7 +155,7 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 - [ ] **T1.9** `src/state.js`: estado dato puro `{seed, rngState, tick, simTime, phase, ship}` + máquina de estados (`boot → flying → captured`) + serialización canónica (claves ordenadas, números exactos, `-0`→`0`, NaN aborta).
   - **CA:** tests: transiciones válidas/inválidas (comando inválido = no-op); `canonicalState` determinista; doble replay mismo seed → string idéntico; commit `T1.9`.
 - [ ] **T1.10** Oráculo físico base (`tests/oracle.mjs` + `tests/harness.mjs`): doble replay con semilla de geodésicas (nave en órbita + paquete de 50 rayos fotones con `b` variado) exigiendo `canonicalState` idéntico (string exacto + sha256) a los 3600 ticks; semillas distintas divergen; invariantes: sin NaN/Infinity, fotones capturados/escapados nunca "fantasma", `r ≥ 0`; frontera `ticks = 0` y listas vacías.
-  - **CA:** `./verify.sh` verde; sabotear el integrador (p. ej. `dt` fijo errado) en copia externa `/tmp/opencode` → exit 1 con semilla y estados exactos; commit `T1.10`.
+  - **CA:** `./verify.sh` verde; sabotear el integrador (p. ej. `dt` fijo errado) en copia dentro de `tmp-sabotage/` (ver adaptación de 2026-12-13) → exit 1 con semilla y estados exactos; commit `T1.10`.
 
 ## Hito 2 — Simulación de vuelo
 
@@ -245,7 +245,7 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Hito 8 — Cierre del proyecto
 
-- [ ] **T8.1** Purgar comentarios técnicos del código → moverlos a `Documentación.html` (`docs/data-*.js` + `docs/changelog.js`, esquema v2 del AGENTS.md global) dejando `source: {file, lines, symbols}` unívoco; en el código solo títulos cortos. **Ejecutar vía script mapeo+aplicador en `/tmp/opencode` (patrón probado en el benchmark hermano), en 2 commits: purga y docs.**
+- [ ] **T8.1** Purgar comentarios técnicos del código → moverlos a `Documentación.html` (`docs/data-*.js` + `docs/changelog.js`, esquema v2 del AGENTS.md global) dejando `source: {file, lines, symbols}` unívoco; en el código solo títulos cortos. **Ejecutar vía script mapeo+aplicador dentro del repo (`tools/purge-docs.mjs`, patrón probado en el benchmark hermano), en 2 commits: purga y docs.** *(adaptado 2026-12-13: el usuario prohíbe salir de la carpeta; antes decía `/tmp/opencode`)*
   - **CA:** verificación de docs en verde (`node --check docs/*.js`, `DOC_VERIFY()` = 0 duplicados/0 refs rotas, consola sin errores sobre `file://`); código queda con solo títulos; commit `T8.1`.
 - [ ] **T8.2** Cierre de `bugs.md`: los 10 problemas tienen fix o justificación documentada; `progress.md` con la lección final; AGENTS.md actualizado.
   - **CA:** `./verify.sh` verde; `browser-check.sh` exit 0; repo limpio; commit `T8.2`.
@@ -258,15 +258,15 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 2. Marcar la siguiente tarea `[ ]` como `[~]`. **Una sola a la vez.**
 3. **Chequeo de presupuesto (contrato anti-compaction):** si la tarea excede los límites (≤3 archivos src, ≤1 test nuevo, ~250 líneas, ≤4 lecturas), **subdividirla en `PLAN.md` antes de implementar** (commit de la subdivisión) y ejecutar solo la primera sub-tarea.
 4. Implementar la tarea mínima atómica. Tests ANTES o JUNTO (test que falle sin la feature; para cambios de física, la ancla analítica correspondiente).
-5. Correr `./verify.sh`. Debe salir 0. Si falla: **arreglar el código, nunca relajar el test/oráculo** (contrato anti reward-hacking del AGENTS.md global). Sabotajes bilaterales solo en copias externas `/tmp/opencode`, nunca en el repo.
+5. Correr `./verify.sh`. Debe salir 0. Si falla: **arreglar el código, nunca relajar el test/oráculo** (contrato anti reward-hacking del AGENTS.md global). Sabotajes bilaterales solo en copias externas al repo vivo — **adaptación por restricción del usuario (2026-12-13): queda prohibido salir de la carpeta del proyecto, así que la copia sabotendada se crea dentro del repo en `tmp-sabotage/` (gitignore) y se borra tras la prueba; nunca en el repo de trabajo**.
 6. Actualizar: marcador `[x]` (+ fecha), `bugs.md` (si halló problema), `progress.md` (3–5 líneas: cambió / falló / restricción descubierta), commit git `T<id> <resumen>`.
 7. Si sobra tiempo, continuar con la siguiente tarea. Si una tarea queda a medias o la sesión se acerca a compactación, dejarla `[~]` con nota exacta de dónde quedó (archivo, función, siguiente paso) en `progress.md` y cerrar.
 8. Al final de la pasada: `verify.sh` en verde, o repo en estado rojo documentado en `progress.md`.
 
 ## Estado actual
 
-- **Fase activa:** **Hito 0 — Esqueleto del proyecto**. Ninguna tarea ejecutada todavía.
-- **Siguiente tarea:** **T0.1** (estructura de directorios + `package.json` + `index.html` mínimo + stub del bundler).
+- **Fase activa:** **Hito 0 — Esqueleto del proyecto**. T0.1 completada (2026-12-13).
+- **Siguiente tarea:** **T0.2** (AGENTS.md del proyecto).
 - **Bloqueos:** ninguno.
-- **Última verificación:** — (el proyecto aún no tiene código).
+- **Última verificación:** 2026-12-13 T0.1 — `npm test` exit 0; `npm run build` → `dist/blackhole.js`; Brave headless `file://` 0 errores de consola.
 - **Notas de diseño ya cerradas:** render = WebGL1 raymarching; se navega = nave con mecánica orbital; física = Schwarzschild (Kerr solo como extra T7.1). Unidades geométricas G=c=1, M default 1. Timestep fijo 1/120 s. Bundler propio para `file://` (patrón probado en el benchmark hermano `2.5DShooter`). **Tamaño de tarea regido por el contrato anti-compaction de la sección 0** (tareas ya subdivididas: geodésicas de fotón y de nave en 2 tareas cada una, shader en 3, bundler en 2, fixes de bugs en 2).
