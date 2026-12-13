@@ -140,7 +140,7 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
   - **CA:** tests: `RS === 2M`; conversión ida y vuelta sin deriva (|roundtrip − x| < 1e-9); fail-fast ante unidades desconocidas; lint A1 (sin DOM); commit `T1.1`.
 - [x] **T1.2** (2026-12-13) `src/rng.js`: mulberry32 puro (`rngNext` estado uint32 → `{value, state}`) + helpers `randFloat/randInt/pick` + streams por subsistema (`streamState(seed, name)`).
   - **CA:** tests: misma semilla → misma secuencia (1000 valores); semillas distintas → secuencias distintas; sin NaN/Infinity en `[0,1)`; streams aislados (ids/semillas no colisionan); `Math.random` prohibido (grep en tests); commit `T1.2`.
-- [ ] **T1.3** `src/integrator.js`: RK4 de paso fijo para el sistema de 1ª/2ª orden genérico (`step(state, dt, deriv)`), con validación fail-fast de `dt > 0` y estado finito.
+- [x] **T1.3** (2026-12-13) `src/integrator.js`: RK4 de paso fijo para el sistema de 1ª/2ª orden genérico (`step(state, dt, deriv)`), con validación fail-fast de `dt > 0` y estado finito.
   - **CA:** tests: convergencia de orden 4 contra solución exacta (oscilador `ẍ = −x`: error ~ dt⁴ en 50 pasos); frontera `dt` mínimo; NaN en entrada → aborta; commit `T1.3`.
 - [ ] **T1.4** `src/gravity.js` (fotones, parte 1): `photonAccel(r, dir, M)` + `deflectAngle(r0, dir, M)` (integra un rayo en régimen débil y mide el ángulo de deflexión total).
   - **CA:** tests: deflexión débil `α ≈ 2r_s/b` con error < 2% para `b ≥ 10·r_s` (3 valores de `b`); sin NaN para `r → 0`; lint A1; commit `T1.4`.
@@ -265,8 +265,8 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Estado actual
 
-- **Fase activa:** **Hito 1 — Núcleo físico determinista**. T1.1 y T1.2 completadas (2026-12-13).
-- **Siguiente tarea:** **T1.3** (`src/integrator.js`: RK4 de paso fijo).
+- **Fase activa:** **Hito 1 — Núcleo físico determinista**. T1.1–T1.3 completadas (2026-12-13).
+- **Siguiente tarea:** **T1.4** (`src/gravity.js` fotones parte 1: `photonAccel` + `deflectAngle`).
 - **Bloqueos:** ninguno.
-- **Última verificación:** 2026-12-13 T1.2 — `./verify.sh` exit 0 (2 suites: secuencias deterministas, rangos, streams aislados, lint A3).
+- **Última verificación:** 2026-12-13 T1.3 — `./verify.sh` exit 0 (3 suites: RK4 orden 4 con ratio ~16, fronteras dt, aborta ante NaN).
 - **Notas de diseño ya cerradas:** render = WebGL1 raymarching; se navega = nave con mecánica orbital; física = Schwarzschild (Kerr solo como extra T7.1). Unidades geométricas G=c=1, M default 1. Timestep fijo 1/120 s. Bundler propio para `file://` (patrón probado en el benchmark hermano `2.5DShooter`). **Tamaño de tarea regido por el contrato anti-compaction de la sección 0** (tareas ya subdivididas: geodésicas de fotón y de nave en 2 tareas cada una, shader en 3, bundler en 2, fixes de bugs en 2).

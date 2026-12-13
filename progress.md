@@ -24,3 +24,8 @@
 - **Cambió:** `src/rng.js`: mulberry32 puro `rngNext(state)->{value,state}`, `randFloat/randInt/pick`, `streamState(seed,name)` (FNV-1a + splitmix32). Test `tests/rng.test.mjs`.
 - **Verificación:** `./verify.sh` exit 0: misma semilla → 1000 valores idénticos; semillas distintas divergen; 5000 valores en [0,1) sin NaN; streams no colisionan; lint A3 (grep `Math.random` en src/ = 0).
 - **Restricción descubierta:** el lint A3 escanea texto plano, así que los comentarios en src/ no deben contener el literal `Math.random` (reformulado el comentario de rng.js).
+
+## 2026-12-13 — T1.3
+- **Cambió:** `src/integrator.js`: RK4 puro `step(state, dt, deriv)` + `integrate`; fail-fast dt>0 finito y estado/derivadas finitas. Test `tests/integrator.test.mjs`.
+- **Verificación:** `./verify.sh` exit 0: convergencia orden 4 (ratios err ~16 al doblar N, error final < 1e-6), fronteras dt (0/negativo/NaN/Inf lanzan; dt=1e-9 finito), NaN en entrada/derivadas aborta, pureza bit a bit.
+- **Restricción descubierta:** ninguna nueva.
