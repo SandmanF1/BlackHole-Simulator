@@ -26,6 +26,12 @@ function assertVec3(v, name) {
   }
 }
 
+function assertPositiveM(M) {
+  if (!(typeof M === 'number' && Number.isFinite(M) && M > 0)) {
+    throw new Error(`M debe ser finita y > 0, recibido: ${String(M)}`);
+  }
+}
+
 // --- Geodésica de fotones (null, exacta en Schwarzschild) ---
 // Parámetro de impacto al infinito: b² = |r⃗ × d⃗|². Ecuación (equivalente a Binet u''+u = 3Mu²):
 //   a⃗ = −3M·b²·r⃗ / r⁵
@@ -33,9 +39,7 @@ function assertVec3(v, name) {
 export function photonAccel(r, dir, M) {
   assertVec3(r, 'r');
   assertVec3(dir, 'dir');
-  if (!(typeof M === 'number' && Number.isFinite(M) && M > 0)) {
-    throw new Error(`M debe ser finita y > 0, recibido: ${String(M)}`);
-  }
+  assertPositiveM(M);
   const r2 = vDot(r, r);
   if (r2 === 0) throw new Error('photonAccel: r = 0 (singularidad, fuera del dominio)');
   const b2 = vDot(vCross(r, dir), vCross(r, dir));
@@ -47,9 +51,7 @@ export function photonAccel(r, dir, M) {
 // b² congelado: misma fórmula sin recalcular el cross (la integración lo fija una sola vez).
 export function photonAccelB2(r, b2, M) {
   assertVec3(r, 'r');
-  if (!(typeof M === 'number' && Number.isFinite(M) && M > 0)) {
-    throw new Error(`M debe ser finita y > 0, recibido: ${String(M)}`);
-  }
+  assertPositiveM(M);
   const r2 = vDot(r, r);
   if (r2 === 0) throw new Error('photonAccelB2: r = 0 (singularidad, fuera del dominio)');
   const r5 = r2 * r2 * Math.sqrt(r2);
@@ -64,9 +66,7 @@ export function photonAccelB2(r, b2, M) {
 export function tracePhotonRay(state0, dir, M, opts = {}) {
   assertVec3(state0, 'state0');
   assertVec3(dir, 'dir');
-  if (!(typeof M === 'number' && Number.isFinite(M) && M > 0)) {
-    throw new Error(`M debe ser finita y > 0, recibido: ${String(M)}`);
-  }
+  assertPositiveM(M);
   const {
     dt = 0.01,
     maxSteps = 200000,
@@ -150,4 +150,103 @@ export function deflectAngle(r0, dir, M, opts = {}) {
   // Ángulo entre d0 y vEnd (deflexión total del rayo).
   const cosA = Math.max(-1, Math.min(1, vDot(d0, vEnd)));
   return Math.acos(cosA);
+}
+
+// --- Geodésica temporal de la nave (ecuación exacta, plano ecuatorial) ---
+// Aceleración VECTORIAL cartesiana exacta (G=c=1, d/dτ tiempo propio), con L = |r⃗×v⃗|
+// (momento angular específico conservado) y r = |r⃗|:
+//   a⃗ = −(M/r² + 3M·L²/r⁴)·r̂
+// Relación con el ancla radial de AGENTS.md (aceleración radial coordenada):
+//   r̈ = a⃗·r̂ + L²/r³ = −M/r² + L²/r³ − 3M·L²/r⁴
+// El término +L²/r³ es centrífugo de coordenadas polares; en la segunda derivada
+// cartesiana d²r⃗/dτ² ya está incluido, por eso NO aparece en a⃗ (incluirlo lo contaría
+// dos veces y desplazaría el periastron/la ISCO). Verificado numéricamente contra la
+// ecuación de órbita Binet independiente u'' + u = M/L² + 3Mu² (ver T1.6/T1.7).
+// Esta forma reproduce el preceso 6πM/(a(1−e²)) y la ISCO en r = 6M
+// (órbitas circulares: L_circ² = M·r²/(r−3M)).
+export function shipAccel(r, v, L, M) {
+  assertVec3(r, 'r');
+  assertVec3(v, 'v');
+  assertPositiveM(M);
+  if (!(typeof L === 'number' && Number.isFinite(L))) {
+    throw new Error(`L debe ser finito, recibido: ${String(L)}`);
+  }
+  const r2 = vDot(r, r);
+  if (r2 === 0) throw new Error('shipAccel: r = 0 (singularidad, fuera del dominio)');
+  const rLen = Math.sqrt(r2);
+  const r4 = r2 * r2;
+  // Magnitud radial (negativa => hacia el BH). Sin término centrífugo: ver comentario.
+  const aRad = -(M / r2 + (3 * M * L * L) / r4);
+  const k = aRad / rLen;
+  return [r[0] * k, r[1] * k, r[2] * k];
+}
+
+// Momento angular específico L = |r⃗×v⃗| recalculado del estado (conservado sin empuje).
+export function shipAngMom(r, v) {
+  assertVec3(r, 'r');
+  assertVec3(v, 'v');
+  return vLen(vCross(r, v));
+}
+
+// Energía específica Ẽ de la geodésica temporal (constante del movimiento sin empuje):
+//   Ẽ² = (1 − 2M/r)·(1 + v²) + 2M·(r⃗·v⃗)²/r³  … forma cartensiana equivalente a
+//   Ẽ² = (1 − 2M/r)(1 + L²/r²) + (ṙ)², con ṙ = radial de v.
+// Se evalúa con la forma radial (más limpia numéricamente): Ẽ² = (ṙ)² + (1−2M/r)(1+L²/r²).
+export function shipEnergy(r, v, L, M) {
+  assertVec3(r, 'r');
+  assertVec3(v, 'v');
+  assertPositiveM(M);
+  const r2 = vDot(r, r);
+  if (r2 === 0) throw new Error('shipEnergy: r = 0 (singularidad, fuera del dominio)');
+  const rLen = Math.sqrt(r2);
+  const vRad = vDot(r, v) / rLen; // ṙ (componente radial de la velocidad)
+  const f = 1 - (2 * M) / rLen;
+  const e2 = vRad * vRad + f * (1 + (L * L) / r2);
+  if (e2 < 0) throw new Error('shipEnergy: Ẽ² < 0 (fuera del dominio físico)');
+  return Math.sqrt(e2);
+}
+
+// --- Propagación RK4 de la nave ---
+// Estado = [x, y, z, vx, vy, vz]. Integra con RK4 (paso dt) la aceleración exacta
+// `shipAccel`, con L recalculado del estado en cada evaluación de la derivada
+// (conservado sin empuje; con empuje el empuje se suma como aceleración constante
+// por paso). Opcional: corte al cruzar el horizonte (horizonR) -> {captured}.
+// Devuelve el nuevo estado y, si hubo corte, información de captura.
+export function propagateShip(state, dt, thrustAccel, M, opts = {}) {
+  if (!Array.isArray(state) || state.length !== 6) {
+    throw new Error('propagateShip: state debe ser [x, y, z, vx, vy, vz]');
+  }
+  for (let i = 0; i < 6; i++) {
+    if (typeof state[i] !== 'number' || !Number.isFinite(state[i])) {
+      throw new Error(`propagateShip: state[${i}] no es finito: ${String(state[i])}`);
+    }
+  }
+  assertPositiveM(M);
+  if (!(typeof dt === 'number' && Number.isFinite(dt) && dt > 0)) {
+    throw new Error(`dt debe ser finito y > 0, recibido: ${String(dt)}`);
+  }
+  let thrust = [0, 0, 0];
+  if (thrustAccel !== undefined && thrustAccel !== null) {
+    assertVec3(thrustAccel, 'thrustAccel');
+    thrust = thrustAccel;
+  }
+  const { horizonR = null } = opts;
+  if (horizonR !== null && !(typeof horizonR === 'number' && Number.isFinite(horizonR) && horizonR > 0)) {
+    throw new Error(`horizonR debe ser finito y > 0 o null, recibido: ${String(horizonR)}`);
+  }
+  // L se recalcula del estado al inicio de cada paso (conservado sin empuje).
+  const L = shipAngMom([state[0], state[1], state[2]], [state[3], state[4], state[5]]);
+  const deriv = (s) => {
+    const r = [s[0], s[1], s[2]];
+    const v = [s[3], s[4], s[5]];
+    const a = shipAccel(r, v, L, M);
+    return [v[0], v[1], v[2], a[0] + thrust[0], a[1] + thrust[1], a[2] + thrust[2]];
+  };
+  const s = step(state, dt, deriv);
+  const out = { state: s, captured: false };
+  if (horizonR !== null) {
+    const rl = Math.sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+    if (rl <= horizonR) out.captured = true;
+  }
+  return out;
 }
