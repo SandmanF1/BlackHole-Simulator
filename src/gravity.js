@@ -250,3 +250,36 @@ export function propagateShip(state, dt, thrustAccel, M, opts = {}) {
   }
   return out;
 }
+// --- Anclas orbitales (T1.7) ---
+
+// Momento angular específico de órbita circular temporal: L_circ² = M·r²/(r−3M).
+// Solo existe para r > 3M (esfera de fotones); estable para r > 6M (ISCO).
+export function shipCircularL(radius, M) {
+  assertPositiveM(M);
+  if (!(typeof radius === 'number' && Number.isFinite(radius) && radius > 0)) {
+    throw new Error(`radius debe ser finito y > 0, recibido: ${String(radius)}`);
+  }
+  if (radius <= 3 * M) {
+    throw new Error(`shipCircularL: órbitas circulares temporales exigen r > 3M (esfera de fotones), recibido r = ${radius}`);
+  }
+  return Math.sqrt((M * radius * radius) / (radius - 3 * M));
+}
+
+// Tiempo propio de caída radial desde reposo en r0 hasta el radio r (cicloidal cerrada):
+//   r(η) = (r0/2)·(1+cos η),  τ(η) = √(r0³/(8M))·(η + sin η),  η = arccos(2r/r0 − 1).
+// Dominio: 0 < r ≤ r0. Finita en el horizonte (r = 2M) y en la singularidad
+// (r → 0: τ → π·√(r0³/(8M))). Referencia analítica independiente de propagateShip.
+export function freeFallTau(r0, r, M) {
+  assertPositiveM(M);
+  if (!(typeof r0 === 'number' && Number.isFinite(r0) && r0 > 0)) {
+    throw new Error(`r0 debe ser finito y > 0, recibido: ${String(r0)}`);
+  }
+  if (!(typeof r === 'number' && Number.isFinite(r) && r > 0)) {
+    throw new Error(`r debe ser finito y > 0, recibido: ${String(r)}`);
+  }
+  if (r > r0) {
+    throw new Error(`freeFallTau: r = ${r} > r0 = ${r0} (la caída parte del reposo en r0)`);
+  }
+  const eta = Math.acos(Math.max(-1, Math.min(1, (2 * r) / r0 - 1)));
+  return Math.sqrt((r0 * r0 * r0) / (8 * M)) * (eta + Math.sin(eta));
+}

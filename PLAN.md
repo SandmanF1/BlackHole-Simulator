@@ -148,8 +148,8 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
   - **CA:** tests: `b_crit` bilateral exacto dentro de tolerancia (`b_crit − ε` captura, `b_crit + ε` escapa); esfera de fotones: rayo con `b` justo en el límite oscila N ticks cerca de `3M` antes de decidir; captura termina en ticks finitos; commit `T1.5`.
 - [x] **T1.6** (2026-12-13) `src/gravity.js` (nave, parte 1): `shipAccel(r, v, L, M)` (forma cartesiana exacta, ver bugs.md #S2) + `shipAngMom` + `shipEnergy` + `propagateShip(state, dt, thrustAccel, M, opts)` con RK4; `L` recalculado del estado.
   - **CA:** tests: sin empuje `L` y `Ẽ` se conservan < 1e-6 relativo en 10 000 pasos; órbita circular a `r = 10M` permanece circular (error radial < 1e-3 tras 1000 ticks); frontera `dt` mínimo; commit `T1.6`.
-- [ ] **T1.7** `src/gravity.js` (nave, parte 2): anclas orbitales — preceso de perihelio y caída libre.
-  - **CA:** tests: preceso `Δφ ≈ 6πM/(a(1−e²))` con error < 5% (`a = 20M`, `e = 0.3`, medir por vuelta); caída desde reposo `r₀ = 10M` contra la integral `τ(r)` cerrada (error < 1%); ISCO: perturbación radial dentro de `6M` crece, fuera oscila; commit `T1.7`.
+- [x] **T1.7** (2026-12-13) `src/gravity.js` (nave, parte 2): anclas orbitales — `shipCircularL(radius, M)` (L_circ² = Mr²/(r−3M), fail-fast r ≤ 3M) y `freeFallTau(r0, r, M)` (cicloidal cerrada, dominio 0 < r ≤ r0). Tests en `tests/gravity_orbits.test.mjs` (CA preceso re-especificado, ver bugs.md #S3).
+  - **CA:** tests: preceso `Δφ ≈ 6πM/(a(1−e²))` con error < 5% (`a = 20M`, `e = 0.3`, medir por vuelta) → **re-especificado S3**: geodésica numérica vs integral darwiniana exacta < 0.5% (medido 0.0003%) + fórmula débil < 5% solo en p=182M + regresión ratio ∈ (1.30,1.40) en p=18.2; caída desde reposo `r₀ = 10M` contra la integral `τ(r)` cerrada (error < 1%) ✓ (medido 0.002%); ISCO: perturbación radial dentro de `6M` crece (captura en 79456 pasos), fuera oscila (acotada, desv. 0.229 ≈ kick/κ) ✓; commit `T1.7`.
 - [ ] **T1.8** `src/observables.js`: `gravRedshift(zEmitter)`, `timeDilation(state)`, `tidalMagnitude(r)`, `isInsideHorizon(r)`, `isInsidePhotonSphere(r)`.
   - **CA:** tests: `z(r)` monótono, clampado a un máximo de config nunca Infinity, `z(r_s·(1+ε)) ≈ 1/√ε`; dilatación estática = `√(1−r_s/r)` exacto; mareas `∝ 1/r³`; fronteras `r = r_s`, `r = 0`; commit `T1.8`.
 - [ ] **T1.9** `src/state.js`: estado dato puro `{seed, rngState, tick, simTime, phase, ship}` + máquina de estados (`boot → flying → captured`) + serialización canónica (claves ordenadas, números exactos, `-0`→`0`, NaN aborta).
@@ -265,8 +265,8 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Estado actual
 
-- **Fase activa:** **Hito 1 — Núcleo físico determinista**. T1.1–T1.6 completadas (2026-12-13).
-- **Siguiente tarea:** **T1.7** (`src/gravity.js` nave parte 2: preceso de perihelio y caída libre contra la integral cicloidal + ISCO).
+- **Fase activa:** **Hito 1 — Núcleo físico determinista**. T1.1–T1.7 completadas (2026-12-13).
+- **Siguiente tarea:** **T1.8** (`src/observables.js`: gravRedshift, timeDilation, tidalMagnitude, isInsideHorizon, isInsidePhotonSphere).
 - **Bloqueos:** ninguno.
-- **Última verificación:** 2026-12-13 T1.6 — `./verify.sh` exit 0 (5 suites; `shipAccel` en forma cartesiana correcta, ancla S2 documentada en bugs.md).
+- **Última verificación:** 2026-12-13 T1.7 — `./verify.sh` exit 0 (6 suites; preceso medido 0.0003% vs darwiniano, caída 0.002% vs cicloidal, ISCO discriminado; S3 documentada en bugs.md).
 - **Notas de diseño ya cerradas:** render = WebGL1 raymarching; se navega = nave con mecánica orbital; física = Schwarzschild (Kerr solo como extra T7.1). Unidades geométricas G=c=1, M default 1. Timestep fijo 1/120 s. Bundler propio para `file://` (patrón probado en el benchmark hermano `2.5DShooter`). **Tamaño de tarea regido por el contrato anti-compaction de la sección 0** (tareas ya subdivididas: geodésicas de fotón y de nave en 2 tareas cada una, shader en 3, bundler en 2, fixes de bugs en 2).

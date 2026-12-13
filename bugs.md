@@ -15,4 +15,10 @@
 - **Corrección (2026-12-13, T1.6):** `shipAccel` implementa `a⃗ = −(M/r² + 3ML²/r⁴)·r̂`. Verificación independiente doble: (a) contra Binet RK4 `u'' + u = M/L² + 3Mu²` (otra parametrización, mismo L) con turning points exactos `(8, 12)`: `maxDiff r = 2.3e-12` en una vuelta completa (1.49M puntos), apoastro `12.000000000`; (b) caída radial desde reposo `r=3`: captura en `τ = 3.994` vs cicloidal analítica `3.9935` (0.013%). Casos de regresión en `tests/gravity_ship.test.mjs`: identidad de descomposición `a⃗·r̂ + L²/r³ = ancla`, circular `r=10` (falla con la forma doble-centrífuga), apoastro excéntrica, caída radial. T1.7 (preceso `6πM/(a(1−e²))`, ISCO `6M`) cierran el anillo: solo la forma corregida los reproduce.
 - **Estado:** corregido en `src/gravity.js` + `tests/gravity_ship.test.mjs`.
 
+## S3 — CA de T1.7 mal especificado: "Δφ ≈ 6πM/(a(1−e²)) con error < 5% en a=20M, e=0.3"
+- **Problema:** la fórmula débil es solo el término dominante del preceso exacto. En `p = a(1−e²) = 18.2M` la referencia darwiniana exacta (`dφ/dχ = √(p/(p−6−2e·cos χ))`, órbita `r(χ) = p/(1+e·cos χ)`) da `Δφ = 1.394544 rad` frente a `6πM/p = 1.035690 rad`: **+34.7%** (corrección 2o orden `27π/p²` ≈ +25%, 3o orden ≈ +7%). El CA es físicamente imposible en ese régimen.
+- **Reproducción:** `phiDarwin(18.2, 0.3) − 2π = 1.394544` vs `6π/18.2 = 1.035690`; la geodésica numérica (`propagateShip`, 2 vueltas, periastros por mínimo local de r) mide `Δφ = 1.394541` — acuerdo con Darwin 0.0003%.
+- **Corrección (2026-12-13, T1.7):** el test valida (a) la geodésica numérica contra la integral darwiniana exacta con error < 0.5% en `a=20M, e=0.3` (medido 0.0003%), y (b) la fórmula débil con error < 5% solo donde es válida: `p = 182M` (medido 2.6% de desviación). Caso de regresión: `ratio exacto/débil ∈ (1.30, 1.40)` en `p = 18.2` (medido 1.3465) — si alguien "arregla" el código para fingir la fórmula débil en campo fuerte, el test falla.
+- **Estado:** corregido en `tests/gravity_orbits.test.mjs`.
+
 *(vacío — sin bugs de código registrados todavía)*
