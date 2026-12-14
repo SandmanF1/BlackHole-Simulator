@@ -183,10 +183,12 @@ export default function () {
 
   // --- Lint capa GPU/DOM: los módulos puros (config/units/rng/state/gravity/
   //     integrator/observables/ship/sim) NO tocan DOM/WebGL. Allowlist de la
-  //     capa de plataforma: gl.js (primitivas GPU, T3.1) y main.js (bootstrap
-  //     DOM, T0.1). Crece en T3.6/T4.x (render/input/hud/main cableado). ---
+  //     capa de plataforma: gl.js (primitivas GPU, T3.1), main.js (bootstrap
+  //     DOM, T0.1) y render.js (composición de escena, T3.6 — recibe el
+  //     pipeline por parámetro, sin DOM propio). Crece en T4.x (input/hud
+  //     cableado). ---
   {
-    const ALLOWED = new Set(['gl.js', 'main.js']);
+    const ALLOWED = new Set(['gl.js', 'main.js', 'render.js']);
     const TOKENS = ['document', 'window', 'navigator', 'requestAnimationFrame', 'WebGL'];
     const files = readdirSync(srcDir).filter((f) => f.endsWith('.js')).sort();
     assert.ok(files.includes('gl.js'), 'gl.js existe');
