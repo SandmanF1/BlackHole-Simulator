@@ -159,8 +159,8 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Hito 2 — Simulación de vuelo
 
-- [ ] **T2.1** `src/ship.js` (parte 1): estado de la nave `{pos, vel, orient, fuel, thrust, alive}` + `createShip(seed, opts)` con spawn en órbita circular configurable (`r`, `e`, inclinación).
-  - **CA:** tests: spawn determinista por semilla; órbita inicial circular estable (error radial < 1e-3 tras 1000 ticks sin input); fail-fast de parámetros fuera de dominio; commit `T2.1`.
+- [x] **T2.1** (2026-12-13) `src/ship.js` (parte 1): estado de la nave `{pos, vel, orient, fuel, thrust, alive}` (congelado; orient = identidad 3x3 sin ambigüedad de sign) + `createShip(seed, opts)` con spawn en periastro configurable (`r`, `e`, `inclination`), fase φ0 del stream `'ship'` (A3) y L unificado de Darwin `L² = p²M/(p−M(3+e²))` (e=0 reduce exactamente a L_circ² = Mr²/(r−3M)). `config.js`: `SHIP_SPAWN_R = 10M`. Tests en `tests/ship.test.mjs`.
+  - **CA:** tests: spawn determinista por semilla ✓ (mismo (seed,opts) deep-equal; semillas distintas ⇒ φ0 distinto); órbita inicial circular estable ✓ (r=10, 1000 ticks sin input, error radial ~1e-14 < 1e-3; anclas L=L_circ(10M), pos·vel=0, L̂=+ẑ); fail-fast de parámetros fuera de dominio ✓ (seed no uint32, r≤0, e<0, inclination∉[0,π], r=3M y r=2.9, p≤M(3+e²) con r=4/e=10); plano orbital con normal rotX(i)·ẑ conservado a 1e-10 en 1000 ticks ✓; elíptica e=0.3 con L de Darwin y conservación 1e-12 ✓; hiperbólica e=2 válida ✓ (dominio NO acotado a e<1: T5.1 pedirá sobrevuelo hiperbólico); lint A1 ✓; commit `T2.1`.
 - [ ] **T2.2** `src/ship.js` (parte 2): propulsores — comandos abstractos `{thrustForward, thrustLeft, thrustUp, brake}` → aceleración en el frame de la nave; consumo de combustible; `stepShip` con RK4.
   - **CA:** tests: empuje constante → `Δv = a·t` en línea recta lejos del BH (forma cerrada); combustible monótono decreciente y nunca negativo; empuje sin combustible = no-op; frame rotado 45° → dirección exacta; commit `T2.2`.
 - [ ] **T2.3** Colisión con el horizonte y captura: `r ≤ r_s` → `alive = false`, fase `captured`, evento `ship_consumed` (una sola vez); telemetría de "última señal" (posición/tiempo del último tick).
@@ -265,8 +265,9 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Estado actual
 
-- **Fase activa:** **Hito 2 — Simulación de vuelo**. Hito 1 (núcleo físico determinista) completado: T1.1–T1.10 (2026-12-13).
-- **Siguiente tarea:** **T2.1** (`src/ship.js` parte 1: estado de nave `{pos, vel, orient, fuel, thrust, alive}` + `createShip(seed, opts)` con spawn en órbita circular configurable).
+- **Fase activa:** **Hito 2 — Simulación de vuelo**. T2.1 completada (2026-12-13).
+- **Siguiente tarea:** **T2.2** (`src/ship.js` parte 2: propulsores — comandos `{thrustForward, thrustLeft, thrustUp, brake}` → aceleración, consumo de combustible, `stepShip` con RK4).
 - **Bloqueos:** ninguno.
-- **Última verificación:** 2026-12-13 T1.10 — `./verify.sh` exit 0 (8 suites + 5 casos de oráculo, 5.4 s; doble replay idéntico, divergencia por semilla, invariantes con conservación L/Ẽ < 1e-10, fronteras ticks=0 y paquete vacío; sabotaje con `Math.random()` → exit 1 en copia `tmp-sabotage/`).
+- **Decisión de diseño abierta (resolver en T2.5, preguntar al usuario):** cómo integra `src/sim.js` el objeto de nave `{pos, vel, orient, fuel, thrust, alive}` (T2.1) con el campo `ship` del estado de T1.9 (vector de 6 números que consume `propagateShip` y serializa el oráculo). Puente disponible: `[...pos, ...vel]`. Opciones: (a) `state.ship` sigue siendo el vector y el objeto de nave vive aparte en el sim; (b) `state.ship` pasa a ser el objeto completo y `state.js`/oráculo se adaptan (enriquece la serialización, toca contrato).
+- **Última verificación:** 2026-12-13 T2.1 — `./verify.sh` exit 0 (9 suites + 5 casos de oráculo; spawn determinista, circular estable a ~1e-14, elíptica/hiperbólica con L de Darwin, fail-fast completo).
 - **Notas de diseño ya cerradas:** render = WebGL1 raymarching; se navega = nave con mecánica orbital; física = Schwarzschild (Kerr solo como extra T7.1). Unidades geométricas G=c=1, M default 1. Timestep fijo 1/120 s. Bundler propio para `file://` (patrón probado en el benchmark hermano `2.5DShooter`). **Tamaño de tarea regido por el contrato anti-compaction de la sección 0** (tareas ya subdivididas: geodésicas de fotón y de nave en 2 tareas cada una, shader en 3, bundler en 2, fixes de bugs en 2).

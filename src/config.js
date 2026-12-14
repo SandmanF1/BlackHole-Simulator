@@ -16,6 +16,7 @@ export const DOMAIN_R_MIN = 0;         // límite interior (horizonte/trajectori
 
 // --- Balance de vuelo ---
 export const SHIP_MASS_KG = 1000;      // masa de referencia de la nave (display)
+export const SHIP_SPAWN_R = 10 * M;    // radio de spawn por defecto de createShip (T2.1)
 export const FUEL_MAX_KG = 500;        // combustible máximo
 export const FUEL_BURN_RATE = 1;       // consumo por segundo de empuje máximo
 export const THRUST_MAX = 0.5;         // aceleración máxima de propulsores (geométricas/s²)
