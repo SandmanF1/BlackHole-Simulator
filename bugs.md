@@ -116,3 +116,76 @@
 - **Corrección:** `tools/browser-check.sh` fija `--window-size=780,580` en `run_probe` (inner 780×443 = baseline documentada) con comentario que explica el offset medido. Gate re-corrido: reproduce `[195,584]`, frac 0.3456, disco 0.3022 exactos.
 - **Lección:** cualquier flag de geometría del browser debe fijarse en el contrato del gate; el estado residual del perfil es una entrada no determinista. Las capturas manuales de verificación visual también deben sumar el offset (+137 px de alto) para producir inner 720p/1080p reales.
 - **Estado:** corregido en `tools/browser-check.sh`.
+
+# Hallazgos T6.1 — auditoría de código (B1–B10)
+
+> Barrido 2026-12-14: duplicación, código muerto, constantes sueltas, acoplamiento
+> lógica/render, magic numbers. Reproducción por grep/lectura. Los fixes son T6.2
+> (B1–B5) y T6.3 (B6–B10), cada uno con test de regresión. El lint de grep vive en
+> `tests/audit.test.mjs` (ratchet de dead-exports + higiene A3/A8), añadido en T6.1.
+>
+> **Resultados limpios del barrido (sin hallazgo):** `Math.random` = 0 en `src/`;
+> sin `TODO/FIXME/HACK/XXX/debugger`; sin `eval`/`new Function`/`fetch(`/XHR/import
+> dinámico (A8); `console.error` solo en `main.js` con prefijo `main:` (contrato del
+> gate); `render.js`/`main.js` no mutan estado del sim (A1 sostiene); sin imports
+> sin usar; el hook `&preset=` valida `[1-4]` por regex (sin desborde de tabla).
+
+## B1 — Set `PHASES` triplicado (state.js / sim.js / hud.js)
+- **Problema:** `const PHASES = new Set([PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED])` existe en `src/state.js:11`, `src/sim.js:39` y `src/hud.js:22`. Sin fuente única: una fase nueva validada en state.js queda rechazada silenciosamente por los validadores de sim/hud (o viceversa) sin que ningún test lo obligue a sincronizar.
+- **Reproducción:** `grep -n "new Set(\[PHASE" src/*.js` → 3 archivos.
+- **Corrección (T6.2):** state.js exporta `PHASES` congelado (o `isKnownPhase`); sim.js y hud.js lo importan. Test de regresión: fase desconocida lanza en los tres puntos con el mismo mensaje.
+- **Estado:** pendiente T6.2.
+
+## B2 — Código muerto: `randFloat` (rng.js)
+- **Problema:** `export function randFloat(state)` (wrapper de `rngNext`) no se usa en NINGÚN archivo de src/tests/tools. Código muerto que además es una trampa para A3: un generador float sin usar invites a resolver la aleatoriedad con `Math.random`.
+- **Reproducción:** `grep -rn "randFloat" src tests tools` → solo la declaración (`src/rng.js:23`).
+- **Corrección (T6.2):** eliminar (o cablear si algún render lo necesita). El ratchet de `tests/audit.test.mjs` obliga a actualizar `KNOWN_DEAD` al eliminarlo.
+- **Estado:** pendiente T6.2.
+
+## B3 — Constantes muertas de config.js: `DOMAIN_R_MAX`, `DOMAIN_R_MIN`, `SHIP_MASS_KG`
+- **Problema:** tres constantes exportadas con cero imports en todo el repo. `DOMAIN_R_*` sugieren límites de dominio que el shader no consume (recibe `rIn/rOut` por parámetro); `SHIP_MASS_KG` ("masa de referencia para display") no se muestra en ningún panel. Constantes muertas = superficie de mantenimiento que diverge sin que nadie lo note.
+- **Reproducción:** `grep -rn "DOMAIN_R_MAX\|DOMAIN_R_MIN\|SHIP_MASS_KG" src tests tools` → solo `src/config.js:14,15,18`.
+- **Corrección (T6.2/T6.3):** eliminar o cablear (p.ej. `SHIP_MASS_KG` al panel de física si se quiere masa en kg). Actualizar el ratchet.
+- **Estado:** pendiente T6.2/T6.3.
+
+## B4 — Helpers de aserción duplicados con firmas divergentes
+- **Problema:** `assertUint32` ×3 (rng.js recibe el objeto state; ship.js/state.js reciben un valor), `assertPositiveM` ×3 (gravity/observables/ship, con nombres de parámetro y mensajes distintos), `assertVec3` ×3 con DOS órdenes de argumento incompatibles (`(name, v)` en camera.js/render.js vs `(v, name)` en gravity.js). Mismo control validado de tres formas: los mensajes divergen y un fix de validación debe replicarse a mano.
+- **Reproducción:** `grep -n "function assert" src/*.js`.
+- **Corrección (T6.3):** módulo puro compartido de aserciones (o dejar cada una con comentario de por qué es local); unificar el orden de argumentos. Test: mismos mensajes/fronteras en los tres puntos.
+- **Estado:** pendiente T6.3.
+
+## B5 — Helpers de vectores duplicados (camera.js vs gravity.js)
+- **Problema:** camera.js define privadas `vSub/vAdd/vScale/vCross/vDot/vNorm`; gravity.js exporta `vDot/vCross/vLen` (+ internos). La convención de normalización con guarda de cero (`nz`) solo existe en camera.js. Riesgo de divergencia de convenciones entre módulos puros que operan sobre el mismo espacio vectorial.
+- **Reproducción:** `grep -n "^const v\|^export function v" src/camera.js src/gravity.js`.
+- **Corrección (T6.3):** módulo `vec.js` puro compartido (respetando A1: sin DOM, importable por Node) o duplicación documentada con test de paridad. Decidir y congelar en PLAN.md.
+- **Estado:** pendiente T6.3.
+
+## B6 — Dobla fuente de verdad de constantes físicas (config.js M=1 vs fórmulas inline)
+- **Problema:** config.js congela `RS = 2M`, `PHOTON_SPHERE = 3M`, `ISCO = 6M` (M=1), mientras los módulos puros M-paramétricos re-derivan los mismos umbrales inline: `shipCircularL` exige `r > 3M` (gravity.js:262), `isInsideHorizon` usa `r < 2M` y `isInsidePhotonSphere` `r < 3M` (observables.js), `tidalMagnitude` usa `2M/r³`. Los valores son correctos (anclas de AGENTS.md), pero si M llegara a ser variable, config y fórmulas divergen en silencio.
+- **Reproducción:** `grep -n "2 \* M\|3 \* M\|6 \* M" src/gravity.js src/observables.js src/config.js`.
+- **Corrección (T6.3):** o se declara M=1 inamovible (documento + test que exhorte `M !== 1` en config), o los puros derivan de helpers compartidos (`horizonRadius(M)` etc.). Congelar decisión en PLAN.md.
+- **Estado:** pendiente T6.3.
+
+## B7 — Superficie de API de units.js sin consumo en src
+- **Problema:** `kmToGeom`, `secondsToGeom`, `convert`, `makePixelScale` solo se usan en `tests/config_units.test.mjs` (cero consumo en src); `kmPerGeomUnit`/`secondsPerGeomUnit` están exportados pero solo se consumen dentro de units.js. Tests que ejercitan API no consumida dan falsa confianza de cobertura de comportamiento real.
+- **Reproducción:** `grep -rlw "kmToGeom" src tests tools | grep -v units` → solo el test.
+- **Corrección (T6.3):** podar lo no consumido o marcarlo API pública deliberada (comentario de contrato). El ratchet de audit.test.mjs cubre el caso "export muerto total"; este hallazgo es el caso intermedio "solo tests".
+- **Estado:** pendiente T6.3.
+
+## B8 — hud.js: listas paralelas y clamp duplicado
+- **Problema:** (1) `FIELDS` (mostrar) y la lista de claves de `assertTelemetry` (validar) son dos listas que deben sincronizarse a mano con el DTO de `telemetry(sim)`; añadir un campo exige editar 3 sitios sin test de sincronía. (2) `Math.min(t.z_grav, HUD_Z_CLAMP)` se aplica en DOS sitios (formatFields y el last-message de capturada): cambiar la semántica del clamp exige acordarse de ambos.
+- **Reproducción:** lectura `src/hud.js:23,30,55,199`.
+- **Corrección (T6.3):** tabla única campo→formato que derive ambas listas; clamp en un solo helper (`clampedZ(t)`).
+- **Estado:** pendiente T6.3.
+
+## B9 — main.js: parseo de hooks repetido 9× y sin topes
+- **Problema:** `probe/steps/shot/disk/cam/campos/flash/phys/preset` repiten el mismo patrón de regex `/(?:^|[?&])nombre=(...)(?:&|$)/` con validaciones ad-hoc inconsistentes: `steps` se clampea a `[1, RENDER_STEPS_CAP]` pero `probe` y `flash` no tienen tope (`?probe=1e9` cuelga el gate headless hasta el timeout). Copy-paste + validación dispersa.
+- **Reproducción:** lectura `src/main.js:151-190`; `?probe=999999999` (no ejecutar — hang).
+- **Corrección (T6.3):** helper `hookValue(nombre, regex)` + tope duro de probe (p.ej. `PROBE_CAP`) en config.js. Test de sonda con probe extremo → clamp, no hang.
+- **Estado:** pendiente T6.3.
+
+## B10 — Invariantes de higiene sin enforcement automatizado
+- **Problema:** A3 (`Math.random` = 0), A8 (cero `fetch`/CDN/import dinámico), la convención de `console.error('main: ...')` (señal del gate browser) y la ausencia de marcadores `TODO/FIXME` dependían de revisión manual. La lección S12 (27 casos que nunca se ejecutaban) demuestra que un invariant sin enforcement se erosiona. El barrido T6.1 los encuentra limpios HOY, pero nada impedía que volvieran.
+- **Reproducción:** los greps del barrido (todos en limpio) — el hallazgo es la ausencia de test, no un fallo actual.
+- **Corrección (T6.1, hecha):** `tests/audit.test.mjs` — lint de higiene (Math.random/TODO/debugger/eval/fetch/console) + ratchet de dead-exports (`KNOWN_DEAD` exacto: se actualiza solo al corregir B2/B3, obligando a declaración explícita). Sabotaje bilateral demostrado (ver progress.md).
+- **Estado:** corregido en T6.1 (`tests/audit.test.mjs`).

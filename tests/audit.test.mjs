@@ -1,0 +1,96 @@
+// Tests T6.1 (bugs.md B10): lint de higiene + ratchet de dead-exports.
+// Contrato: los invariantes que antes dependían de revisión manual quedan
+// enforcedados por verify.sh —
+//   1. A3: `Math.random` = 0 en src/ (también en comentarios: convención gl.test).
+//   2. Sin marcadores TODO/FIXME/HACK/XXX/debugger.
+//   3. A8: sin eval/new Function/fetch(/XMLHttpRequest/import dinámico.
+//   4. console.*: solo console.error('main: ...') en main.js (señal del gate
+//      browser-check; cualquier otro console.* rompe el contrato de errores).
+//   5. Ratchet de dead-exports: un export de src/ sin ninguna referencia fuera
+//      de su módulo y sin uso interno (solo la declaración) es código muerto.
+//      KNOWN_DEAD es la lista cerrada vigente (bugs.md B2/B3): añadir muertos
+//      nuevos falla; al corregirlos (T6.2/T6.3) la lista DEBE actualizarse
+//      explícitamente — el ratchet solo se relaja con declaración escrita.
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
+const srcDir = join(rootDir, 'src');
+
+function collectFiles(dir, exts) {
+  try {
+    return readdirSync(dir).filter((f) => exts.some((e) => f.endsWith(e)))
+      .map((f) => join(dir, f)).sort();
+  } catch {
+    return [];
+  }
+}
+
+const srcFiles = collectFiles(srcDir, ['.js']);
+// Referencias cruzadas: src + tests + tools (dist/ excluido: artefacto generado).
+// Este propio archivo queda excluido: su lista KNOWN_DEAD son literales de
+// contrato del ratchet, no consumidores (sino se auto-referenciarían y el
+// ratchet nunca dispararía).
+const SELF = join(rootDir, 'tests', 'audit.test.mjs');
+const refFiles = [
+  ...collectFiles(srcDir, ['.js']),
+  ...collectFiles(join(rootDir, 'tests'), ['.js', '.mjs']),
+  ...collectFiles(join(rootDir, 'tools'), ['.js', '.mjs', '.sh']),
+].filter((f) => f !== SELF);
+
+// Dead-exports vigentes (bugs.md B2/B3). Actualizar SOLO al corregirlos.
+const KNOWN_DEAD = ['DOMAIN_R_MAX', 'DOMAIN_R_MIN', 'SHIP_MASS_KG', 'randFloat'];
+
+const wordCount = (text, name) => (text.match(new RegExp(`\\b${name}\\b`, 'g')) || []).length;
+
+export default function () {
+  assert.ok(srcFiles.length >= 17, `src/ con los 17 módulos del bundle, encontrados: ${srcFiles.length}`);
+  const refTexts = refFiles.map((f) => ({ f, text: readFileSync(f, 'utf8') }));
+
+  // 1–4. Lint por archivo y por línea.
+  for (const f of srcFiles) {
+    const name = f.slice(srcDir.length + 1);
+    const src = readFileSync(f, 'utf8');
+    assert.ok(!src.includes('Math.random'), `${name}: Math.random prohibido en lógica (A3)`);
+    for (const marker of ['TODO', 'FIXME', 'HACK', 'XXX', 'debugger']) {
+      assert.ok(!src.includes(marker), `${name}: marcador '${marker}' sin resolver`);
+    }
+    for (const token of ['eval(', 'new Function', 'fetch(', 'XMLHttpRequest', 'import(']) {
+      assert.ok(!src.includes(token), `${name}: '${token}' prohibido en runtime file:// (A8)`);
+    }
+    const lines = src.split('\n');
+    for (let i = 0; i < lines.length; i += 1) {
+      const m = /console\.(log|warn|info|debug|trace|error)\s*\(/.exec(lines[i]);
+      if (m === null) continue;
+      assert.equal(name, 'main.js', `${name}:${i + 1} console.${m[1]} fuera de main.js`);
+      assert.equal(m[1], 'error', `${name}:${i + 1} solo console.error (señal del gate)`);
+      assert.ok(
+        lines[i].includes("console.error('main:") || lines[i].includes('console.error(`main:'),
+        `${name}:${i + 1} console.error sin prefijo 'main:' (contrato browser-check)`,
+      );
+    }
+  }
+
+  // 5. Ratchet de dead-exports: export sin referencias externas ni uso interno.
+  const dead = [];
+  for (const f of srcFiles) {
+    const src = readFileSync(f, 'utf8');
+    const names = [...src.matchAll(/^export\s+(?:const|function|class)\s+([A-Za-z_][A-Za-z0-9_]*)/gm)]
+      .map((m) => m[1]);
+    for (const name of names) {
+      let elsewhere = 0;
+      for (const { f: g, text } of refTexts) {
+        if (g !== f) elsewhere += wordCount(text, name);
+      }
+      // Muerto := cero referencias fuera del módulo + solo la declaración propia.
+      if (elsewhere === 0 && wordCount(src, name) === 1) dead.push(name);
+    }
+  }
+  assert.deepEqual(
+    dead.sort(), [...KNOWN_DEAD].sort(),
+    'ratchet dead-exports (bugs.md B2/B3): muertos nuevos → eliminarlos o cablearlos; '
+    + 'corregidos → actualizar KNOWN_DEAD explícitamente',
+  );
+}
