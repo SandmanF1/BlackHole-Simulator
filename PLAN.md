@@ -217,8 +217,12 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Hito 5 — Contenido y pulido
 
-- [ ] **T5.1** Presets de órbita (teclas 1–4): circular a 5r_s, elíptica e=0.5, sobrevuelo hiperbólico, caída radial desde 20r_s — cada preset con su nombre en HUD.
-  - **CA:** tests: cada preset genera la órbita esperada (verificar `r_min/r_max` o `e` contra forma cerrada); deterministas; commit `T5.1`.
+> **Subdivisión T5.1 (2026-12-14, presupuesto anti-compaction):** la tarea tocaba 5 archivos src (config/ship/input/main/hud) → 2+3. T5.1a = núcleo puro (tabla PRESETS en config.js + spawn en reposo en ship.js + tests de forma cerrada). T5.1b = cableado (teclas 1–4 en input.js + aplicación en main.js + nombre en HUD).
+
+- [ ] **T5.1a** Núcleo de presets: tabla congelada `ORBIT_PRESETS` en config.js (4 entradas `{name, opts}`: circular 5r_s → `{r: 5·RS, e: 0}`; elíptica e=0.5 → `{r: 10M, e: 0.5}`; hiperbólica → `{r: 10M, e: 2}`; caída radial 20r_s → `{r: 40M, atRest: true}`) + `createShip` acepta `opts.atRest` (spawn en reposo, L=0; exige e=0, fail-fast si no; pos a φ0 de la semilla como siempre). Tests (ship.test.mjs extendida): cada preset genera la órbita esperada contra forma cerrada — circular estable (ancla existente), elíptica r_min=10/r_apo=30 (= r(1+e)/(1−e)), hiperbólica L Darwin(r=10,e=2) + escape (r crece sin cota), caída radial L=0 conservado + captura finita y determinista.
+  - **CA:** tests de forma cerrada por preset ✓; deterministas (mismo seed ⇒ idénticos) ✓; `./verify.sh` exit 0; commit `T5.1a`.
+- [ ] **T5.1b** Cableado de presets: `input.js` — Digit1–Digit4 → flancos `preset1..preset4` (EDGE_KEYS) expuestos en `frame.preset` (0 = ninguno; si varias en el mismo frame gana la de mayor índice, determinista). `main.js` — al flanco: `sim = createSim(sim.state.seed, preset.opts)` + `phaseCommand 'start'` inmediato + reset de `cam`/`paused`/`hudT`/`data-seed`; solo en fase `flying` (no-op en boot/captured). `hud.js` — nombre del preset activo en el panel (segundo argumento opcional `label` de `update`, string no vacío o null; se limpia al reiniciar). Tests: main.test (flanco aplica preset: data-phase flying tras arranque + sim reiniciada observable), input.test (Digit1–4 flancos), hud.test (label opcional).
+  - **CA:** teclas 1–4 aplican su preset y el HUD muestra el nombre ✓; `./verify.sh` exit 0 + gate baseline exacto ✓; verificación visual documentada (nombre en HUD); commit `T5.1b`.
 - [ ] **T5.2** Estrellas de fondo no lensadas + nebula procedural sutil (hash semillado, sin textura) y parallax de cámara en modo libre.
   - **CA:** determinismo del hash (test Node); verificación visual documentada; commit `T5.2`.
 - [ ] **T5.3** Efectos de captura: espaguetización visual en el último frame antes de `captured`, flash de redshift (el disco se pone rojo), "last message" con telemetría final en pantalla.
