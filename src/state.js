@@ -10,6 +10,13 @@ export const PHASE_FLYING = 'flying';
 export const PHASE_CAPTURED = 'captured';
 const PHASES = new Set([PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED]);
 
+// Predicado de fase conocida (B1/T6.2a): fuente única de verdad — sim.js y
+// hud.js lo importan en vez de duplicar el Set. El Set nunca se exporta
+// (inmutabilidad real: los consumidores no pueden mutarlo).
+export function isKnownPhase(phase) {
+  return PHASES.has(phase);
+}
+
 const UINT32_MAX = 0xFFFFFFFF;
 
 // Máquina de estados: boot --start--> flying --capture--> captured.

@@ -17,9 +17,8 @@
 // Estilo fail-fast homólogo al resto de src/: errores con mensaje explícito.
 import { RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO } from './config.js';
 import { geomToKm, geomToSeconds } from './units.js';
-import { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED } from './state.js';
+import { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } from './state.js';
 
-const PHASES = new Set([PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED]);
 const FIELDS = ['phase', 'r', 'v', '1+z', 'dilation', 'tidal', 'fuel', 't_mission', 't_proper', 'preset'];
 
 // Valida el DTO de telemetry(sim): números finitos + fase conocida.
@@ -32,7 +31,7 @@ function assertTelemetry(t) {
       throw new Error(`hud: telemetry.${key} no finito: ${String(t[key])}`);
     }
   }
-  if (!PHASES.has(t.phase)) {
+  if (!isKnownPhase(t.phase)) {
     throw new Error(`hud: telemetry.phase desconocida '${String(t.phase)}'`);
   }
 }

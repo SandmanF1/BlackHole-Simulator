@@ -129,4 +129,15 @@ export default function () {
       assert.ok(!text.includes(tok), `state.js contiene token DOM prohibido: ${tok}`);
     }
   }
+
+  // --- B1/T6.2a: el predicado de fase conocida es la fuente única de verdad ---
+  {
+    assert.equal(typeof st.isKnownPhase, 'function', 'state.js exporta isKnownPhase');
+    for (const p of [st.PHASE_BOOT, st.PHASE_FLYING, st.PHASE_CAPTURED]) {
+      assert.equal(st.isKnownPhase(p), true, `${String(p)} es conocida`);
+    }
+    for (const p of ['', 'BOOT', 'Boot', 'start', 'flying ', null, undefined, 42, {}, []]) {
+      assert.equal(st.isKnownPhase(p), false, `${String(p)} es desconocida`);
+    }
+  }
 }

@@ -259,6 +259,13 @@
     const PHASE_CAPTURED = 'captured';
     const PHASES = new Set([PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED]);
 
+    // Predicado de fase conocida (B1/T6.2a): fuente única de verdad — sim.js y
+    // hud.js lo importan en vez de duplicar el Set. El Set nunca se exporta
+    // (inmutabilidad real: los consumidores no pueden mutarlo).
+    function isKnownPhase(phase) {
+      return PHASES.has(phase);
+    }
+
     const UINT32_MAX = 0xFFFFFFFF;
 
     // Máquina de estados: boot --start--> flying --capture--> captured.
@@ -363,6 +370,7 @@
     __exports["PHASE_BOOT"] = PHASE_BOOT;
     __exports["PHASE_FLYING"] = PHASE_FLYING;
     __exports["PHASE_CAPTURED"] = PHASE_CAPTURED;
+    __exports["isKnownPhase"] = isKnownPhase;
     __exports["createState"] = createState;
     __exports["transition"] = transition;
     __exports["canonicalState"] = canonicalState;
@@ -1236,14 +1244,13 @@
     const {
       createState,
       transition,
-      PHASE_BOOT,
       PHASE_FLYING,
       PHASE_CAPTURED,
+      isKnownPhase,
     } = __req('state.js');
     const { createShip, stepShip, shipConsumedEvent } = __req('ship.js');
     const { gravRedshift, timeDilation, tidalMagnitude } = __req('observables.js');
 
-    const PHASES = new Set([PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED]);
     const EMPTY_EVENTS = Object.freeze([]);
 
     function assertSimShape(sim, where) {
@@ -1253,7 +1260,7 @@
       if (sim.state === null || typeof sim.state !== 'object') {
         throw new Error(`${where}: sim.state debe ser un objeto`);
       }
-      if (!PHASES.has(sim.state.phase)) {
+      if (!isKnownPhase(sim.state.phase)) {
         throw new Error(`${where}: sim.state.phase desconocida: ${String(sim.state.phase)}`);
       }
       if (sim.ship === null || typeof sim.ship !== 'object') {
@@ -1988,9 +1995,8 @@
     // Estilo fail-fast homólogo al resto de src/: errores con mensaje explícito.
     const { RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO } = __req('config.js');
     const { geomToKm, geomToSeconds } = __req('units.js');
-    const { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED } = __req('state.js');
+    const { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } = __req('state.js');
 
-    const PHASES = new Set([PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED]);
     const FIELDS = ['phase', 'r', 'v', '1+z', 'dilation', 'tidal', 'fuel', 't_mission', 't_proper', 'preset'];
 
     // Valida el DTO de telemetry(sim): números finitos + fase conocida.
@@ -2003,7 +2009,7 @@
           throw new Error(`hud: telemetry.${key} no finito: ${String(t[key])}`);
         }
       }
-      if (!PHASES.has(t.phase)) {
+      if (!isKnownPhase(t.phase)) {
         throw new Error(`hud: telemetry.phase desconocida '${String(t.phase)}'`);
       }
     }

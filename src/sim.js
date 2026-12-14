@@ -29,14 +29,13 @@ import { M, DT_SIM, RS, TIDAL_WARN_R, TIDAL_DESTROY_R, MAX_TICKS_PER_FRAME, CAPT
 import {
   createState,
   transition,
-  PHASE_BOOT,
   PHASE_FLYING,
   PHASE_CAPTURED,
+  isKnownPhase,
 } from './state.js';
 import { createShip, stepShip, shipConsumedEvent } from './ship.js';
 import { gravRedshift, timeDilation, tidalMagnitude } from './observables.js';
 
-const PHASES = new Set([PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED]);
 const EMPTY_EVENTS = Object.freeze([]);
 
 function assertSimShape(sim, where) {
@@ -46,7 +45,7 @@ function assertSimShape(sim, where) {
   if (sim.state === null || typeof sim.state !== 'object') {
     throw new Error(`${where}: sim.state debe ser un objeto`);
   }
-  if (!PHASES.has(sim.state.phase)) {
+  if (!isKnownPhase(sim.state.phase)) {
     throw new Error(`${where}: sim.state.phase desconocida: ${String(sim.state.phase)}`);
   }
   if (sim.ship === null || typeof sim.ship !== 'object') {
