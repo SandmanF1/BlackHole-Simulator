@@ -17,9 +17,8 @@
 // (advanceAccumulator); el rAF inyecta elapsed real troceado en ticks de
 // DT_SIM (tope MAX_TICKS_PER_FRAME/frame). Auto-arranque provisional: el
 // primer tick pasa phaseCommand 'start' (boot -> flying); la pantalla boot con
-// confirm es T4.4. Flancos de UI (cameraToggle/pause/confirm) los consume
-// buildFrame pero son no-op hasta T4.4/T4.7/T4.8; deltas de ratón se drenan
-// sin consumo hasta T4.7.
+// confirm es T4.8. Flancos: cameraToggle lo consume la cámara (T4.7b);
+// pause/confirm son no-op hasta T4.8.
 //
 // Canvas escalable (T4.3): tamaño = frameSize(innerWidth, innerHeight,
 // devicePixelRatio) — enteros ≥ 1 con tope RENDER_DPR_CAP; listener resize
@@ -34,12 +33,13 @@
 // solo-emisión del disco (data-disk-frac).
 import {
   DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
-  RENDER_STEPS, RENDER_STEPS_CAP, CAM_POS, HUD_UPDATE_HZ,
+  RENDER_STEPS, RENDER_STEPS_CAP, HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
 } from './config.js';
-import { createSim, stepSim, telemetry, createAccumulator, advanceAccumulator } from './sim.js';
+import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator } from './sim.js';
 import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline } from './gl.js';
 import { SCENE_UNIFORMS, frameSize, drawFrame } from './render.js';
 import { createHud } from './hud.js';
+import { createCamera, updateCamera } from './camera.js';
 import {
   createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands,
 } from './input.js';
@@ -146,6 +146,18 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
   // negro) para medir la cobertura del disco con data-disk-frac.
   const diskMatch = /(?:^|[?&])disk=(\d+)(?:&|$)/.exec(query);
   const diskViewValue = diskMatch !== null && Number(diskMatch[1]) !== 0 ? 1 : 0;
+  // &cam=ship|free (solo sonda): fija el modo de cámara del render de la
+  // sonda; 'ship' converge el chase con CAM_PROBE_SETTLE_DT (evidencia
+  // visual del modo chase sin interacción). El loop usa el modo dinámico.
+  const camMatch = /(?:^|[?&])cam=(ship|free)(?:&|$)/.exec(query);
+  const camProbeMode = camMatch !== null ? camMatch[1] : null;
+  // Frame neutral para el hook de sonda: ceros en todos los ejes (updateCamera
+  // exige la forma completa de buildFrame).
+  const CAMERA_NEUTRAL_FRAME = Object.freeze({
+    thrustForward: 0, thrustLeft: 0, thrustUp: 0, brake: 0,
+    cameraToggle: false, pause: false, confirm: false,
+    mouseDX: 0, mouseDY: 0, mouseButtons: Object.freeze([]),
+  });
 
   // Tamaño inicial del framebuffer: CSS × DPR con tope (enteros ≥ 1).
   const initialSize = frameSize(window.innerWidth, window.innerHeight, window.devicePixelRatio);
@@ -182,10 +194,13 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
   gl.viewport(0, 0, canvas.width, canvas.height);
 
   // Un frame de escena: uniforms vía pipeline (render.js drawFrame) + draw del
-  // quad. La cámara es estática (CAM_POS); los modos de cámara llegan en T4.7.
-  const renderFrame = () => {
+  // quad. La cámara (estado congelado de camera.js) aporta posición y base;
+  // en el arranque (y modo sonda) es createCamera() default = CAM_POS + base
+  // look-at al origen (idéntico al baseline del gate).
+  const renderFrame = (cam) => {
     drawFrame(pipeline, {
-      camPos: CAM_POS,
+      camPos: cam.pos,
+      basis: cam.basis,
       width: canvas.width,
       height: canvas.height,
       steps: stepsValue,
@@ -246,8 +261,10 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
   };
 
   // --- Simulación ---
-  // Semilla por defecto de config.js ("ALON").
+  // Semilla por defecto de config.js ("ALON"). Cámara: estado puro de
+  // camera.js; default 'free' en CAM_POS (mismo baseline del gate).
   let sim = createSim(DEFAULT_SEED);
+  let cam = createCamera();
 
   if (probe !== null) {
     // Simula exactamente `probe` ticks sin rAF: el tick de arranque cuenta
@@ -269,7 +286,14 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
         }
       }
     }
-    renderFrame();
+    // Hook &cam=ship: fuerza el modo ship y converge el chase antes del
+    // render único de la sonda (evidencia visual del modo chase sin
+    // interacción; el loop no lo usa — ahí la conmutación es C en flying).
+    if (camProbeMode === 'ship') {
+      cam = updateCamera(createCamera('ship', cam.pos), CAMERA_NEUTRAL_FRAME,
+        simSnapshot(sim), CAM_PROBE_SETTLE_DT);
+    }
+    renderFrame(cam);
     hud.update(telemetry(sim)); // un solo update en modo sonda (evidencia visual)
     publishMask();
     canvas.setAttribute('data-probe', String(simulated));
@@ -286,8 +310,8 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
 
   // --- Cableado de input DOM (T4.3): eventos -> input.js puro ---
   // Teclado en window (no requiere foco en el canvas); ratón en el canvas.
-  // Los flancos de UI y los deltas de ratón los consume buildFrame cada frame
-  // pero aún no tienen efecto (T4.4 pantallas, T4.7 cámara/ratón, T4.8 pausa).
+  // Flancos: cameraToggle lo consume la cámara (T4.7b); pause/confirm siguen
+  // siendo no-op hasta T4.8.
   const input = createInput();
   window.addEventListener('keydown', (e) => keyPress(input, e.code));
   window.addEventListener('keyup', (e) => keyRelease(input, e.code));
@@ -318,12 +342,16 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
     const adv = advanceAccumulator(accState, (now - last) / 1000);
     accState = adv;
     last = now;
-    const commands = toShipCommands(buildFrame(input));
+    const frame = buildFrame(input);
+    const commands = toShipCommands(frame);
     for (let i = 0; i < adv.ticks; i += 1) {
       sim = stepSim(sim, started ? { commands } : { commands, phaseCommand: 'start' });
       started = true;
     }
-    renderFrame();
+    // Cámara (T4.7b): un solo paso por frame con los deltas de ratón ya
+    // drenados por buildFrame; dt = segundos de simulación del frame.
+    cam = updateCamera(cam, frame, simSnapshot(sim), adv.ticks * DT_SIM);
+    renderFrame(cam);
     // HUD throttled a HUD_UPDATE_HZ (DOM text updates no por frame): primer
     // frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.
     const missionT = sim.state.simTime;

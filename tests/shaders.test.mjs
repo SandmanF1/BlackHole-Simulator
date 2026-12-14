@@ -82,11 +82,18 @@ export default function shadersTests() {
     }
     // T4.2: sin espejo CFG — main.js importa las constantes de config.js
     // (fuente única, resuelta en build time) y NO las redeclara localmente.
+    // T4.7b: CAM_POS sale del import de main.js (la cámara vive en camera.js).
     const cfgImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\/config\.js'/.exec(mainSrc);
     assert.ok(cfgImport !== null, 'main.js importa de ./config.js');
-    for (const name of ['DT_SIM', 'MAX_TICKS_PER_FRAME', 'DEFAULT_SEED', 'RENDER_STEPS', 'RENDER_STEPS_CAP', 'CAM_POS']) {
+    for (const name of ['DT_SIM', 'MAX_TICKS_PER_FRAME', 'DEFAULT_SEED', 'RENDER_STEPS', 'RENDER_STEPS_CAP']) {
       assert.ok(new RegExp(`\\b${name}\\b`).test(cfgImport[1]), `import de ${name}`);
       assert.ok(!new RegExp(`const\\s+${name}\\b`).test(mainSrc), `sin redeclaración local de ${name}`);
+    }
+    // T4.7b: la cámara se importa de camera.js y se consume en el loop.
+    const camImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\/camera\.js'/.exec(mainSrc);
+    assert.ok(camImport !== null, 'main.js importa de ./camera.js');
+    for (const name of ['createCamera', 'updateCamera']) {
+      assert.ok(new RegExp(`\\b${name}\\b`).test(camImport[1]), `import de ${name}`);
     }
     // GLSL canónico: sin smoothstep con edge0 > edge1 (undefined en GLSL ES 1.0).
     assert.ok(!/smoothstep\(\s*[0-9.]+\s*,\s*0\.0\s*,/.test(STAR_GLSL), 'smoothstep con edge0 > edge1');

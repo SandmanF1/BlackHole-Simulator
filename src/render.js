@@ -110,9 +110,11 @@ export function frameSize(cssWidth, cssHeight, dpr) {
 // Dibuja un frame de la escena: usa el pipeline, arma los 14 uniforms de la
 // escena y deja el quad dibujado (el draw lo emite quien posea el pipeline;
 // aquí se despacha todo vía pipeline para mantener el orden testeable).
-// view: {camPos: vec3, width: entero>0, height: entero>0, steps?: entero,
-//        diskView?: 0|1}. steps se clampea a [1, RENDER_STEPS_CAP] (bound
-// compile-time del loop GLSL); diskView default 0 (composición completa).
+// view: {camPos: vec3, basis?: mat3, width: entero>0, height: entero>0,
+//        steps?: entero, diskView?: 0|1}. steps se clampea a [1, RENDER_STEPS_CAP]
+// (bound compile-time del loop GLSL); diskView default 0 (composición
+// completa). basis: base de cámara column-major [right|up|fwd] opcional
+// (T4.7b); default = cameraBasis(camPos) (look-at al origen).
 export function drawFrame(pipeline, view) {
   if (pipeline === null || typeof pipeline !== 'object'
       || typeof pipeline.use !== 'function' || typeof pipeline.set !== 'function') {
@@ -123,6 +125,18 @@ export function drawFrame(pipeline, view) {
   }
   const { camPos, width, height } = view;
   assertVec3('drawFrame: camPos', camPos);
+  let basis = null;
+  if (view.basis !== undefined) {
+    if (!Array.isArray(view.basis) || view.basis.length !== 9) {
+      throw new Error('drawFrame: view.basis debe ser mat3 (9 componentes)');
+    }
+    for (let i = 0; i < 9; i += 1) {
+      if (!(typeof view.basis[i] === 'number' && Number.isFinite(view.basis[i]))) {
+        throw new Error(`drawFrame: view.basis[${i}] no finito: ${String(view.basis[i])}`);
+      }
+    }
+    basis = view.basis;
+  }
   if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
     throw new Error(`drawFrame: resolution inválida (${String(width)}×${String(height)})`);
   }
@@ -138,7 +152,7 @@ export function drawFrame(pipeline, view) {
 
   pipeline.use();
   pipeline.set('uCamPos', camPos);
-  pipeline.set('uCamBasis', cameraBasis(camPos));
+  pipeline.set('uCamBasis', basis === null ? cameraBasis(camPos) : basis);
   pipeline.set('uM', M);
   pipeline.set('uHorizonR', RS);
   pipeline.set('uFocal', RENDER_FOCAL);

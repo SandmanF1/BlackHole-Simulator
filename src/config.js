@@ -45,6 +45,9 @@ export const CAM_FOLLOW_DIST = 3 * M;   // chase: distancia radial detrás de la
 export const CAM_DAMP = 4;              // amortiguación exponencial del chase (1/s)
 export const CAM_MOVE_SPEED = 2;        // traslación de la cámara libre (unidades/s)
 export const CAM_MOUSE_SENS = 0.0025;   // rotación por delta de ratón (rad/px)
+// Hook de verificación visual `&cam=ship` (solo modo sonda): dt grande para
+// converger el chase (factor de amortiguación 1-exp(-CAM_DAMP·dt) ≈ 1).
+export const CAM_PROBE_SETTLE_DT = 10;
 
 // --- HUD ---
 export const HUD_Z_CLAMP = 1e4;        // clamp máximo del redshift (nunca Infinity)
