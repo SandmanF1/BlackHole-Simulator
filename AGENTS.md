@@ -20,7 +20,7 @@ tools/browser-check.sh  # gate headless (T3.2)
 dist/blackhole.js       # bundle generado, versionado
 src/config.js units.js rng.js state.js gravity.js integrator.js observables.js
     checks.js vec.js ship.js sim.js  # capa PURA (física/sim); checks = aserciones compartidas (B4/T6.2c), vec = álgebra vectorial única (B5/T6.2d)
-src/input.js gl.js render.js hud.js main.js   # capa DOM (input es pura/testable)
+src/input.js gl.js render.js hud.js main.js   # capa DOM (input y hooks son puras/testables; hooks.js = parseo de hooks de sonda B9/T6.3d)
 tests/run.mjs oracle.mjs harness.mjs *.test.mjs
 ```
 

@@ -85,9 +85,18 @@ export default function shadersTests() {
     // T4.7b: CAM_POS sale del import de main.js (la cámara vive en camera.js).
     const cfgImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\/config\.js'/.exec(mainSrc);
     assert.ok(cfgImport !== null, 'main.js importa de ./config.js');
-    for (const name of ['DT_SIM', 'MAX_TICKS_PER_FRAME', 'DEFAULT_SEED', 'RENDER_STEPS', 'RENDER_STEPS_CAP']) {
+    for (const name of ['DT_SIM', 'MAX_TICKS_PER_FRAME', 'DEFAULT_SEED']) {
       assert.ok(new RegExp(`\\b${name}\\b`).test(cfgImport[1]), `import de ${name}`);
       assert.ok(!new RegExp(`const\\s+${name}\\b`).test(mainSrc), `sin redeclaración local de ${name}`);
+    }
+    // T6.3d (B9): RENDER_STEPS/RENDER_STEPS_CAP pasaron a hooks.js (parseo de
+    // &steps con clamp) — el contrato anti-espejo se traslada: hooks.js los
+    // importa de config.js y no los redeclara localmente.
+    const hooksImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\/config\.js'/.exec(
+      readFileSync(join(root, 'src', 'hooks.js'), 'utf8'));
+    assert.ok(hooksImport !== null, 'hooks.js importa de ./config.js');
+    for (const name of ['RENDER_STEPS', 'RENDER_STEPS_CAP']) {
+      assert.ok(new RegExp(`\\b${name}\\b`).test(hooksImport[1]), `import de ${name} en hooks.js`);
     }
     // T4.7b: la cámara se importa de camera.js y se consume en el loop.
     const camImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\/camera\.js'/.exec(mainSrc);

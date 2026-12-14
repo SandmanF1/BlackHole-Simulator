@@ -35,7 +35,7 @@
 // `&campos=x,y,z` (T5.2b) reubica la cámara libre (evidencia de parallax).
 import {
   DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
-  RENDER_STEPS, RENDER_STEPS_CAP, HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
+  HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
   ORBIT_PRESETS, STRETCH_GAIN,
 } from './config.js';
 import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } from './sim.js';
@@ -50,6 +50,7 @@ import {
   createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands,
 } from './input.js';
 import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './shaders.js';
+import { parseProbeQuery } from './hooks.js';
 
 (function main() {
   'use strict';
@@ -146,48 +147,20 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './sh
   let hudT = Number.NaN; // missionTime del último update (NaN = nunca)
   let presetLabel = null; // nombre del preset de órbita activo (T5.1b; null = ninguno)
 
-  // Modo sonda: ?probe=N (N entero [0, 100000]) + override opcional &steps=N.
+  // Modo sonda: parseo de los 9 hooks en una sola llamada (src/hooks.js,
+  // B9/T6.3d — topes PROBE_CAP/FLASH_CAP y validación consolidados; la
+  // semántica de cada hook vive en la cabecera de hooks.js).
   // Sin match => modo rAF normal.
   const query = window.location.search;
-  const probeMatch = /(?:^|[?&])probe=(\d+)(?:&|$)/.exec(query);
-  const probe = probeMatch === null ? null : Number(probeMatch[1]);
-  const stepsMatch = /(?:^|[?&])steps=(\d+)(?:&|$)/.exec(query);
-  let stepsValue = RENDER_STEPS;
-  if (stepsMatch !== null) {
-    stepsValue = Math.min(Math.max(Number(stepsMatch[1]), 1), RENDER_STEPS_CAP);
-  }
-  // &shot=1 (solo sonda): publica el framebuffer como PNG data-URL en
-  // data-shot (evidencia visual del gate; toDataURL sincrono tras el draw).
-  const shotMatch = /(?:^|[?&])shot=(\d+)(?:&|$)/.exec(query);
-  // &disk=1 (solo sonda): vista de solo-emisión del disco (fondo y estrellas
-  // negro) para medir la cobertura del disco con data-disk-frac.
-  const diskMatch = /(?:^|[?&])disk=(\d+)(?:&|$)/.exec(query);
-  const diskViewValue = diskMatch !== null && Number(diskMatch[1]) !== 0 ? 1 : 0;
-  // &cam=ship|free (solo sonda): fija el modo de cámara del render de la
-  // sonda; 'ship' converge el chase con CAM_PROBE_SETTLE_DT (evidencia
-  // visual del modo chase sin interacción). El loop usa el modo dinámico.
-  const camMatch = /(?:^|[?&])cam=(ship|free)(?:&|$)/.exec(query);
-  const camProbeMode = camMatch !== null ? camMatch[1] : null;
-  // &campos=x,y,z (solo sonda, T5.2b): fija la posición de cámara libre para
-  // la evidencia de parallax (starLayerPar desplaza las celdas por
-  // camPos/depth; la máscara de sombra no cambia — solo cuenta capturados).
-  const camposMatch = /(?:^|[?&])campos=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:&|$)/.exec(query);
-  const camposPos = camposMatch === null ? null
-    : Object.freeze([Number(camposMatch[1]), Number(camposMatch[2]), Number(camposMatch[3])]);
-  // &flash=K (solo sonda, T5.3b): fuerza el nivel de flash de captura K frames
-  // tras la captura (evidencia visual de redshift/stretch sin captura en vivo;
-  // el loop cuenta captureFrames de forma natural).
-  const flashMatch = /(?:^|[?&])flash=(\d+)(?:&|$)/.exec(query);
-  const flashValue = flashMatch === null ? null : Number(flashMatch[1]);
-  // &phys=1 (solo sonda, T5.5): abre el panel de física en el render único de
-  // la sonda (evidencia visual de las guías de referencia sin interacción).
-  const physMatch = /(?:^|[?&])phys=(\d+)(?:&|$)/.exec(query);
-  const physValue = physMatch === null ? null : Number(physMatch[1]);
-  // &preset=N (solo sonda, T5.1b): aplica el preset de órbita N (1–4) antes
-  // de los ticks (evidencia visual del cableado sin interacción; el loop usa
-  // las teclas 1–4).
-  const presetMatch = /(?:^|[?&])preset=([1-4])(?:&|$)/.exec(query);
-  const presetValue = presetMatch === null ? null : Number(presetMatch[1]);
+  const hooks = parseProbeQuery(query);
+  const probe = hooks.probe;            // ticks simulados sin rAF (tope PROBE_CAP)
+  const stepsValue = hooks.steps;       // budget de raymarching (&steps, acotado)
+  const diskViewValue = hooks.disk;     // &disk: vista de solo-emisión del disco
+  const camProbeMode = hooks.cam;       // &cam=ship|free (modo de cámara sonda)
+  const camposPos = hooks.campos;       // &campos=x,y,z (cámara libre; no finito → null)
+  const flashValue = hooks.flash;       // &flash=K (nivel de flash; tope FLASH_CAP)
+  const physValue = hooks.phys;         // &phys: panel de física (!== null && !== 0)
+  const presetValue = hooks.preset;     // &preset=N (1–4)
   // Frame neutral para el hook de sonda: ceros en todos los ejes (updateCamera
   // exige la forma completa de buildFrame).
   const CAMERA_NEUTRAL_FRAME = Object.freeze({
@@ -358,7 +331,7 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './sh
     canvas.setAttribute('data-phase', sim.state.phase);
     canvas.setAttribute('data-preset', presetLabel === null ? '' : presetLabel);
     canvas.setAttribute('data-ready', '1');
-    if (shotMatch !== null && Number(shotMatch[1]) !== 0) {
+    if (hooks.shot !== 0) {
       const url = canvas.toDataURL('image/png');
       if (typeof url === 'string' && url.startsWith('data:image/png')) {
         canvas.setAttribute('data-shot', url);

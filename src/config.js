@@ -43,6 +43,7 @@ export const ORBIT_PRESETS = Object.freeze([
 // --- Render ---
 export const RENDER_STEPS = 384;       // pasos de raymarching por píxel (budget; camino ~24: incluye el swing por encima del BH para la imagen superior del disco)
 export const RENDER_STEPS_CAP = 512;   // tope del loop GLSL (bound compile-time)
+export const PROBE_CAP = 100000;       // tope de ?probe=N (B9): drivea el loop de ticks; sin tope, ?probe=1e9 cuelga el gate hasta timeout
 export const RENDER_FOCAL = 1.5;       // focal de cámara (unidades NDC-y; FOV vertical ≈ 67°)
 export const RENDER_DT = 0.0625;       // paso de integración del fotón (parámetro λ; error leapfrog ~ dt·camino)
 export const RENDER_ESCAPE_R = 12 * M; // radio de escape de la máscara de sombra
@@ -60,6 +61,7 @@ export const NEBULA_STRENGTH = 0.045;  // intensidad lineal de la nebula (sutil;
 
 // --- Efectos de captura (T5.3) ---
 export const CAPTURE_FLASH_TICKS = 240; // decaimiento del flash en frames renderizados (2 s a 120 Hz)
+export const FLASH_CAP = 10 * CAPTURE_FLASH_TICKS; // tope de ?flash=K (B9): simetría de contrato — captureFlashLevel ya satura el nivel a [0,1]
 export const STRETCH_GAIN = 0.5;        // ganancia del warp radial de espaguetización (T5.3b)
 
 // --- Audio procedural (T5.4) ---
