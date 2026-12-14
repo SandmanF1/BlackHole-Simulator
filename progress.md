@@ -451,3 +451,9 @@
 - **Corrección durante la curación:** el título de camera.js 63-65 se asignó initially a la rotación de Rodrigues (que es el bloque 54-54, keep); corregido antes del apply al título real (yaw/pitch + re-ortogonalización). Verificar el bloque por su texto real, no por memoria.
 - **Verificación:** node --check src ×3 + docs ✓; DOC_VERIFY-equivalente (56 items/9 secciones, 0 duplicados/refs rotas) ✓; Brave file:// + `#sec-runtime` exit 0, 0 errores de consola ✓; `tools/browser-check.sh` exit 0, baseline intacto ✓; `./verify.sh` verde (24 suites + 12 casos/212 semillados); bundle 20 módulos.
 - **Presupuesto:** 3 src ✓; 0 tests nuevos ✓; docs +~55 líneas (contador de la purga, lógica nueva 0).
+
+## 2026-12-14 — T8.1i (cierre docs — CERRADO; T8.1 completo a–i)
+- **Cambió:** `docs/changelog.js` completo: 12 hitos cronológicos (0 esqueleto, 1 núcleo físico, 2 simulación, 3 render, 4 integración, 5 contenido, 6 refactor B1–B5 + bugs B1–B10 + oráculo, 7 OMITIDO por decisión del usuario, 8 infra docs + purga b–h). Cada entrada con `items:` válidos; hashes de commit extraídos de `git log` (grep por prefijo T<id>), nunca de memoria.
+- **Lección:** el grep por `T4.8`/`T5.1a` case de menciones dentro de mensajes de OTROS commits (T4.3 dice "no-op hasta T4.4/T4.7/T4.8"); para extremos de rango usar el commit de implementación verificado (`git log --oneline | grep "^<hash>"` o lectura directa), no el primer match.
+- **Verificación:** node --check docs ×5 ✓; DOC_VERIFY-equivalente (56 items/9 secciones/12 hitos/6 tarjetas; 0 duplicados, 0 refs rotas related+changelog, 0 viewIds/grupos huérfanos, 0 entradas sin items) ✓; Brave `file://` y `#changelog` exit 0, 0 errores de consola, contenido renderizado ✓; `tools/browser-check.sh` exit 0 baseline intacto ✓; `./verify.sh` verde (24 suites + 12 casos/212 semillados).
+- **Presupuesto:** 0 src ✓; 0 tests nuevos ✓; 1 archivo docs (~150 líneas de datos).
