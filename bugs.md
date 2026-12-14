@@ -133,20 +133,20 @@
 ## B1 — Set `PHASES` triplicado (state.js / sim.js / hud.js)
 - **Problema:** `const PHASES = new Set([PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED])` existe en `src/state.js:11`, `src/sim.js:39` y `src/hud.js:22`. Sin fuente única: una fase nueva validada en state.js queda rechazada silenciosamente por los validadores de sim/hud (o viceversa) sin que ningún test lo obligue a sincronizar.
 - **Reproducción:** `grep -n "new Set(\[PHASE" src/*.js` → 3 archivos.
-- **Corrección (T6.2):** state.js exporta `PHASES` congelado (o `isKnownPhase`); sim.js y hud.js lo importan. Test de regresión: fase desconocida lanza en los tres puntos con el mismo mensaje.
-- **Estado:** pendiente T6.2.
+- **Corrección (T6.2a):** state.js exporta `isKnownPhase` (Set privado = inmutabilidad real); sim.js y hud.js eliminan sus copias locales (import PHASE_BOOT retirado de sim.js); mensajes intactos. Test de regresión: fase desconocida lanza en los tres puntos con el mismo mensaje.
+- **Estado:** corregido en T6.2a (commit `bc1f4e3`); regresión en `tests/state.test.mjs` (3 conocidas + 10 desconocidas), ancla demostrada vía runner real.
 
 ## B2 — Código muerto: `randFloat` (rng.js)
 - **Problema:** `export function randFloat(state)` (wrapper de `rngNext`) no se usa en NINGÚN archivo de src/tests/tools. Código muerto que además es una trampa para A3: un generador float sin usar invites a resolver la aleatoriedad con `Math.random`.
 - **Reproducción:** `grep -rn "randFloat" src tests tools` → solo la declaración (`src/rng.js:23`).
-- **Corrección (T6.2):** eliminar (o cablear si algún render lo necesita). El ratchet de `tests/audit.test.mjs` obliga a actualizar `KNOWN_DEAD` al eliminarlo.
-- **Estado:** pendiente T6.2.
+- **Corrección (T6.2b):** eliminado. El ratchet de `tests/audit.test.mjs` (`KNOWN_DEAD`) pasa a `[]`: cero dead-exports verificado por verify.
+- **Estado:** corregido en T6.2b (commit `c9f7040`); ningún test consumía el eliminado.
 
 ## B3 — Constantes muertas de config.js: `DOMAIN_R_MAX`, `DOMAIN_R_MIN`, `SHIP_MASS_KG`
 - **Problema:** tres constantes exportadas con cero imports en todo el repo. `DOMAIN_R_*` sugieren límites de dominio que el shader no consume (recibe `rIn/rOut` por parámetro); `SHIP_MASS_KG` ("masa de referencia para display") no se muestra en ningún panel. Constantes muertas = superficie de mantenimiento que diverge sin que nadie lo note.
 - **Reproducción:** `grep -rn "DOMAIN_R_MAX\|DOMAIN_R_MIN\|SHIP_MASS_KG" src tests tools` → solo `src/config.js:14,15,18`.
-- **Corrección (T6.2/T6.3):** eliminar o cablear (p.ej. `SHIP_MASS_KG` al panel de física si se quiere masa en kg). Actualizar el ratchet.
-- **Estado:** pendiente T6.2/T6.3.
+- **Corrección (T6.2b):** eliminadas las tres (ningún test ni src las consumía; `SHIP_MASS_KG` no se cableó al panel de física — el display usa r en r_s/km vía units.js asumiendo M = 1 masa solar). Ratchet actualizado.
+- **Estado:** corregido en T6.2b (commit `c9f7040`).
 
 ## B4 — Helpers de aserción duplicados con firmas divergentes
 - **Problema:** `assertUint32` ×3 (rng.js recibe un uint32 con `name='state'` por defecto — corrección T6.2c2: la nota original de la auditoría decía "objeto state"; ship.js/state.js reciben un valor), `assertPositiveM` ×3 (gravity/observables/ship, con nombres de parámetro y mensajes distintos), `assertVec3` ×3 con DOS órdenes de argumento incompatibles (`(name, v)` en camera.js/render.js vs `(v, name)` en gravity.js). Mismo control validado de tres formas: los mensajes divergen y un fix de validación debe replicarse a mano.
