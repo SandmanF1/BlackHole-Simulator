@@ -1,9 +1,10 @@
-// Tests T3.2/T3.3a (smoke de runtime): src/main.js se ejecuta REAL en node:vm
-// con DOM/WebGL stub. CA: uniforms obligatorios (uResolution con las dims del
-// canvas + uniforms de raymarching uCamPos/uCamBasis/uM/uSteps/...), atributos
-// de sonda (data-probe/data-ready/data-glsl-log + máscara data-black-*), modo
-// rAF sin sonda, override &steps=N (con clamp al cap), y rutas de fallo
-// explícitas (compilación GLSL, sin WebGL).
+// Tests T3.2/T3.3a/T3.3b (smoke de runtime): src/main.js se ejecuta REAL en
+// node:vm con DOM/WebGL stub. CA: uniforms obligatorios (uResolution con las
+// dims del canvas + uniforms de raymarching uCamPos/uCamBasis/uM/uSteps/...),
+// atributos de sonda (data-probe/data-ready/data-glsl-log + máscara
+// data-black-* + borde data-shadow-left/right), modo rAF sin sonda, override
+// &steps=N (con clamp al cap), y rutas de fallo explícitas (compilación GLSL,
+// sin WebGL).
 // main.js es autocontenido (IIFE sin imports) hasta el bundler de T4.5.
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -15,7 +16,8 @@ const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
 // Stub GL grabador (mismo patrón que tests/gl.test.mjs, mínimo para main.js).
 // fill: valor de relleno que devuelve readPixels (sondeo de la máscara).
-function makeStubGL({ compileOk = true, linkOk = true, fill = 255 } = {}) {
+// pattern: (buf, w, h) => void — relleno personalizado (fila de referencia).
+function makeStubGL({ compileOk = true, linkOk = true, fill = 255, pattern = null } = {}) {
   const calls = [];
   let nextId = 1;
   const obj = (kind) => ({ id: nextId++, kind });
@@ -50,7 +52,8 @@ function makeStubGL({ compileOk = true, linkOk = true, fill = 255 } = {}) {
     uniformMatrix3fv: (loc, t, v) => { calls.push(['uniformMatrix3fv', loc.name, t, Array.from(v)]); },
     readPixels: (x, y, w, h, fmt, type, buf) => {
       calls.push(['readPixels', x, y, w, h, fmt, type]);
-      buf.fill(fill);
+      if (pattern !== null) pattern(buf, w, h);
+      else buf.fill(fill);
     },
     drawArrays: (mode, first, count) => { calls.push(['drawArrays', mode, first, count]); },
   };
@@ -149,6 +152,29 @@ export default function () {
     assert.equal(dark.attrs['data-black-frac'], '1.0000');
     assert.ok(Math.abs(Number(dark.attrs['data-black-cx'])) < 0.01, 'centroide x ≈ 0');
     assert.ok(Math.abs(Number(dark.attrs['data-black-cy'])) < 0.01, 'centroide y ≈ 0');
+  }
+
+  // --- T3.3b: data-shadow-left/right (fila central h>>1, índice de píxel) ---
+  {
+    // Intervalo negro [100, 200) en la fila central; resto 255.
+    const { attrs } = runMain({
+      search: '?probe=1',
+      glOpts: {
+        pattern: (buf, w, h) => {
+          buf.fill(255);
+          const py = h >> 1;
+          for (let x = 100; x < 200; x += 1) {
+            buf.fill(0, (py * w + x) * 4, (py * w + x) * 4 + 4);
+          }
+        },
+      },
+    });
+    assert.equal(attrs['data-shadow-left'], '100');
+    assert.equal(attrs['data-shadow-right'], '199');
+    // Sin píxeles negros en la fila central → centinelas -1.
+    const none = runMain({ search: '?probe=1' }); // fill 255 por defecto
+    assert.equal(none.attrs['data-shadow-left'], '-1');
+    assert.equal(none.attrs['data-shadow-right'], '-1');
   }
 
   // --- Frontera probe=0: cero frames, atributos publicados, sin errores ---

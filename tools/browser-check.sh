@@ -92,6 +92,21 @@ CY=$(attr "$DOM" black-cy)
 [ -n "$CX" ] && [ -n "$CY" ] || fail "canvas sin data-black-cx/cy"
 awk -v c="$CX" 'BEGIN { exit !(c >= -0.15 && c <= 0.15) }' || fail "centroide sombra cx=$CX fuera de ±0.15"
 awk -v c="$CY" 'BEGIN { exit !(c >= -0.15 && c <= 0.15) }' || fail "centroide sombra cy=$CY fuera de ±0.15"
+# --- T3.3b: borde analítico de la sombra en la fila de referencia ---
+# tools/shadow-edge.mjs deriva el borde de src/config.js (fuente canónica);
+# esto caza deriva del espejo CFG de main.js Y de config.js por separado.
+# Tolerancia: 0.5 px de cuantización + error de integración (~2 px) = ±3 px.
+CANVAS_TAG=$(grep -o '<canvas[^>]*>' "$DOM" | head -1)
+CW=$(printf '%s' "$CANVAS_TAG" | grep -o 'width="[0-9]*"' | head -1 | cut -d'"' -f2)
+CH=$(printf '%s' "$CANVAS_TAG" | grep -o 'height="[0-9]*"' | head -1 | cut -d'"' -f2)
+[ -n "$CW" ] && [ -n "$CH" ] || fail "canvas sin width/height en el DOM"
+SL=$(attr "$DOM" shadow-left)
+SR=$(attr "$DOM" shadow-right)
+[ -n "$SL" ] && [ -n "$SR" ] || fail "canvas sin data-shadow-left/right"
+read -r EXP_L EXP_R <<<"$(node "$ROOT/tools/shadow-edge.mjs" "$CW" "$CH")"
+TOL="${SHADOW_TOL:-3}"
+awk -v m="$SL" -v e="$EXP_L" -v t="$TOL" 'BEGIN { d = m - e; if (d < 0) d = -d; exit !(d <= t) }' || fail "borde izquierdo $SL fuera de ±$TOL px del analítico $EXP_L"
+awk -v m="$SR" -v e="$EXP_R" -v t="$TOL" 'BEGIN { d = m - e; if (d < 0) d = -d; exit !(d <= t) }' || fail "borde derecho $SR fuera de ±$TOL px del analítico $EXP_R"
 
 # --- Run 2: steps=1 => el uniform de budget es efectivo (sin sombra) ---
 RC=$(run_probe "?probe=$PROBE&steps=1" "$DOM")
@@ -103,4 +118,4 @@ FRAC1=$(attr "$DOM" black-frac)
 [ -n "$FRAC1" ] || fail "run steps=1 sin data-black-frac"
 awk -v f="$FRAC1" 'BEGIN { exit !(f < 0.01) }' || fail "steps=1 debería dar ~0 sombra, got $FRAC1"
 
-echo "ok   browser-check: sombra frac=$FRAC centrada ($CX,$CY), steps=1 => frac=$FRAC1 (browser exit=$RC)"
+echo "ok   browser-check: sombra frac=$FRAC centrada ($CX,$CY) borde [$SL,$SR] ≈ analítico [$EXP_L,$EXP_R] ±$TOL px, steps=1 => frac=$FRAC1 (browser exit=$RC)"

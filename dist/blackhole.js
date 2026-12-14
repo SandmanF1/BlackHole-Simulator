@@ -242,6 +242,21 @@
     canvas.setAttribute('data-black-frac', (black / n).toFixed(4));
     canvas.setAttribute('data-black-cx', black === 0 ? '0' : ((cx / black / w) * 2 - 1).toFixed(4));
     canvas.setAttribute('data-black-cy', black === 0 ? '0' : ((cy / black / h) * 2 - 1).toFixed(4));
+    // Fila de referencia (T3.3b): fila central, primer/último píxel negro.
+    // Convención: índice de píxel k cubre [k, k+1); el borde analítico se
+    // compara en la misma convención (tools/shadow-edge.mjs).
+    const py = h >> 1;
+    let shadowLeft = -1;
+    let shadowRight = -1;
+    for (let x = 0; x < w; x += 1) {
+      const o = (py * w + x) * 4;
+      if (buf[o] < 4 && buf[o + 1] < 4 && buf[o + 2] < 4) {
+        if (shadowLeft === -1) shadowLeft = x;
+        shadowRight = x;
+      }
+    }
+    canvas.setAttribute('data-shadow-left', String(shadowLeft));
+    canvas.setAttribute('data-shadow-right', String(shadowRight));
   };
 
   if (probe !== null) {
