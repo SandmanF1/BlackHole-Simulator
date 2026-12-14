@@ -273,3 +273,9 @@
 - **Verificación:** `./verify.sh` exit 0 (19 suites + 5 casos); gate exit 0 baseline EXACTO (frac 0.3456, [195,584], disco 0.3022 — confirmado: el fondo no altera la máscara porque solo cuenta rayos capturados); evidencia visual `.browser-tmp/bg-cam-a.png` (cámara default) vs `bg-cam-b.png` (`&campos=20,0,15`): el campo estelar se deriva con la traslación (parallax) y la nebula aporta wash azul-violeta sutil.
 - **Lección:** el contrato "14 uniforms" de render.test.mjs es un test de forma cerrada — al extender la spec hay que actualizar spec+orden+wire-level juntos (3 asserts del mismo contrato), no solo añadir el uniform.
 - **Presupuesto:** 2 archivos src (render.js, main.js) ✓; 0 tests nuevos (2 suites extendidas) ✓; ~90 líneas netas ✓.
+
+## 2026-12-14 — T5.3a
+- **Cambió:** (1) `sim.js`: la transición de captura registra `captureTick: state.tick` (una sola vez; inmutable tras capturar); `captureFlashLevel(frames)` pura (lineal 1→0 en CAPTURE_FLASH_TICKS, clamp, fail-fast entero ≥0); `simSnapshot` expone `captureTick` (-1 sentinel sin captura). (2) `config.js`: `CAPTURE_FLASH_TICKS = 240`, `STRETCH_GAIN = 0.5`. Tests: bloque T5.3a en `sim.test.mjs` (preset radial → captura; captureTick único + tick congelado; snapshot final r < r_s; flashLevel(0)=1/(N)=0 monótono + clamp + fail-fast; sentinel -1). Bundle regenerado (16 módulos).
+- **Verificación:** `./verify.sh` exit 0 en primera corrida (19 suites + 5 casos; el oráculo sigue verde con la clave extra en canonicalState — serialización generaliza).
+- **Decisión de diseño:** el decaimiento se cuenta en FRAMES renderizados (main.js, T5.3b), no en ticks de sim — en captured el sim está congelado (tick/simTime fijos, convención del oráculo) y el flash debe decaer en tiempo real.
+- **Presupuesto:** 2 archivos src (sim.js, config.js) ✓; 0 tests nuevos (1 suite extendida) ✓; ~70 líneas netas ✓.

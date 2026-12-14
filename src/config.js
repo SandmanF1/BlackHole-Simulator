@@ -54,6 +54,10 @@ export const STAR_BG_GAIN = 0.6;       // atenuación lineal de la capa no lensa
 export const STAR_BG_DEPTH = 200;      // profundidad del sky sphere: celdas desplazadas por camPos/depth (parallax)
 export const NEBULA_STRENGTH = 0.045;  // intensidad lineal de la nebula (sutil; no toca la máscara de sombra)
 
+// --- Efectos de captura (T5.3) ---
+export const CAPTURE_FLASH_TICKS = 240; // decaimiento del flash en frames renderizados (2 s a 120 Hz)
+export const STRETCH_GAIN = 0.5;        // ganancia del warp radial de espaguetización (T5.3b)
+
 // --- Cámara (T3.3a estática; T3.5 inclinada al plano ecuatorial) ---
 export const CAM_POS = Object.freeze([8 * M, 0, 6 * M]); // r_obs = 10 M (triángulo 6-8-10), elevación 36.87°
 export const CAM_WORLD_UP = Object.freeze([0, 0, 1]); // eje polar (el plano ecuatorial es z=0)

@@ -70,6 +70,10 @@
     const STAR_BG_DEPTH = 200;      // profundidad del sky sphere: celdas desplazadas por camPos/depth (parallax)
     const NEBULA_STRENGTH = 0.045;  // intensidad lineal de la nebula (sutil; no toca la máscara de sombra)
 
+    // --- Efectos de captura (T5.3) ---
+    const CAPTURE_FLASH_TICKS = 240; // decaimiento del flash en frames renderizados (2 s a 120 Hz)
+    const STRETCH_GAIN = 0.5;        // ganancia del warp radial de espaguetización (T5.3b)
+
     // --- Cámara (T3.3a estática; T3.5 inclinada al plano ecuatorial) ---
     const CAM_POS = Object.freeze([8 * M, 0, 6 * M]); // r_obs = 10 M (triángulo 6-8-10), elevación 36.87°
     const CAM_WORLD_UP = Object.freeze([0, 0, 1]); // eje polar (el plano ecuatorial es z=0)
@@ -126,6 +130,8 @@
     __exports["STAR_BG_GAIN"] = STAR_BG_GAIN;
     __exports["STAR_BG_DEPTH"] = STAR_BG_DEPTH;
     __exports["NEBULA_STRENGTH"] = NEBULA_STRENGTH;
+    __exports["CAPTURE_FLASH_TICKS"] = CAPTURE_FLASH_TICKS;
+    __exports["STRETCH_GAIN"] = STRETCH_GAIN;
     __exports["CAM_POS"] = CAM_POS;
     __exports["CAM_WORLD_UP"] = CAM_WORLD_UP;
     __exports["CAM_FOLLOW_DIST"] = CAM_FOLLOW_DIST;
@@ -1210,7 +1216,7 @@
     // state.js/ship.js). Las allocations por tick (nave nueva, arrays congelados) son el
     // contrato established de la capa pura; el pooling de A5 aplica a la capa DOM
     // (main.js/render.js, T4.x/T5.4), que consume estos datos de solo lectura.
-    const { M, DT_SIM, RS, TIDAL_WARN_R, TIDAL_DESTROY_R, MAX_TICKS_PER_FRAME } = __req('config.js');
+    const { M, DT_SIM, RS, TIDAL_WARN_R, TIDAL_DESTROY_R, MAX_TICKS_PER_FRAME, CAPTURE_FLASH_TICKS } = __req('config.js');
     const {
       createState,
       transition,
@@ -1329,7 +1335,10 @@
       //    con nave muerta): el estado conserva identidad (mismo referencia).
       const shipVec = Object.freeze([...ship.pos, ...ship.vel]);
       if (!ship.alive && state.phase !== PHASE_CAPTURED) {
-        state = transition({ ...state, ship: shipVec }, 'capture');
+        // captureTick: tick de la transición (una sola vez; el estado es inmutable y
+        // el reinicio crea un sim nuevo). Lo consumen el decaimiento del flash
+        // (captureFlashLevel, T5.3a) y el HUD (T5.3c).
+        state = transition({ ...state, ship: shipVec, captureTick: state.tick }, 'capture');
       } else if (flying) {
         state = Object.freeze({
           ...state,
@@ -1386,7 +1395,21 @@
         r: sim.obs.r,
         events: sim.events,
         telemetry: telemetry(sim),
+        // captureTick: tick de la captura (-1 = nunca capturada; sentinel entero,
+        // canonical-safe). El estado final vive aquí para HUD/render (T5.3).
+        captureTick: sim.state.captureTick === undefined ? -1 : sim.state.captureTick,
       });
+    }
+
+    // Nivel del flash de captura (T5.3a): decaimiento lineal 1 → 0 en
+    // CAPTURE_FLASH_TICKS frames desde la captura, clamp [0,1]. Puro y determinista
+    // (frames = frames renderizados desde la captura, los cuenta main.js).
+    function captureFlashLevel(frames) {
+      if (!Number.isInteger(frames) || frames < 0) {
+        throw new Error(`captureFlashLevel: frames debe ser entero >= 0, recibido: ${String(frames)}`);
+      }
+      const level = 1 - frames / CAPTURE_FLASH_TICKS;
+      return level < 0 ? 0 : level > 1 ? 1 : level;
     }
 
     // --- Acumulador de timestep fijo (T4.2, capa pura) ---
@@ -1425,6 +1448,7 @@
     __exports["stepSim"] = stepSim;
     __exports["telemetry"] = telemetry;
     __exports["simSnapshot"] = simSnapshot;
+    __exports["captureFlashLevel"] = captureFlashLevel;
     __exports["createAccumulator"] = createAccumulator;
     __exports["advanceAccumulator"] = advanceAccumulator;
   };

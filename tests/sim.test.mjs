@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import * as sim from '../src/sim.js';
 import * as st from '../src/state.js';
 import * as sh from '../src/ship.js';
-import { M, RS, DT_SIM, DEFAULT_SEED, FUEL_MAX_KG, HUD_Z_CLAMP } from '../src/config.js';
+import { M, RS, DT_SIM, DEFAULT_SEED, FUEL_MAX_KG, HUD_Z_CLAMP, CAPTURE_FLASH_TICKS, ORBIT_PRESETS } from '../src/config.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -269,5 +269,46 @@ export default function () {
       assert.ok(!src.includes(token), `sim.js contiene el token DOM prohibido: ${token}`);
     }
     assert.ok(!src.includes('Math.random'), 'sim.js usa Math.random (prohibido, A3)');
+  }
+
+  // --- T5.3a: núcleo de captura (captureTick 1x + flash decaído + snapshot final) ---
+  {
+    // Preset CAÍDA RADIAL: captura determinista por horizonte (τ ≈ 280 M).
+    let s = sim.createSim(DEFAULT_SEED, ORBIT_PRESETS[3].opts);
+    s = sim.stepSim(s, { phaseCommand: 'start' });
+    let captureTick = -1;
+    for (let i = 0; i < 40000; i += 1) {
+      s = sim.stepSim(s, { commands: {} });
+      if (s.state.phase === st.PHASE_CAPTURED) {
+        captureTick = s.state.captureTick;
+        break;
+      }
+    }
+    assert.ok(captureTick >= 0, 'preset radial alcanza la captura');
+    // Una sola vez por captura: ticks posteriores no tocan captureTick ni tick.
+    const after = sim.stepSim(s, { commands: {} });
+    assert.equal(after.state.captureTick, captureTick, 'captureTick inmutable tras capturar');
+    assert.equal(after.state.tick, s.state.tick, 'tick congelado en captured');
+    // Snapshot incluye el estado final (CA T5.3).
+    const snap = sim.simSnapshot(s);
+    assert.equal(snap.captureTick, captureTick);
+    assert.equal(snap.phase, st.PHASE_CAPTURED);
+    assert.ok(snap.telemetry.r < RS, 'r final bajo el horizonte');
+    // Flash: activo en el frame de captura, decae lineal a 0, clamp y fail-fast.
+    assert.equal(sim.captureFlashLevel(0), 1, 'activo en el frame de captura');
+    assert.equal(sim.captureFlashLevel(CAPTURE_FLASH_TICKS), 0, 'decae a 0');
+    let prev = 1;
+    for (let f = 0; f <= CAPTURE_FLASH_TICKS; f += 10) {
+      const lv = sim.captureFlashLevel(f);
+      assert.ok(lv <= prev + 1e-12, `decaimiento monótono en ${f}`);
+      prev = lv;
+    }
+    assert.equal(sim.captureFlashLevel(CAPTURE_FLASH_TICKS * 3), 0, 'clamp para >');
+    assert.throws(() => sim.captureFlashLevel(-1), /entero/);
+    assert.throws(() => sim.captureFlashLevel(1.5), /entero/);
+    assert.throws(() => sim.captureFlashLevel(Number.NaN), /entero/);
+    // Sentinel -1 en sims sin captura (canonical-safe).
+    const fresh = sim.simSnapshot(sim.createSim(DEFAULT_SEED, { r: 10 }));
+    assert.equal(fresh.captureTick, -1, 'sentinel -1 sin captura');
   }
 }

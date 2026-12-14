@@ -25,7 +25,7 @@
 // state.js/ship.js). Las allocations por tick (nave nueva, arrays congelados) son el
 // contrato established de la capa pura; el pooling de A5 aplica a la capa DOM
 // (main.js/render.js, T4.x/T5.4), que consume estos datos de solo lectura.
-import { M, DT_SIM, RS, TIDAL_WARN_R, TIDAL_DESTROY_R, MAX_TICKS_PER_FRAME } from './config.js';
+import { M, DT_SIM, RS, TIDAL_WARN_R, TIDAL_DESTROY_R, MAX_TICKS_PER_FRAME, CAPTURE_FLASH_TICKS } from './config.js';
 import {
   createState,
   transition,
@@ -144,7 +144,10 @@ export function stepSim(sim, frame = {}) {
   //    con nave muerta): el estado conserva identidad (mismo referencia).
   const shipVec = Object.freeze([...ship.pos, ...ship.vel]);
   if (!ship.alive && state.phase !== PHASE_CAPTURED) {
-    state = transition({ ...state, ship: shipVec }, 'capture');
+    // captureTick: tick de la transición (una sola vez; el estado es inmutable y
+    // el reinicio crea un sim nuevo). Lo consumen el decaimiento del flash
+    // (captureFlashLevel, T5.3a) y el HUD (T5.3c).
+    state = transition({ ...state, ship: shipVec, captureTick: state.tick }, 'capture');
   } else if (flying) {
     state = Object.freeze({
       ...state,
@@ -201,7 +204,21 @@ export function simSnapshot(sim) {
     r: sim.obs.r,
     events: sim.events,
     telemetry: telemetry(sim),
+    // captureTick: tick de la captura (-1 = nunca capturada; sentinel entero,
+    // canonical-safe). El estado final vive aquí para HUD/render (T5.3).
+    captureTick: sim.state.captureTick === undefined ? -1 : sim.state.captureTick,
   });
+}
+
+// Nivel del flash de captura (T5.3a): decaimiento lineal 1 → 0 en
+// CAPTURE_FLASH_TICKS frames desde la captura, clamp [0,1]. Puro y determinista
+// (frames = frames renderizados desde la captura, los cuenta main.js).
+export function captureFlashLevel(frames) {
+  if (!Number.isInteger(frames) || frames < 0) {
+    throw new Error(`captureFlashLevel: frames debe ser entero >= 0, recibido: ${String(frames)}`);
+  }
+  const level = 1 - frames / CAPTURE_FLASH_TICKS;
+  return level < 0 ? 0 : level > 1 ? 1 : level;
 }
 
 // --- Acumulador de timestep fijo (T4.2, capa pura) ---
