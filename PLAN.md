@@ -376,15 +376,18 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 >   conservado); rampa de temperatura negro-cálida→blanca interior; beaming doppler con shift de
 >   color (lado aproximante más brillante/azulado); bordes radiales suaves; glow vertical sutil.
 >   `uTime` = `simTime` (determinista); en sonda = ticks·DT_SIM.
+>   **Ancla visual (2026-12-14): `Example.webp` en la raíz** (referencia del usuario, estilo
+>   Interstellar/Gargantua): disco delgado casi plano con filamentos turbulentos suaves (nada de
+>   celdas), rampa ámbar/cobre → crema/blanco hacia el interior, el lado lejano lensado formando
+>   el "sombrero" sobre la sombra, anillo de fotones brillante pegado al borde, fondo negro con
+>   estrellas dispersas. El gate (borde ±3 px, frac, disco ∈ [0.01,0.50]) sigue siendo el contrato
+>   duro; la referencia guía el look, no los umbrales.
 > - Estrellas: scintillation sutil ∝ uTime (fase por celda hash13); sin cambiar la rejilla.
 >
 > **Tareas (subdivididas bajo el contrato anti-compaction; T11.2 excedía ≤3 src → a/b):**
 >
 > - [x] **T11.1** (2026-12-14) **Pointer lock CERRADO.** `main.js`: click en canvas → `requestPointerLock()` (guard `typeof`); listener `pointerlockchange` publica `data-mouse-lock` (`1` lock / `0` liberado); atributo inicial `0`. `hud.js`: hint de boot "CLICK = capturar ratón · Esc = soltar". Tests: stub `requestPointerLock` en canvas + `addEventListener`/`pointerLockElement` en document (devueltos por runMain); bloque T11.1 verifica click→lock, change→`1`, Esc→`0`. **Evidencia:** verify verde (24 suites + oráculo 212 semillas); browser-check exit 0 SIN tocar el script (baseline intacto). src: main/hud (2) ✓. Commit `T11.1`.
-> - [ ] **T11.2a** Input de cámara por flechas (parte pura): `input.js` saca las flechas de
->   `THRUST_KEYS` y las mapea a `camYaw/camPitch` (−1..1) en `buildFrame`; `config.js` +=
->   `CAM_KEY_RATE`; tests `input.test.mjs` (flechas no-thrust + niveles yaw/pitch + drenaje).
->   src: input/config (2) ✓. **CA:** verify verde; commit `T11.2a`.
+> - [x] **T11.2a** (2026-12-14) **CERRADO.** `input.js`: flechas fuera de `THRUST_KEYS`; `CAM_KEY_BINDINGS` congelada (ArrowUp/Down→camPitch −1/+1, ArrowLeft/Right→camYaw −1/+1 en el espacio de deltas del ratón); `buildFrame` emite `camYaw/camPitch` clamp [−1,1]; `config.js` += `CAM_KEY_RATE = 600`. Tests: `input.test.mjs` (tabla de cámara congelada + signos, flechas no-thrust, niveles sostenidos, cancelación de opuestos, WASD sin fuga, no-cuela-a-buque) + pin `CAM_KEY_RATE` en `config_units.test.mjs`. **Evidencia:** verify verde (24 suites + oráculo 212 semillas). src: input/config (2) ✓. Commit `e63c6f8`.
 > - [ ] **T11.2b** Cámara aplica las flechas: `camera.js` suma `camYaw/camPitch·CAM_KEY_RATE·dt` a
 >   los deltas de `rotateBasis` (validación finita de los nuevos campos del frame); `main.js`
 >   `CAMERA_NEUTRAL_FRAME` += claves; `camera.test.mjs` (flecha derecha rota fwd hacia +right;
