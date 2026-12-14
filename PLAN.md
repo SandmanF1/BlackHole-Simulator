@@ -275,6 +275,8 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Hito 7 — Extras opcionales (solo si sobra alcance; cada uno con su test)
 
+> **Decisión de alcance (2026-12-14, usuario): Hito 7 OMITIDO.** Se salta directo al Hito 8 (cierre). T7.1/T7.2 quedan como backlog futuro no planificado.
+
 - [ ] **T7.1** Kerr aproximado: arrastre de marcos como términos adicionales en la geodésica (precesión nodal + lensado asimétrico), con `spin` uniform y anclas analíticas (frecuencias orbitales Kerr en el horizonte). **Tarea grande: subdividir en 7.1a (términos + ancla spin=0 ≡ Schwarzschild) y 7.1b (spin>0 + shader) antes de empezar.**
   - **CA:** test: con `spin = 0` reduce exactamente a Schwarzschild (mismo canonicalState); con `spin > 0` diverge; documentación del límite de validez (aproximación, no solución exacta de Kerr); commit `T7.1`.
 - [ ] **T7.2** Modo "fotografía": tecla F12 congela y exporta el frame actual como PNG (`canvas.toBlob` + download), con metadatos de telemetría en el nombre del archivo.
@@ -284,8 +286,18 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Hito 8 — Cierre del proyecto
 
-- [ ] **T8.1** Purgar comentarios técnicos del código → moverlos a `Documentación.html` (`docs/data-*.js` + `docs/changelog.js`, esquema v2 del AGENTS.md global) dejando `source: {file, lines, symbols}` unívoco; en el código solo títulos cortos. **Ejecutar vía script mapeo+aplicador dentro del repo (`tools/purge-docs.mjs`, patrón probado en el benchmark hermano), en 2 commits: purga y docs.** *(adaptado 2026-12-13: el usuario prohíbe salir de la carpeta; antes decía `/tmp/opencode`)*
-  - **CA:** verificación de docs en verde (`node --check docs/*.js`, `DOC_VERIFY()` = 0 duplicados/0 refs rotas, consola sin errores sobre `file://`); código queda con solo títulos; commit `T8.1`.
+- [~] **T8.1** Purgar comentarios técnicos del código → moverlos a `Documentación.html` (`docs/data-*.js` + `docs/changelog.js`, esquema v2 del AGENTS.md global) dejando `source: {file, lines, symbols}` unívoco; en el código solo títulos cortos. **Ejecutar vía script mapeo+aplicador dentro del repo (`tools/purge-docs.mjs`, patrón probado en el benchmark hermano), en 2 commits: purga y docs.** *(adaptado 2026-12-13: el usuario prohíbe salir de la carpeta; antes decía `/tmp/opencode`)*
+  - **Subdivisión (2026-12-14, presupuesto anti-compaction: T8.1 toca 20 src con ~700 líneas de comentarios — excede ≤3 src/~250 líneas; se divide en 9 sub-tareas, cada una con su commit).** Batches por dominio: 8.1b–e = núcleo físico (11 src), 8.1f–h = plataforma (9 src). El mapper extrae comentarios con (file, lines, symbols); el mapa curado decide `move` (a docs) / `keep-title` (título corto en código) / `drop`; el aplicador reescribe. `docs/app.js` + `docs/styles.css` se COPYAN del hermano `Webapps/Benchmarks/docs/` (infraestructura probada, no lógica nueva).
+    - [ ] **T8.1a** Infraestructura: `tools/purge-docs.mjs` (scan→mapa JSON→aplicar, con `--check` dry-run) + esqueleto docs v2: `Documentación.html` + symlink ASCII `Documentacion.html` + `docs/{styles.css,app.js,data-core.js,changelog.js}` adaptados a BlackHole/Alone (meta/nav/overview + `DOC_VERIFY()` verde). 0 src. Commit `T8.1a`.
+    - [ ] **T8.1b** Núcleo físico 1: purga `src/{gravity,ship,integrator}.js` + `docs/data-physics.js` (sección geodésicas/nave/integración). 3 src. Commit `T8.1b`.
+    - [ ] **T8.1c** Núcleo físico 2: purga `src/{state,sim,rng}.js` + `docs/data-physics.js` (secciones estado/sim/PRNG). 3 src. Commit `T8.1c`.
+    - [ ] **T8.1d** Núcleo físico 3: purga `src/{vec,units,checks}.js` + `docs/data-physics.js` (álgebra/unidades/asserts). 3 src. Commit `T8.1d`.
+    - [ ] **T8.1e** Núcleo físico 4: purga `src/{config,observables}.js` + `docs/data-physics.js` (config/anclas/observables). 2 src. Commit `T8.1e`.
+    - [ ] **T8.1f** Plataforma 1: purga `src/{main,input,hud}.js` + `docs/data-platform.js` (loop/entrada/HUD). 3 src. Commit `T8.1f`.
+    - [ ] **T8.1g** Plataforma 2: purga `src/{gl,render,shaders}.js` + `docs/data-platform.js` (GL/raymarching/GLSL). 3 src. Commit `T8.1g`.
+    - [ ] **T8.1h** Plataforma 3: purga `src/{camera,audio,hooks}.js` + `docs/data-platform.js` (cámara/audio/sonda). 3 src. Commit `T8.1h`.
+    - [ ] **T8.1i** Cierre de docs: `changelog.js` completo (hitos 0–8 con `items:`), `node --check docs/*.js`, `DOC_VERIFY()` = 0 duplicados/0 refs rotas, consola sin errores sobre `file://`, `./verify.sh` + gate browser verdes. 0 src. Commit `T8.1i`.
+  - **CA:** verificación de docs en verde (`node --check docs/*.js`, `DOC_VERIFY()` = 0 duplicados/0 refs rotas, consola sin errores sobre `file://`); código queda con solo títulos; commit `T8.1` (serie a–i).
 - [ ] **T8.2** Cierre de `bugs.md`: los 10 problemas tienen fix o justificación documentada; `progress.md` con la lección final; AGENTS.md actualizado.
   - **CA:** `./verify.sh` verde; `browser-check.sh` exit 0; repo limpio; commit `T8.2`.
 
@@ -334,8 +346,8 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Estado actual
 
-- **Fase activa:** **Hito 6 CERRADO** (T6.1–T6.6 + B1–B10). Hitos 0–5 completos. Siguiente: Hito 7 (extras opcionales, T7.1 requiere subdivisión previa) u Hito 8 según PLAN.md.
-- **Siguiente tarea:** **Hito 7** — extras opcionales (T7.1 Kerr aproximado: subdividir en 7.1a/7.1b antes de empezar; T7.2 modo fotografía F12). T6.6 cerrado: oráculo 12 casos / 212 semillados, sabotaje bilateral exit 1. B1–B10 corregidos.
+- **Fase activa:** **Hito 8 — Cierre del proyecto**. Hitos 0–6 completos; Hito 7 OMITIDO (decisión del usuario 2026-12-14). T8.1 subdividida a–i.
+- **Siguiente tarea:** **T8.1a** infraestructura de purga (`tools/purge-docs.mjs` + esqueleto docs v2). Hito 7 OMITIDO por decisión del usuario (2026-12-14). T8.1 subdividida a–i (presupuesto anti-compaction). Hito 6 completo.
 - **Bloqueos:** ninguno.
 - **Decisión de alcance resuelta (T2.3, 2026-12-13):** captura implementada en `ship.js` con bucle pelado en tests (opción minimal elegida por el usuario); fase `captured` + eventos en `src/sim.js` (T2.5).
 - **Decisión de diseño resuelta (T2.5, 2026-12-13, opción a elegida por el usuario):** `state.ship` sigue siendo el vector de 6 números (contrato T1.9/oráculo intacto); el objeto de nave completo vive en `sim.ship`; puente `[...pos, ...vel]` sincronizado en la compactación (verificado en cada tick del doble replay).
