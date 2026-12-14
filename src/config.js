@@ -2,7 +2,14 @@
 // Unidades geométricas G = c = 1; masa del BH M (default 1 -> r_s = 2).
 
 // --- Física (Schwarzschild estático) ---
-export const M = 1;                    // masa del agujero negro (unidades geométricas)
+// CONTRATO M=1 INAMOVIBLE (B6/T6.3a): toda la simulación, el display y el
+// oráculo asumen M = 1. Las constantes de display se DERIVAN de M (no son
+// literales), y los módulos puros son M-paramétricos (reciben M por
+// argumento). Cambiar M exige: (1) re-derivar/ajustar estas constantes,
+// (2) revisar las anclas físicas de AGENTS.md, (3) re-ejecutar el oráculo
+// (tests/oracle.mjs) — los umbrales 2/3/6 están pineados en
+// tests/config_units.test.mjs y romperán el build si divergen.
+export const M = 1;                    // masa del agujero negro (unidades geométricas) — INAMOVIBLE
 export const RS = 2 * M;               // radio de Schwarzschild
 export const PHOTON_SPHERE = 3 * M;    // esfera de fotones (1.5 r_s), inestable
 export const ISCO = 6 * M;             // última órbita circular estable (3 r_s)

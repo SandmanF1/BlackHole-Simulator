@@ -15,6 +15,14 @@ export default function () {
   assert.equal(cfg.PHOTON_SPHERE, 1.5 * cfg.RS);
   assert.equal(cfg.ISCO, 3 * cfg.RS);
   assert.ok(Math.abs(cfg.B_CRIT - Math.sqrt(27) * cfg.M) < 1e-12);
+  // B6/T6.3a: pines ABSOLUTOS de las anclas AGENTS.md (r_s=2M, esfera de
+  // fotones 3M, ISCO 6M). Si M dejara de ser 1 o una constante se re-deriva
+  // mal, estos pines rompen el build (contrato M=1 inamovible en config.js).
+  assert.equal(cfg.RS, 2);
+  assert.equal(cfg.PHOTON_SPHERE, 3 * cfg.M);
+  assert.equal(cfg.ISCO, 6 * cfg.M);
+  assert.equal(cfg.PHOTON_SPHERE, 3);
+  assert.equal(cfg.ISCO, 6);
   assert.equal(cfg.DT_SIM, 1 / 120);
 
   // Todas las constantes numéricas de config son finitas.

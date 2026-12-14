@@ -163,8 +163,8 @@
 ## B6 — Dobla fuente de verdad de constantes físicas (config.js M=1 vs fórmulas inline)
 - **Problema:** config.js congela `RS = 2M`, `PHOTON_SPHERE = 3M`, `ISCO = 6M` (M=1), mientras los módulos puros M-paramétricos re-derivan los mismos umbrales inline: `shipCircularL` exige `r > 3M` (gravity.js:262), `isInsideHorizon` usa `r < 2M` y `isInsidePhotonSphere` `r < 3M` (observables.js), `tidalMagnitude` usa `2M/r³`. Los valores son correctos (anclas de AGENTS.md), pero si M llegara a ser variable, config y fórmulas divergen en silencio.
 - **Reproducción:** `grep -n "2 \* M\|3 \* M\|6 \* M" src/gravity.js src/observables.js src/config.js`.
-- **Corrección (T6.3):** o se declara M=1 inamovible (documento + test que exhorte `M !== 1` en config), o los puros derivan de helpers compartidos (`horizonRadius(M)` etc.). Congelar decisión en PLAN.md.
-- **Estado:** pendiente T6.3.
+- **Corrección (hecha, T6.3a):** decisión congelada — **M=1 inamovible** (opción (a)). config.js ya derivaba RS/PHOTON_SPHERE/ISCO de M; se añade comentario de contrato (cambiar M exige re-derivar + revisar anclas AGENTS.md + re-ejecutar oráculo) y pines ABSOLUTOS en config_units.test (RS===2, PHOTON_SPHERE===3, ISCO===6, junto a los relaciones ya existentes). Los puros M-paramétricos no cambian (reciben M por argumento; sus umbrales inline son anclas correctas).
+- **Estado:** corregido en T6.3a.
 
 ## B7 — Superficie de API de units.js sin consumo en src
 - **Problema:** `kmToGeom`, `secondsToGeom`, `convert`, `makePixelScale` solo se usan en `tests/config_units.test.mjs` (cero consumo en src); `kmPerGeomUnit`/`secondsPerGeomUnit` están exportados pero solo se consumen dentro de units.js. Tests que ejercitan API no consumida dan falsa confianza de cobertura de comportamiento real.
