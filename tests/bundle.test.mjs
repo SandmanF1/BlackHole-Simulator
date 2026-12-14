@@ -1,0 +1,66 @@
+// T4.5 — tools/bundle.mjs (bundler real, parte 1).
+// Contrato: el grafo ES se resuelve a un IIFE clásico determinista SIN eval;
+// fixture de 3 módulos evaluado vía node:vm con el valor exportado correcto
+// (grafo transitivo b → a → main); reejecución produce bytes idénticos;
+// orden topológico (dependientes primero); el CLI sin argumentos produce el
+// MISMO bundle que la API sobre src/main.js (contrato del gate browser).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+
+import { buildBundle } from '../tools/bundle.mjs';
+
+const REPO = dirname(dirname(fileURLToPath(import.meta.url)));
+const FIX = join(REPO, 'tests', 'fixtures', 'bundle3');
+
+test('bundle: fixture 3 módulos evaluado vía vm — valor correcto (grafo transitivo)', () => {
+  const code = buildBundle({ entry: join(FIX, 'main.js'), root: FIX });
+  const sandbox = {};
+  vm.runInNewContext(code, sandbox, { filename: 'bundle3.js' });
+  // b.ANSWER = 42 → a.DOUBLED = 84 → main.RESULT = 85.
+  assert.equal(sandbox.RESULT, 85);
+});
+
+test('bundle: determinismo — reejecución produce bytes idénticos', () => {
+  const a = buildBundle({ entry: join(FIX, 'main.js'), root: FIX });
+  const b = buildBundle({ entry: join(FIX, 'main.js'), root: FIX });
+  assert.equal(a, b);
+  // Sin eval ni Function constructor en la salida.
+  assert.ok(!/\beval\s*\(/.test(a), 'sin eval');
+  assert.ok(!/new\s+Function/.test(a), 'sin Function constructor');
+});
+
+test('bundle: orden topológico — dependientes primero (b.js < a.js < main.js)', () => {
+  const code = buildBundle({ entry: join(FIX, 'main.js'), root: FIX });
+  const iB = code.indexOf('"lib/b.js"');
+  const iA = code.indexOf('"lib/a.js"');
+  const iM = code.indexOf('"main.js"');
+  assert.ok(iB > -1 && iA > -1 && iM > -1, 'los 3 módulos emitidos');
+  assert.ok(iB < iA && iA < iM, `orden b(${iB}) < a(${iA}) < main(${iM})`);
+  // La entrada se ejecuta al final del IIFE.
+  assert.ok(code.includes("__req(\"main.js\");"), 'la entrada se invoca al final');
+});
+
+test('bundle: salida válida y estricta — compila sin ejecutarse (entrada real)', () => {
+  const code = buildBundle({ entry: join(REPO, 'src', 'main.js') });
+  assert.doesNotThrow(() => new vm.Script(code, { filename: 'blackhole.js' }), 'sintaxis válida');
+  assert.ok(code.includes('"use strict";'), 'factory en modo estricto');
+  assert.ok(code.startsWith('// dist/blackhole.js — generado por tools/bundle.mjs'), 'cabecera de generado');
+  // main.js actual no tiene imports: un solo módulo + registro.
+  assert.equal((code.match(/__modules\["/g) ?? []).length, 1);
+});
+
+test('bundle: CLI sin argumentos == API sobre src/main.js (contrato del gate)', () => {
+  const out = join(REPO, 'dist', 'blackhole.js');
+  const res = spawnSync(process.execPath, [join(REPO, 'tools', 'bundle.mjs')], { encoding: 'utf8' });
+  assert.equal(res.status, 0, `CLI falló: ${res.stderr}`);
+  assert.match(res.stdout, /bundle: .* -> .* \(1 módulos\)/);
+  const fromCli = readFileSync(out, 'utf8');
+  const fromApi = buildBundle({ entry: join(REPO, 'src', 'main.js') });
+  assert.equal(fromCli, fromApi, 'CLI y API producen el mismo bundle');
+});
