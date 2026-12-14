@@ -25,10 +25,10 @@ export const TIDAL_DESTROY_R = 1.2 * RS; // radio de destrucción estructural
 export const HULL_DAMAGE_RATE = 1;     // daño estructural por segundo a warning = 1
 
 // --- Render ---
-export const RENDER_STEPS = 96;        // pasos de raymarching por píxel (budget)
+export const RENDER_STEPS = 384;       // pasos de raymarching por píxel (budget; camino ~24: incluye el swing por encima del BH para la imagen superior del disco)
 export const RENDER_STEPS_CAP = 512;   // tope del loop GLSL (bound compile-time)
 export const RENDER_FOCAL = 1.5;       // focal de cámara (unidades NDC-y; FOV vertical ≈ 67°)
-export const RENDER_DT = 0.125;        // paso de integración del fotón (parámetro λ)
+export const RENDER_DT = 0.0625;       // paso de integración del fotón (parámetro λ; error leapfrog ~ dt·camino)
 export const RENDER_ESCAPE_R = 12 * M; // radio de escape de la máscara de sombra
 export const RENDER_DPR_CAP = 2;       // tope de devicePixelRatio
 export const DISK_INNER_R = 3 * RS;    // disco de acreción: radio interior
@@ -36,8 +36,8 @@ export const DISK_OUTER_R = 12 * RS;   // disco de acreción: radio exterior
 export const BEAMING_STRENGTH = 0.6;   // intensidad del beaming doppler (uniform)
 export const STAR_DENSITY = 14;        // rejilla del campo estelar por unidad de dirección (T3.4)
 
-// --- Cámara (T3.3a: estática, plano ecuatorial z=0 mirando al origen) ---
-export const CAM_POS = Object.freeze([10 * M, 0, 0]);
+// --- Cámara (T3.3a estática; T3.5 inclinada al plano ecuatorial) ---
+export const CAM_POS = Object.freeze([8 * M, 0, 6 * M]); // r_obs = 10 M (triángulo 6-8-10), elevación 36.87°
 export const CAM_WORLD_UP = Object.freeze([0, 0, 1]); // eje polar (el plano ecuatorial es z=0)
 
 // --- HUD ---

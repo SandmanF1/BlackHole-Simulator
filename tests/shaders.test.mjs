@@ -8,8 +8,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HASH_GLSL, STAR_GLSL, hashStarJS } from '../src/shaders.js';
-import { STAR_DENSITY } from '../src/config.js';
+import { HASH_GLSL, STAR_GLSL, DISK_GLSL, hashStarJS } from '../src/shaders.js';
+import { STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, BEAMING_STRENGTH } from '../src/config.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -54,17 +54,22 @@ export default function shadersTests() {
   // --- (3) Mirror shaders.js <-> main.js (deriva de constantes) ---
   {
     const mainSrc = readFileSync(join(root, 'src', 'main.js'), 'utf8');
-    // Constantes del hash canónico presentes en el espejo inline.
-    for (const m of HASH_GLSL.matchAll(/0\.1031|31\.32/g)) {
-      assert.ok(mainSrc.includes(m[0]), `main.js derivó la constante ${m[0]} del hash`);
+    // Mirror por líneas: cada línea no vacía del GLSL canónico debe existir
+    // verbatim (recortada) en el espejo inline de main.js.
+    for (const [name, glsl] of [['HASH_GLSL', HASH_GLSL], ['STAR_GLSL', STAR_GLSL], ['DISK_GLSL', DISK_GLSL]]) {
+      for (const line of glsl.split('\n')) {
+        const t = line.trim();
+        if (t === '') continue;
+        assert.ok(mainSrc.includes(t), `${name}: línea derivada del espejo inline: "${t}"`);
+      }
     }
-    // starLayer existe en ambos y con la misma firma.
-    assert.ok(STAR_GLSL.includes('vec3 starLayer(vec3 dir, float density)'), 'firma canónica');
-    assert.ok(mainSrc.includes('vec3 starLayer(vec3 dir, float density)'), 'firma en main.js');
     // Uniform de densidad cableado en main.js.
     assert.ok(mainSrc.includes('uStarDensity'), 'uniform uStarDensity en main.js');
-    // Espejo CFG: la densidad de main.js coincide con la fuente canónica.
+    // Espejos CFG: valores de main.js coinciden con la fuente canónica.
     assert.ok(mainSrc.includes(`STAR_DENSITY: ${STAR_DENSITY}`), 'espejo STAR_DENSITY de config.js');
+    assert.ok(mainSrc.includes(`DISK_INNER_R: ${DISK_INNER_R}`), 'espejo DISK_INNER_R de config.js');
+    assert.ok(mainSrc.includes(`DISK_OUTER_R: ${DISK_OUTER_R}`), 'espejo DISK_OUTER_R de config.js');
+    assert.ok(mainSrc.includes(`BEAMING_STRENGTH: ${BEAMING_STRENGTH}`), 'espejo BEAMING_STRENGTH de config.js');
     // GLSL canónico: sin smoothstep con edge0 > edge1 (undefined en GLSL ES 1.0).
     assert.ok(!/smoothstep\(\s*[0-9.]+\s*,\s*0\.0\s*,/.test(STAR_GLSL), 'smoothstep con edge0 > edge1');
     assert.ok(STAR_GLSL.includes('1.0 - smoothstep(0.0, rad, d)'), 'forma correcta del núcleo');

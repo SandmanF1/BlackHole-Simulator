@@ -4,8 +4,9 @@
 # compilación GLSL vacío + data-probe="N" + máscara de sombra presente
 # (data-black-frac en [0.15, 0.40], centroide en ±0.15, borde ≈ analítico ±3 px)
 # + fondo estelar presente (data-bg-max en [0.20, 1.0]) + run &steps=1 con
-# fracción ≈ 0 (el uniform de budget es efectivo) + evidencia visual
-# .browser-tmp/shot.png (run &shot=1; opt-out con arg3=0).
+# fracción ≈ 0 (el uniform de budget es efectivo) + cobertura de disco en
+# [0.01, 0.50] (run &disk=1) + evidencia visual .browser-tmp/shot.png y
+# shot-disk.png (runs &shot=1; opt-out con arg3=0).
 # Artefactos en .browser-tmp/ (gitignored): profile, DOM volcado, stderr.
 # El exit code propio del browser NO es la señal (SwiftShader puede advertir);
 # la señal son el DOM y el stderr capturados.
@@ -126,11 +127,31 @@ FRAC1=$(attr "$DOM" black-frac)
 [ -n "$FRAC1" ] || fail "run steps=1 sin data-black-frac"
 awk -v f="$FRAC1" 'BEGIN { exit !(f < 0.01) }' || fail "steps=1 debería dar ~0 sombra, got $FRAC1"
 
+SHOT="${3:-1}"
+
+# --- Run 4 (T3.5, vista de solo-disco): cobertura del disco + evidencia ---
+# &disk=1 apaga fondo/estrellas: data-disk-frac = fracción de píxeles con
+# emisión > 8/255. Rango holgado [0.01, 0.50]: arcos arriba/abajo del BH sin
+# invadir el frame. shot-disk.png es la evidencia visual (inspección humana).
+DISK_DOM="$TMP/dom-disk.html"
+RC=$(run_probe "?probe=$PROBE&disk=1&shot=1" "$DISK_DOM")
+[ -s "$DISK_DOM" ] || fail "DOM vacío run disk (browser exit=$RC)"
+grep -q 'data-ready="1"' "$DISK_DOM" || fail 'run disk sin data-ready="1"'
+grep -q 'data-glsl-log=""' "$DISK_DOM" || fail "run disk con log GLSL no vacío"
+check_console
+DISK_FRAC=$(attr "$DISK_DOM" disk-frac)
+[ -n "$DISK_FRAC" ] || fail "run disk sin data-disk-frac"
+awk -v f="$DISK_FRAC" 'BEGIN { exit !(f >= 0.01 && f <= 0.50) }' || fail "cobertura de disco $DISK_FRAC fuera de [0.01, 0.50]"
+if [ "$SHOT" != "0" ]; then
+  DISK_SHOT_URL=$(attr "$DISK_DOM" shot)
+  [ -n "$DISK_SHOT_URL" ] || fail "run disk sin data-shot"
+  printf '%s' "$DISK_SHOT_URL" | sed 's|^data:image/png;base64,||' | base64 -d >"$TMP/shot-disk.png"
+  head -c 8 "$TMP/shot-disk.png" | grep -q $'\x89PNG' || fail "shot-disk.png sin magic PNG"
+fi
 # --- Run 3 (T3.4, opt-out con arg3=0): evidencia visual .browser-tmp/shot.png
 # El gate valida la ruta (atributo + magic PNG); la inspección visual del
 # contenido (anillo de Einstein, curvatura estelar) es humana/agente sobre el
 # PNG, documentada en progress.md.
-SHOT="${3:-1}"
 if [ "$SHOT" != "0" ]; then
   SHOT_DOM="$TMP/dom-shot.html"
   RC=$(run_probe "?probe=$PROBE&shot=1" "$SHOT_DOM")
@@ -141,4 +162,4 @@ if [ "$SHOT" != "0" ]; then
   head -c 8 "$TMP/shot.png" | grep -q $'\x89PNG' || fail "shot.png sin magic PNG"
 fi
 
-echo "ok   browser-check: sombra frac=$FRAC centrada ($CX,$CY) borde [$SL,$SR] ≈ analítico [$EXP_L,$EXP_R] ±$TOL px, bg-max=$BGMAX, steps=1 => frac=$FRAC1 (browser exit=$RC)"
+echo "ok   browser-check: sombra frac=$FRAC centrada ($CX,$CY) borde [$SL,$SR] ≈ analítico [$EXP_L,$EXP_R] ±$TOL px, bg-max=$BGMAX, disco=$DISK_FRAC, steps=1 => frac=$FRAC1 (browser exit=$RC)"

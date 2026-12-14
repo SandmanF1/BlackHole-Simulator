@@ -115,22 +115,26 @@ export default function () {
     assert.deepEqual(calls.find((c) => c[0] === 'viewport').slice(1), [0, 0, 1280, 720]);
   }
 
-  // --- T3.3a: uniforms de raymarching (cámara estática en plano ecuatorial) ---
+  // --- T3.3a: uniforms de raymarching (cámara estática inclinada, T3.5) ---
   {
     const { calls } = runMain({ search: '?probe=1' });
     const find = (kind, name) => calls.find((c) => c[0] === kind && c[1] === name);
-    assert.deepEqual(find('uniform3fv', 'uCamPos')[2], [10, 0, 0], 'cámara en (10M, 0, 0)');
-    // Base column-major right|up|forward: fwd=(-1,0,0), right=(0,1,0), up=(0,0,1).
-    // Normalización -0→0 (convención del oráculo): el cross product produce -0.
+    assert.deepEqual(find('uniform3fv', 'uCamPos')[2], [8, 0, 6], 'cámara en (8M, 0, 6M), r_obs = 10M');
+    // Base column-major right|up|forward: fwd=(-0.8,0,-0.6), right=(0,1,0),
+    // up=(-0.6,0,0.8) (triángulo 6-8-10). Normalización -0→0 (oráculo).
     const norm0 = (a) => a.map((x) => (x === 0 ? 0 : x));
-    assert.deepEqual(norm0(find('uniformMatrix3fv', 'uCamBasis')[3]), [0, 1, 0, 0, 0, 1, -1, 0, 0], 'base de cámara');
+    assert.deepEqual(norm0(find('uniformMatrix3fv', 'uCamBasis')[3]), [0, 1, 0, -0.6, 0, 0.8, -0.8, 0, -0.6], 'base de cámara');
     assert.equal(find('uniform1f', 'uM')[2], 1);
     assert.equal(find('uniform1f', 'uHorizonR')[2], 2);
     assert.equal(find('uniform1f', 'uFocal')[2], 1.5);
     assert.equal(find('uniform1f', 'uEscapeR')[2], 12);
-    assert.equal(find('uniform1f', 'uDt')[2], 0.125);
-    assert.equal(find('uniform1i', 'uSteps')[2], 96, 'budget por defecto = RENDER_STEPS');
+    assert.equal(find('uniform1f', 'uDt')[2], 0.0625);
+    assert.equal(find('uniform1i', 'uSteps')[2], 384, 'budget por defecto = RENDER_STEPS');
     assert.equal(find('uniform1f', 'uStarDensity')[2], 14, 'densidad estelar = STAR_DENSITY');
+    assert.equal(find('uniform1f', 'uDiskIn')[2], 6, 'disco interior = DISK_INNER_R');
+    assert.equal(find('uniform1f', 'uDiskOut')[2], 24, 'disco exterior = DISK_OUTER_R');
+    assert.equal(find('uniform1f', 'uBeaming')[2], 0.6, 'beaming = BEAMING_STRENGTH');
+    assert.equal(find('uniform1f', 'uDiskView')[2], 0, 'vista disco apagada por defecto');
   }
 
   // --- T3.3a: override &steps=N (solo sonda) con clamp al cap ---
@@ -187,6 +191,17 @@ export default function () {
     assert.equal(shot.attrs['data-shot'], 'data:image/png;base64,STUBSHOT');
     const noShot = runMain({ search: '?probe=1' });
     assert.equal(noShot.attrs['data-shot'], undefined, 'sin &shot no se publica data-shot');
+  }
+
+  // --- T3.5: &disk=1 => vista de solo-emisión + data-disk-frac ---
+  {
+    const on = runMain({ search: '?probe=1&disk=1' });
+    assert.equal(on.calls.find((c) => c[0] === 'uniform1f' && c[1] === 'uDiskView')[2], 1);
+    assert.equal(on.attrs['data-disk-frac'], '1.0000', 'fill 255: todo el framebuffer encendido');
+    const dark = runMain({ search: '?probe=1&disk=1', glOpts: { fill: 0 } });
+    assert.equal(dark.attrs['data-disk-frac'], '0.0000');
+    const off = runMain({ search: '?probe=1' });
+    assert.equal(off.attrs['data-disk-frac'], undefined, 'sin &disk no se publica data-disk-frac');
   }
 
   // --- Frontera probe=0: cero frames, atributos publicados, sin errores ---
