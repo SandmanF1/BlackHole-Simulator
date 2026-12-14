@@ -34,6 +34,7 @@ import {
   PHASE_CAPTURED,
 } from './state.js';
 import { createShip, stepShip, shipConsumedEvent } from './ship.js';
+import { gravRedshift, timeDilation, tidalMagnitude } from './observables.js';
 
 const PHASES = new Set([PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED]);
 const EMPTY_EVENTS = Object.freeze([]);
@@ -156,6 +157,37 @@ export function stepSim(sim, frame = {}) {
   return Object.freeze({ state, ship, obs, events, hullOpts: sim.hullOpts });
 }
 
+// Telemetría pura (T2.6): proyección serializable y congelada del sim para HUD/render.
+// Campos (CA T2.6): r, v, z_grav, dilation, tidal, fuel, phase, missionTime, properTime.
+// Anclas (órbita circular r = 10M, M = 1): z_grav = 1/√(1−r_s/r)−1, dilation = √(1−r_s/r)
+// (observables estáticos de T1.8 evaluados en r de la nave), tidal = 2M/r³, v = L_circ/r.
+// Convención de tiempos: el integrador parametriza por TIEMPO PROPIO (ancla: la captura
+// radial de T2.3 coincide con la cicloidal de freeFallTau, τ propio, rel 2.2e-4), así que
+// ship.time ES el tiempo propio de la nave y missionTime = state.simTime es el reloj de
+// misión. En vuelo ambos acumulan el mismo dt (idénticos bit a bit); en el tick de muerte
+// el reloj de misión se congela (convención del oráculo) mientras el tiempo propio cuenta
+// el tick final: properTime = missionTime + dt.
+// Dominio del horizonte: z_grav satura en HUD_Z_CLAMP (gravRedshift) y la dilatación
+// estática se extiende por continuidad a 0 para r < r_s (timeDilation exige r ≥ r_s):
+// la telemetría de una nave capturada nunca lanza ni produce NaN (T5.3 la mostrará).
+export function telemetry(sim) {
+  assertSimShape(sim, 'telemetry');
+  const r = sim.obs.r;
+  const v = Math.hypot(sim.ship.vel[0], sim.ship.vel[1], sim.ship.vel[2]);
+  const dilation = r >= RS ? timeDilation(r, M) : 0;
+  return Object.freeze({
+    r,
+    v,
+    z_grav: gravRedshift(r, M),
+    dilation,
+    tidal: tidalMagnitude(r, M),
+    fuel: sim.ship.fuel,
+    phase: sim.state.phase,
+    missionTime: sim.state.simTime,
+    properTime: sim.ship.time,
+  });
+}
+
 // DTO de solo lectura para render/HUD/telemetría (T3.6/T2.6): composición congelada
 // de los artefactos del último tick. No copia la nave (ya es inmutable por contrato).
 export function simSnapshot(sim) {
@@ -168,5 +200,6 @@ export function simSnapshot(sim) {
     ship: sim.ship,
     r: sim.obs.r,
     events: sim.events,
+    telemetry: telemetry(sim),
   });
 }

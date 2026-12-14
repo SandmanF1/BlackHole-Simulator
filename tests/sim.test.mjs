@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import * as sim from '../src/sim.js';
 import * as st from '../src/state.js';
 import * as sh from '../src/ship.js';
-import { M, RS, DT_SIM, DEFAULT_SEED } from '../src/config.js';
+import { M, RS, DT_SIM, DEFAULT_SEED, FUEL_MAX_KG, HUD_Z_CLAMP } from '../src/config.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -174,6 +174,92 @@ export default function () {
     assert.throws(() => sim.stepSim({ ...s, state: { ...s.state, phase: 'otoño' } }), /phase/);
     assert.throws(() => sim.stepSim({ ...s, ship: null }), /sim.ship/);
     assert.throws(() => sim.simSnapshot(null), /sim/);
+  }
+
+  // --- T2.6 telemetría: anclas exactas en órbita circular r=10, monotonicidad de
+  //     properTime, snapshot la incluye, y dominio capturado sin NaN/throws ---
+  {
+    // Órbita circular r = 10M sin empuje: 500 ticks.
+    let s = sim.createSim(DEFAULT_SEED, { r: 10 });
+    s = sim.stepSim(s, { phaseCommand: 'start' });
+    const rs10 = 2 / 10;
+    const zAnchor = 1 / Math.sqrt(1 - rs10) - 1; // 1+z = 1/√(1−r_s/r)
+    const dAnchor = Math.sqrt(1 - rs10); // dilatación estática
+    const tAnchor = (2 * M) / 10 ** 3; // marea 2M/r³
+    const vAnchor = Math.sqrt(M / (10 - 3 * M)); // v_tan = L_circ/r = sqrt(M/(r−3M))
+    let prevProper = -1;
+    for (let i = 0; i < 500; i++) {
+      s = sim.stepSim(s, {});
+      const t = sim.telemetry(s);
+      // Anclas exactas (la órbita deriva ~1e-14 en 500 ticks; margen >1e2 en z).
+      assert.ok(Math.abs(t.r - 10) < 1e-9, `r = ${t.r}`);
+      assert.ok(Math.abs(t.z_grav - zAnchor) < 1e-12, `z_grav = ${t.z_grav} vs ${zAnchor}`);
+      assert.ok(Math.abs(t.dilation - dAnchor) < 1e-12, `dilation = ${t.dilation} vs ${dAnchor}`);
+      assert.ok(Math.abs(t.tidal - tAnchor) < 1e-15, `tidal = ${t.tidal} vs ${tAnchor}`);
+      assert.ok(Math.abs(t.v - vAnchor) < 1e-9, `v = ${t.v} vs ${vAnchor}`);
+      assert.equal(t.fuel, FUEL_MAX_KG);
+      assert.equal(t.phase, 'flying');
+      assert.equal(t.missionTime, s.state.simTime);
+      assert.equal(t.properTime, s.ship.time);
+      // En vuelo los dos relojes coinciden bit a bit (mismo dt acumulado).
+      assert.equal(t.properTime, t.missionTime, `relojes divergen en vuelo en el tic ${i}`);
+      // Monotonía estricta del tiempo propio en vuelo.
+      assert.ok(t.properTime > prevProper, `properTime no monótono en el tic ${i}`);
+      prevProper = t.properTime;
+      // Serializable: JSON round-trip sin NaN/Infinity.
+      const rt = JSON.parse(JSON.stringify(t));
+      assert.deepEqual(rt, { ...t });
+    }
+    // Forma exacta: 9 claves del CA.
+    assert.deepEqual(
+      Object.keys(sim.telemetry(s)).sort(),
+      ['dilation', 'fuel', 'missionTime', 'phase', 'properTime', 'r', 'tidal', 'v', 'z_grav'],
+    );
+    // El snapshot incluye la telemetría (misma composición, congelada).
+    const snap = sim.simSnapshot(s);
+    assert.deepEqual(snap.telemetry, sim.telemetry(s));
+    assert.ok(Object.isFrozen(snap.telemetry));
+
+    // Muerte por mareas en órbita (r = 10 > r_s): la telemetría capturada no lanza,
+    // dilatación válida y properTime cuenta el tick final mientras missionTime se congela.
+    let d = sim.createSim(DEFAULT_SEED, { r: 10, tidal: true });
+    d = sim.stepSim(d, { phaseCommand: 'start' });
+    for (let i = 0; i < 30000 && d.state.phase === 'flying'; i++) d = sim.stepSim(d, {});
+    assert.equal(d.state.phase, 'captured');
+    const td = sim.telemetry(d);
+    assert.equal(td.phase, 'captured');
+    assert.ok(td.dilation > 0, `dilation válida fuera del horizonte: ${td.dilation}`);
+    assert.equal(td.properTime, d.ship.time);
+    assert.equal(td.missionTime, d.state.simTime);
+    assert.ok(td.properTime > td.missionTime, 'el tick de muerte cuenta en properTime y congela missionTime');
+    const pd = td.properTime;
+    for (let i = 0; i < 50; i++) {
+      d = sim.stepSim(d, {});
+      assert.equal(sim.telemetry(d).properTime, pd, 'properTime congelado tras la muerte');
+    }
+
+    // Captura por horizonte (r < r_s en lastSignal): dilatación saturada a 0 por
+    // continuidad y z_grav saturado a HUD_Z_CLAMP — sin throws ni NaN.
+    let h = sim.createSim(DEFAULT_SEED, { r: 10 });
+    h = sim.stepSim(h, { phaseCommand: 'start' });
+    for (let i = 0; i < 70000 && h.state.phase === 'flying'; i++) {
+      h = sim.stepSim(h, { commands: { brake: 1 } });
+    }
+    assert.equal(h.state.phase, 'captured');
+    const th = sim.telemetry(h);
+    assert.ok(th.r <= RS, `r capturado = ${th.r} <= r_s`);
+    assert.equal(th.dilation, 0, 'dilation saturada a 0 dentro del horizonte');
+    assert.equal(th.z_grav, HUD_Z_CLAMP, 'z_grav saturado dentro del horizonte');
+    assert.ok(Number.isFinite(th.tidal) && th.tidal > 0);
+    assert.ok(Number.isFinite(th.v));
+  }
+
+  // --- T2.6 fail-fast: forma de sim inválida ---
+  {
+    const s = sim.createSim(DEFAULT_SEED, { r: 10 });
+    assert.throws(() => sim.telemetry(null), /sim/);
+    assert.throws(() => sim.telemetry({ ...s, ship: null }), /sim.ship/);
+    assert.throws(() => sim.telemetry({ ...s, state: { ...s.state, phase: 'x' } }), /phase/);
   }
 
   // --- Lint A1: sin identificadores DOM/WebGL en sim.js ---
