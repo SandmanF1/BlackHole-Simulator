@@ -155,22 +155,66 @@
     __exports["GEO_KM_PER_SOLAR_MASS"] = GEO_KM_PER_SOLAR_MASS;
     __exports["GEO_S_PER_SOLAR_MASS"] = GEO_S_PER_SOLAR_MASS;
   };
+  __modules["checks.js"] = function (__req, __exports) {
+    "use strict";
+    // Aserciones compartidas (B4/T6.2c): módulo PURO (A1: sin DOM), contrato único
+    // de validación de valores para los módulos del proyecto. Los mensajes siguen
+    // el formato estándar del proyecto (`<name> debe ser ..., recibido: <valor>`).
+    // Convenciones: aserciones escalares (value, name); la de vectores (name, v)
+    // — convención mayoritaria (camera/render), adoptada por gravity.js en T6.2c3. Dominios idénticos a las copias locales que sustituye: la
+    // unificación es de mantenimiento, no de comportamiento.
+
+    const UINT32_MAX = 0xFFFFFFFF;
+
+    // value es un entero en [0, 2^32−1].
+    function assertUint32(value, name) {
+      if (!Number.isInteger(value) || value < 0 || value > UINT32_MAX) {
+        throw new Error(`${name} debe ser un entero uint32, recibido: ${String(value)}`);
+      }
+    }
+
+    // M es finita y > 0 (masa geométrica).
+    function assertPositiveM(M) {
+      if (!(typeof M === 'number' && Number.isFinite(M) && M > 0)) {
+        throw new Error(`M debe ser finita y > 0, recibido: ${String(M)}`);
+      }
+    }
+
+    // value es un número finito.
+    function assertFinite(value, name) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        throw new Error(`${name} debe ser un número finito, recibido: ${String(value)}`);
+      }
+    }
+
+    // v es un array de 3 números finitos. Orden (name, v): convención mayoritaria
+    // (camera/render), adoptada por gravity.js en T6.2c3. Mensajes verbatim de
+    // camera.js/render.js (ids.; gravity migrará a este estilo).
+    function assertVec3(name, v) {
+      if (!Array.isArray(v) || v.length !== 3) {
+        throw new Error(`${name}: se esperaba vec3, recibido: ${String(v)}`);
+      }
+      for (let i = 0; i < 3; i += 1) {
+        if (!(typeof v[i] === 'number' && Number.isFinite(v[i]))) {
+          throw new Error(`${name}: componente ${i} no finito: ${String(v[i])}`);
+        }
+      }
+    }
+    __exports["assertUint32"] = assertUint32;
+    __exports["assertPositiveM"] = assertPositiveM;
+    __exports["assertFinite"] = assertFinite;
+    __exports["assertVec3"] = assertVec3;
+  };
   __modules["rng.js"] = function (__req, __exports) {
     "use strict";
     // PRNG mulberry32 puro y determinista (regla A3: RNG externo prohibido en lógica).
     // Estado uint32 explícito: rngNext(state) -> {value, state}. Sin side effects, sin DOM (A1).
 
-    const UINT32_MAX = 0xFFFFFFFF;
-
-    function assertUint32(state, name = 'state') {
-      if (!Number.isInteger(state) || state < 0 || state > UINT32_MAX) {
-        throw new Error(`${name} debe ser un entero uint32, recibido: ${String(state)}`);
-      }
-    }
+    const { assertUint32 } = __req('checks.js');
 
     // Un paso de mulberry32. Equivalente funcional del generador closure estándar.
     function rngNext(state) {
-      assertUint32(state);
+      assertUint32(state, 'state');
       let a = (state | 0) + 0x6d2b79f5 | 0;
       let t = Math.imul(a ^ (a >>> 15), 1 | a);
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
@@ -232,42 +276,6 @@
     __exports["pick"] = pick;
     __exports["streamState"] = streamState;
     __exports["deriveSeed"] = deriveSeed;
-  };
-  __modules["checks.js"] = function (__req, __exports) {
-    "use strict";
-    // Aserciones compartidas (B4/T6.2c): módulo PURO (A1: sin DOM), contrato único
-    // de validación de valores para los módulos del proyecto. Los mensajes siguen
-    // el formato estándar del proyecto (`<name> debe ser ..., recibido: <valor>`).
-    // Convenciones: aserciones escalares (value, name); la de vectores será
-    // (name, v) — convención mayoritaria (camera/render), adoptada por gravity.js
-    // en T6.2c2. Dominios idénticos a las copias locales que sustituye: la
-    // unificación es de mantenimiento, no de comportamiento.
-
-    const UINT32_MAX = 0xFFFFFFFF;
-
-    // value es un entero en [0, 2^32−1].
-    function assertUint32(value, name) {
-      if (!Number.isInteger(value) || value < 0 || value > UINT32_MAX) {
-        throw new Error(`${name} debe ser un entero uint32, recibido: ${String(value)}`);
-      }
-    }
-
-    // M es finita y > 0 (masa geométrica).
-    function assertPositiveM(M) {
-      if (!(typeof M === 'number' && Number.isFinite(M) && M > 0)) {
-        throw new Error(`M debe ser finita y > 0, recibido: ${String(M)}`);
-      }
-    }
-
-    // value es un número finito.
-    function assertFinite(value, name) {
-      if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new Error(`${name} debe ser un número finito, recibido: ${String(value)}`);
-      }
-    }
-    __exports["assertUint32"] = assertUint32;
-    __exports["assertPositiveM"] = assertPositiveM;
-    __exports["assertFinite"] = assertFinite;
   };
   __modules["state.js"] = function (__req, __exports) {
     "use strict";
@@ -775,27 +783,18 @@
     // r_s = 2M y la esfera de fotones 3M se calculan desde la M del llamador (misma convención
     // que gravity.js); los clones de config.js (RS, PHOTON_SPHERE) reflejan la M por defecto.
     const { HUD_Z_CLAMP, TIDAL_WARN_R, TIDAL_DESTROY_R } = __req('config.js');
+    const { assertFinite, assertPositiveM } = __req('checks.js');
 
-    function assertFiniteNumber(value, name) {
-      if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new Error(`${name} debe ser un número finito, recibido: ${String(value)}`);
-      }
-    }
-
-    function assertPositiveM(M) {
-      if (!(typeof M === 'number' && Number.isFinite(M) && M > 0)) {
-        throw new Error(`M debe ser finita y > 0, recibido: ${String(M)}`);
-      }
-    }
-
+    // Predicados de dominio locales (fuera del alcance B4): message propio
+    // (`finito y > 0` / `no puede ser negativa`) sobre el finite compartido.
     function assertRadius(r, name) {
-      assertFiniteNumber(r, name);
+      assertFinite(r, name);
       if (r <= 0) throw new Error(`${name} debe ser finito y > 0, recibido: ${String(r)}`);
     }
 
     // Dominio de los predicados de dominio: r ≥ 0 (r = 0 admisible: dentro de todo).
     function assertNonNegativeRadius(r, name) {
-      assertFiniteNumber(r, name);
+      assertFinite(r, name);
       if (r < 0) throw new Error(`${name} no puede ser negativa, recibido: ${String(r)}`);
     }
 

@@ -11,27 +11,18 @@
 // r_s = 2M y la esfera de fotones 3M se calculan desde la M del llamador (misma convención
 // que gravity.js); los clones de config.js (RS, PHOTON_SPHERE) reflejan la M por defecto.
 import { HUD_Z_CLAMP, TIDAL_WARN_R, TIDAL_DESTROY_R } from './config.js';
+import { assertFinite, assertPositiveM } from './checks.js';
 
-function assertFiniteNumber(value, name) {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new Error(`${name} debe ser un número finito, recibido: ${String(value)}`);
-  }
-}
-
-function assertPositiveM(M) {
-  if (!(typeof M === 'number' && Number.isFinite(M) && M > 0)) {
-    throw new Error(`M debe ser finita y > 0, recibido: ${String(M)}`);
-  }
-}
-
+// Predicados de dominio locales (fuera del alcance B4): message propio
+// (`finito y > 0` / `no puede ser negativa`) sobre el finite compartido.
 function assertRadius(r, name) {
-  assertFiniteNumber(r, name);
+  assertFinite(r, name);
   if (r <= 0) throw new Error(`${name} debe ser finito y > 0, recibido: ${String(r)}`);
 }
 
 // Dominio de los predicados de dominio: r ≥ 0 (r = 0 admisible: dentro de todo).
 function assertNonNegativeRadius(r, name) {
-  assertFiniteNumber(r, name);
+  assertFinite(r, name);
   if (r < 0) throw new Error(`${name} no puede ser negativa, recibido: ${String(r)}`);
 }
 

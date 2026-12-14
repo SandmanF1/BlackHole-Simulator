@@ -149,7 +149,7 @@
 - **Estado:** pendiente T6.2/T6.3.
 
 ## B4 — Helpers de aserción duplicados con firmas divergentes
-- **Problema:** `assertUint32` ×3 (rng.js recibe el objeto state; ship.js/state.js reciben un valor), `assertPositiveM` ×3 (gravity/observables/ship, con nombres de parámetro y mensajes distintos), `assertVec3` ×3 con DOS órdenes de argumento incompatibles (`(name, v)` en camera.js/render.js vs `(v, name)` en gravity.js). Mismo control validado de tres formas: los mensajes divergen y un fix de validación debe replicarse a mano.
+- **Problema:** `assertUint32` ×3 (rng.js recibe un uint32 con `name='state'` por defecto — corrección T6.2c2: la nota original de la auditoría decía "objeto state"; ship.js/state.js reciben un valor), `assertPositiveM` ×3 (gravity/observables/ship, con nombres de parámetro y mensajes distintos), `assertVec3` ×3 con DOS órdenes de argumento incompatibles (`(name, v)` en camera.js/render.js vs `(v, name)` en gravity.js). Mismo control validado de tres formas: los mensajes divergen y un fix de validación debe replicarse a mano.
 - **Reproducción:** `grep -n "function assert" src/*.js`.
 - **Corrección (T6.3):** módulo puro compartido de aserciones (o dejar cada una con comentario de por qué es local); unificar el orden de argumentos. Test: mismos mensajes/fronteras en los tres puntos.
 - **Estado:** pendiente T6.3.

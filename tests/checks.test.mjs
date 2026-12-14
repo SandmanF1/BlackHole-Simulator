@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertUint32, assertPositiveM, assertFinite } from '../src/checks.js';
+import { assertUint32, assertPositiveM, assertFinite, assertVec3 } from '../src/checks.js';
 
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 const checksPath = join(rootDir, 'src', 'checks.js');
@@ -56,6 +56,17 @@ export default function () {
   }
   assert.equal(errMsg(() => assertFinite(Infinity, 'r')), 'r debe ser un número finito, recibido: Infinity');
 
+  // --- assertVec3: arrays de 3 números finitos (firma (name, v), estilo camera/render) ---
+  for (const v of [[0, 0, 0], [1, 2, 3], [-1.5, 0, 3], [1e300, -1e300, 0]]) {
+    assert.doesNotThrow(() => assertVec3('r', v), `vec3 aceptado: ${JSON.stringify(v)}`);
+  }
+  for (const v of [null, undefined, 'vec', 42, {}, [1, 0], [1, 0, 0, 0], [], [1, NaN, 0], [0, Infinity, 0], ['1', 0, 0], [0, null, 0]]) {
+    assert.throws(() => assertVec3('r', v), /r: se esperaba vec3, recibido:|r: componente \d+ no finito:/,
+      `vec3 rechazado: ${JSON.stringify(v)}`);
+  }
+  assert.equal(errMsg(() => assertVec3('r', [1, 0])), 'r: se esperaba vec3, recibido: 1,0');
+  assert.equal(errMsg(() => assertVec3('dir', [0, NaN, 2])), 'dir: componente 1 no finito: NaN');
+
   // --- Lint A1: checks.js es puro (sin DOM/WebGL) ---
   {
     const text = readFileSync(checksPath, 'utf8');
@@ -65,11 +76,22 @@ export default function () {
     assert.ok(!text.includes('Math.random'), 'checks.js: Math.random prohibido (A3)');
   }
 
-  // --- Paridad con los consumidores migrados: state.js y ship.js no
-  //     re-declaran sus propias copias (fuente única de verdad). ---
+  // --- Paridad con los consumidores migrados: no re-declaran copias locales.
+  //     (gravity/camera/render migran en T6.2c3/c4; no se les exige aún.) ---
   for (const f of ['state.js', 'ship.js']) {
     const text = readFileSync(join(rootDir, 'src', f), 'utf8');
     assert.ok(!/function assertUint32/.test(text), `${f} no debe re-declarar assertUint32 (B4)`);
     assert.ok(text.includes("from './checks.js'"), `${f} importa de checks.js`);
+  }
+  {
+    const rng = readFileSync(join(rootDir, 'src', 'rng.js'), 'utf8');
+    assert.ok(!/function assertUint32/.test(rng), 'rng.js no debe re-declarar assertUint32 (B4/T6.2c2)');
+    assert.ok(rng.includes("from './checks.js'"), 'rng.js importa de checks.js');
+  }
+  {
+    const obs = readFileSync(join(rootDir, 'src', 'observables.js'), 'utf8');
+    assert.ok(!/function assertFiniteNumber/.test(obs), 'observables.js no debe re-declarar assertFiniteNumber (B4/T6.2c2)');
+    assert.ok(!/function assertPositiveM/.test(obs), 'observables.js no debe re-declarar assertPositiveM (B4/T6.2c2)');
+    assert.ok(obs.includes("from './checks.js'"), 'observables.js importa de checks.js');
   }
 }

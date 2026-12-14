@@ -1,17 +1,11 @@
 // PRNG mulberry32 puro y determinista (regla A3: RNG externo prohibido en lógica).
 // Estado uint32 explícito: rngNext(state) -> {value, state}. Sin side effects, sin DOM (A1).
 
-const UINT32_MAX = 0xFFFFFFFF;
-
-function assertUint32(state, name = 'state') {
-  if (!Number.isInteger(state) || state < 0 || state > UINT32_MAX) {
-    throw new Error(`${name} debe ser un entero uint32, recibido: ${String(state)}`);
-  }
-}
+import { assertUint32 } from './checks.js';
 
 // Un paso de mulberry32. Equivalente funcional del generador closure estándar.
 export function rngNext(state) {
-  assertUint32(state);
+  assertUint32(state, 'state');
   let a = (state | 0) + 0x6d2b79f5 | 0;
   let t = Math.imul(a ^ (a >>> 15), 1 | a);
   t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
