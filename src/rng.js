@@ -1,5 +1,4 @@
-// PRNG mulberry32 puro y determinista (regla A3: RNG externo prohibido en lógica).
-// Estado uint32 explícito: rngNext(state) -> {value, state}. Sin side effects, sin DOM (A1).
+// PRNG mulberry32 puro y determinista (A3): estado uint32 explícito; RNG externo prohibido en lógica.
 
 import { assertUint32 } from './checks.js';
 
@@ -39,8 +38,7 @@ function mix32(z) {
   return (z ^ (z >>> 16)) >>> 0;
 }
 
-// Estado inicial aislado por subsistema: deriva un uint32 de (semilla global, nombre).
-// Nombres distintos o semillas distintas producen streams no colisionantes.
+// Estado inicial aislado por subsistema: uint32 derivado de (semilla global, nombre); streams no colisionantes.
 export function streamState(seed, name) {
   assertUint32(seed, 'seed');
   if (typeof name !== 'string' || name.length === 0) {
@@ -54,10 +52,7 @@ export function streamState(seed, name) {
   return mix32((seed ^ h) >>> 0);
 }
 
-// Semilla derivada para reinicios (T4.8): un paso mulberry32 sobre el stream
-// nombrado de la semilla actual. Determinista (A3): misma (seed, purpose) =>
-// misma semilla nueva; seeds distintas => semillas distintas (prácticamente
-// seguro). purpose es el nombre del stream (p. ej. 'restart').
+// Semilla derivada para reinicios (T4.8): mulberry32 sobre el stream nombrado; misma (seed, purpose) => misma semilla.
 export function deriveSeed(seed, purpose) {
   return rngNext(streamState(seed, purpose)).state;
 }

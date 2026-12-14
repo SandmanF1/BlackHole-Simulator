@@ -41,9 +41,9 @@ window.DOC_SITE = {
       {
         viewId: 'sec-physics',
         title: 'Núcleo físico',
-        sub: 'src/ puros · gravity, ship, integrator',
-        desc: 'Geodésicas nulas y temporales, integrador RK4, estado de la nave y spawn determinista por semilla.',
-        badge: 'data-physics.js (T8.1b)',
+        sub: 'src/ puros · gravity, ship, integrator, state, sim, rng',
+        desc: 'Geodésicas nulas y temporales, integrador RK4, estado de la nave, tick canónico del simulador y PRNG determinista.',
+        badge: 'data-physics.js (T8.1b–c)',
         accent: '#38bdf8',
       },
       {
