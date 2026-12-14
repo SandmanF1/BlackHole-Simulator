@@ -24,10 +24,12 @@ export default function () {
   // --- Forma y defaults ---
   {
     const s = sh.createShip(DEFAULT_SEED);
-    assert.deepEqual(Object.keys(s).sort(), ['alive', 'fuel', 'orient', 'pos', 'thrust', 'vel']);
+    assert.deepEqual(Object.keys(s).sort(), ['alive', 'fuel', 'lastSignal', 'orient', 'pos', 'thrust', 'time', 'vel']);
     assert.equal(s.fuel, FUEL_MAX_KG);
     assert.equal(s.thrust, 0);
     assert.equal(s.alive, true);
+    assert.equal(s.time, 0);
+    assert.equal(s.lastSignal, null);
     assert.deepEqual(s.orient, [[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
     assert.equal(s.pos.length, 3);
     assert.equal(s.vel.length, 3);
@@ -35,6 +37,8 @@ export default function () {
     // Inmutabilidad: el objeto y sus arrays están congelados.
     assert.throws(() => { s.fuel = 1; }, TypeError);
     assert.throws(() => { s.pos[0] = 1; }, TypeError);
+    assert.throws(() => { s.time = 1; }, TypeError);
+    assert.throws(() => { s.lastSignal = {}; }, TypeError);
   }
 
   // --- CA: determinismo por semilla ---
@@ -158,6 +162,8 @@ export default function () {
       fuel: 100,
       thrust: 0,
       alive: true,
+      time: 0,
+      lastSignal: null,
     });
     const T = 10;
     const dt = 0.01;
@@ -212,6 +218,8 @@ export default function () {
       fuel: 100,
       thrust: 0,
       alive: true,
+      time: 0,
+      lastSignal: null,
     });
     const T = 1;
     let s = s0;
@@ -304,6 +312,130 @@ export default function () {
     assert.throws(() => sh.shipThrustAccel({}, ID3, [1, NaN, 0]), /v/);
     assert.throws(() => sh.shipThrustAccel({}, null, [0, 0, 0]), /orient/);
     assert.throws(() => sh.shipThrustAccel(null, ID3, [0, 0, 0]), /commands/);
+  }
+
+  // --- T2.3: caída radial desde 5r_s — captura finita y determinista, evento 1×,
+  //     telemetría de última señal y el bucle sigue corriendo tras la captura ---
+  {
+    const ID3 = Object.freeze([Object.freeze([1, 0, 0]), Object.freeze([0, 1, 0]), Object.freeze([0, 0, 1])]);
+    const dt = 1 / 120;
+    // Nave en reposo en r = 5·r_s = 10 (sin empuje): caída radial con L = 0.
+    const mkShip = () => Object.freeze({
+      pos: Object.freeze([10, 0, 0]),
+      vel: Object.freeze([0, 0, 0]),
+      orient: ID3,
+      fuel: FUEL_MAX_KG,
+      thrust: 0,
+      alive: true,
+      time: 0,
+      lastSignal: null,
+    });
+    const fly = () => {
+      let s = mkShip();
+      let events = 0;
+      let capturedAt = -1;
+      for (let i = 0; i < 20000 && capturedAt < 0; i++) {
+        const prev = s;
+        s = sh.stepShip(s, dt, {}, M);
+        if (sh.shipConsumedEvent(prev, s) !== null) {
+          events += 1;
+          capturedAt = s.time;
+        }
+      }
+      return { s, events, capturedAt };
+    };
+    const r1 = fly();
+    const r2 = fly();
+    assert.ok(r1.capturedAt > 0, 'la caída debe capturar en ticks finitos (< 20000)');
+    assert.deepEqual(r1.s, r2.s, 'determinista: mismo estado final en doble replay');
+    assert.equal(r1.events, 1, `evento ship_consumed emitido ${r1.events}× (debe ser 1)`);
+    assert.equal(r1.s.alive, false);
+    // Telemetría de última señal: pos/r/tiempo del tick de captura.
+    const ls = r1.s.lastSignal;
+    assert.ok(ls !== null, 'lastSignal grabado en la captura');
+    const rCap = Math.hypot(ls.pos[0], ls.pos[1], ls.pos[2]);
+    assert.ok(rCap <= RS, `lastSignal.r = ${rCap} <= r_s = ${RS}`);
+    assert.deepEqual([...ls.pos], [...r1.s.pos], 'lastSignal.pos == pos del tick de captura');
+    assert.equal(ls.time, r1.capturedAt, 'lastSignal.time == tiempo del tick de captura');
+    // Ancla física independiente: τ(r0=10 -> r_s) de la cicloidal cerrada.
+    // RK4 a dt=1/120: error medido 2.2e-4; tolerancia 1e-3 (margen ~4.5x).
+    const ref = g.freeFallTau(10, RS, M);
+    const rel = Math.abs(r1.capturedAt - ref) / ref;
+    assert.ok(rel < 1e-3, `τ captura num = ${r1.capturedAt} vs closed-form ${ref} (rel ${rel})`);
+    // El bucle sigue corriendo tras la captura: no-op de identidad, sin errores
+    // ni eventos nuevos, aunque le den comandos.
+    let s = r1.s;
+    let evAfter = 0;
+    for (let i = 0; i < 200; i++) {
+      const prev = s;
+      s = sh.stepShip(s, dt, { thrustForward: 1, brake: 1 }, M);
+      if (sh.shipConsumedEvent(prev, s) !== null) evAfter += 1;
+    }
+    assert.equal(s, r1.s, 'nave muerta: stepShip devuelve el MISMO objeto (congelada)');
+    assert.equal(evAfter, 0, 'sin eventos nuevos tras la captura');
+  }
+
+  // --- T2.3 fronteras: r = r_s exacto captura; r_s + ε no (en el primer tick) ---
+  {
+    const ID3 = Object.freeze([Object.freeze([1, 0, 0]), Object.freeze([0, 1, 0]), Object.freeze([0, 0, 1])]);
+    const mkAt = (x) => Object.freeze({
+      pos: Object.freeze([x, 0, 0]),
+      vel: Object.freeze([0, 0, 0]),
+      orient: ID3,
+      fuel: FUEL_MAX_KG,
+      thrust: 0,
+      alive: true,
+      time: 0,
+      lastSignal: null,
+    });
+    // Frontera exacta r = r_s: el criterio es r <= horizonR -> captura en el 1er tick.
+    const atRS = mkAt(RS);
+    const s1 = sh.stepShip(atRS, 1 / 120, {}, M);
+    assert.equal(s1.alive, false, 'r = r_s exacto: SÍ captura');
+    assert.ok(Math.hypot(...s1.pos) <= RS, 'pos de captura dentro o en el horizonte');
+    assert.notEqual(sh.shipConsumedEvent(atRS, s1), null, 'evento en la frontera exacta');
+    // r_s + ε con dt pequeño: NO captura en 100 ticks (recorre ~1e-9 << ε).
+    const eps = 1e-6;
+    let s = mkAt(RS + eps);
+    for (let i = 0; i < 100; i++) s = sh.stepShip(s, 1e-6, {}, M);
+    assert.ok(s.alive, `r_s + ε con dt=1e-6: sigue viva tras 100 ticks (r = ${Math.hypot(...s.pos)})`);
+    // ...y captura eventualmente en ticks finitos (con dt del sim).
+    let s2 = mkAt(RS + eps);
+    let n = 0;
+    while (s2.alive && n < 100000) {
+      s2 = sh.stepShip(s2, 1 / 120, {}, M);
+      n += 1;
+    }
+    assert.ok(!s2.alive && n < 100000, `r_s + ε captura eventualmente (n = ${n})`);
+  }
+
+  // --- T2.3 sin falsos positivos: órbita circular estable no captura ---
+  {
+    const s0 = sh.createShip(DEFAULT_SEED, { r: 10 });
+    let s = s0;
+    for (let i = 0; i < 3600; i++) s = sh.stepShip(s, 1 / 120, {}, M);
+    assert.ok(s.alive, 'órbita circular r=10 sobrevive 3600 ticks');
+    assert.equal(s.lastSignal, null, 'sin captura: lastSignal null');
+    assert.ok(Math.abs(Math.hypot(...s.pos) - 10) < 1e-3, `r se mantiene ~10 (r = ${Math.hypot(...s.pos)})`);
+    assert.equal(sh.shipConsumedEvent(s0, s), null, 'sin transición: sin evento');
+  }
+
+  // --- T2.3 fail-fast: opts/horizonR y campos time/lastSignal inválidos ---
+  {
+    const s0 = sh.createShip(DEFAULT_SEED, { r: 10 });
+    const dt = 1 / 120;
+    assert.throws(() => sh.stepShip(s0, dt, {}, M, null), /opts/);
+    for (const bad of [0, -1, NaN, 'x']) {
+      assert.throws(() => sh.stepShip(s0, dt, {}, M, { horizonR: bad }), /horizonR/, `horizonR inválido: ${String(bad)}`);
+    }
+    // horizonR = null desactiva el corte (la nave cruza y sigue): no captura nunca.
+    const noCut = sh.stepShip(s0, dt, {}, M, { horizonR: null });
+    assert.ok(noCut.alive);
+    assert.throws(() => sh.stepShip(Object.freeze({ ...s0, time: -1 }), dt, {}, M), /time/);
+    assert.throws(() => sh.stepShip(Object.freeze({ ...s0, time: NaN }), dt, {}, M), /time/);
+    assert.throws(() => sh.stepShip(Object.freeze({ ...s0, lastSignal: { pos: [1, 2], r: 1, time: 0 } }), dt, {}, M), /lastSignal/);
+    assert.throws(() => sh.stepShip(Object.freeze({ ...s0, lastSignal: { pos: [1, 2, 3], r: -1, time: 0 } }), dt, {}, M), /lastSignal/);
+    assert.throws(() => sh.stepShip(Object.freeze({ ...s0, lastSignal: { pos: [1, 2, 3], r: 1, time: NaN } }), dt, {}, M), /lastSignal/);
   }
 
   // --- Lint A1: sin identificadores DOM/WebGL en ship.js ---

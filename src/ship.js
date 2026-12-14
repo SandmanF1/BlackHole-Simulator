@@ -9,7 +9,7 @@
 // que en e=0 reduce exactamente a la circular temporal L_circ² = M·r²/(r−3M).
 // Dominio físico: r > 0, e ≥ 0, i ∈ [0, π] y p > M·(3+e²) (garantiza L² > 0; incluye
 // circulares, elípticas e hiperbólicas ligadas/no ligadas con periastro válido).
-import { M, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R } from './config.js';
+import { M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R } from './config.js';
 import { rngNext, streamState } from './rng.js';
 import { propagateShip } from './gravity.js';
 
@@ -87,6 +87,8 @@ export function createShip(seed, opts = {}) {
     fuel: FUEL_MAX_KG,
     thrust: 0,
     alive: true,
+    time: 0, // tiempo de misión acumulado (segundos de paso RK4)
+    lastSignal: null, // telemetría de la última señal; se rellena en la captura (T2.3)
   });
 }
 // --- Propulsores (T2.2, parte 2) ---
@@ -148,6 +150,26 @@ function assertShipState(ship) {
   if (typeof ship.alive !== 'boolean') {
     throw new Error(`ship.alive debe ser booleano, recibido: ${String(ship.alive)}`);
   }
+  if (typeof ship.time !== 'number' || !Number.isFinite(ship.time) || ship.time < 0) {
+    throw new Error(`ship.time debe ser finito y >= 0, recibido: ${String(ship.time)}`);
+  }
+  if (ship.lastSignal !== null) {
+    const ls = ship.lastSignal;
+    if (ls === null || typeof ls !== 'object' || !Array.isArray(ls.pos) || ls.pos.length !== 3) {
+      throw new Error(`ship.lastSignal debe ser null o {pos: vec3, r, time}`);
+    }
+    for (let i = 0; i < 3; i++) {
+      if (typeof ls.pos[i] !== 'number' || !Number.isFinite(ls.pos[i])) {
+        throw new Error(`ship.lastSignal.pos[${i}] no es finito: ${String(ls.pos[i])}`);
+      }
+    }
+    if (typeof ls.r !== 'number' || !Number.isFinite(ls.r) || ls.r < 0) {
+      throw new Error(`ship.lastSignal.r debe ser finito y >= 0, recibido: ${String(ls.r)}`);
+    }
+    if (typeof ls.time !== 'number' || !Number.isFinite(ls.time) || ls.time < 0) {
+      throw new Error(`ship.lastSignal.time debe ser finito y >= 0, recibido: ${String(ls.time)}`);
+    }
+  }
   assertOrient(ship.orient);
 }
 
@@ -197,26 +219,61 @@ export function shipThrustAccel(commands, orient, v) {
 // Combustible: burn = FUEL_BURN_RATE·(|a_empuje|/THRUST_MAX)·dt (empuje total de un
 // eje = 1 kg/s, coherente con config); se aplica el empuje completo si hay algo de
 // combustible al inicio del tick y el resultado se trunca a 0 (nunca negativo).
-// Sin combustible (o nave muerta) el empuje es no-op. El umbral de combustible se
-// evalúa al inicio del tick; la dirección del brake se congela en v del inicio
-// (error O(dt²), consistente con el paso fijo).
+// Sin combustible el empuje es no-op. El umbral de combustible se evalúa al inicio
+// del tick; la dirección del brake se congela en v del inicio (error O(dt²),
+// consistente con el paso fijo).
+// Captura (T2.3): si el estado integrado cruza r <= opts.horizonR (default RS),
+// alive pasa a false y se graba lastSignal = {pos, r, time} del tick de captura;
+// a partir de ahí la nave queda CONGELADA (stepShip devuelve el mismo objeto:
+// la última señal es telemetría final y el bucle del sim sigue corriendo sin errores).
 // Devuelve una nave NUEVA congelada; `thrust` = |a_empuje|/THRUST_MAX (0 si no hay).
-export function stepShip(ship, dt, commands, M) {
+export function stepShip(ship, dt, commands, M, opts = {}) {
   assertShipState(ship);
   assertPositiveM(M);
   if (!(typeof dt === 'number' && Number.isFinite(dt) && dt > 0)) {
     throw new Error(`dt debe ser finito y > 0, recibido: ${String(dt)}`);
   }
-  const canThrust = ship.alive === true && ship.fuel > 0;
-  const a = canThrust ? shipThrustAccel(commands, ship.orient, ship.vel) : [0, 0, 0];
-  const out = propagateShip([ship.pos[0], ship.pos[1], ship.pos[2], ship.vel[0], ship.vel[1], ship.vel[2]], dt, a, M);
+  if (opts === null || typeof opts !== 'object') {
+    throw new Error(`opts debe ser un objeto, recibido: ${String(opts)}`);
+  }
+  const { horizonR = RS } = opts;
+  if (horizonR !== null && !(typeof horizonR === 'number' && Number.isFinite(horizonR) && horizonR > 0)) {
+    throw new Error(`horizonR debe ser finito y > 0 o null, recibido: ${String(horizonR)}`);
+  }
+  // Nave muerta: no-op de identidad (la última señal se preserva intacta).
+  if (ship.alive !== true) return ship;
+  const a = ship.fuel > 0 ? shipThrustAccel(commands, ship.orient, ship.vel) : [0, 0, 0];
+  const out = propagateShip(
+    [ship.pos[0], ship.pos[1], ship.pos[2], ship.vel[0], ship.vel[1], ship.vel[2]],
+    dt,
+    a,
+    M,
+    { horizonR },
+  );
   const aMag = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) / THRUST_MAX;
   const fuel = Math.max(0, ship.fuel - FUEL_BURN_RATE * aMag * dt);
-  return Object.freeze({
-    ...ship,
-    pos: Object.freeze([out.state[0], out.state[1], out.state[2]]),
-    vel: Object.freeze([out.state[3], out.state[4], out.state[5]]),
-    fuel,
-    thrust: aMag,
-  });
+  const time = ship.time + dt;
+  const pos = Object.freeze([out.state[0], out.state[1], out.state[2]]);
+  const vel = Object.freeze([out.state[3], out.state[4], out.state[5]]);
+  if (out.captured) {
+    return Object.freeze({
+      ...ship,
+      pos,
+      vel,
+      fuel,
+      thrust: aMag,
+      time,
+      alive: false,
+      lastSignal: Object.freeze({ pos, r: Math.hypot(pos[0], pos[1], pos[2]), time }),
+    });
+  }
+  return Object.freeze({ ...ship, pos, vel, fuel, thrust: aMag, time });
+}
+
+// Evento de captura `ship_consumed`: se emite SOLO en la transición alive true->false
+// (garantiza 1× por vida de la nave: tras la captura stepShip es no-op de identidad
+// y prev === next). Pure: no muta ni depende del reloj.
+export function shipConsumedEvent(prev, next) {
+  if (prev === next) return null;
+  return prev.alive === true && next.alive === false ? 'ship_consumed' : null;
 }
