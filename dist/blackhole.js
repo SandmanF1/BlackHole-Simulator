@@ -1895,8 +1895,10 @@
     // HUD en pantalla (T4.4): capa de plataforma (DOM) — allowlist de gl.test.mjs.
     // Construye la estructura DOM (panel de telemetría + overlay de pantallas) y
     // la actualiza SOLO desde telemetry(sim): cero estado propio del HUD, cero
-    // física. Tipografía monospace; layout fijo (panel arriba-izquierda, overlay
-    // centrado con tamaño acotado) => sin solapamiento desde 720p.
+    // física. Excepción acotada: el nombre del preset de órbita activo (label de
+    // update, T5.1b) — dato de UI, no físico. Tipografía monospace; layout fijo
+    // (panel arriba-izquierda, overlay centrado con tamaño acotado) => sin
+    // solapamiento desde 720p.
     //
     // Display físico: km y segundos vía units.js asumiendo M = 1 masa solar
     // (default de units.js); r en r_s (r/RS) es adimensional y no depende de la
@@ -1912,7 +1914,7 @@
     const { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED } = __req('state.js');
 
     const PHASES = new Set([PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED]);
-    const FIELDS = ['phase', 'r', 'v', '1+z', 'dilation', 'tidal', 'fuel', 't_mission', 't_proper'];
+    const FIELDS = ['phase', 'r', 'v', '1+z', 'dilation', 'tidal', 'fuel', 't_mission', 't_proper', 'preset'];
 
     // Valida el DTO de telemetry(sim): números finitos + fase conocida.
     function assertTelemetry(t) {
@@ -2024,12 +2026,20 @@
       };
 
       // Actualización: SOLO desde el DTO de telemetry(sim) (fuente única).
-      function update(t) {
+      // label (opcional, T5.1b): nombre del preset de órbita activo; null/undefined
+      // limpia el campo ('—'). Fail-fast ante cualquier otro valor no string.
+      function update(t, label = null) {
         assertTelemetry(t);
+        if (label !== null && label !== undefined
+            && (typeof label !== 'string' || label.length === 0)) {
+          throw new Error(`hud: label debe ser string no vacío o null, recibido: ${String(label)}`);
+        }
         const fmt = formatFields(t);
         for (const name of FIELDS) {
+          if (name === 'preset') continue; // se rellena aparte (no viene del DTO)
           fieldEls[name].textContent = `${name}`.padEnd(9) + fmt[name];
         }
+        fieldEls.preset.textContent = 'preset'.padEnd(9) + (label ?? '—');
         if (t.phase === PHASE_FLYING) {
           screen.style.display = 'none';
           return;
@@ -2275,12 +2285,17 @@
 
     // Teclas de flanco (disparan UNA vez por pulsación física; el flanco se
     // consume en buildFrame): C = cámara, P = pausa, Enter = confirmar,
-    // R = reinicio con la misma semilla (T4.8; solo activo en captured).
+    // R = reinicio con la misma semilla (T4.8; solo activo en captured),
+    // 1–4 = presets de órbita (T5.1b; frame.preset con el índice mayor).
     const EDGE_KEYS = Object.freeze({
       KeyC: 'cameraToggle',
       KeyP: 'pause',
       Enter: 'confirm',
       KeyR: 'restart',
+      Digit1: 'preset1',
+      Digit2: 'preset2',
+      Digit3: 'preset3',
+      Digit4: 'preset4',
     });
 
     // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress;
@@ -2355,8 +2370,9 @@
     // Construye el frame de comandos abstractos desde el estado actual:
     // { thrustForward, thrustLeft, thrustUp, brake } — niveles [0,1] opuestos
     // cancelados; { cameraToggle, pause, confirm, restart } — flancos consumidos
-    // (una vez por pulsación); { mouseDX, mouseDY } — deltas consumidos y
-    // reiniciados; { mouseButtons } — botones oprimidos, ordenados. Congelada.
+    // (una vez por pulsación); { preset } — índice 1–4 de preset de órbita
+    // (0 = ninguno, mayor índice gana); { mouseDX, mouseDY } — deltas consumidos
+    // y reiniciados; { mouseButtons } — botones oprimidos, ordenados. Congelada.
     function buildFrame(input) {
       if (input === null || typeof input !== 'object'
           || !(input.heldKeys instanceof Set) || !(input.pendingEdges instanceof Set)
@@ -2381,6 +2397,12 @@
         pause: input.pendingEdges.has('pause'),
         confirm: input.pendingEdges.has('confirm'),
         restart: input.pendingEdges.has('restart'),
+        // Preset de órbita (T5.1b): índice 1–4; 0 = ninguno. Si varias teclas
+        // 1–4 caen en el mismo frame gana la de mayor índice (determinista).
+        preset: input.pendingEdges.has('preset4') ? 4
+          : input.pendingEdges.has('preset3') ? 3
+            : input.pendingEdges.has('preset2') ? 2
+              : input.pendingEdges.has('preset1') ? 1 : 0,
         mouseDX: input.mouseDX,
         mouseDY: input.mouseDY,
         mouseButtons: Object.freeze(Array.from(input.mouseButtons).sort((a, b) => a - b)),
@@ -2542,10 +2564,12 @@
     // data-black-frac, data-black-cx, data-black-cy, data-shadow-left/right,
     // data-bg-max. Override `&steps=N` (solo sonda) fija el budget de pasos.
     // `&shot=1` publica el framebuffer como PNG en data-shot; `&disk=1` vista de
-    // solo-emisión del disco (data-disk-frac).
+    // solo-emisión del disco (data-disk-frac); `&cam=ship|free` fija el modo de
+    // cámara; `&preset=N` (T5.1b) aplica el preset de órbita N (data-preset).
     const {
       DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
       RENDER_STEPS, RENDER_STEPS_CAP, HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
+      ORBIT_PRESETS,
     } = __req('config.js');
     const { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator } = __req('sim.js');
     const { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline } = __req('gl.js');
@@ -2642,6 +2666,7 @@
       const hud = createHud(document);
       const HUD_INTERVAL = 1 / HUD_UPDATE_HZ;
       let hudT = Number.NaN; // missionTime del último update (NaN = nunca)
+      let presetLabel = null; // nombre del preset de órbita activo (T5.1b; null = ninguno)
 
       // Modo sonda: ?probe=N (N entero [0, 100000]) + override opcional &steps=N.
       // Sin match => modo rAF normal.
@@ -2665,6 +2690,11 @@
       // visual del modo chase sin interacción). El loop usa el modo dinámico.
       const camMatch = /(?:^|[?&])cam=(ship|free)(?:&|$)/.exec(query);
       const camProbeMode = camMatch !== null ? camMatch[1] : null;
+      // &preset=N (solo sonda, T5.1b): aplica el preset de órbita N (1–4) antes
+      // de los ticks (evidencia visual del cableado sin interacción; el loop usa
+      // las teclas 1–4).
+      const presetMatch = /(?:^|[?&])preset=([1-4])(?:&|$)/.exec(query);
+      const presetValue = presetMatch === null ? null : Number(presetMatch[1]);
       // Frame neutral para el hook de sonda: ceros en todos los ejes (updateCamera
       // exige la forma completa de buildFrame).
       const CAMERA_NEUTRAL_FRAME = Object.freeze({
@@ -2785,6 +2815,14 @@
         // como el primero; el resto se conduce por el acumulador con elapsed
         // conocido (lotes de MAX_TICKS_PER_FRAME·DT_SIM, clamp anti-backlog).
         let simulated = 0;
+        // Hook &preset=N (T5.1b): sim nueva con los opts del preset + nombre al
+        // HUD (la fase arranca en boot; el tick de arranque la pasa a flying).
+        if (presetValue !== null) {
+          const preset = ORBIT_PRESETS[presetValue - 1];
+          sim = createSim(sim.state.seed, preset.opts);
+          presetLabel = preset.name;
+          hudT = Number.NaN;
+        }
         if (probe > 0) {
           sim = stepSim(sim, { commands: {}, phaseCommand: 'start' });
           simulated = 1;
@@ -2808,10 +2846,11 @@
             simSnapshot(sim), CAM_PROBE_SETTLE_DT);
         }
         renderFrame(cam);
-        hud.update(telemetry(sim)); // un solo update en modo sonda (evidencia visual)
+        hud.update(telemetry(sim), presetLabel); // un solo update en modo sonda (evidencia visual)
         publishMask();
         canvas.setAttribute('data-probe', String(simulated));
         canvas.setAttribute('data-phase', sim.state.phase);
+        canvas.setAttribute('data-preset', presetLabel === null ? '' : presetLabel);
         canvas.setAttribute('data-ready', '1');
         if (shotMatch !== null && Number(shotMatch[1]) !== 0) {
           const url = canvas.toDataURL('image/png');
@@ -2854,6 +2893,9 @@
       // y la cámara siguen (dt = 0: solo rotación de ratón). Reinicio (T4.8):
       // en captured, Enter = semilla derivada (deriveSeed, A3) / R = misma
       // semilla; createSim fresco + cámara y auto-arranque reseteados.
+      // Presets (T5.1b): flanco 1–4 solo en fase flying — createSim con la MISMA
+      // semilla y opts del preset + arranque inmediato ('start' en el acto), cámara
+      // y pausa reseteadas, nombre del preset al HUD; no-op en boot/captured.
       let accState = createAccumulator();
       let last = performance.now();
       let started = false;
@@ -2869,7 +2911,20 @@
           canvas.setAttribute('data-seed', String(newSeed));
           paused = false;
           started = false;
+          presetLabel = null; // el reinicio limpia el preset (T5.1b)
           last = now; // drena el acumulador tras el reinicio
+        }
+        if (frame.preset !== 0 && sim.state.phase === PHASE_FLYING) {
+          const preset = ORBIT_PRESETS[frame.preset - 1];
+          sim = createSim(sim.state.seed, preset.opts);
+          sim = stepSim(sim, { phaseCommand: 'start' }); // arranque inmediato
+          cam = createCamera();
+          paused = false;
+          started = true; // ya arrancada: el loop no repite 'start'
+          presetLabel = preset.name;
+          hudT = Number.NaN; // fuerza el refresh del HUD en este frame
+          canvas.setAttribute('data-seed', String(sim.state.seed));
+          last = now; // drena el acumulador (sin ticks dobles en este frame)
         }
         let ticks = 0;
         if (paused) {
@@ -2893,7 +2948,7 @@
         // frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.
         const missionT = sim.state.simTime;
         if (Number.isNaN(hudT) || Math.abs(missionT - hudT) >= HUD_INTERVAL) {
-          hud.update(telemetry(sim));
+          hud.update(telemetry(sim), presetLabel);
           hudT = missionT;
         }
         window.requestAnimationFrame(loop);

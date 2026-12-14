@@ -30,10 +30,12 @@
 // data-black-frac, data-black-cx, data-black-cy, data-shadow-left/right,
 // data-bg-max. Override `&steps=N` (solo sonda) fija el budget de pasos.
 // `&shot=1` publica el framebuffer como PNG en data-shot; `&disk=1` vista de
-// solo-emisión del disco (data-disk-frac).
+// solo-emisión del disco (data-disk-frac); `&cam=ship|free` fija el modo de
+// cámara; `&preset=N` (T5.1b) aplica el preset de órbita N (data-preset).
 import {
   DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
   RENDER_STEPS, RENDER_STEPS_CAP, HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
+  ORBIT_PRESETS,
 } from './config.js';
 import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator } from './sim.js';
 import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline } from './gl.js';
@@ -130,6 +132,7 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
   const hud = createHud(document);
   const HUD_INTERVAL = 1 / HUD_UPDATE_HZ;
   let hudT = Number.NaN; // missionTime del último update (NaN = nunca)
+  let presetLabel = null; // nombre del preset de órbita activo (T5.1b; null = ninguno)
 
   // Modo sonda: ?probe=N (N entero [0, 100000]) + override opcional &steps=N.
   // Sin match => modo rAF normal.
@@ -153,6 +156,11 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
   // visual del modo chase sin interacción). El loop usa el modo dinámico.
   const camMatch = /(?:^|[?&])cam=(ship|free)(?:&|$)/.exec(query);
   const camProbeMode = camMatch !== null ? camMatch[1] : null;
+  // &preset=N (solo sonda, T5.1b): aplica el preset de órbita N (1–4) antes
+  // de los ticks (evidencia visual del cableado sin interacción; el loop usa
+  // las teclas 1–4).
+  const presetMatch = /(?:^|[?&])preset=([1-4])(?:&|$)/.exec(query);
+  const presetValue = presetMatch === null ? null : Number(presetMatch[1]);
   // Frame neutral para el hook de sonda: ceros en todos los ejes (updateCamera
   // exige la forma completa de buildFrame).
   const CAMERA_NEUTRAL_FRAME = Object.freeze({
@@ -273,6 +281,14 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
     // como el primero; el resto se conduce por el acumulador con elapsed
     // conocido (lotes de MAX_TICKS_PER_FRAME·DT_SIM, clamp anti-backlog).
     let simulated = 0;
+    // Hook &preset=N (T5.1b): sim nueva con los opts del preset + nombre al
+    // HUD (la fase arranca en boot; el tick de arranque la pasa a flying).
+    if (presetValue !== null) {
+      const preset = ORBIT_PRESETS[presetValue - 1];
+      sim = createSim(sim.state.seed, preset.opts);
+      presetLabel = preset.name;
+      hudT = Number.NaN;
+    }
     if (probe > 0) {
       sim = stepSim(sim, { commands: {}, phaseCommand: 'start' });
       simulated = 1;
@@ -296,10 +312,11 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
         simSnapshot(sim), CAM_PROBE_SETTLE_DT);
     }
     renderFrame(cam);
-    hud.update(telemetry(sim)); // un solo update en modo sonda (evidencia visual)
+    hud.update(telemetry(sim), presetLabel); // un solo update en modo sonda (evidencia visual)
     publishMask();
     canvas.setAttribute('data-probe', String(simulated));
     canvas.setAttribute('data-phase', sim.state.phase);
+    canvas.setAttribute('data-preset', presetLabel === null ? '' : presetLabel);
     canvas.setAttribute('data-ready', '1');
     if (shotMatch !== null && Number(shotMatch[1]) !== 0) {
       const url = canvas.toDataURL('image/png');
@@ -342,6 +359,9 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
   // y la cámara siguen (dt = 0: solo rotación de ratón). Reinicio (T4.8):
   // en captured, Enter = semilla derivada (deriveSeed, A3) / R = misma
   // semilla; createSim fresco + cámara y auto-arranque reseteados.
+  // Presets (T5.1b): flanco 1–4 solo en fase flying — createSim con la MISMA
+  // semilla y opts del preset + arranque inmediato ('start' en el acto), cámara
+  // y pausa reseteadas, nombre del preset al HUD; no-op en boot/captured.
   let accState = createAccumulator();
   let last = performance.now();
   let started = false;
@@ -357,7 +377,20 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
       canvas.setAttribute('data-seed', String(newSeed));
       paused = false;
       started = false;
+      presetLabel = null; // el reinicio limpia el preset (T5.1b)
       last = now; // drena el acumulador tras el reinicio
+    }
+    if (frame.preset !== 0 && sim.state.phase === PHASE_FLYING) {
+      const preset = ORBIT_PRESETS[frame.preset - 1];
+      sim = createSim(sim.state.seed, preset.opts);
+      sim = stepSim(sim, { phaseCommand: 'start' }); // arranque inmediato
+      cam = createCamera();
+      paused = false;
+      started = true; // ya arrancada: el loop no repite 'start'
+      presetLabel = preset.name;
+      hudT = Number.NaN; // fuerza el refresh del HUD en este frame
+      canvas.setAttribute('data-seed', String(sim.state.seed));
+      last = now; // drena el acumulador (sin ticks dobles en este frame)
     }
     let ticks = 0;
     if (paused) {
@@ -381,7 +414,7 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
     // frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.
     const missionT = sim.state.simTime;
     if (Number.isNaN(hudT) || Math.abs(missionT - hudT) >= HUD_INTERVAL) {
-      hud.update(telemetry(sim));
+      hud.update(telemetry(sim), presetLabel);
       hudT = missionT;
     }
     window.requestAnimationFrame(loop);

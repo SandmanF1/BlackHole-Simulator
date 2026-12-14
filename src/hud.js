@@ -1,8 +1,10 @@
 // HUD en pantalla (T4.4): capa de plataforma (DOM) — allowlist de gl.test.mjs.
 // Construye la estructura DOM (panel de telemetría + overlay de pantallas) y
 // la actualiza SOLO desde telemetry(sim): cero estado propio del HUD, cero
-// física. Tipografía monospace; layout fijo (panel arriba-izquierda, overlay
-// centrado con tamaño acotado) => sin solapamiento desde 720p.
+// física. Excepción acotada: el nombre del preset de órbita activo (label de
+// update, T5.1b) — dato de UI, no físico. Tipografía monospace; layout fijo
+// (panel arriba-izquierda, overlay centrado con tamaño acotado) => sin
+// solapamiento desde 720p.
 //
 // Display físico: km y segundos vía units.js asumiendo M = 1 masa solar
 // (default de units.js); r en r_s (r/RS) es adimensional y no depende de la
@@ -18,7 +20,7 @@ import { geomToKm, geomToSeconds } from './units.js';
 import { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED } from './state.js';
 
 const PHASES = new Set([PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED]);
-const FIELDS = ['phase', 'r', 'v', '1+z', 'dilation', 'tidal', 'fuel', 't_mission', 't_proper'];
+const FIELDS = ['phase', 'r', 'v', '1+z', 'dilation', 'tidal', 'fuel', 't_mission', 't_proper', 'preset'];
 
 // Valida el DTO de telemetry(sim): números finitos + fase conocida.
 function assertTelemetry(t) {
@@ -130,12 +132,20 @@ export function createHud(doc) {
   };
 
   // Actualización: SOLO desde el DTO de telemetry(sim) (fuente única).
-  function update(t) {
+  // label (opcional, T5.1b): nombre del preset de órbita activo; null/undefined
+  // limpia el campo ('—'). Fail-fast ante cualquier otro valor no string.
+  function update(t, label = null) {
     assertTelemetry(t);
+    if (label !== null && label !== undefined
+        && (typeof label !== 'string' || label.length === 0)) {
+      throw new Error(`hud: label debe ser string no vacío o null, recibido: ${String(label)}`);
+    }
     const fmt = formatFields(t);
     for (const name of FIELDS) {
+      if (name === 'preset') continue; // se rellena aparte (no viene del DTO)
       fieldEls[name].textContent = `${name}`.padEnd(9) + fmt[name];
     }
+    fieldEls.preset.textContent = 'preset'.padEnd(9) + (label ?? '—');
     if (t.phase === PHASE_FLYING) {
       screen.style.display = 'none';
       return;

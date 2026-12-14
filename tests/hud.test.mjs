@@ -143,6 +143,27 @@ test('hud: DTO inválido lanza (fail-fast)', () => {
   assert.throws(() => hud.update(fakeTelemetry({ phase: 'exploded' })), /phase desconocida/);
 });
 
+test('hud: label de preset opcional (T5.1b)', () => {
+  const doc = makeStubDoc();
+  const hud = createHud(doc);
+  const presetText = () => findField(hud.root, 'preset').textContent;
+  // Sin label (ausente, null o undefined): campo presente con '—'.
+  hud.update(fakeTelemetry());
+  assert.equal(presetText(), 'preset   —');
+  hud.update(fakeTelemetry(), null);
+  assert.equal(presetText(), 'preset   —');
+  // Con label: nombre visible (alineación padEnd como el resto del panel).
+  hud.update(fakeTelemetry(), 'ELÍPTICA e=0.5');
+  assert.equal(presetText(), 'preset   ELÍPTICA e=0.5');
+  // Limpieza posterior (reinício pasa null).
+  hud.update(fakeTelemetry(), 'CAÍDA RADIAL 20rs');
+  hud.update(fakeTelemetry(), null);
+  assert.equal(presetText(), 'preset   —');
+  // Fail-fast: string vacío o no string.
+  assert.throws(() => hud.update(fakeTelemetry(), ''), /label/);
+  assert.throws(() => hud.update(fakeTelemetry(), 42), /label/);
+});
+
 test('hud: integración real — telemetry(createSim/stepSim) alimenta update', () => {
   const doc = makeStubDoc();
   const hud = createHud(doc);

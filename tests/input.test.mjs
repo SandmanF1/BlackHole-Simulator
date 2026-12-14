@@ -20,6 +20,10 @@ test('input: tablas de mapeo congeladas', () => {
   assert.equal(input.EDGE_KEYS.KeyP, 'pause');
   assert.equal(input.EDGE_KEYS.Enter, 'confirm');
   assert.equal(input.EDGE_KEYS.KeyR, 'restart');
+  assert.equal(input.EDGE_KEYS.Digit1, 'preset1');
+  assert.equal(input.EDGE_KEYS.Digit2, 'preset2');
+  assert.equal(input.EDGE_KEYS.Digit3, 'preset3');
+  assert.equal(input.EDGE_KEYS.Digit4, 'preset4');
   assert.deepEqual(input.BRAKE_KEYS, ['ShiftLeft', 'ShiftRight']);
   for (const binding of Object.values(input.THRUST_KEYS)) {
     assert.ok(Object.isFrozen(binding));
@@ -109,6 +113,18 @@ test('input: flancos de una pulsación — edge vs nivel', () => {
   const f2 = input.buildFrame(st);
   assert.equal(f2.restart, true);
   assert.equal(input.buildFrame(st).restart, false, 'restart consumido');
+  // T5.1b: presets 1–4 — índice en frame.preset; 0 sin flancos; si varias
+  // caen en el mismo frame gana la de mayor índice (determinista).
+  assert.equal(input.buildFrame(st).preset, 0, 'sin flancos => preset 0');
+  input.keyPress(st, 'Digit2');
+  assert.equal(input.buildFrame(st).preset, 2);
+  assert.equal(input.buildFrame(st).preset, 0, 'preset consumido');
+  input.keyRelease(st, 'Digit2');
+  input.keyPress(st, 'Digit1');
+  input.keyPress(st, 'Digit3');
+  input.keyPress(st, 'Digit4');
+  assert.equal(input.buildFrame(st).preset, 4, 'mismo frame: gana el mayor índice');
+  assert.equal(input.buildFrame(st).preset, 0);
 });
 
 test('input: ratón — deltas acumulados y consumidos; botones ordenados', () => {

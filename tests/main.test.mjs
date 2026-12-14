@@ -295,6 +295,41 @@ export default function () {
     assert.notEqual(hudText('t_mission'), frozen, 'reanudar: t_mission avanza de nuevo');
   }
 
+  // --- Presets (T5.1b): tecla 4 aplica CAÍDA RADIAL 20rs — sim reiniciada
+  // con la MISMA semilla, arranque inmediato (phase flying en el frame del
+  // flanco) y nombre al HUD; r salta a 20 rs (40M) ---
+  {
+    const { raf, winListeners, body, attrs } = runMain({ search: '' });
+    const hudText = (field) => {
+      const walk = (el) => {
+        if (el.attrs && el.attrs['data-hud-field'] === field) return el.textContent;
+        for (const c of el.children) {
+          const r = walk(c);
+          if (r !== null) return r;
+        }
+        return null;
+      };
+      return walk(body);
+    };
+    for (let t = 0; t <= 256; t += 16) raf[0](t); // vuelo en órbita por defecto
+    assert.equal(hudText('phase'), 'phase    flying');
+    assert.equal(hudText('preset'), 'preset   —', 'sin preset antes del flanco');
+    winListeners.keydown[0]({ code: 'Digit4' });
+    raf[0](272); // frame que aplica el preset (arranque inmediato: 1 tick)
+    assert.equal(hudText('preset'), 'preset   CAÍDA RADIAL 20rs', 'nombre al HUD');
+    assert.equal(hudText('phase'), 'phase    flying', 'arranque inmediato en el frame del flanco');
+    assert.match(hudText('r'), /^r\s+20\.00\d rs/, 'caída radial: r = 40M = 20 rs');
+    assert.equal(attrs['data-seed'], String(0x414C4F4E), 'misma semilla tras el preset');
+    // Hook de sonda &preset=N: mismo cableado verificable sin interacción.
+    {
+      const hook = runMain({ search: '?probe=1&preset=4' });
+      assert.equal(hook.attrs['data-preset'], 'CAÍDA RADIAL 20rs');
+      assert.equal(hook.attrs['data-phase'], 'flying', 'probe=1 arranca la órbita del preset');
+    }
+    // No-op en fases no flying no alcanzable E2E (boot es transitorio; la
+    // captura no es alcanzable por input — ver progress.md T4.8).
+  }
+
   // --- Compilación GLSL inválida: data-ready=0, log del driver publicado ---
   {
     const { attrs, errors, calls } = runMain({ search: '?probe=5', glOpts: { compileOk: false } });

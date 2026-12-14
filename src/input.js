@@ -26,12 +26,17 @@ export const BRAKE_KEYS = Object.freeze(['ShiftLeft', 'ShiftRight']);
 
 // Teclas de flanco (disparan UNA vez por pulsación física; el flanco se
 // consume en buildFrame): C = cámara, P = pausa, Enter = confirmar,
-// R = reinicio con la misma semilla (T4.8; solo activo en captured).
+// R = reinicio con la misma semilla (T4.8; solo activo en captured),
+// 1–4 = presets de órbita (T5.1b; frame.preset con el índice mayor).
 export const EDGE_KEYS = Object.freeze({
   KeyC: 'cameraToggle',
   KeyP: 'pause',
   Enter: 'confirm',
   KeyR: 'restart',
+  Digit1: 'preset1',
+  Digit2: 'preset2',
+  Digit3: 'preset3',
+  Digit4: 'preset4',
 });
 
 // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress;
@@ -106,8 +111,9 @@ const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 // Construye el frame de comandos abstractos desde el estado actual:
 // { thrustForward, thrustLeft, thrustUp, brake } — niveles [0,1] opuestos
 // cancelados; { cameraToggle, pause, confirm, restart } — flancos consumidos
-// (una vez por pulsación); { mouseDX, mouseDY } — deltas consumidos y
-// reiniciados; { mouseButtons } — botones oprimidos, ordenados. Congelada.
+// (una vez por pulsación); { preset } — índice 1–4 de preset de órbita
+// (0 = ninguno, mayor índice gana); { mouseDX, mouseDY } — deltas consumidos
+// y reiniciados; { mouseButtons } — botones oprimidos, ordenados. Congelada.
 export function buildFrame(input) {
   if (input === null || typeof input !== 'object'
       || !(input.heldKeys instanceof Set) || !(input.pendingEdges instanceof Set)
@@ -132,6 +138,12 @@ export function buildFrame(input) {
     pause: input.pendingEdges.has('pause'),
     confirm: input.pendingEdges.has('confirm'),
     restart: input.pendingEdges.has('restart'),
+    // Preset de órbita (T5.1b): índice 1–4; 0 = ninguno. Si varias teclas
+    // 1–4 caen en el mismo frame gana la de mayor índice (determinista).
+    preset: input.pendingEdges.has('preset4') ? 4
+      : input.pendingEdges.has('preset3') ? 3
+        : input.pendingEdges.has('preset2') ? 2
+          : input.pendingEdges.has('preset1') ? 1 : 0,
     mouseDX: input.mouseDX,
     mouseDY: input.mouseDY,
     mouseButtons: Object.freeze(Array.from(input.mouseButtons).sort((a, b) => a - b)),
