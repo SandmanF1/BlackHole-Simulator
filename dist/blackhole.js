@@ -40,6 +40,18 @@
     const TIDAL_DESTROY_R = 1.2 * RS; // radio de destrucción estructural
     const HULL_DAMAGE_RATE = 1;     // daño estructural por segundo a warning = 1
 
+    // --- Presets de órbita (T5.1): escenarios de teclas 1–4 ---
+    // {name, opts} — opts se pasan tal cual a createSim/createShip: r = periastro
+    // (unidades geométricas, M = 1), e = excentricidad; atRest = spawn en reposo
+    // (caída radial L=0; exige e = 0). Tabla congelada; los nombres los muestra
+    // el HUD al aplicar el preset.
+    const ORBIT_PRESETS = Object.freeze([
+      Object.freeze({ name: 'CIRCULAR 5rs', opts: Object.freeze({ r: 5 * RS, e: 0 }) }),
+      Object.freeze({ name: 'ELÍPTICA e=0.5', opts: Object.freeze({ r: 10 * M, e: 0.5 }) }),
+      Object.freeze({ name: 'HIPERBÓLICA e=2', opts: Object.freeze({ r: 10 * M, e: 2 }) }),
+      Object.freeze({ name: 'CAÍDA RADIAL 20rs', opts: Object.freeze({ r: 40 * M, atRest: true }) }),
+    ]);
+
     // --- Render ---
     const RENDER_STEPS = 384;       // pasos de raymarching por píxel (budget; camino ~24: incluye el swing por encima del BH para la imagen superior del disco)
     const RENDER_STEPS_CAP = 512;   // tope del loop GLSL (bound compile-time)
@@ -93,6 +105,7 @@
     __exports["TIDAL_WARN_R"] = TIDAL_WARN_R;
     __exports["TIDAL_DESTROY_R"] = TIDAL_DESTROY_R;
     __exports["HULL_DAMAGE_RATE"] = HULL_DAMAGE_RATE;
+    __exports["ORBIT_PRESETS"] = ORBIT_PRESETS;
     __exports["RENDER_STEPS"] = RENDER_STEPS;
     __exports["RENDER_STEPS_CAP"] = RENDER_STEPS_CAP;
     __exports["RENDER_FOCAL"] = RENDER_FOCAL;
@@ -877,7 +890,7 @@
       if (opts === null || typeof opts !== 'object') {
         throw new Error(`opts debe ser un objeto, recibido: ${String(opts)}`);
       }
-      const { r = SHIP_SPAWN_R, e = 0, inclination = 0 } = opts;
+      const { r = SHIP_SPAWN_R, e = 0, inclination = 0, atRest = false } = opts;
       assertFinite(r, 'r');
       assertFinite(e, 'e');
       assertFinite(inclination, 'inclination');
@@ -886,22 +899,35 @@
       if (inclination < 0 || inclination > Math.PI) {
         throw new Error(`inclination debe estar en [0, π], recibido: ${inclination}`);
       }
-      // Dominio de Darwin: p > M(3+e²) ⇔ L² > 0. En e=0 equivale a r > 3M.
-      const p = r * (1 + e);
-      const denom = p - M * (3 + e * e);
-      if (denom <= 0) {
-        throw new Error(`spawn sin geodésica: p = ${p} debe ser > M(3+e²) = ${M * (3 + e * e)} (L² <= 0)`);
+      if (typeof atRest !== 'boolean') {
+        throw new Error(`opts.atRest debe ser booleano, recibido: ${String(atRest)}`);
       }
-      const L2 = (p * p * M) / denom;
-      const L = Math.sqrt(L2);
+      if (atRest && e !== 0) {
+        throw new Error(`opts.atRest (caída radial L=0) exige e = 0, recibido e = ${e}`);
+      }
       // Fase azimutal del spawn: primer valor del stream 'ship' de la semilla.
       const { value: u } = rngNext(streamState(seed, 'ship'));
       const phi0 = 2 * Math.PI * u;
       const radial = [Math.cos(phi0), Math.sin(phi0), 0];
-      const tangential = [-Math.sin(phi0), Math.cos(phi0), 0]; // sentido antihorario
+      let vel;
+      if (atRest) {
+        // Caída radial (T5.1): spawn en reposo, L = 0; la geodésica de Darwin
+        // (p/L) no aplica — la trayectoria es la cicloidal de freeFallTau.
+        vel = [0, 0, 0];
+      } else {
+        const tangential = [-Math.sin(phi0), Math.cos(phi0), 0]; // sentido antihorario
+        // Dominio de Darwin: p > M(3+e²) ⇔ L² > 0. En e=0 equivale a r > 3M.
+        const p = r * (1 + e);
+        const denom = p - M * (3 + e * e);
+        if (denom <= 0) {
+          throw new Error(`spawn sin geodésica: p = ${p} debe ser > M(3+e²) = ${M * (3 + e * e)} (L² <= 0)`);
+        }
+        const L2 = (p * p * M) / denom;
+        const vTan = Math.sqrt(L2) / r; // en el periastro ṙ = 0: toda la velocidad es tangencial
+        vel = [vTan * tangential[0], vTan * tangential[1], 0];
+      }
       const pos = rotX([r * radial[0], r * radial[1], 0], inclination);
-      const vTan = L / r; // en el periastro ṙ = 0: toda la velocidad es tangencial
-      const vel = rotX([vTan * tangential[0], vTan * tangential[1], 0], inclination);
+      vel = rotX(vel, inclination);
       return Object.freeze({
         pos: Object.freeze(pos),
         vel: Object.freeze(vel),

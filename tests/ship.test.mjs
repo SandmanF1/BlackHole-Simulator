@@ -15,8 +15,12 @@ import { fileURLToPath } from 'node:url';
 import * as sh from '../src/ship.js';
 import * as g from '../src/gravity.js';
 import { M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R, DEFAULT_SEED, TIDAL_DESTROY_R } from '../src/config.js';
+import * as cfg from '../src/config.js';
 
 const DT = 1e-3;
+// Paso para arcos largos de presets (T5.1a): el período orbital (τ_apo ≈ 313)
+// y τ de captura radial (≈ 280) exceden la ventana útil de DT = 1e-3.
+const DT_PRESET = 0.01;
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const vec = (s) => [...s.pos, ...s.vel]; // puente objeto->vector de propagateShip
 
@@ -561,6 +565,107 @@ export default function () {
         );
       }
     }
+  }
+
+  // --- T5.1a: presets de órbita (ORBIT_PRESETS) — forma cerrada por preset ---
+  {
+    // Tabla: congelada, 4 entradas con nombres únicos y opts congelados.
+    assert.ok(Object.isFrozen(cfg.ORBIT_PRESETS), 'ORBIT_PRESETS congelada');
+    assert.equal(cfg.ORBIT_PRESETS.length, 4);
+    assert.equal(new Set(cfg.ORBIT_PRESETS.map((p) => p.name)).size, 4, 'nombres únicos');
+    for (const p of cfg.ORBIT_PRESETS) {
+      assert.ok(Object.isFrozen(p) && Object.isFrozen(p.opts), `${p.name}: entrada y opts congelados`);
+      assert.ok(p.name.length > 0);
+    }
+
+    // 1) CIRCULAR 5rs: r = 5·r_s = 10M, e = 0 — estable (error radial < 1e-3).
+    {
+      const preset = cfg.ORBIT_PRESETS[0];
+      assert.equal(preset.opts.r, 5 * RS);
+      assert.equal(preset.opts.e, 0);
+      let s = sh.createShip(DEFAULT_SEED, preset.opts);
+      let dRad = 0;
+      for (let i = 0; i < 1000; i += 1) {
+        s = sh.stepShip(s, DT, {}, M);
+        dRad = Math.max(dRad, Math.abs(Math.hypot(...s.pos) - preset.opts.r));
+      }
+      assert.ok(dRad < 1e-3, `circular estable: error radial = ${dRad}`);
+    }
+
+    // 2) ELÍPTICA e=0.5, periastro 10M: r_min = 10 y r_apo = r(1+e)/(1−e) = 30.
+    {
+      const preset = cfg.ORBIT_PRESETS[1];
+      assert.equal(preset.opts.r, 10 * M);
+      assert.equal(preset.opts.e, 0.5);
+      let s = sh.createShip(DEFAULT_SEED, preset.opts);
+      let rmin = Infinity;
+      let rmax = -Infinity;
+      // τ_apo ≈ 313 (medido): 40000 ticks × 0.01 = 400 de tiempo propio.
+      for (let i = 0; i < 40000; i += 1) {
+        s = sh.stepShip(s, DT_PRESET, {}, M);
+        const r = Math.hypot(...s.pos);
+        if (r < rmin) rmin = r;
+        if (r > rmax) rmax = r;
+      }
+      const rApo = (10 * M) * (1 + 0.5) / (1 - 0.5); // forma cerrada
+      assert.ok(Math.abs(rmin - 10 * M) < 1e-3, `r_min = ${rmin} ≈ 10M`);
+      assert.ok(Math.abs(rmax - rApo) < 1e-3, `r_apo = ${rmax} ≈ ${rApo}`);
+      assert.ok(s.alive, 'la elíptica no captura en 40000 ticks');
+    }
+
+    // 3) HIPERBÓLICA e=2, periastro 10M: L = Darwin exacta, Ẽ > 1 (no acotada)
+    //    y escape radial (r crece sin cota).
+    {
+      const preset = cfg.ORBIT_PRESETS[2];
+      assert.equal(preset.opts.e, 2);
+      const s0 = sh.createShip(DEFAULT_SEED, preset.opts);
+      const L = g.shipAngMom(s0.pos, s0.vel);
+      const p = preset.opts.r * (1 + preset.opts.e);
+      const Ld = Math.sqrt((p * p * M) / (p - M * (3 + preset.opts.e * preset.opts.e)));
+      assert.ok(Math.abs(L - Ld) < 1e-12, `L = ${L} vs Darwin ${Ld}`);
+      assert.ok(g.shipEnergy(s0.pos, s0.vel, L, M) > 1, 'Ẽ > 1: órbita no acotada');
+      let s = s0;
+      // Escape radial: con DT_PRESET, 20000 ticks = τ=200 → r ≈ 78 (medido).
+      for (let i = 0; i < 20000; i += 1) s = sh.stepShip(s, DT_PRESET, {}, M);
+      assert.ok(s.alive, 'la hiperbólica no captura');
+      assert.ok(Math.hypot(...s.pos) > 50, `escape: r = ${Math.hypot(...s.pos)} > 50 tras 20000 ticks`);
+    }
+
+    // 4) CAÍDA RADIAL 20rs: spawn en reposo (L = 0 exacto), r decreciente,
+    //    captura finita con τ vs cicloidal cerrada, y doble replay idéntico.
+    {
+      const preset = cfg.ORBIT_PRESETS[3];
+      assert.equal(preset.opts.r, 40 * M);
+      assert.equal(preset.opts.atRest, true);
+      const run = () => {
+        let s = sh.createShip(DEFAULT_SEED, preset.opts);
+        assert.equal(g.shipAngMom(s.pos, s.vel), 0, 'L = 0 exacto en el spawn');
+        assert.ok(s.pos[0] * s.vel[0] + s.pos[1] * s.vel[1] + s.pos[2] * s.vel[2] === 0, 'reposo: pos·vel = 0');
+        let rPrev = Math.hypot(...s.pos);
+        let tick = 0;
+        // Captura a τ ≈ 280 (medido): con DT_PRESET son ~28000 ticks.
+        while (s.alive && tick < 40000) {
+          s = sh.stepShip(s, DT_PRESET, {}, M);
+          const r = Math.hypot(...s.pos);
+          assert.ok(r <= rPrev + 1e-12, 'caída radial: r monótono decreciente');
+          rPrev = r;
+          tick += 1;
+        }
+        return { s, tick };
+      };
+      const { s, tick } = run();
+      assert.ok(tick < 40000 && !s.alive, `captura finita en tick ${tick}`);
+      const tauRef = g.freeFallTau(40 * M, RS, M);
+      const rel = Math.abs(s.time - tauRef) / tauRef;
+      assert.ok(rel < 1e-3, `τ = ${s.time} vs cicloidal ${tauRef} (rel ${rel})`);
+      const again = run();
+      assert.equal(JSON.stringify(again.s), JSON.stringify(s), 'doble replay idéntico');
+      assert.equal(again.tick, tick);
+    }
+
+    // atRest: fail-fast de tipo y de compatibilidad con e ≠ 0.
+    assert.throws(() => sh.createShip(DEFAULT_SEED, { atRest: 1 }), /atRest debe ser booleano/);
+    assert.throws(() => sh.createShip(DEFAULT_SEED, { r: 40, e: 0.5, atRest: true }), /exige e = 0/);
   }
 
   // --- Lint A1: sin identificadores DOM/WebGL en ship.js ---

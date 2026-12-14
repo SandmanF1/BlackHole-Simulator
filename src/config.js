@@ -24,6 +24,18 @@ export const TIDAL_WARN_R = 6 * RS;    // radio donde arranca el warning de mare
 export const TIDAL_DESTROY_R = 1.2 * RS; // radio de destrucción estructural
 export const HULL_DAMAGE_RATE = 1;     // daño estructural por segundo a warning = 1
 
+// --- Presets de órbita (T5.1): escenarios de teclas 1–4 ---
+// {name, opts} — opts se pasan tal cual a createSim/createShip: r = periastro
+// (unidades geométricas, M = 1), e = excentricidad; atRest = spawn en reposo
+// (caída radial L=0; exige e = 0). Tabla congelada; los nombres los muestra
+// el HUD al aplicar el preset.
+export const ORBIT_PRESETS = Object.freeze([
+  Object.freeze({ name: 'CIRCULAR 5rs', opts: Object.freeze({ r: 5 * RS, e: 0 }) }),
+  Object.freeze({ name: 'ELÍPTICA e=0.5', opts: Object.freeze({ r: 10 * M, e: 0.5 }) }),
+  Object.freeze({ name: 'HIPERBÓLICA e=2', opts: Object.freeze({ r: 10 * M, e: 2 }) }),
+  Object.freeze({ name: 'CAÍDA RADIAL 20rs', opts: Object.freeze({ r: 40 * M, atRest: true }) }),
+]);
+
 // --- Render ---
 export const RENDER_STEPS = 384;       // pasos de raymarching por píxel (budget; camino ~24: incluye el swing por encima del BH para la imagen superior del disco)
 export const RENDER_STEPS_CAP = 512;   // tope del loop GLSL (bound compile-time)

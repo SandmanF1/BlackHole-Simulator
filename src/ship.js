@@ -56,7 +56,7 @@ export function createShip(seed, opts = {}) {
   if (opts === null || typeof opts !== 'object') {
     throw new Error(`opts debe ser un objeto, recibido: ${String(opts)}`);
   }
-  const { r = SHIP_SPAWN_R, e = 0, inclination = 0 } = opts;
+  const { r = SHIP_SPAWN_R, e = 0, inclination = 0, atRest = false } = opts;
   assertFinite(r, 'r');
   assertFinite(e, 'e');
   assertFinite(inclination, 'inclination');
@@ -65,22 +65,35 @@ export function createShip(seed, opts = {}) {
   if (inclination < 0 || inclination > Math.PI) {
     throw new Error(`inclination debe estar en [0, π], recibido: ${inclination}`);
   }
-  // Dominio de Darwin: p > M(3+e²) ⇔ L² > 0. En e=0 equivale a r > 3M.
-  const p = r * (1 + e);
-  const denom = p - M * (3 + e * e);
-  if (denom <= 0) {
-    throw new Error(`spawn sin geodésica: p = ${p} debe ser > M(3+e²) = ${M * (3 + e * e)} (L² <= 0)`);
+  if (typeof atRest !== 'boolean') {
+    throw new Error(`opts.atRest debe ser booleano, recibido: ${String(atRest)}`);
   }
-  const L2 = (p * p * M) / denom;
-  const L = Math.sqrt(L2);
+  if (atRest && e !== 0) {
+    throw new Error(`opts.atRest (caída radial L=0) exige e = 0, recibido e = ${e}`);
+  }
   // Fase azimutal del spawn: primer valor del stream 'ship' de la semilla.
   const { value: u } = rngNext(streamState(seed, 'ship'));
   const phi0 = 2 * Math.PI * u;
   const radial = [Math.cos(phi0), Math.sin(phi0), 0];
-  const tangential = [-Math.sin(phi0), Math.cos(phi0), 0]; // sentido antihorario
+  let vel;
+  if (atRest) {
+    // Caída radial (T5.1): spawn en reposo, L = 0; la geodésica de Darwin
+    // (p/L) no aplica — la trayectoria es la cicloidal de freeFallTau.
+    vel = [0, 0, 0];
+  } else {
+    const tangential = [-Math.sin(phi0), Math.cos(phi0), 0]; // sentido antihorario
+    // Dominio de Darwin: p > M(3+e²) ⇔ L² > 0. En e=0 equivale a r > 3M.
+    const p = r * (1 + e);
+    const denom = p - M * (3 + e * e);
+    if (denom <= 0) {
+      throw new Error(`spawn sin geodésica: p = ${p} debe ser > M(3+e²) = ${M * (3 + e * e)} (L² <= 0)`);
+    }
+    const L2 = (p * p * M) / denom;
+    const vTan = Math.sqrt(L2) / r; // en el periastro ṙ = 0: toda la velocidad es tangencial
+    vel = [vTan * tangential[0], vTan * tangential[1], 0];
+  }
   const pos = rotX([r * radial[0], r * radial[1], 0], inclination);
-  const vTan = L / r; // en el periastro ṙ = 0: toda la velocidad es tangencial
-  const vel = rotX([vTan * tangential[0], vTan * tangential[1], 0], inclination);
+  vel = rotX(vel, inclination);
   return Object.freeze({
     pos: Object.freeze(pos),
     vel: Object.freeze(vel),
