@@ -40,8 +40,11 @@ const refFiles = [
   ...collectFiles(join(rootDir, 'tools'), ['.js', '.mjs', '.sh']),
 ].filter((f) => f !== SELF);
 
-// Dead-exports vigentes (bugs.md B2/B3). Actualizar SOLO al corregirlos.
-const KNOWN_DEAD = ['DOMAIN_R_MAX', 'DOMAIN_R_MIN', 'SHIP_MASS_KG', 'randFloat'];
+// Dead-exports vigentes: lista vacía desde T6.2b (B2/B3 corregidos: eliminados
+// randFloat, DOMAIN_R_MAX, DOMAIN_R_MIN, SHIP_MASS_KG). El ratchet sigue activo:
+// un export muerto nuevo falla aquí y obliga a eliminarlo/cablearlo o declarar
+// la excepción explícitamente.
+const KNOWN_DEAD = [];
 
 const wordCount = (text, name) => (text.match(new RegExp(`\\b${name}\\b`, 'g')) || []).length;
 

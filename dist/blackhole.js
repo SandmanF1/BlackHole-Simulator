@@ -27,11 +27,8 @@
     // --- Simulación ---
     const DT_SIM = 1 / 120;         // timestep fijo de simulación (s)
     const MAX_TICKS_PER_FRAME = 8;  // tope de ticks por frame (acumulador)
-    const DOMAIN_R_MAX = 200;       // límite exterior del dominio (unidades geométricas)
-    const DOMAIN_R_MIN = 0;         // límite interior (horizonte/trajectoria)
 
     // --- Balance de vuelo ---
-    const SHIP_MASS_KG = 1000;      // masa de referencia de la nave (display)
     const SHIP_SPAWN_R = 10 * M;    // radio de spawn por defecto de createShip (T2.1)
     const FUEL_MAX_KG = 500;        // combustible máximo
     const FUEL_BURN_RATE = 1;       // consumo por segundo de empuje máximo
@@ -114,9 +111,6 @@
     __exports["B_CRIT"] = B_CRIT;
     __exports["DT_SIM"] = DT_SIM;
     __exports["MAX_TICKS_PER_FRAME"] = MAX_TICKS_PER_FRAME;
-    __exports["DOMAIN_R_MAX"] = DOMAIN_R_MAX;
-    __exports["DOMAIN_R_MIN"] = DOMAIN_R_MIN;
-    __exports["SHIP_MASS_KG"] = SHIP_MASS_KG;
     __exports["SHIP_SPAWN_R"] = SHIP_SPAWN_R;
     __exports["FUEL_MAX_KG"] = FUEL_MAX_KG;
     __exports["FUEL_BURN_RATE"] = FUEL_BURN_RATE;
@@ -184,11 +178,6 @@
       return { value, state: a >>> 0 };
     }
 
-    // Float en [0, 1).
-    function randFloat(state) {
-      return rngNext(state);
-    }
-
     // Entero en [0, maxExclusive).
     function randInt(state, maxExclusive) {
       if (!Number.isInteger(maxExclusive) || maxExclusive <= 0) {
@@ -239,7 +228,6 @@
     }
 
     __exports["rngNext"] = rngNext;
-    __exports["randFloat"] = randFloat;
     __exports["randInt"] = randInt;
     __exports["pick"] = pick;
     __exports["streamState"] = streamState;

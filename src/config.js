@@ -11,11 +11,8 @@ export const B_CRIT = Math.sqrt(27) * M; // parámetro de impacto crítico de ca
 // --- Simulación ---
 export const DT_SIM = 1 / 120;         // timestep fijo de simulación (s)
 export const MAX_TICKS_PER_FRAME = 8;  // tope de ticks por frame (acumulador)
-export const DOMAIN_R_MAX = 200;       // límite exterior del dominio (unidades geométricas)
-export const DOMAIN_R_MIN = 0;         // límite interior (horizonte/trajectoria)
 
 // --- Balance de vuelo ---
-export const SHIP_MASS_KG = 1000;      // masa de referencia de la nave (display)
 export const SHIP_SPAWN_R = 10 * M;    // radio de spawn por defecto de createShip (T2.1)
 export const FUEL_MAX_KG = 500;        // combustible máximo
 export const FUEL_BURN_RATE = 1;       // consumo por segundo de empuje máximo

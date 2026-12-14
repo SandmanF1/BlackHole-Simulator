@@ -19,11 +19,6 @@ export function rngNext(state) {
   return { value, state: a >>> 0 };
 }
 
-// Float en [0, 1).
-export function randFloat(state) {
-  return rngNext(state);
-}
-
 // Entero en [0, maxExclusive).
 export function randInt(state, maxExclusive) {
   if (!Number.isInteger(maxExclusive) || maxExclusive <= 0) {
