@@ -15,6 +15,7 @@ window.DOC_SITE = {
 
   navGroups: [
     { id: 'general', label: 'General' },
+    { id: 'physics', label: 'Núcleo físico' },
     { id: 'testing', label: 'Tests & Oráculo' },
   ],
 
@@ -38,6 +39,14 @@ window.DOC_SITE = {
     ],
     catalog: [
       {
+        viewId: 'sec-physics',
+        title: 'Núcleo físico',
+        sub: 'src/ puros · gravity, ship, integrator',
+        desc: 'Geodésicas nulas y temporales, integrador RK4, estado de la nave y spawn determinista por semilla.',
+        badge: 'data-physics.js (T8.1b)',
+        accent: '#38bdf8',
+      },
+      {
         viewId: 'sec-general',
         title: 'Arquitectura',
         sub: 'reglas A1–A8 · PLAN.md',
@@ -53,8 +62,8 @@ window.DOC_SITE = {
         badge: 'esta sección',
         accent: '#a78bfa',
       },
-      // Se añaden en T8.1b (Núcleo físico → data-physics.js) y T8.1f (Capa
-      // plataforma → data-platform.js) cuando sus secciones existan.
+      // La tarjeta de Capa plataforma (sec-platform) se añade en T8.1f con
+      // data-platform.js, cuando su sección exista.
     ],
   },
 

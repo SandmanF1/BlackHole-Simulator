@@ -264,7 +264,8 @@ function cmdApply(args) {
     moves.sort((a, b) => b.comment.start - a.comment.start);
     for (const { comment, entry } of moves) {
       if (entry.decision === 'move' && entry.title) {
-        lines[comment.start] = `${' '.repeat(0)}// ${entry.title}`;
+        const indent = /^[\t ]*/.exec(lines[comment.start])[0];
+        lines[comment.start] = `${indent}// ${entry.title}`;
         // el resto del bloque se borra
         for (let k = comment.start + 1; k <= comment.end; k++) lines[k] = null;
       } else {

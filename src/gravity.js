@@ -1,16 +1,10 @@
-// Campo gravitatorio y geodésicas (fotones y nave) en Schwarzschild. FUNCIÓN PURA (A1).
-// Unidades geométricas G = c = 1. Vectores como arrays planos [x, y, z].
+// Campo gravitatorio y geodésicas (fotones y nave) en Schwarzschild — capa pura (A1), unidades geométricas G=c=1.
 import { step } from './integrator.js';
 import { assertVec3, assertPositiveM } from './checks.js';
 import { vDot, vCross, vLen, vNorm } from './vec.js';
 
-// Álgebra vectorial: fuente única en src/vec.js (B5/T6.2d). vSub/vAdd/vScale
-// no se usan aquí; sus consumidores los importan directamente de vec.js.
 
 // --- Geodésica de fotones (null, exacta en Schwarzschild) ---
-// Parámetro de impacto al infinito: b² = |r⃗ × d⃗|². Ecuación (equivalente a Binet u''+u = 3Mu²):
-//   a⃗ = −3M·b²·r⃗ / r⁵
-// `dir` es la dirección que define b (congelada en el estado inicial durante la integración).
 export function photonAccel(r, dir, M) {
   assertVec3('r', r);
   assertVec3('dir', dir);
@@ -34,10 +28,7 @@ export function photonAccelB2(r, b2, M) {
   return [r[0] * k, r[1] * k, r[2] * k];
 }
 
-// --- Traza de un rayo fotón con corte por horizonte ---
-// Integra [r⃗, v⃗] con RK4 (b² congelado) hasta: captura (r ≤ horizonR), escape
-// (r > escapeR y velocidad radial > 0), o agotar maxSteps (oscilación indeterminada
-// cerca de la esfera de fotones, b ≈ b_crit). Devuelve {captured, escaped, minR, steps, samples}.
+// --- Traza de un rayo fotón (captura / escape / maxSteps) ---
 export function tracePhotonRay(state0, dir, M, opts = {}) {
   assertVec3('state0', state0);
   assertVec3('dir', dir);
@@ -90,10 +81,7 @@ export function tracePhotonRay(state0, dir, M, opts = {}) {
   return { captured, escaped, minR, steps, samples: samples === null ? [] : samples };
 }
 
-// --- Deflexión total de un rayo en régimen débil ---
-// Integra el estado [r⃗, v⃗] con RK4 (b² congelado en t=0) hasta que el rayo escapa
-// (radio > K·radio inicial). Devuelve el ángulo de deflexión α entre la dirección
-// inicial y la final (radianes). Precisión: colas truncadas ~ M·b/r_fín² (ver tests).
+// --- Deflexión total de un rayo (régimen débil) ---
 export function deflectAngle(r0, dir, M, opts = {}) {
   assertVec3('r0', r0);
   assertVec3('dir', dir);
@@ -128,17 +116,6 @@ export function deflectAngle(r0, dir, M, opts = {}) {
 }
 
 // --- Geodésica temporal de la nave (ecuación exacta, plano ecuatorial) ---
-// Aceleración VECTORIAL cartesiana exacta (G=c=1, d/dτ tiempo propio), con L = |r⃗×v⃗|
-// (momento angular específico conservado) y r = |r⃗|:
-//   a⃗ = −(M/r² + 3M·L²/r⁴)·r̂
-// Relación con el ancla radial de AGENTS.md (aceleración radial coordenada):
-//   r̈ = a⃗·r̂ + L²/r³ = −M/r² + L²/r³ − 3M·L²/r⁴
-// El término +L²/r³ es centrífugo de coordenadas polares; en la segunda derivada
-// cartesiana d²r⃗/dτ² ya está incluido, por eso NO aparece en a⃗ (incluirlo lo contaría
-// dos veces y desplazaría el periastron/la ISCO). Verificado numéricamente contra la
-// ecuación de órbita Binet independiente u'' + u = M/L² + 3Mu² (ver T1.6/T1.7).
-// Esta forma reproduce el preceso 6πM/(a(1−e²)) y la ISCO en r = 6M
-// (órbitas circulares: L_circ² = M·r²/(r−3M)).
 export function shipAccel(r, v, L, M) {
   assertVec3('r', r);
   assertVec3('v', v);
@@ -150,7 +127,6 @@ export function shipAccel(r, v, L, M) {
   if (r2 === 0) throw new Error('shipAccel: r = 0 (singularidad, fuera del dominio)');
   const rLen = Math.sqrt(r2);
   const r4 = r2 * r2;
-  // Magnitud radial (negativa => hacia el BH). Sin término centrífugo: ver comentario.
   const aRad = -(M / r2 + (3 * M * L * L) / r4);
   const k = aRad / rLen;
   return [r[0] * k, r[1] * k, r[2] * k];
@@ -163,10 +139,7 @@ export function shipAngMom(r, v) {
   return vLen(vCross(r, v));
 }
 
-// Energía específica Ẽ de la geodésica temporal (constante del movimiento sin empuje):
-//   Ẽ² = (1 − 2M/r)·(1 + v²) + 2M·(r⃗·v⃗)²/r³  … forma cartensiana equivalente a
-//   Ẽ² = (1 − 2M/r)(1 + L²/r²) + (ṙ)², con ṙ = radial de v.
-// Se evalúa con la forma radial (más limpia numéricamente): Ẽ² = (ṙ)² + (1−2M/r)(1+L²/r²).
+// Energía específica Ẽ (constante del movimiento sin empuje; forma radial).
 export function shipEnergy(r, v, L, M) {
   assertVec3('r', r);
   assertVec3('v', v);
@@ -182,11 +155,6 @@ export function shipEnergy(r, v, L, M) {
 }
 
 // --- Propagación RK4 de la nave ---
-// Estado = [x, y, z, vx, vy, vz]. Integra con RK4 (paso dt) la aceleración exacta
-// `shipAccel`, con L recalculado del estado en cada evaluación de la derivada
-// (conservado sin empuje; con empuje el empuje se suma como aceleración constante
-// por paso). Opcional: corte al cruzar el horizonte (horizonR) -> {captured}.
-// Devuelve el nuevo estado y, si hubo corte, información de captura.
 export function propagateShip(state, dt, thrustAccel, M, opts = {}) {
   if (!Array.isArray(state) || state.length !== 6) {
     throw new Error('propagateShip: state debe ser [x, y, z, vx, vy, vz]');
@@ -227,8 +195,7 @@ export function propagateShip(state, dt, thrustAccel, M, opts = {}) {
 }
 // --- Anclas orbitales (T1.7) ---
 
-// Momento angular específico de órbita circular temporal: L_circ² = M·r²/(r−3M).
-// Solo existe para r > 3M (esfera de fotones); estable para r > 6M (ISCO).
+// Momento angular de órbita circular temporal: L_circ² = M·r²/(r−3M), r > 3M.
 export function shipCircularL(radius, M) {
   assertPositiveM(M);
   if (!(typeof radius === 'number' && Number.isFinite(radius) && radius > 0)) {
@@ -240,10 +207,7 @@ export function shipCircularL(radius, M) {
   return Math.sqrt((M * radius * radius) / (radius - 3 * M));
 }
 
-// Tiempo propio de caída radial desde reposo en r0 hasta el radio r (cicloidal cerrada):
-//   r(η) = (r0/2)·(1+cos η),  τ(η) = √(r0³/(8M))·(η + sin η),  η = arccos(2r/r0 − 1).
-// Dominio: 0 < r ≤ r0. Finita en el horizonte (r = 2M) y en la singularidad
-// (r → 0: τ → π·√(r0³/(8M))). Referencia analítica independiente de propagateShip.
+// Tiempo propio de caída radial desde reposo (cicloidal cerrada; referencia analítica).
 export function freeFallTau(r0, r, M) {
   assertPositiveM(M);
   if (!(typeof r0 === 'number' && Number.isFinite(r0) && r0 > 0)) {

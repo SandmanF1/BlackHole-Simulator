@@ -1,7 +1,4 @@
-// Integrador RK4 de paso fijo para sistemas de 1ª/2ª orden genéricos. FUNCIÓN PURA (A1).
-// Estado = array plano de números; deriv(state) -> array de derivadas (misma longitud).
-// Sistemas de 2ª orden se codifican como [pos, vel] con deriv que devuelve [vel, acel].
-// Validación fail-fast: dt > 0 finito; estado y derivadas finitas (NaN/Infinity aborta).
+// Integrador RK4 de paso fijo (capa pura A1); validación fail-fast.
 
 function assertFiniteArray(arr, name) {
   if (!Array.isArray(arr)) throw new Error(`${name} debe ser un array`);

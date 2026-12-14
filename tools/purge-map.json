@@ -453,33 +453,23 @@
     ],
     "src/gravity.js": [
       {
-        "key": "162@0",
+        "key": "114@0",
         "start": 1,
-        "end": 2,
+        "end": 1,
         "kind": "line",
         "symbol": null,
-        "text": "// Campo gravitatorio y geodésicas (fotones y nave) en Schwarzschild. FUNCIÓN PURA (A1).\n// Unidades geométricas G = c = 1. Vectores como arrays planos [x, y, z].",
-        "decision": null,
+        "text": "// Campo gravitatorio y geodésicas (fotones y nave) en Schwarzschild — capa pura (A1), unidades geométricas G=c=1.",
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "151@0",
+        "key": "63@0",
         "start": 7,
-        "end": 8,
+        "end": 7,
         "kind": "line",
         "symbol": null,
-        "text": "// Álgebra vectorial: fuente única en src/vec.js (B5/T6.2d). vSub/vAdd/vScale\n// no se usan aquí; sus consumidores los importan directamente de vec.js.",
-        "decision": null,
-        "title": null
-      },
-      {
-        "key": "282@0",
-        "start": 10,
-        "end": 13,
-        "kind": "line",
-        "symbol": null,
-        "text": "// --- Geodésica de fotones (null, exacta en Schwarzschild) ---\n// Parámetro de impacto al infinito: b² = |r⃗ × d⃗|². Ecuación (equivalente a Binet u''+u = 3Mu²):\n//   a⃗ = −3M·b²·r⃗ / r⁵\n// `dir` es la dirección que define b (congelada en el estado inicial durante la integración).",
-        "decision": null,
+        "text": "// --- Geodésica de fotones (null, exacta en Schwarzschild) ---",
+        "decision": "keep",
         "title": null
       },
       {
@@ -489,27 +479,27 @@
         "kind": "line",
         "symbol": "k",
         "text": "// b² congelado: misma fórmula sin recalcular el cross (la integración lo fija una sola vez).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "322@0",
-        "start": 37,
-        "end": 40,
+        "key": "63@0",
+        "start": 31,
+        "end": 31,
         "kind": "line",
-        "symbol": "k",
-        "text": "// --- Traza de un rayo fotón con corte por horizonte ---\n// Integra [r⃗, v⃗] con RK4 (b² congelado) hasta: captura (r ≤ horizonR), escape\n// (r > escapeR y velocidad radial > 0), o agotar maxSteps (oscilación indeterminada\n// cerca de la esfera de fotones, b ≈ b_crit). Devuelve {captured, escaped, minR, steps, samples}.",
-        "decision": null,
+        "symbol": null,
+        "text": "// --- Traza de un rayo fotón (captura / escape / maxSteps) ---",
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "309@0",
-        "start": 93,
-        "end": 96,
+        "key": "53@0",
+        "start": 84,
+        "end": 84,
         "kind": "line",
-        "symbol": "vRad",
-        "text": "// --- Deflexión total de un rayo en régimen débil ---\n// Integra el estado [r⃗, v⃗] con RK4 (b² congelado en t=0) hasta que el rayo escapa\n// (radio > K·radio inicial). Devuelve el ángulo de deflexión α entre la dirección\n// inicial y la final (radianes). Precisión: colas truncadas ~ M·b/r_fín² (ver tests).",
-        "decision": null,
+        "symbol": null,
+        "text": "// --- Deflexión total de un rayo (régimen débil) ---",
+        "decision": "keep",
         "title": null
       },
       {
@@ -519,7 +509,17 @@
         "kind": "line",
         "symbol": "b",
         "text": "  // Derivada del sistema de 1er orden [r, v] -> [v, a(r; b2 congelado)].",
-        "decision": null,
+        "decision": "keep",
+        "title": null
+      },
+      {
+        "key": "76@0",
+        "start": 118,
+        "end": 118,
+        "kind": "line",
+        "symbol": null,
+        "text": "// --- Geodésica temporal de la nave (ecuación exacta, plano ecuatorial) ---",
+        "decision": "keep",
         "title": null
       },
       {
@@ -529,27 +529,27 @@
         "kind": "line",
         "symbol": "vEnd",
         "text": "  // Ángulo entre d0 y vEnd (deflexión total del rayo).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "835@0",
-        "start": 130,
-        "end": 141,
+        "key": "76@0",
+        "start": 142,
+        "end": 142,
         "kind": "line",
-        "symbol": "cosA",
-        "text": "// --- Geodésica temporal de la nave (ecuación exacta, plano ecuatorial) ---\n// Aceleración VECTORIAL cartesiana exacta (G=c=1, d/dτ tiempo propio), con L = |r⃗×v⃗|\n// (momento angular específico conservado) y r = |r⃗|:\n//   a⃗ = −(M/r² + 3M·L²/r⁴)·r̂\n// Relación con el ancla radial de AGENTS.md (aceleración radial coordenada):\n//   r̈ = a⃗·r̂ + L²/r³ = −M/r² + L²/r³ − 3M·L²/r⁴\n// El término +L²/r³ es centrífugo de coordenadas polares; en la segunda derivada\n// cartesiana d²r⃗/dτ² ya está incluido, por eso NO aparece en a⃗ (incluirlo lo contaría\n// dos veces y desplazaría el periastron/la ISCO). Verificado numéricamente contra la\n// ecuación de órbita Binet independiente u'' + u = M/L² + 3Mu² (ver T1.6/T1.7).\n// Esta forma reproduce el preceso 6πM/(a(1−e²)) y la ISCO en r = 6M\n// (órbitas circulares: L_circ² = M·r²/(r−3M)).",
-        "decision": null,
+        "symbol": null,
+        "text": "// Energía específica Ẽ (constante del movimiento sin empuje; forma radial).",
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "87@0",
-        "start": 153,
-        "end": 153,
+        "key": "37@0",
+        "start": 157,
+        "end": 157,
         "kind": "line",
-        "symbol": "r4",
-        "text": "  // Magnitud radial (negativa => hacia el BH). Sin término centrífugo: ver comentario.",
-        "decision": null,
+        "symbol": null,
+        "text": "// --- Propagación RK4 de la nave ---",
+        "decision": "keep",
         "title": null
       },
       {
@@ -559,27 +559,27 @@
         "kind": "line",
         "symbol": "k",
         "text": "// Momento angular específico L = |r⃗×v⃗| recalculado del estado (conservado sin empuje).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "322@0",
-        "start": 166,
-        "end": 169,
+        "key": "78@0",
+        "start": 198,
+        "end": 198,
         "kind": "line",
-        "symbol": "shipAngMom",
-        "text": "// Energía específica Ẽ de la geodésica temporal (constante del movimiento sin empuje):\n//   Ẽ² = (1 − 2M/r)·(1 + v²) + 2M·(r⃗·v⃗)²/r³  … forma cartensiana equivalente a\n//   Ẽ² = (1 − 2M/r)(1 + L²/r²) + (ṙ)², con ṙ = radial de v.\n// Se evalúa con la forma radial (más limpia numéricamente): Ẽ² = (ṙ)² + (1−2M/r)(1+L²/r²).",
-        "decision": null,
+        "symbol": null,
+        "text": "// Momento angular de órbita circular temporal: L_circ² = M·r²/(r−3M), r > 3M.",
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "431@0",
-        "start": 184,
-        "end": 189,
+        "key": "88@0",
+        "start": 210,
+        "end": 210,
         "kind": "line",
-        "symbol": "e2",
-        "text": "// --- Propagación RK4 de la nave ---\n// Estado = [x, y, z, vx, vy, vz]. Integra con RK4 (paso dt) la aceleración exacta\n// `shipAccel`, con L recalculado del estado en cada evaluación de la derivada\n// (conservado sin empuje; con empuje el empuje se suma como aceleración constante\n// por paso). Opcional: corte al cruzar el horizonte (horizonR) -> {captured}.\n// Devuelve el nuevo estado y, si hubo corte, información de captura.",
-        "decision": null,
+        "symbol": null,
+        "text": "// Tiempo propio de caída radial desde reposo (cicloidal cerrada; referencia analítica).",
+        "decision": "keep",
         "title": null
       },
       {
@@ -589,7 +589,7 @@
         "kind": "line",
         "symbol": "thrust",
         "text": "  // L se recalcula del estado al inicio de cada paso (conservado sin empuje).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
@@ -599,27 +599,7 @@
         "kind": "line",
         "symbol": "rl",
         "text": "// --- Anclas orbitales (T1.7) ---",
-        "decision": null,
-        "title": null
-      },
-      {
-        "key": "157@0",
-        "start": 230,
-        "end": 231,
-        "kind": "line",
-        "symbol": "rl",
-        "text": "// Momento angular específico de órbita circular temporal: L_circ² = M·r²/(r−3M).\n// Solo existe para r > 3M (esfera de fotones); estable para r > 6M (ISCO).",
-        "decision": null,
-        "title": null
-      },
-      {
-        "key": "337@0",
-        "start": 243,
-        "end": 246,
-        "kind": "line",
-        "symbol": "shipCircularL",
-        "text": "// Tiempo propio de caída radial desde reposo en r0 hasta el radio r (cicloidal cerrada):\n//   r(η) = (r0/2)·(1+cos η),  τ(η) = √(r0³/(8M))·(η + sin η),  η = arccos(2r/r0 − 1).\n// Dominio: 0 < r ≤ r0. Finita en el horizonte (r = 2M) y en la singularidad\n// (r → 0: τ → π·√(r0³/(8M))). Referencia analítica independiente de propagateShip.",
-        "decision": null,
+        "decision": "keep",
         "title": null
       }
     ],
@@ -951,13 +931,13 @@
     ],
     "src/integrator.js": [
       {
-        "key": "357@0",
+        "key": "68@0",
         "start": 1,
-        "end": 4,
+        "end": 1,
         "kind": "line",
         "symbol": null,
-        "text": "// Integrador RK4 de paso fijo para sistemas de 1ª/2ª orden genéricos. FUNCIÓN PURA (A1).\n// Estado = array plano de números; deriv(state) -> array de derivadas (misma longitud).\n// Sistemas de 2ª orden se codifican como [pos, vel] con deriv que devuelve [vel, acel].\n// Validación fail-fast: dt > 0 finito; estado y derivadas finitas (NaN/Infinity aborta).",
-        "decision": null,
+        "text": "// Integrador RK4 de paso fijo (capa pura A1); validación fail-fast.",
+        "decision": "keep",
         "title": null
       },
       {
@@ -967,7 +947,7 @@
         "kind": "line",
         "symbol": "v",
         "text": "// Un paso RK4: y' = y + dt/6 (k1 + 2k2 + 2k3 + k4). Devuelve array nuevo; no muta la entrada.",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
@@ -977,7 +957,7 @@
         "kind": "line",
         "symbol": "out",
         "text": "// Integrate n pasos encadenados; devuelve el estado final (entrada inmutable).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       }
     ],
@@ -1663,23 +1643,33 @@
     ],
     "src/ship.js": [
       {
-        "key": "741@0",
+        "key": "102@0",
         "start": 1,
-        "end": 11,
+        "end": 1,
         "kind": "line",
         "symbol": null,
-        "text": "// Estado de la nave (T2.1 spawn, T2.2 propulsores): objeto dato puro + dinámica.\n// CAPA PURA (A1): sin DOM; la geodésica temporal la integra propagateShip (T1.6),\n// que este módulo reutiliza para los ticks con empuje.\n//\n// Spawn: punto de periastro a radio r con excentricidad e e inclinación orbital i,\n// fase azimutal φ0 derivada de la semilla (stream 'ship', A3). Forma unificada de\n// Darwin para el momento angular específico (M general):\n//   p = r·(1+e),  L² = p²·M / (p − M·(3+e²))\n// que en e=0 reduce exactamente a la circular temporal L_circ² = M·r²/(r−3M).\n// Dominio físico: r > 0, e ≥ 0, i ∈ [0, π] y p > M·(3+e²) (garantiza L² > 0; incluye\n// circulares, elípticas e hiperbólicas ligadas/no ligadas con periastro válido).",
-        "decision": null,
+        "text": "// Estado de la nave: objeto dato puro + dinámica (capa pura A1); spawn con forma unificada de Darwin.",
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "171@0",
-        "start": 18,
-        "end": 19,
+        "key": "73@0",
+        "start": 8,
+        "end": 8,
         "kind": "line",
         "symbol": null,
-        "text": "// Orientación inicial: matriz de rotación identidad 3x3 (sin ambigüedad de sign,\n// a diferencia de un cuaternión). La rota la capa de actitud (T4.x), no los propulsores.",
-        "decision": null,
+        "text": "// Orientación inicial: identidad 3x3 (la rota la capa de actitud, T4.x).",
+        "decision": "keep",
+        "title": null
+      },
+      {
+        "key": "98@0",
+        "start": 22,
+        "end": 22,
+        "kind": "line",
+        "symbol": null,
+        "text": "// Crea la nave en órbita (periastro r, excentricidad e, inclinación i); determinista por semilla.",
+        "decision": "keep",
         "title": null
       },
       {
@@ -1689,17 +1679,17 @@
         "kind": "line",
         "symbol": "IDENTITY_ORIENT",
         "text": "// Rotación alrededor del eje x por el ángulo i (inclinación del plano orbital).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "154@0",
-        "start": 33,
-        "end": 34,
+        "key": "79@0",
+        "start": 49,
+        "end": 49,
         "kind": "line",
-        "symbol": "s",
-        "text": "// Crea la nave en órbita con periastro r, excentricidad e e inclinación i.\n// Determinista por semilla: mismo (seed, opts) => nave idéntica (deep-equal).",
-        "decision": null,
+        "symbol": null,
+        "text": "    // Caída radial: spawn en reposo (L = 0; trayectoria cicloidal de freeFallTau).",
+        "decision": "keep",
         "title": null
       },
       {
@@ -1709,17 +1699,7 @@
         "kind": "line",
         "symbol": "createShip",
         "text": "  // Fase azimutal del spawn: primer valor del stream 'ship' de la semilla.",
-        "decision": null,
-        "title": null
-      },
-      {
-        "key": "146@0",
-        "start": 61,
-        "end": 62,
-        "kind": "line",
-        "symbol": "vel",
-        "text": "    // Caída radial (T5.1): spawn en reposo, L = 0; la geodésica de Darwin\n    // (p/L) no aplica — la trayectoria es la cicloidal de freeFallTau.",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
@@ -1729,17 +1709,17 @@
         "kind": "line",
         "symbol": "tangential",
         "text": "    // Dominio de Darwin: p > M(3+e²) ⇔ L² > 0. En e=0 equivale a r > 3M.",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "383@0",
-        "start": 90,
-        "end": 94,
+        "key": "64@0",
+        "start": 77,
+        "end": 77,
         "kind": "line",
-        "symbol": "pos",
-        "text": "// --- Propulsores (T2.2, parte 2) ---\n// Convención de eje corporal (ROS REP-103): +x = adelante, +y = izquierda, +z = arriba.\n// `orient` mapea local->mundo (world = R·local), así que las direcciones mundo son\n// las COLUMNAS de R. Comandos abstractos: niveles ∈ [0,1] (la capa T4.1 traduce teclas\n// a niveles); ausente = 0. `brake` frena en sentido opuesto a la velocidad actual.",
-        "decision": null,
+        "symbol": null,
+        "text": "// --- Propulsores: convención de eje corporal (ROS REP-103) ---",
+        "decision": "keep",
         "title": null
       },
       {
@@ -1749,7 +1729,7 @@
         "kind": "line",
         "symbol": "ls",
         "text": "// Columna j de la matriz de orientación (dirección mundo del eje j local).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
@@ -1759,17 +1739,17 @@
         "kind": "line",
         "symbol": "orientColumn",
         "text": "// Aceleración de empuje en coordenadas del mundo para un frame de comandos.\n// Superposición lineal de los 3 ejes + brake (−nivel·THRUST_MAX·v̂, congelada en v\n// durante el tick; sin dirección si |v| = 0). PURE: no toca combustible.",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "1645@0",
-        "start": 216,
-        "end": 236,
+        "key": "92@0",
+        "start": 199,
+        "end": 199,
         "kind": "line",
-        "symbol": "k",
-        "text": "// Un tick de la nave: RK4 de la geodésica temporal (propagateShip, L instantáneo por\n// paso) + empuje constante del frame + consumo de combustible.\n// Combustible: burn = FUEL_BURN_RATE·(|a_empuje|/THRUST_MAX)·dt (empuje total de un\n// eje = 1 kg/s, coherente con config); se aplica el empuje completo si hay algo de\n// combustible al inicio del tick y el resultado se trunca a 0 (nunca negativo).\n// Sin combustible el empuje es no-op. El umbral de combustible se evalúa al inicio\n// del tick; la dirección del brake se congela en v del inicio (error O(dt²),\n// consistente con el paso fijo).\n// Captura (T2.3): si el estado integrado cruza r <= opts.horizonR (default RS),\n// alive pasa a false y se graba lastSignal = {pos, r, time} del tick de captura;\n// a partir de ahí la nave queda CONGELADA (stepShip devuelve el mismo objeto:\n// la última señal es telemetría final y el bucle del sim sigue corriendo sin errores).\n// Daño estructural por mareas (T2.4, opt-in `opts.tidal`): damage += HULL_DAMAGE_RATE·\n// tidalWarning(r)·dt; destrucción instantánea si r < opts.destroyR (default\n// TIDAL_DESTROY_R) o si damage >= 1. La destrucción por mareas TIENE PRECEDENCIA\n// sobre la captura del horizonte: destroyR (1.2·RS) > RS, así que toda trayectoria\n// que alcanza r <= horizonR con tidal activo cruzó antes r < destroyR (en un tick\n// previo —ya destruida— o a mitad del tick actual). Umbrales configurables\n// (opts.warnR/opts.destroyR, CA T2.4); con tidal inactivo (default) damage queda\n// intacto y la captura se comporta exactamente como en T2.3.\n// Devuelve una nave NUEVA congelada; `thrust` = |a_empuje|/THRUST_MAX (0 si no hay).",
-        "decision": null,
+        "symbol": null,
+        "text": "// --- Un tick de la nave: RK4 + empuje del frame + combustible + captura/daño de mareas ---",
+        "decision": "keep",
         "title": null
       },
       {
@@ -1779,17 +1759,17 @@
         "kind": "line",
         "symbol": "stepShip",
         "text": "  // Nave muerta: no-op de identidad (la última señal se preserva intacta).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "228@0",
-        "start": 308,
-        "end": 310,
+        "key": "84@0",
+        "start": 271,
+        "end": 271,
         "kind": "line",
-        "symbol": "w",
-        "text": "// Evento de captura `ship_consumed`: se emite SOLO en la transición alive true->false\n// (garantiza 1× por vida de la nave: tras la captura stepShip es no-op de identidad\n// y prev === next). Pure: no muta ni depende del reloj.",
-        "decision": null,
+        "symbol": null,
+        "text": "// Evento de captura ship_consumed (solo transición alive true->false; 1x por vida).",
+        "decision": "keep",
         "title": null
       }
     ],

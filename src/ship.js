@@ -1,22 +1,11 @@
-// Estado de la nave (T2.1 spawn, T2.2 propulsores): objeto dato puro + dinámica.
-// CAPA PURA (A1): sin DOM; la geodésica temporal la integra propagateShip (T1.6),
-// que este módulo reutiliza para los ticks con empuje.
-//
-// Spawn: punto de periastro a radio r con excentricidad e e inclinación orbital i,
-// fase azimutal φ0 derivada de la semilla (stream 'ship', A3). Forma unificada de
-// Darwin para el momento angular específico (M general):
-//   p = r·(1+e),  L² = p²·M / (p − M·(3+e²))
-// que en e=0 reduce exactamente a la circular temporal L_circ² = M·r²/(r−3M).
-// Dominio físico: r > 0, e ≥ 0, i ∈ [0, π] y p > M·(3+e²) (garantiza L² > 0; incluye
-// circulares, elípticas e hiperbólicas ligadas/no ligadas con periastro válido).
+// Estado de la nave: objeto dato puro + dinámica (capa pura A1); spawn con forma unificada de Darwin.
 import { M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R, HULL_DAMAGE_RATE, TIDAL_WARN_R, TIDAL_DESTROY_R } from './config.js';
 import { rngNext, streamState } from './rng.js';
 import { propagateShip } from './gravity.js';
 import { tidalWarning } from './observables.js';
 import { assertUint32, assertPositiveM, assertFinite } from './checks.js';
 
-// Orientación inicial: matriz de rotación identidad 3x3 (sin ambigüedad de sign,
-// a diferencia de un cuaternión). La rota la capa de actitud (T4.x), no los propulsores.
+// Orientación inicial: identidad 3x3 (la rota la capa de actitud, T4.x).
 const IDENTITY_ORIENT = Object.freeze([
   Object.freeze([1, 0, 0]),
   Object.freeze([0, 1, 0]),
@@ -30,8 +19,7 @@ function rotX(v, i) {
   return [v[0], v[1] * c - v[2] * s, v[1] * s + v[2] * c];
 }
 
-// Crea la nave en órbita con periastro r, excentricidad e e inclinación i.
-// Determinista por semilla: mismo (seed, opts) => nave idéntica (deep-equal).
+// Crea la nave en órbita (periastro r, excentricidad e, inclinación i); determinista por semilla.
 export function createShip(seed, opts = {}) {
   assertUint32(seed, 'seed');
   if (opts === null || typeof opts !== 'object') {
@@ -58,8 +46,7 @@ export function createShip(seed, opts = {}) {
   const radial = [Math.cos(phi0), Math.sin(phi0), 0];
   let vel;
   if (atRest) {
-    // Caída radial (T5.1): spawn en reposo, L = 0; la geodésica de Darwin
-    // (p/L) no aplica — la trayectoria es la cicloidal de freeFallTau.
+    // Caída radial: spawn en reposo (L = 0; trayectoria cicloidal de freeFallTau).
     vel = [0, 0, 0];
   } else {
     const tangential = [-Math.sin(phi0), Math.cos(phi0), 0]; // sentido antihorario
@@ -87,11 +74,7 @@ export function createShip(seed, opts = {}) {
     damage: 0, // daño estructural acumulado por mareas ∈ [0,1] (T2.4)
   });
 }
-// --- Propulsores (T2.2, parte 2) ---
-// Convención de eje corporal (ROS REP-103): +x = adelante, +y = izquierda, +z = arriba.
-// `orient` mapea local->mundo (world = R·local), así que las direcciones mundo son
-// las COLUMNAS de R. Comandos abstractos: niveles ∈ [0,1] (la capa T4.1 traduce teclas
-// a niveles); ausente = 0. `brake` frena en sentido opuesto a la velocidad actual.
+// --- Propulsores: convención de eje corporal (ROS REP-103) ---
 const THRUST_AXES = ['thrustForward', 'thrustLeft', 'thrustUp', 'brake'];
 
 function assertCommands(commands) {
@@ -213,27 +196,7 @@ export function shipThrustAccel(commands, orient, v) {
   return a;
 }
 
-// Un tick de la nave: RK4 de la geodésica temporal (propagateShip, L instantáneo por
-// paso) + empuje constante del frame + consumo de combustible.
-// Combustible: burn = FUEL_BURN_RATE·(|a_empuje|/THRUST_MAX)·dt (empuje total de un
-// eje = 1 kg/s, coherente con config); se aplica el empuje completo si hay algo de
-// combustible al inicio del tick y el resultado se trunca a 0 (nunca negativo).
-// Sin combustible el empuje es no-op. El umbral de combustible se evalúa al inicio
-// del tick; la dirección del brake se congela en v del inicio (error O(dt²),
-// consistente con el paso fijo).
-// Captura (T2.3): si el estado integrado cruza r <= opts.horizonR (default RS),
-// alive pasa a false y se graba lastSignal = {pos, r, time} del tick de captura;
-// a partir de ahí la nave queda CONGELADA (stepShip devuelve el mismo objeto:
-// la última señal es telemetría final y el bucle del sim sigue corriendo sin errores).
-// Daño estructural por mareas (T2.4, opt-in `opts.tidal`): damage += HULL_DAMAGE_RATE·
-// tidalWarning(r)·dt; destrucción instantánea si r < opts.destroyR (default
-// TIDAL_DESTROY_R) o si damage >= 1. La destrucción por mareas TIENE PRECEDENCIA
-// sobre la captura del horizonte: destroyR (1.2·RS) > RS, así que toda trayectoria
-// que alcanza r <= horizonR con tidal activo cruzó antes r < destroyR (en un tick
-// previo —ya destruida— o a mitad del tick actual). Umbrales configurables
-// (opts.warnR/opts.destroyR, CA T2.4); con tidal inactivo (default) damage queda
-// intacto y la captura se comporta exactamente como en T2.3.
-// Devuelve una nave NUEVA congelada; `thrust` = |a_empuje|/THRUST_MAX (0 si no hay).
+// --- Un tick de la nave: RK4 + empuje del frame + combustible + captura/daño de mareas ---
 export function stepShip(ship, dt, commands, M, opts = {}) {
   assertShipState(ship);
   assertPositiveM(M);
@@ -305,9 +268,7 @@ export function stepShip(ship, dt, commands, M, opts = {}) {
   return Object.freeze({ ...ship, pos, vel, fuel, thrust: aMag, time, damage, alive, lastSignal });
 }
 
-// Evento de captura `ship_consumed`: se emite SOLO en la transición alive true->false
-// (garantiza 1× por vida de la nave: tras la captura stepShip es no-op de identidad
-// y prev === next). Pure: no muta ni depende del reloj.
+// Evento de captura ship_consumed (solo transición alive true->false; 1x por vida).
 export function shipConsumedEvent(prev, next) {
   if (prev === next) return null;
   return prev.alive === true && next.alive === false ? 'ship_consumed' : null;

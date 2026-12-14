@@ -417,10 +417,7 @@
   };
   __modules["integrator.js"] = function (__req, __exports) {
     "use strict";
-    // Integrador RK4 de paso fijo para sistemas de 1ª/2ª orden genéricos. FUNCIÓN PURA (A1).
-    // Estado = array plano de números; deriv(state) -> array de derivadas (misma longitud).
-    // Sistemas de 2ª orden se codifican como [pos, vel] con deriv que devuelve [vel, acel].
-    // Validación fail-fast: dt > 0 finito; estado y derivadas finitas (NaN/Infinity aborta).
+    // Integrador RK4 de paso fijo (capa pura A1); validación fail-fast.
 
     function assertFiniteArray(arr, name) {
       if (!Array.isArray(arr)) throw new Error(`${name} debe ser un array`);
@@ -533,19 +530,13 @@
   };
   __modules["gravity.js"] = function (__req, __exports) {
     "use strict";
-    // Campo gravitatorio y geodésicas (fotones y nave) en Schwarzschild. FUNCIÓN PURA (A1).
-    // Unidades geométricas G = c = 1. Vectores como arrays planos [x, y, z].
+    // Campo gravitatorio y geodésicas (fotones y nave) en Schwarzschild — capa pura (A1), unidades geométricas G=c=1.
     const { step } = __req('integrator.js');
     const { assertVec3, assertPositiveM } = __req('checks.js');
     const { vDot, vCross, vLen, vNorm } = __req('vec.js');
 
-    // Álgebra vectorial: fuente única en src/vec.js (B5/T6.2d). vSub/vAdd/vScale
-    // no se usan aquí; sus consumidores los importan directamente de vec.js.
 
     // --- Geodésica de fotones (null, exacta en Schwarzschild) ---
-    // Parámetro de impacto al infinito: b² = |r⃗ × d⃗|². Ecuación (equivalente a Binet u''+u = 3Mu²):
-    //   a⃗ = −3M·b²·r⃗ / r⁵
-    // `dir` es la dirección que define b (congelada en el estado inicial durante la integración).
     function photonAccel(r, dir, M) {
       assertVec3('r', r);
       assertVec3('dir', dir);
@@ -569,10 +560,7 @@
       return [r[0] * k, r[1] * k, r[2] * k];
     }
 
-    // --- Traza de un rayo fotón con corte por horizonte ---
-    // Integra [r⃗, v⃗] con RK4 (b² congelado) hasta: captura (r ≤ horizonR), escape
-    // (r > escapeR y velocidad radial > 0), o agotar maxSteps (oscilación indeterminada
-    // cerca de la esfera de fotones, b ≈ b_crit). Devuelve {captured, escaped, minR, steps, samples}.
+    // --- Traza de un rayo fotón (captura / escape / maxSteps) ---
     function tracePhotonRay(state0, dir, M, opts = {}) {
       assertVec3('state0', state0);
       assertVec3('dir', dir);
@@ -625,10 +613,7 @@
       return { captured, escaped, minR, steps, samples: samples === null ? [] : samples };
     }
 
-    // --- Deflexión total de un rayo en régimen débil ---
-    // Integra el estado [r⃗, v⃗] con RK4 (b² congelado en t=0) hasta que el rayo escapa
-    // (radio > K·radio inicial). Devuelve el ángulo de deflexión α entre la dirección
-    // inicial y la final (radianes). Precisión: colas truncadas ~ M·b/r_fín² (ver tests).
+    // --- Deflexión total de un rayo (régimen débil) ---
     function deflectAngle(r0, dir, M, opts = {}) {
       assertVec3('r0', r0);
       assertVec3('dir', dir);
@@ -663,17 +648,6 @@
     }
 
     // --- Geodésica temporal de la nave (ecuación exacta, plano ecuatorial) ---
-    // Aceleración VECTORIAL cartesiana exacta (G=c=1, d/dτ tiempo propio), con L = |r⃗×v⃗|
-    // (momento angular específico conservado) y r = |r⃗|:
-    //   a⃗ = −(M/r² + 3M·L²/r⁴)·r̂
-    // Relación con el ancla radial de AGENTS.md (aceleración radial coordenada):
-    //   r̈ = a⃗·r̂ + L²/r³ = −M/r² + L²/r³ − 3M·L²/r⁴
-    // El término +L²/r³ es centrífugo de coordenadas polares; en la segunda derivada
-    // cartesiana d²r⃗/dτ² ya está incluido, por eso NO aparece en a⃗ (incluirlo lo contaría
-    // dos veces y desplazaría el periastron/la ISCO). Verificado numéricamente contra la
-    // ecuación de órbita Binet independiente u'' + u = M/L² + 3Mu² (ver T1.6/T1.7).
-    // Esta forma reproduce el preceso 6πM/(a(1−e²)) y la ISCO en r = 6M
-    // (órbitas circulares: L_circ² = M·r²/(r−3M)).
     function shipAccel(r, v, L, M) {
       assertVec3('r', r);
       assertVec3('v', v);
@@ -685,7 +659,6 @@
       if (r2 === 0) throw new Error('shipAccel: r = 0 (singularidad, fuera del dominio)');
       const rLen = Math.sqrt(r2);
       const r4 = r2 * r2;
-      // Magnitud radial (negativa => hacia el BH). Sin término centrífugo: ver comentario.
       const aRad = -(M / r2 + (3 * M * L * L) / r4);
       const k = aRad / rLen;
       return [r[0] * k, r[1] * k, r[2] * k];
@@ -698,10 +671,7 @@
       return vLen(vCross(r, v));
     }
 
-    // Energía específica Ẽ de la geodésica temporal (constante del movimiento sin empuje):
-    //   Ẽ² = (1 − 2M/r)·(1 + v²) + 2M·(r⃗·v⃗)²/r³  … forma cartensiana equivalente a
-    //   Ẽ² = (1 − 2M/r)(1 + L²/r²) + (ṙ)², con ṙ = radial de v.
-    // Se evalúa con la forma radial (más limpia numéricamente): Ẽ² = (ṙ)² + (1−2M/r)(1+L²/r²).
+    // Energía específica Ẽ (constante del movimiento sin empuje; forma radial).
     function shipEnergy(r, v, L, M) {
       assertVec3('r', r);
       assertVec3('v', v);
@@ -717,11 +687,6 @@
     }
 
     // --- Propagación RK4 de la nave ---
-    // Estado = [x, y, z, vx, vy, vz]. Integra con RK4 (paso dt) la aceleración exacta
-    // `shipAccel`, con L recalculado del estado en cada evaluación de la derivada
-    // (conservado sin empuje; con empuje el empuje se suma como aceleración constante
-    // por paso). Opcional: corte al cruzar el horizonte (horizonR) -> {captured}.
-    // Devuelve el nuevo estado y, si hubo corte, información de captura.
     function propagateShip(state, dt, thrustAccel, M, opts = {}) {
       if (!Array.isArray(state) || state.length !== 6) {
         throw new Error('propagateShip: state debe ser [x, y, z, vx, vy, vz]');
@@ -762,8 +727,7 @@
     }
     // --- Anclas orbitales (T1.7) ---
 
-    // Momento angular específico de órbita circular temporal: L_circ² = M·r²/(r−3M).
-    // Solo existe para r > 3M (esfera de fotones); estable para r > 6M (ISCO).
+    // Momento angular de órbita circular temporal: L_circ² = M·r²/(r−3M), r > 3M.
     function shipCircularL(radius, M) {
       assertPositiveM(M);
       if (!(typeof radius === 'number' && Number.isFinite(radius) && radius > 0)) {
@@ -775,10 +739,7 @@
       return Math.sqrt((M * radius * radius) / (radius - 3 * M));
     }
 
-    // Tiempo propio de caída radial desde reposo en r0 hasta el radio r (cicloidal cerrada):
-    //   r(η) = (r0/2)·(1+cos η),  τ(η) = √(r0³/(8M))·(η + sin η),  η = arccos(2r/r0 − 1).
-    // Dominio: 0 < r ≤ r0. Finita en el horizonte (r = 2M) y en la singularidad
-    // (r → 0: τ → π·√(r0³/(8M))). Referencia analítica independiente de propagateShip.
+    // Tiempo propio de caída radial desde reposo (cicloidal cerrada; referencia analítica).
     function freeFallTau(r0, r, M) {
       assertPositiveM(M);
       if (!(typeof r0 === 'number' && Number.isFinite(r0) && r0 > 0)) {
@@ -925,25 +886,14 @@
   };
   __modules["ship.js"] = function (__req, __exports) {
     "use strict";
-    // Estado de la nave (T2.1 spawn, T2.2 propulsores): objeto dato puro + dinámica.
-    // CAPA PURA (A1): sin DOM; la geodésica temporal la integra propagateShip (T1.6),
-    // que este módulo reutiliza para los ticks con empuje.
-    //
-    // Spawn: punto de periastro a radio r con excentricidad e e inclinación orbital i,
-    // fase azimutal φ0 derivada de la semilla (stream 'ship', A3). Forma unificada de
-    // Darwin para el momento angular específico (M general):
-    //   p = r·(1+e),  L² = p²·M / (p − M·(3+e²))
-    // que en e=0 reduce exactamente a la circular temporal L_circ² = M·r²/(r−3M).
-    // Dominio físico: r > 0, e ≥ 0, i ∈ [0, π] y p > M·(3+e²) (garantiza L² > 0; incluye
-    // circulares, elípticas e hiperbólicas ligadas/no ligadas con periastro válido).
+    // Estado de la nave: objeto dato puro + dinámica (capa pura A1); spawn con forma unificada de Darwin.
     const { M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R, HULL_DAMAGE_RATE, TIDAL_WARN_R, TIDAL_DESTROY_R } = __req('config.js');
     const { rngNext, streamState } = __req('rng.js');
     const { propagateShip } = __req('gravity.js');
     const { tidalWarning } = __req('observables.js');
     const { assertUint32, assertPositiveM, assertFinite } = __req('checks.js');
 
-    // Orientación inicial: matriz de rotación identidad 3x3 (sin ambigüedad de sign,
-    // a diferencia de un cuaternión). La rota la capa de actitud (T4.x), no los propulsores.
+    // Orientación inicial: identidad 3x3 (la rota la capa de actitud, T4.x).
     const IDENTITY_ORIENT = Object.freeze([
       Object.freeze([1, 0, 0]),
       Object.freeze([0, 1, 0]),
@@ -957,8 +907,7 @@
       return [v[0], v[1] * c - v[2] * s, v[1] * s + v[2] * c];
     }
 
-    // Crea la nave en órbita con periastro r, excentricidad e e inclinación i.
-    // Determinista por semilla: mismo (seed, opts) => nave idéntica (deep-equal).
+    // Crea la nave en órbita (periastro r, excentricidad e, inclinación i); determinista por semilla.
     function createShip(seed, opts = {}) {
       assertUint32(seed, 'seed');
       if (opts === null || typeof opts !== 'object') {
@@ -985,8 +934,7 @@
       const radial = [Math.cos(phi0), Math.sin(phi0), 0];
       let vel;
       if (atRest) {
-        // Caída radial (T5.1): spawn en reposo, L = 0; la geodésica de Darwin
-        // (p/L) no aplica — la trayectoria es la cicloidal de freeFallTau.
+        // Caída radial: spawn en reposo (L = 0; trayectoria cicloidal de freeFallTau).
         vel = [0, 0, 0];
       } else {
         const tangential = [-Math.sin(phi0), Math.cos(phi0), 0]; // sentido antihorario
@@ -1014,11 +962,7 @@
         damage: 0, // daño estructural acumulado por mareas ∈ [0,1] (T2.4)
       });
     }
-    // --- Propulsores (T2.2, parte 2) ---
-    // Convención de eje corporal (ROS REP-103): +x = adelante, +y = izquierda, +z = arriba.
-    // `orient` mapea local->mundo (world = R·local), así que las direcciones mundo son
-    // las COLUMNAS de R. Comandos abstractos: niveles ∈ [0,1] (la capa T4.1 traduce teclas
-    // a niveles); ausente = 0. `brake` frena en sentido opuesto a la velocidad actual.
+    // --- Propulsores: convención de eje corporal (ROS REP-103) ---
     const THRUST_AXES = ['thrustForward', 'thrustLeft', 'thrustUp', 'brake'];
 
     function assertCommands(commands) {
@@ -1140,27 +1084,7 @@
       return a;
     }
 
-    // Un tick de la nave: RK4 de la geodésica temporal (propagateShip, L instantáneo por
-    // paso) + empuje constante del frame + consumo de combustible.
-    // Combustible: burn = FUEL_BURN_RATE·(|a_empuje|/THRUST_MAX)·dt (empuje total de un
-    // eje = 1 kg/s, coherente con config); se aplica el empuje completo si hay algo de
-    // combustible al inicio del tick y el resultado se trunca a 0 (nunca negativo).
-    // Sin combustible el empuje es no-op. El umbral de combustible se evalúa al inicio
-    // del tick; la dirección del brake se congela en v del inicio (error O(dt²),
-    // consistente con el paso fijo).
-    // Captura (T2.3): si el estado integrado cruza r <= opts.horizonR (default RS),
-    // alive pasa a false y se graba lastSignal = {pos, r, time} del tick de captura;
-    // a partir de ahí la nave queda CONGELADA (stepShip devuelve el mismo objeto:
-    // la última señal es telemetría final y el bucle del sim sigue corriendo sin errores).
-    // Daño estructural por mareas (T2.4, opt-in `opts.tidal`): damage += HULL_DAMAGE_RATE·
-    // tidalWarning(r)·dt; destrucción instantánea si r < opts.destroyR (default
-    // TIDAL_DESTROY_R) o si damage >= 1. La destrucción por mareas TIENE PRECEDENCIA
-    // sobre la captura del horizonte: destroyR (1.2·RS) > RS, así que toda trayectoria
-    // que alcanza r <= horizonR con tidal activo cruzó antes r < destroyR (en un tick
-    // previo —ya destruida— o a mitad del tick actual). Umbrales configurables
-    // (opts.warnR/opts.destroyR, CA T2.4); con tidal inactivo (default) damage queda
-    // intacto y la captura se comporta exactamente como en T2.3.
-    // Devuelve una nave NUEVA congelada; `thrust` = |a_empuje|/THRUST_MAX (0 si no hay).
+    // --- Un tick de la nave: RK4 + empuje del frame + combustible + captura/daño de mareas ---
     function stepShip(ship, dt, commands, M, opts = {}) {
       assertShipState(ship);
       assertPositiveM(M);
@@ -1232,9 +1156,7 @@
       return Object.freeze({ ...ship, pos, vel, fuel, thrust: aMag, time, damage, alive, lastSignal });
     }
 
-    // Evento de captura `ship_consumed`: se emite SOLO en la transición alive true->false
-    // (garantiza 1× por vida de la nave: tras la captura stepShip es no-op de identidad
-    // y prev === next). Pure: no muta ni depende del reloj.
+    // Evento de captura ship_consumed (solo transición alive true->false; 1x por vida).
     function shipConsumedEvent(prev, next) {
       if (prev === next) return null;
       return prev.alive === true && next.alive === false ? 'ship_consumed' : null;
