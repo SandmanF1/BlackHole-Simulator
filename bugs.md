@@ -103,3 +103,16 @@
 - **Problema:** en fallo de compilación/link el atributo ahora contiene el mensaje de gl.js (`compileShader: compilación fallida — <log del driver>`) en vez del log crudo del driver, porque main.js delega en `createProgram`/`compileShader` de gl.js (fuente única, testeada).
 - **Por qué no es relajación:** el gate solo exige `data-glsl-log=""` en ÉXITO (inalterado y aún enforcedado); en fallo el log del driver sigue incrustado (el test pasó de `===` a `includes`, contenido preservado). El envoltorio lo aporta un módulo puro ya verificado, no una duplicación nueva.
 - **Estado:** implementado en `src/main.js` + `tests/main.test.mjs`.
+
+## S16 — T4.4: `el.children = []` lanza en el DOM real (stub ocultaba getter-only)
+- **Problema:** `makeEl` de `src/hud.js` hacía `el.style = {}` y `el.children = []`. En el DOM real `children` es una propiedad de solo lectura (getter sobre HTMLCollection): la asignación lanza `TypeError` en strict mode → el IIFE de main.js abortaba tras montar el canvas y el gate fallaba con `canvas sin data-ready="1"`.
+- **Por qué no se detectó antes:** los stubs de test (`main.test.mjs`, `hud.test.mjs`) crean elementos planos con `children`/`style` escribibles; el stub no modela los atributos de solo lectura del DOM.
+- **Corrección:** `makeEl` devuelve `doc.createElement(tag)` sin asignaciones (el navegador ya aporta `style`/`children`).
+- **Lección:** un stub DOM solo prueba lo que modela; las propiedades de solo lectura del DOM real (children, style como cssText) deben respetarse en el código de producción. El gate browser es el único que caza esta clase de fallo.
+- **Estado:** corregido en `src/hud.js`.
+
+## S17 — T4.4: gate no determinista — perfil persiste tamaño de ventana + chrome de 137 px en headless
+- **Problema:** `headless=new` persiste los límites de ventana en `--user-data-dir` entre corridas, y este build de Brave resta 137 px de chrome vertical (medido: window 600 → inner 463; window 443 → inner 306). Una corrida manual con `--window-size` distinto filtraba su tamaño al gate: las métricas de sombra pasaron de `[195,584]` (baseline inner 780×443) a `[323,956]` (inner 1280×720) y luego a `[255,524]` (inner 780×306) sin cambiar el código.
+- **Corrección:** `tools/browser-check.sh` fija `--window-size=780,580` en `run_probe` (inner 780×443 = baseline documentada) con comentario que explica el offset medido. Gate re-corrido: reproduce `[195,584]`, frac 0.3456, disco 0.3022 exactos.
+- **Lección:** cualquier flag de geometría del browser debe fijarse en el contrato del gate; el estado residual del perfil es una entrada no determinista. Las capturas manuales de verificación visual también deben sumar el offset (+137 px de alto) para producir inner 720p/1080p reales.
+- **Estado:** corregido en `tools/browser-check.sh`.

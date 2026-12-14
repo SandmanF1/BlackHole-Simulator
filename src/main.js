@@ -34,11 +34,12 @@
 // solo-emisión del disco (data-disk-frac).
 import {
   DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
-  RENDER_STEPS, RENDER_STEPS_CAP, CAM_POS,
+  RENDER_STEPS, RENDER_STEPS_CAP, CAM_POS, HUD_UPDATE_HZ,
 } from './config.js';
-import { createSim, stepSim, createAccumulator, advanceAccumulator } from './sim.js';
+import { createSim, stepSim, telemetry, createAccumulator, advanceAccumulator } from './sim.js';
 import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline } from './gl.js';
 import { SCENE_UNIFORMS, frameSize, drawFrame } from './render.js';
+import { createHud } from './hud.js';
 import {
   createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands,
 } from './input.js';
@@ -121,6 +122,12 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
     console.error('main: canvas #screen no encontrado');
     return;
   }
+
+  // HUD (T4.4): se monta sobre el canvas y se actualiza SOLO desde
+  // telemetry(sim); en el loop se refresca a HUD_UPDATE_HZ (config.js).
+  const hud = createHud(document);
+  const HUD_INTERVAL = 1 / HUD_UPDATE_HZ;
+  let hudT = Number.NaN; // missionTime del último update (NaN = nunca)
 
   // Modo sonda: ?probe=N (N entero [0, 100000]) + override opcional &steps=N.
   // Sin match => modo rAF normal.
@@ -263,6 +270,7 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
       }
     }
     renderFrame();
+    hud.update(telemetry(sim)); // un solo update en modo sonda (evidencia visual)
     publishMask();
     canvas.setAttribute('data-probe', String(simulated));
     canvas.setAttribute('data-phase', sim.state.phase);
@@ -316,6 +324,13 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
       started = true;
     }
     renderFrame();
+    // HUD throttled a HUD_UPDATE_HZ (DOM text updates no por frame): primer
+    // frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.
+    const missionT = sim.state.simTime;
+    if (Number.isNaN(hudT) || Math.abs(missionT - hudT) >= HUD_INTERVAL) {
+      hud.update(telemetry(sim));
+      hudT = missionT;
+    }
     window.requestAnimationFrame(loop);
   };
   window.requestAnimationFrame(loop);

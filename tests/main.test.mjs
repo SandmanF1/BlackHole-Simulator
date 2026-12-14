@@ -1,4 +1,4 @@
-// Tests T3.2/T3.3a/T3.3b/T4.2/T4.3 (smoke de runtime): src/main.js se ejecuta REAL en
+// Tests T3.2/T3.3a/T3.3b/T4.2/T4.3/T4.4 (smoke de runtime): src/main.js se ejecuta REAL en
 // node:vm con DOM/WebGL stub. Desde T4.2 main.js usa imports ES reales: se
 // ejecuta vía el bundle de tools/bundle.mjs (mismo contrato IIFE que carga
 // index.html y que verifica el gate browser). CA: uniforms obligatorios
@@ -8,7 +8,8 @@
 // data-shadow-left/right), modo rAF sin sonda, override &steps=N (con clamp al
 // cap), rutas de fallo explícitas (compilación GLSL, sin WebGL) y T4.3:
 // canvas escalable (DPR cap + mínimos 1 px vía frameSize), listener resize,
-// cableado de input DOM (listeners + eventos sintéticos).
+// cableado de input DOM (listeners + eventos sintéticos). T4.4: el stub DOM
+// incluye createElement/body para que createHud monte el HUD sin errores.
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
@@ -85,7 +86,22 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
     addEventListener: (type, fn) => { (canvasListeners[type] ??= []).push(fn); },
     toDataURL: () => 'data:image/png;base64,STUBSHOT',
   };
-  const document = { getElementById: (id) => (id === 'screen' ? canvas : null) };
+  // Stub DOM mínimo para createHud (T4.4): elementos con style/setAttribute/
+  // appendChild/textContent y un body donde montar el root del HUD.
+  const makeStubEl = () => ({
+    style: {},
+    children: [],
+    attrs: {},
+    textContent: '',
+    setAttribute(name, value) { this.attrs[name] = String(value); },
+    appendChild(child) { this.children.push(child); return child; },
+  });
+  const body = makeStubEl();
+  const document = {
+    getElementById: (id) => (id === 'screen' ? canvas : null),
+    createElement: () => makeStubEl(),
+    body,
+  };
   const windowStub = {
     innerWidth: w,
     innerHeight: h,

@@ -50,7 +50,13 @@ run_probe() { # $1 = query con '?' inicial, $2 = archivo DOM destino; eco: exit 
     --enable-unsafe-swiftshader \
     --enable-logging=stderr --virtual-time-budget="$BUDGET" \
     --user-data-dir="$PROFILE" \
+    --window-size=780,580 \
     --dump-dom "$BASE$1" >"$2" 2>"$STDERR_LOG"
+    # --window-size fijo: headless=new persiste el tamaño de ventana en el
+    # perfil entre corridas; sin flag explícito el framebuffer (y las métricas
+    # de sombra) dependen del estado residual del perfil => gate no determinista.
+    # 580 => inner 780x443 (baseline documentada): este build de Brave resta
+    # 137 px de chrome vertical en headless (medido: 600->463, 443->306).
   local rc=$?
   set -e
   echo "$rc"

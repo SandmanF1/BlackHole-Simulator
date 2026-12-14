@@ -1,0 +1,165 @@
+// Tests T4.4: HUD en pantalla (src/hud.js, capa DOM con stub).
+// CA: (1) createHud valida el documento (fail-fast); (2) update(t) refleja los
+// valores de telemetry — formato por campo (r en r_s + km, v en c, 1+z con
+// clamp a HUD_Z_CLAMP, dilatación, tidal exponencial, combustible / FUEL_MAX_KG,
+// tiempos en segundos via units.js); (3) pantallas conmutan con la fase
+// (boot visible con título ALONE, flying oculta, captured con estadísticas
+// finales); (4) validación estricta del DTO (campos no finitos / fase
+// desconocida lanzan); (5) integración real: el DTO de telemetry(createSim)
+// alimenta update sin error (contrato telemetry <-> hud).
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createHud } from '../src/hud.js';
+import { RS, FUEL_MAX_KG, HUD_Z_CLAMP, DEFAULT_SEED } from '../src/config.js';
+import { createSim, stepSim, telemetry } from '../src/sim.js';
+
+// Stub DOM mínimo homólogo al de main.test.mjs: elementos con attrs/style/
+// children/textContent navegables desde el root.
+function makeStubDoc() {
+  const makeEl = () => ({
+    style: {},
+    children: [],
+    attrs: {},
+    textContent: '',
+    setAttribute(name, value) { this.attrs[name] = String(value); },
+    appendChild(child) { this.children.push(child); return child; },
+  });
+  const body = makeEl();
+  return { body, createElement: makeEl };
+}
+
+// Recorre el árbol y devuelve el primer elemento con attrs[data-hud-field]=name.
+function findField(root, name) {
+  if (root.attrs && root.attrs['data-hud-field'] === name) return root;
+  for (const c of root.children) {
+    const hit = findField(c, name);
+    if (hit !== null) return hit;
+  }
+  return null;
+}
+
+// Elemento del overlay de pantalla (data-hud-screen=title/body).
+function findScreen(root, name) {
+  if (root.attrs && root.attrs['data-hud-screen'] === name) return root;
+  for (const c of root.children) {
+    const hit = findScreen(c, name);
+    if (hit !== null) return hit;
+  }
+  return null;
+}
+
+// DTO de telemetry con valores arbitrarios (contrato idéntico al real).
+function fakeTelemetry(over = {}) {
+  return {
+    r: 10 * RS, v: 0.25, z_grav: 0.1, dilation: 0.9487, tidal: 2e-3,
+    fuel: 372.5, phase: 'flying', missionTime: 12.5, properTime: 11.75,
+    ...over,
+  };
+}
+
+test('hud: createHud valida el documento', () => {
+  assert.throws(() => createHud(null), /documento inválido/);
+  assert.throws(() => createHud({}), /documento inválido/);
+  assert.throws(() => createHud({ createElement: () => ({}), body: null }), /documento inválido/);
+});
+
+test('hud: update refleja los valores de telemetry (formato por campo)', () => {
+  const doc = makeStubDoc();
+  const hud = createHud(doc);
+  assert.equal(hud.root.attrs.id, 'hud');
+  assert.ok(doc.body.children.includes(hud.root), 'root montado en body');
+
+  hud.update(fakeTelemetry());
+  const field = (name) => {
+    const el = findField(hud.root, name);
+    assert.ok(el !== null, `campo ${name} presente`);
+    return el.textContent;
+  };
+  // r en r_s + km (M = 1 masa solar): 10 rs => 10·RS = 29.53 km (rs⊙ ≈ 2.95 km).
+  assert.match(field('r'), /^r\s+10\.000 rs/);
+  assert.match(field('r'), /\d+\.\d{2} km\)$/);
+  assert.equal(field('phase'), 'phase    flying');
+  assert.equal(field('v'), 'v        0.2500 c');
+  assert.equal(field('1+z'), '1+z      0.1000');
+  assert.equal(field('dilation'), 'dilation 0.9487');
+  assert.equal(field('tidal'), 'tidal    2.00e-3');
+  assert.equal(field('fuel'), `fuel     372.5 / ${FUEL_MAX_KG} kg`);
+  assert.match(field('t_mission'), /\d+\.\d{3} (s|ms|µs|ns)$/);
+  assert.match(field('t_proper'), /\d+\.\d{3} (s|ms|µs|ns)$/);
+  // Unidades adaptativas: tiempos geométricos en escala ns/µs no colapsan
+  // a "0.000 s" (1 M⊙ ≈ 4.93 µs en unidades geométricas).
+  hud.update(fakeTelemetry({ missionTime: 1e-3, properTime: 0.5 }));
+  assert.match(field('t_mission'), / ns$/);
+  assert.match(field('t_proper'), / µs$/);
+  // Cero exacto: formato plano, sin notación exponencial.
+  hud.update(fakeTelemetry({ missionTime: 0, properTime: 0 }));
+  assert.equal(field('t_mission'), 't_mission0.000 s');
+  assert.equal(field('t_proper'), 't_proper 0.000 s');
+});
+
+test('hud: z_grav se clampea a HUD_Z_CLAMP (nunca infinito en pantalla)', () => {
+  const doc = makeStubDoc();
+  const hud = createHud(doc);
+  hud.update(fakeTelemetry({ z_grav: 1e9 }));
+  const zEl = findField(hud.root, '1+z');
+  assert.equal(zEl.textContent, `1+z      ${HUD_Z_CLAMP.toFixed(4)}`);
+});
+
+test('hud: pantallas conmutan con la fase', () => {
+  const doc = makeStubDoc();
+  const hud = createHud(doc);
+
+  // boot: overlay visible con título ALONE y prompt ENTER.
+  hud.update(fakeTelemetry({ phase: 'boot' }));
+  const title = findScreen(hud.root, 'title');
+  const body = findScreen(hud.root, 'body');
+  assert.equal(title.textContent, 'ALONE');
+  assert.match(body.textContent, /PULSE ENTER/);
+  // El overlay es el hijo de root que contiene los elements data-hud-screen.
+  const screenBox = hud.root.children
+    .find((c) => c.children.some((g) => g.attrs['data-hud-screen'] !== undefined));
+  assert.ok(screenBox !== undefined, 'overlay presente en root');
+  assert.equal(screenBox.style.display, 'block');
+
+  // flying: overlay oculto.
+  hud.update(fakeTelemetry({ phase: 'flying' }));
+  assert.equal(screenBox.style.display, 'none');
+
+  // captured: overlay con título + estadísticas finales.
+  hud.update(fakeTelemetry({ phase: 'captured', r: RS, v: 0.9, missionTime: 60, properTime: 8 }));
+  assert.equal(screenBox.style.display, 'block');
+  assert.equal(title.textContent, 'NAVE CAPTURADA');
+  assert.match(body.textContent, /1\.000 rs/);
+  assert.match(body.textContent, /0\.9000 c/);
+  assert.match(body.textContent, /combustible/);
+});
+
+test('hud: DTO inválido lanza (fail-fast)', () => {
+  const doc = makeStubDoc();
+  const hud = createHud(doc);
+  assert.throws(() => hud.update(null), /telemetry inválida/);
+  assert.throws(() => hud.update(fakeTelemetry({ r: Number.NaN })), /telemetry\.r no finito/);
+  assert.throws(() => hud.update(fakeTelemetry({ fuel: Infinity })), /telemetry\.fuel no finito/);
+  assert.throws(() => hud.update(fakeTelemetry({ phase: 'exploded' })), /phase desconocida/);
+});
+
+test('hud: integración real — telemetry(createSim/stepSim) alimenta update', () => {
+  const doc = makeStubDoc();
+  const hud = createHud(doc);
+  // boot real: overlay visible, panel inicializado.
+  let sim = createSim(DEFAULT_SEED);
+  hud.update(telemetry(sim));
+  assert.equal(findScreen(hud.root, 'title').textContent, 'ALONE');
+  const tProperBefore = findField(hud.root, 't_proper').textContent;
+  // flying real: tick de arranque + coasting gravitatorio (sin empuje: la
+  // dirección de thrustForward es convención de orient; el coasting valida el
+  // cableado DTO real -> HUD sin depender de ella).
+  sim = stepSim(sim, { commands: {}, phaseCommand: 'start' });
+  for (let i = 0; i < 600; i += 1) sim = stepSim(sim, { commands: {} });
+  hud.update(telemetry(sim));
+  assert.equal(findField(hud.root, 'phase').textContent, 'phase    flying');
+  assert.notEqual(findField(hud.root, 't_proper').textContent, tProperBefore,
+    'proper time avance y se refleje en el HUD');
+  assert.match(findField(hud.root, 'fuel').textContent,
+    new RegExp(`^fuel     \\d+\\.\\d / ${FUEL_MAX_KG} kg$`));
+});

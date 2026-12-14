@@ -188,7 +188,7 @@ export default function () {
   //     pipeline por parámetro, sin DOM propio). Crece en T4.x (input/hud
   //     cableado). ---
   {
-    const ALLOWED = new Set(['gl.js', 'main.js', 'render.js']);
+    const ALLOWED = new Set(['gl.js', 'main.js', 'render.js', 'hud.js']);
     const TOKENS = ['document', 'window', 'navigator', 'requestAnimationFrame', 'WebGL'];
     const files = readdirSync(srcDir).filter((f) => f.endsWith('.js')).sort();
     assert.ok(files.includes('gl.js'), 'gl.js existe');
