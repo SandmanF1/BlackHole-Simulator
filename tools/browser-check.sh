@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
-# Gate headless (T3.2/T3.3a/T3.3b/T3.4): Brave/Chrome headless sobre file:// +
+# Gate headless (T3.2/T3.3a/T3.3b/T3.4/T4.2): Brave/Chrome headless sobre file:// +
 # ?probe=N. Exit 0 solo si: sin errores de consola + data-ready="1" + log de
-# compilación GLSL vacío + data-probe="N" + máscara de sombra presente
+# compilación GLSL vacío + data-probe="N" (ticks simulados) + data-phase="flying"
+# + máscara de sombra presente
 # (data-black-frac en [0.15, 0.40], centroide en ±0.15, borde ≈ analítico ±3 px)
 # + fondo estelar presente (data-bg-max en [0.20, 1.0]) + run &steps=1 con
 # fracción ≈ 0 (el uniform de budget es efectivo) + cobertura de disco en
@@ -84,6 +85,7 @@ RC=$(run_probe "?probe=$PROBE" "$DOM")
 grep -q 'data-ready="1"' "$DOM" || fail 'canvas sin data-ready="1"'
 grep -q "data-probe=\"$PROBE\"" "$DOM" || fail "canvas sin data-probe=\"$PROBE\""
 grep -q 'data-glsl-log=""' "$DOM" || fail "log de compilación GLSL no vacío"
+grep -q 'data-phase="flying"' "$DOM" || fail "run 1 sin fase flying (la sonda arranca la simulación; T4.2)"
 check_console
 # Sombra presente (~disco analítico: fracción ≈ 0.277 para focal 1.5, cámara
 # r=10M) y centrada. Rangos holgados: la precisión del borde es T3.3b.
@@ -102,8 +104,8 @@ BGMAX=$(attr "$DOM" bg-max)
 [ -n "$BGMAX" ] || fail "canvas sin data-bg-max"
 awk -v v="$BGMAX" 'BEGIN { exit !(v >= 0.20 && v <= 1.0) }' || fail "luminancia de fondo $BGMAX fuera de [0.20, 1.0] (estrellas ausentes o saturación)"
 # --- T3.3b: borde analítico de la sombra en la fila de referencia ---
-# tools/shadow-edge.mjs deriva el borde de src/config.js (fuente canónica);
-# esto caza deriva del espejo CFG de main.js Y de config.js por separado.
+# tools/shadow-edge.mjs deriva el borde de src/config.js (fuente canónica;
+# desde T4.2 main.js lo importa directamente — no hay espejo que derive).
 # Tolerancia: 0.5 px de cuantización + error de integración (~2 px) = ±3 px.
 CANVAS_TAG=$(grep -o '<canvas[^>]*>' "$DOM" | head -1)
 CW=$(printf '%s' "$CANVAS_TAG" | grep -o 'width="[0-9]*"' | head -1 | cut -d'"' -f2)

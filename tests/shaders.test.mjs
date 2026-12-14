@@ -3,13 +3,14 @@
 // [0,1), sin NaN, distribución uniforme aproximada; (2) fronteras (0,0,0),
 // negativos, valores grandes; (3) mirror: la fuente canónica GLSL de
 // src/shaders.js y el espejo inline de src/main.js no derivan (constantes del
-// hash + nombre de la función + uniform de densidad + espejo de config.js).
+// hash + nombre de la función + uniform de densidad). Desde T4.2 las
+// constantes de config.js NO se espejan: main.js las importa directamente
+// (fuente única) y el test verifica el import + ausencia de redeclaración.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HASH_GLSL, STAR_GLSL, DISK_GLSL, hashStarJS } from '../src/shaders.js';
-import { STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, BEAMING_STRENGTH } from '../src/config.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -65,11 +66,14 @@ export default function shadersTests() {
     }
     // Uniform de densidad cableado en main.js.
     assert.ok(mainSrc.includes('uStarDensity'), 'uniform uStarDensity en main.js');
-    // Espejos CFG: valores de main.js coinciden con la fuente canónica.
-    assert.ok(mainSrc.includes(`STAR_DENSITY: ${STAR_DENSITY}`), 'espejo STAR_DENSITY de config.js');
-    assert.ok(mainSrc.includes(`DISK_INNER_R: ${DISK_INNER_R}`), 'espejo DISK_INNER_R de config.js');
-    assert.ok(mainSrc.includes(`DISK_OUTER_R: ${DISK_OUTER_R}`), 'espejo DISK_OUTER_R de config.js');
-    assert.ok(mainSrc.includes(`BEAMING_STRENGTH: ${BEAMING_STRENGTH}`), 'espejo BEAMING_STRENGTH de config.js');
+    // T4.2: sin espejo CFG — main.js importa las constantes de config.js
+    // (fuente única, resuelta en build time) y NO las redeclara localmente.
+    const cfgImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\/config\.js'/.exec(mainSrc);
+    assert.ok(cfgImport !== null, 'main.js importa de ./config.js');
+    for (const name of ['STAR_DENSITY', 'DISK_INNER_R', 'DISK_OUTER_R', 'BEAMING_STRENGTH']) {
+      assert.ok(new RegExp(`\\b${name}\\b`).test(cfgImport[1]), `import de ${name}`);
+      assert.ok(!new RegExp(`const\\s+${name}\\b`).test(mainSrc), `sin redeclaración local de ${name}`);
+    }
     // GLSL canónico: sin smoothstep con edge0 > edge1 (undefined en GLSL ES 1.0).
     assert.ok(!/smoothstep\(\s*[0-9.]+\s*,\s*0\.0\s*,/.test(STAR_GLSL), 'smoothstep con edge0 > edge1');
     assert.ok(STAR_GLSL.includes('1.0 - smoothstep(0.0, rad, d)'), 'forma correcta del núcleo');

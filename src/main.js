@@ -1,56 +1,37 @@
-// Bootstrap de runtime (T3.2/T3.3a): script CLÁSICO autocontenido (IIFE, sin imports).
-// El bundler stub (tools/bundle.mjs) copia este archivo a dist/blackhole.js tal
-// cual; el grafo ES real (imports de gl.js/config.js/sim.js) llega con el
-// bundler de T4.5/T4.6, que reescribirá este archivo. La duplicación del
-// boilerplate GL y del bloque CFG (espejo de src/config.js) es TEMPORAL.
+// Bootstrap de runtime (T4.2): script ES cableado al grafo real vía bundler
+// (tools/bundle.mjs): imports de config.js + sim.js. El espejo CFG temporal de
+// T3.2 está ELIMINADO (la fuente canónica es src/config.js). El espejo GLSL
+// inline de shaders.js PERSISTE hasta T4.3 (que cablea el render por render.js
+// y compone el FS_SOURCE desde la fuente canónica).
 //
-// Escena T3.3a: raymarching de geodésicas null por píxel — integración
+// Escena: raymarching de geodésicas null por píxel — integración
 // d²r⃗/dλ² = −3M·b²·r⃗/r⁵ con b² = |r⃗×d|² congelado al inicio (mismo contrato
 // que src/gravity.js); leapfrog sympléctico. Máscara de sombra: captura
 // (r < horizonte dentro del budget) → negro puro; escape (r > R_escape con
 // velocidad radial exterior) o budget agotado → fondo. Cámara estática en el
 // plano ecuatorial mirando al origen.
 //
-// Modo sonda `?probe=N`: renderiza N frames síncronos (sin rAF), mide con
-// readPixels la fracción y el centroide de píxeles negros, el borde de la
-// sombra en la fila central y la luminancia máxima de fondo; publica en el
-// canvas: data-probe, data-ready, data-glsl-log, data-black-frac,
-// data-black-cx, data-black-cy, data-shadow-left/right, data-bg-max.
-// Override `&steps=N` (solo sonda) fija el budget de pasos para probar que el
-// uniform es efectivo.
+// Simulación (T4.2): cableado mínimo con sim.js — createSim(DEFAULT_SEED) +
+// arranque boot->flying provisional (la pantalla boot con confirm es T4.3/T4.4)
+// + loop de timestep fijo con acumulador (advanceAccumulator): el rAF inyecta
+// elapsed real troceado en ticks de DT_SIM (tope MAX_TICKS_PER_FRAME/frame).
 //
-// T3.4: las trayectorias no capturadas muestrean el campo estelar procedural
-// (hash13/starLayer, fuente canónica en src/shaders.js — espejo inline hasta
-// T4.5) por la dirección de escape normalize(vel): el rayo lenteado muestra
-// la estrella en su dirección asintótica → curvatura alrededor del BH.
-//
-// T3.5: disco de acreción en el plano ecuatorial (annulus [6, 24] M): los
-// cruces de plano se detectan por el signo de pos.z entre steps y se
-// interpolan linealmente; emisión con gradiente T ~ r^-3/4, rachas
-// deterministas y beaming doppler lineal; optically thin con descuento de
-// transmitancia. Simplificación documentada: la luz del disco solo se
-// compone en trayectorias que escapan (la máscara de sombra permanece negro
-// puro). Cámara inclinada a (8, 0, 6): r_obs = 10 M, elevación 36.87°.
+// Modo sonda `?probe=N`: simula exactamente N ticks (el tick de arranque cuenta
+// como el primero) SIN rAF, renderiza un frame y publica en el canvas:
+// data-probe (ticks simulados), data-phase, data-ready, data-glsl-log,
+// data-black-frac, data-black-cx, data-black-cy, data-shadow-left/right,
+// data-bg-max. Override `&steps=N` (solo sonda) fija el budget de pasos.
+// `&shot=1` publica el framebuffer como PNG en data-shot; `&disk=1` vista de
+// solo-emisión del disco (data-disk-frac).
+import {
+  M, RS, DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
+  RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_DT, RENDER_ESCAPE_R,
+  CAM_POS, CAM_WORLD_UP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, BEAMING_STRENGTH,
+} from './config.js';
+import { createSim, stepSim, createAccumulator, advanceAccumulator } from './sim.js';
+
 (function main() {
   'use strict';
-
-  // Espejo temporal de src/config.js (A4: la fuente canónica vive ahí; el
-  // bundler de T4.5 sustituirá este bloque por imports reales).
-  const CFG = {
-    M: 1,
-    RS: 2,
-    RENDER_STEPS: 384,     // budget de raymarching por píxel
-    RENDER_STEPS_CAP: 512, // tope del loop GLSL (bound compile-time WebGL1)
-    RENDER_FOCAL: 1.5,
-    RENDER_DT: 0.0625,
-    RENDER_ESCAPE_R: 12,
-    CAM_POS: [8, 0, 6],
-    CAM_WORLD_UP: [0, 0, 1],
-    STAR_DENSITY: 14,
-    DISK_INNER_R: 6,
-    DISK_OUTER_R: 24,
-    BEAMING_STRENGTH: 0.6,
-  };
 
   // --- Vectores 3D mínimos (puros; la base de cámara se deriva aquí) ---
   const vSub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
@@ -66,8 +47,8 @@
 
   // Base de cámara: columnas = right | up | forward (direcciones mundo,
   // convención REP-103: forward = hacia el objetivo). order column-major.
-  const camFwd = vNorm(vSub([0, 0, 0], CFG.CAM_POS)); // objetivo = origen
-  const camRight = vNorm(vCross(camFwd, CFG.CAM_WORLD_UP));
+  const camFwd = vNorm(vSub([0, 0, 0], CAM_POS)); // objetivo = origen
+  const camRight = vNorm(vCross(camFwd, CAM_WORLD_UP));
   const camUp = vCross(camRight, camFwd);
   const CAM_BASIS = [
     camRight[0], camRight[1], camRight[2],
@@ -84,8 +65,8 @@
 
   // Raymarching null: el loop lleva bound compile-time (exigencia GLSL ES
   // 1.0); el budget efectivo lo marca el uniform uSteps con break.
-  // hash13/starLayer: espejo inline de src/shaders.js (T3.4); el bundler de
-  // T4.5 importará la fuente canónica y borrará esta duplicación.
+  // hash13/starLayer/diskEmit: espejo inline de src/shaders.js (T3.4/T3.5);
+  // la composición desde la fuente canónica llega con T4.3.
   const FS_SOURCE = [
     'precision highp float;',
     'uniform vec3 uCamPos;',
@@ -188,9 +169,9 @@
   const probeMatch = /(?:^|[?&])probe=(\d+)(?:&|$)/.exec(query);
   const probe = probeMatch === null ? null : Number(probeMatch[1]);
   const stepsMatch = /(?:^|[?&])steps=(\d+)(?:&|$)/.exec(query);
-  let stepsValue = CFG.RENDER_STEPS;
+  let stepsValue = RENDER_STEPS;
   if (stepsMatch !== null) {
-    stepsValue = Math.min(Math.max(Number(stepsMatch[1]), 1), CFG.RENDER_STEPS_CAP);
+    stepsValue = Math.min(Math.max(Number(stepsMatch[1]), 1), RENDER_STEPS_CAP);
   }
   // &shot=1 (solo sonda): publica el framebuffer como PNG data-URL en
   // data-shot (evidencia visual del gate; toDataURL sincrono tras el draw).
@@ -265,7 +246,7 @@
   gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
 
   // Localizaciones de uniforms resueltas una vez post-link (espejo de
-  // uniformPipeline de src/gl.js; main.js aún no lo importa hasta T4.5).
+  // uniformPipeline de src/gl.js; el cableado por render.js llega en T4.3).
   const loc = (name) => {
     const l = gl.getUniformLocation(program, name);
     if (l === null) fail(`uniform '${name}' optimizado fuera del programa`);
@@ -295,19 +276,19 @@
 
   const renderFrame = () => {
     gl.useProgram(program);
-    gl.uniform3fv(uCamPos, CFG.CAM_POS);
+    gl.uniform3fv(uCamPos, CAM_POS);
     gl.uniformMatrix3fv(uCamBasis, false, CAM_BASIS);
-    gl.uniform1f(uM, CFG.M);
-    gl.uniform1f(uHorizonR, CFG.RS);
-    gl.uniform1f(uFocal, CFG.RENDER_FOCAL);
-    gl.uniform1f(uEscapeR, CFG.RENDER_ESCAPE_R);
-    gl.uniform1f(uDt, CFG.RENDER_DT);
+    gl.uniform1f(uM, M);
+    gl.uniform1f(uHorizonR, RS);
+    gl.uniform1f(uFocal, RENDER_FOCAL);
+    gl.uniform1f(uEscapeR, RENDER_ESCAPE_R);
+    gl.uniform1f(uDt, RENDER_DT);
     gl.uniform1i(uSteps, stepsValue);
     gl.uniform2f(uResolution, canvas.width, canvas.height);
-    gl.uniform1f(uStarDensity, CFG.STAR_DENSITY);
-    gl.uniform1f(uDiskIn, CFG.DISK_INNER_R);
-    gl.uniform1f(uDiskOut, CFG.DISK_OUTER_R);
-    gl.uniform1f(uBeaming, CFG.BEAMING_STRENGTH);
+    gl.uniform1f(uStarDensity, STAR_DENSITY);
+    gl.uniform1f(uDiskIn, DISK_INNER_R);
+    gl.uniform1f(uDiskOut, DISK_OUTER_R);
+    gl.uniform1f(uBeaming, BEAMING_STRENGTH);
     gl.uniform1f(uDiskView, diskViewValue);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   };
@@ -363,10 +344,35 @@
     canvas.setAttribute('data-shadow-right', String(shadowRight));
   };
 
+  // --- Simulación (T4.2): cableado mínimo con sim.js ---
+  // Semilla por defecto de config.js ("ALON"). El arranque boot->flying es
+  // provisional (auto-start): la pantalla boot con confirm es T4.3/T4.4.
+  let sim = createSim(DEFAULT_SEED);
+
   if (probe !== null) {
-    for (let i = 0; i < probe; i += 1) renderFrame();
+    // Simula exactamente `probe` ticks sin rAF: el tick de arranque cuenta
+    // como el primero; el resto se conduce por el acumulador con elapsed
+    // conocido (lotes de MAX_TICKS_PER_FRAME·DT_SIM, clamp anti-backlog).
+    let simulated = 0;
+    if (probe > 0) {
+      sim = stepSim(sim, { commands: {}, phaseCommand: 'start' });
+      simulated = 1;
+      let accState = createAccumulator();
+      while (simulated < probe) {
+        const batch = Math.min(probe - simulated, MAX_TICKS_PER_FRAME);
+        const adv = advanceAccumulator(accState, batch * DT_SIM);
+        accState = adv;
+        if (adv.ticks === 0) break; // defensivo: con elapsed = batch·DT_SIM nunca ocurre
+        for (let i = 0; i < adv.ticks && simulated < probe; i += 1) {
+          sim = stepSim(sim, { commands: {} });
+          simulated += 1;
+        }
+      }
+    }
+    renderFrame();
     publishMask();
-    canvas.setAttribute('data-probe', String(probe));
+    canvas.setAttribute('data-probe', String(simulated));
+    canvas.setAttribute('data-phase', sim.state.phase);
     canvas.setAttribute('data-ready', '1');
     if (shotMatch !== null && Number(shotMatch[1]) !== 0) {
       const url = canvas.toDataURL('image/png');
@@ -376,7 +382,19 @@
     }
     return;
   }
-  const loop = () => {
+
+  // Loop de timestep fijo (A2/T4.2): el rAF inyecta elapsed real; el
+  // acumulador lo trocea en ticks de DT_SIM (tope MAX_TICKS_PER_FRAME/frame —
+  // frames largos no acumulan backlog). Comandos vacíos hasta T4.3 (coasting).
+  let accState = createAccumulator();
+  let last = performance.now();
+  const loop = (now) => {
+    const adv = advanceAccumulator(accState, (now - last) / 1000);
+    accState = adv;
+    last = now;
+    for (let i = 0; i < adv.ticks; i += 1) {
+      sim = stepSim(sim, { commands: {} });
+    }
     renderFrame();
     window.requestAnimationFrame(loop);
   };

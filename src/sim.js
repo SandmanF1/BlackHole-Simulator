@@ -25,7 +25,7 @@
 // state.js/ship.js). Las allocations por tick (nave nueva, arrays congelados) son el
 // contrato established de la capa pura; el pooling de A5 aplica a la capa DOM
 // (main.js/render.js, T4.x/T5.4), que consume estos datos de solo lectura.
-import { M, DT_SIM, RS, TIDAL_WARN_R, TIDAL_DESTROY_R } from './config.js';
+import { M, DT_SIM, RS, TIDAL_WARN_R, TIDAL_DESTROY_R, MAX_TICKS_PER_FRAME } from './config.js';
 import {
   createState,
   transition,
@@ -202,4 +202,37 @@ export function simSnapshot(sim) {
     events: sim.events,
     telemetry: telemetry(sim),
   });
+}
+
+// --- Acumulador de timestep fijo (T4.2, capa pura) ---
+// Frame pacing (A2): el runtime inyecta elapsed real; el acumulador lo trocea
+// en ticks de DT_SIM. Estado {carry} en segundos; advanceAccumulator es PURO:
+// devuelve un objeto NUEVO congelado {ticks, carry} y nunca muta la entrada.
+// Semántica:
+//   - elapsed no finito o negativo => 0 ticks (carry se conserva; frontera).
+//   - ticks = floor((carry + elapsed) / DT_SIM + TICK_TOL), acotado a
+//     [0, maxTicks]. TICK_TOL (segundos) absorbe la representación binaria de
+//     múltiplos exactos de DT_SIM: sin él, p. ej. 3·(1/120)/(1/120) puede dar
+//     2.999… y floor caería a 2.
+//   - tope alcanzado con backlog restante => backlog descartado (carry = 0):
+//     un frame largo no genera catch-up en slow-motion en frames posteriores.
+const TICK_TOL = 1e-9;
+
+export function createAccumulator() {
+  return Object.freeze({ carry: 0 });
+}
+
+export function advanceAccumulator(state, elapsed, maxTicks = MAX_TICKS_PER_FRAME) {
+  if (state === null || typeof state !== 'object' || !Number.isFinite(state.carry)) {
+    throw new Error(`advanceAccumulator: estado inválido: ${String(state)}`);
+  }
+  if (!Number.isInteger(maxTicks) || maxTicks < 1) {
+    throw new RangeError(`advanceAccumulator: maxTicks debe ser entero >= 1 (recibido: ${String(maxTicks)})`);
+  }
+  const e = Number.isFinite(elapsed) && elapsed > 0 ? elapsed : 0;
+  const total = state.carry + e;
+  const exact = total / DT_SIM;
+  const ticks = Math.min(Math.floor(exact + TICK_TOL), maxTicks);
+  const carry = exact + TICK_TOL > maxTicks ? 0 : Math.max(0, total - ticks * DT_SIM);
+  return Object.freeze({ ticks, carry });
 }

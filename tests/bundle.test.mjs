@@ -54,15 +54,21 @@ test('bundle: salida válida y estricta — compila sin ejecutarse (entrada real
   assert.doesNotThrow(() => new vm.Script(code, { filename: 'blackhole.js' }), 'sintaxis válida');
   assert.ok(code.includes('"use strict";'), 'factory en modo estricto');
   assert.ok(code.startsWith('// dist/blackhole.js — generado por tools/bundle.mjs'), 'cabecera de generado');
-  // main.js actual no tiene imports: un solo módulo + registro.
-  assert.equal((code.match(/__modules\["/g) ?? []).length, 1);
+  // T4.2: main.js cablea el grafo real — 9 módulos (entrada + config + sim +
+  // transitivos: state, ship, gravity, integrator, observables, rng). La deriva
+  // (añadir/quitar un módulo del grafo) rompe este test hasta reconocerse.
+  const ids = [...code.matchAll(/__modules\["([^"]+)"\]/g)].map((m) => m[1]).sort();
+  assert.deepEqual(ids, [
+    'config.js', 'gravity.js', 'integrator.js', 'main.js', 'observables.js',
+    'rng.js', 'ship.js', 'sim.js', 'state.js',
+  ]);
 });
 
 test('bundle: CLI sin argumentos == API sobre src/main.js (contrato del gate)', () => {
   const out = join(REPO, 'dist', 'blackhole.js');
   const res = spawnSync(process.execPath, [join(REPO, 'tools', 'bundle.mjs')], { encoding: 'utf8' });
   assert.equal(res.status, 0, `CLI falló: ${res.stderr}`);
-  assert.match(res.stdout, /bundle: .* -> .* \(1 módulos\)/);
+  assert.match(res.stdout, /bundle: .* -> .* \(9 módulos\)/);
   const fromCli = readFileSync(out, 'utf8');
   const fromApi = buildBundle({ entry: join(REPO, 'src', 'main.js') });
   assert.equal(fromCli, fromApi, 'CLI y API producen el mismo bundle');

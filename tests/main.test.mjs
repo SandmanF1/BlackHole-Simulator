@@ -1,16 +1,18 @@
-// Tests T3.2/T3.3a/T3.3b (smoke de runtime): src/main.js se ejecuta REAL en
-// node:vm con DOM/WebGL stub. CA: uniforms obligatorios (uResolution con las
-// dims del canvas + uniforms de raymarching uCamPos/uCamBasis/uM/uSteps/...),
-// atributos de sonda (data-probe/data-ready/data-glsl-log + máscara
-// data-black-* + borde data-shadow-left/right), modo rAF sin sonda, override
-// &steps=N (con clamp al cap), y rutas de fallo explícitas (compilación GLSL,
-// sin WebGL).
-// main.js es autocontenido (IIFE sin imports) hasta el bundler de T4.5.
+// Tests T3.2/T3.3a/T3.3b/T4.2 (smoke de runtime): src/main.js se ejecuta REAL en
+// node:vm con DOM/WebGL stub. Desde T4.2 main.js usa imports ES reales: se
+// ejecuta vía el bundle de tools/bundle.mjs (mismo contrato IIFE que carga
+// index.html y que verifica el gate browser). CA: uniforms obligatorios
+// (uResolution con las dims del canvas + uniforms de raymarching
+// uCamPos/uCamBasis/uM/uSteps/...), atributos de sonda (data-probe/data-ready/
+// data-glsl-log/data-phase + máscara data-black-* + borde
+// data-shadow-left/right), modo rAF sin sonda, override &steps=N (con clamp al
+// cap), y rutas de fallo explícitas (compilación GLSL, sin WebGL).
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { buildBundle } from '../tools/bundle.mjs';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -60,8 +62,8 @@ function makeStubGL({ compileOk = true, linkOk = true, fill = 255, pattern = nul
   return { stub, calls };
 }
 
-// Ejecuta src/main.js en un vm con stubs. Devuelve attrs del canvas, llamadas
-// GL grabadas, errores de consola y callbacks rAF pendientes.
+// Ejecuta el bundle de src/main.js en un vm con stubs. Devuelve attrs del
+// canvas, llamadas GL grabadas, errores de consola y callbacks rAF pendientes.
 function runMain({ search = '', glOpts = {}, withGL = true } = {}) {
   const { stub, calls } = makeStubGL(glOpts);
   const attrs = {};
@@ -82,29 +84,36 @@ function runMain({ search = '', glOpts = {}, withGL = true } = {}) {
     requestAnimationFrame: (fn) => { raf.push(fn); return raf.length; },
   };
   const consoleStub = { error: (...args) => errors.push(args.join(' ')), log: () => {} };
-  const context = vm.createContext({ document, window: windowStub, console: consoleStub });
-  const src = readFileSync(join(srcDir, 'main.js'), 'utf8');
-  vm.runInContext(src, context, { filename: 'main.js' });
+  const context = vm.createContext({
+    document,
+    window: windowStub,
+    console: consoleStub,
+    performance: { now: () => 0 }, // referencia temporal del loop rAF (T4.2)
+  });
+  // Grafo real cableado vía bundler (T4.2): el mismo IIFE que carga index.html.
+  const code = buildBundle({ entry: join(srcDir, 'main.js') });
+  vm.runInContext(code, context, { filename: 'blackhole.bundle.js' });
   return { attrs, calls, errors, raf, canvas };
 }
 
 export default function () {
-  // --- Modo sonda ?probe=3: N frames síncronos, atributos publicados ---
+  // --- Modo sonda ?probe=3: simula 3 ticks y renderiza UN frame, atributos publicados ---
   {
     const { attrs, calls, errors, raf, canvas } = runMain({ search: '?probe=3' });
     assert.deepEqual(errors, [], 'sin errores de consola');
     assert.equal(attrs['data-ready'], '1');
     assert.equal(attrs['data-probe'], '3');
+    assert.equal(attrs['data-phase'], 'flying', 'boot -> flying vía phaseCommand start');
     assert.equal(attrs['data-glsl-log'], '', 'log de compilación GLSL vacío');
     assert.equal(raf.length, 0, 'modo sonda no usa rAF');
     assert.equal(canvas.width, 1280);
     assert.equal(canvas.height, 720);
-    // Uniform OBLIGATORIO: uResolution con las dims del canvas, en cada frame.
+    // Uniform OBLIGATORIO: uResolution con las dims del canvas.
     const uni = calls.filter((c) => c[0] === 'uniform2f');
-    assert.equal(uni.length, 3, 'un uniform2f por frame');
+    assert.equal(uni.length, 1, 'un render por sonda (N ticks + 1 frame)');
     for (const u of uni) assert.deepEqual(u, ['uniform2f', 'uResolution', 1280, 720]);
     const draws = calls.filter((c) => c[0] === 'drawArrays');
-    assert.equal(draws.length, 3);
+    assert.equal(draws.length, 1);
     assert.deepEqual(draws[0], ['drawArrays', 8, 0, 6], 'TRIANGLES 0..6');
     // Order: context -> compile/link -> buffer -> uniforms -> draws.
     const names = calls.map((c) => c[0]);
@@ -204,13 +213,14 @@ export default function () {
     assert.equal(off.attrs['data-disk-frac'], undefined, 'sin &disk no se publica data-disk-frac');
   }
 
-  // --- Frontera probe=0: cero frames, atributos publicados, sin errores ---
+  // --- Frontera probe=0: cero ticks simulados, UN render, atributos publicados ---
   {
     const { attrs, calls, errors } = runMain({ search: '?probe=0' });
     assert.deepEqual(errors, []);
     assert.equal(attrs['data-ready'], '1');
     assert.equal(attrs['data-probe'], '0');
-    assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 0);
+    assert.equal(attrs['data-phase'], 'boot', 'sin ticks de arranque la fase sigue boot');
+    assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 1);
   }
 
   // --- Sin sonda: loop rAF (1 callback pendiente) y ready inmediato ---
@@ -221,7 +231,7 @@ export default function () {
     assert.equal(attrs['data-probe'], undefined, 'sin sonda no se publica data-probe');
     assert.equal(raf.length, 1, 'un callback rAF pendiente');
     assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 0, 'ningún frame aún');
-    raf[0](); // primer frame del loop
+    raf[0](0); // primer frame del loop (timestamp explícito; elapsed 0 => 0 ticks)
     assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 1);
     assert.equal(raf.length, 2, 'el loop reencola rAF');
   }
@@ -250,10 +260,12 @@ export default function () {
     assert.ok(errors.length >= 1 && /WebGL no disponible/.test(errors[0]));
   }
 
-  // --- Self-containment: main.js sin imports hasta el bundler de T4.5 ---
+  // --- T4.2: main.js cablea el grafo real — bundlea limpio y sin prohibidos ---
   {
     const src = readFileSync(join(srcDir, 'main.js'), 'utf8');
-    assert.ok(!/^import /m.test(src), 'main.js sin imports (bundler real: T4.5)');
     assert.ok(!src.includes('Math.random'), 'main.js sin Math.random (A3)');
+    assert.ok(!src.includes('fetch('), 'main.js sin fetch (A8)');
+    const code = buildBundle({ entry: join(srcDir, 'main.js') });
+    assert.doesNotThrow(() => new vm.Script(code), 'grafo real bundlea (imports resueltos)');
   }
 }
