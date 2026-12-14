@@ -33,8 +33,9 @@ export function photonBValues(seed, count = PACKET_SIZE) {
 
 // Dirección geodésica (no recta) de un rayo con parámetro de impacto asintótico b
 // lanzado entrante desde r0: primera integral de Binet (du/dφ)² = 1/b² − u² + 2Mu³.
-// Idéntico al helper rayFromB de tests/gravity_photons.test.mjs.
-function rayFromB(r0, b) {
+// Idéntico al helper rayFromB de tests/gravity_photons.test.mjs. Exportado en
+// T6.6 para el caso de frontera b = b_crit del oráculo.
+export function rayFromB(r0, b) {
   const u0 = 1 / r0;
   const du = Math.sqrt(1 / (b * b) - u0 * u0 + 2 * M * u0 ** 3); // > 0: entrante
   return { pos: [r0, 0, 0], dir: [-b * du, b / r0, 0] };
@@ -48,13 +49,19 @@ export function shipOnCircularOrbit() {
 
 // run(seed, ticks, opts): payload puro y determinista para el oráculo.
 // opts.photons: tamaño del paquete (0 = lista vacía, frontera del CA).
-// opts.dt: paso de la nave. Los fotones se trazan una vez (geodésicas completas,
-// independientes de ticks); la nave avanza ticks pasos de propagateShip.
+// opts.dt: paso de la nave. opts.thrust: (tick) => vec3|null — empuje por tick
+// (vuelos con input del oráculo T6.6; null = inercia). Los fotones se trazan
+// una vez (geodésicas completas, independientes de ticks); la nave avanza
+// ticks pasos de propagateShip.
 export function run(seed, ticks, opts = {}) {
-  const { photons = PACKET_SIZE, dt = SHIP_DT } = opts;
+  const { photons = PACKET_SIZE, dt = SHIP_DT, thrust: thrustFn = null } = opts;
+  if (thrustFn !== null && typeof thrustFn !== 'function') {
+    throw new Error('run: opts.thrust debe ser función (tick) => vec3|null o null');
+  }
   let state = st.transition(st.createState(seed, shipOnCircularOrbit()), 'start');
   for (let i = 0; i < ticks; i++) {
-    const out = g.propagateShip(state.ship, dt, null, M, { horizonR: RS });
+    const thrust = thrustFn === null ? null : thrustFn(i);
+    const out = g.propagateShip(state.ship, dt, thrust, M, { horizonR: RS });
     if (out.captured) {
       state = st.transition({ ...state, ship: out.state }, 'capture');
       break;
