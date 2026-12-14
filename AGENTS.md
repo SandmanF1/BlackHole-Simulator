@@ -10,7 +10,7 @@ Simulación navegable de agujero negro Schwarzschild. Entrada: `index.html` (100
 | `npm run build` | `node tools/bundle.mjs` → `dist/blackhole.js` (bundle versionado; lo único que carga `index.html`) |
 | `bash tools/browser-check.sh` | gate headless Brave/Chrome sobre `file://` + `?probe=N` (se crea en T3.2) |
 
-Flags del gate browser (ver `progress.md`): `--headless=new --disable-gpu --no-sandbox --disable-extensions --enable-logging=stderr --virtual-time-budget=N --user-data-dir=<repo>/.browser-tmp/profile`. Exit 0 solo si: sin errores de consola + `data-ready="1"` en el canvas.
+Flags del gate browser (ver `progress.md`): `--headless=new --disable-gpu --no-sandbox --disable-extensions --enable-unsafe-swiftshader --enable-logging=stderr --virtual-time-budget=N --user-data-dir=<repo>/.browser-tmp/profile --dump-dom`. Exit 0 solo si: sin errores de consola (cualquier `CONSOLE` en stderr — Brave loguea `console.error` como `INFO:CONSOLE`) + `data-ready="1"` + `data-glsl-log=""` + `data-probe="N"` en el canvas.
 
 ## Estructura
 ```

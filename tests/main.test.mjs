@@ -1,0 +1,154 @@
+// Tests T3.2 (smoke de runtime): src/main.js se ejecuta REAL en node:vm con
+// DOM/WebGL stub. CA: uniforms obligatorios (uResolution con las dims del
+// canvas), atributos de sonda (data-probe/data-ready/data-glsl-log), modo
+// rAF sin sonda, y rutas de fallo explícitas (compilación GLSL, sin WebGL).
+// main.js es autocontenido (IIFE sin imports) hasta el bundler de T4.5.
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
+
+// Stub GL grabador (mismo patrón que tests/gl.test.mjs, mínimo para main.js).
+function makeStubGL({ compileOk = true, linkOk = true } = {}) {
+  const calls = [];
+  let nextId = 1;
+  const obj = (kind) => ({ id: nextId++, kind });
+  const stub = {
+    COMPILE_STATUS: 1, LINK_STATUS: 2, VERTEX_SHADER: 3, FRAGMENT_SHADER: 4,
+    ARRAY_BUFFER: 5, STATIC_DRAW: 6, FLOAT: 7, TRIANGLES: 8,
+    createShader: (t) => { calls.push(['createShader', t]); return obj('shader'); },
+    shaderSource: (sh, src) => { calls.push(['shaderSource', sh.id, src]); },
+    compileShader: (sh) => { calls.push(['compileShader', sh.id]); },
+    getShaderParameter: (sh, p) => { calls.push(['getShaderParameter', sh.id]); return compileOk; },
+    getShaderInfoLog: () => { calls.push(['getShaderInfoLog']); return 'ERROR: 0:5 bogus'; },
+    deleteShader: (sh) => { calls.push(['deleteShader', sh.id]); },
+    createProgram: () => { calls.push(['createProgram']); return obj('program'); },
+    attachShader: (p, sh) => { calls.push(['attachShader', p.id, sh.id]); },
+    linkProgram: (p) => { calls.push(['linkProgram', p.id]); },
+    getProgramParameter: (p) => { calls.push(['getProgramParameter', p.id]); return linkOk; },
+    getProgramInfoLog: () => { calls.push(['getProgramInfoLog']); return 'ERROR: link'; },
+    createBuffer: () => { calls.push(['createBuffer']); return obj('buffer'); },
+    bindBuffer: (t, b) => { calls.push(['bindBuffer', t, b.id]); },
+    bufferData: (t, data, usage) => { calls.push(['bufferData', t, Array.from(data), usage]); },
+    getAttribLocation: (p, name) => { calls.push(['getAttribLocation', name]); return 0; },
+    enableVertexAttribArray: (loc) => { calls.push(['enableVertexAttribArray', loc]); },
+    vertexAttribPointer: (loc, size, type) => { calls.push(['vertexAttribPointer', loc, size, type]); },
+    useProgram: (p) => { calls.push(['useProgram', p.id]); },
+    getUniformLocation: (p, name) => { calls.push(['getUniformLocation', name]); return { ...obj('uloc'), name }; },
+    viewport: (x, y, w, h) => { calls.push(['viewport', x, y, w, h]); },
+    uniform2f: (loc, a, b) => { calls.push(['uniform2f', loc.name, a, b]); },
+    drawArrays: (mode, first, count) => { calls.push(['drawArrays', mode, first, count]); },
+  };
+  return { stub, calls };
+}
+
+// Ejecuta src/main.js en un vm con stubs. Devuelve attrs del canvas, llamadas
+// GL grabadas, errores de consola y callbacks rAF pendientes.
+function runMain({ search = '', glOpts = {}, withGL = true } = {}) {
+  const { stub, calls } = makeStubGL(glOpts);
+  const attrs = {};
+  const errors = [];
+  const raf = [];
+  const canvas = {
+    width: 0,
+    height: 0,
+    getContext: (type, ctxAttrs) => { calls.push(['getContext', type]); return withGL ? stub : null; },
+    setAttribute: (name, value) => { attrs[name] = String(value); calls.push(['setAttribute', name, String(value)]); },
+  };
+  const document = { getElementById: (id) => (id === 'screen' ? canvas : null) };
+  const windowStub = {
+    innerWidth: 1280,
+    innerHeight: 720,
+    location: { search },
+    requestAnimationFrame: (fn) => { raf.push(fn); return raf.length; },
+  };
+  const consoleStub = { error: (...args) => errors.push(args.join(' ')), log: () => {} };
+  const context = vm.createContext({ document, window: windowStub, console: consoleStub });
+  const src = readFileSync(join(srcDir, 'main.js'), 'utf8');
+  vm.runInContext(src, context, { filename: 'main.js' });
+  return { attrs, calls, errors, raf, canvas };
+}
+
+export default function () {
+  // --- Modo sonda ?probe=3: N frames síncronos, atributos publicados ---
+  {
+    const { attrs, calls, errors, raf, canvas } = runMain({ search: '?probe=3' });
+    assert.deepEqual(errors, [], 'sin errores de consola');
+    assert.equal(attrs['data-ready'], '1');
+    assert.equal(attrs['data-probe'], '3');
+    assert.equal(attrs['data-glsl-log'], '', 'log de compilación GLSL vacío');
+    assert.equal(raf.length, 0, 'modo sonda no usa rAF');
+    assert.equal(canvas.width, 1280);
+    assert.equal(canvas.height, 720);
+    // Uniform OBLIGATORIO: uResolution con las dims del canvas, en cada frame.
+    const uni = calls.filter((c) => c[0] === 'uniform2f');
+    assert.equal(uni.length, 3, 'un uniform2f por frame');
+    for (const u of uni) assert.deepEqual(u, ['uniform2f', 'uResolution', 1280, 720]);
+    const draws = calls.filter((c) => c[0] === 'drawArrays');
+    assert.equal(draws.length, 3);
+    assert.deepEqual(draws[0], ['drawArrays', 8, 0, 6], 'TRIANGLES 0..6');
+    // Order: context -> compile/link -> buffer -> uniforms -> draws.
+    const names = calls.map((c) => c[0]);
+    assert.ok(names.indexOf('getContext') < names.indexOf('createShader'));
+    assert.ok(names.indexOf('linkProgram') < names.indexOf('getUniformLocation'));
+    assert.ok(names.indexOf('getUniformLocation') < names.indexOf('uniform2f'));
+    assert.ok(names.indexOf('uniform2f') < names.indexOf('drawArrays'));
+    assert.deepEqual(calls.find((c) => c[0] === 'viewport').slice(1), [0, 0, 1280, 720]);
+  }
+
+  // --- Frontera probe=0: cero frames, atributos publicados, sin errores ---
+  {
+    const { attrs, calls, errors } = runMain({ search: '?probe=0' });
+    assert.deepEqual(errors, []);
+    assert.equal(attrs['data-ready'], '1');
+    assert.equal(attrs['data-probe'], '0');
+    assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 0);
+  }
+
+  // --- Sin sonda: loop rAF (1 callback pendiente) y ready inmediato ---
+  {
+    const { attrs, calls, errors, raf } = runMain({ search: '' });
+    assert.deepEqual(errors, []);
+    assert.equal(attrs['data-ready'], '1');
+    assert.equal(attrs['data-probe'], undefined, 'sin sonda no se publica data-probe');
+    assert.equal(raf.length, 1, 'un callback rAF pendiente');
+    assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 0, 'ningún frame aún');
+    raf[0](); // primer frame del loop
+    assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 1);
+    assert.equal(raf.length, 2, 'el loop reencola rAF');
+  }
+
+  // --- Compilación GLSL inválida: data-ready=0, log del driver publicado ---
+  {
+    const { attrs, errors, calls } = runMain({ search: '?probe=5', glOpts: { compileOk: false } });
+    assert.equal(attrs['data-ready'], '0');
+    assert.equal(attrs['data-glsl-log'], 'ERROR: 0:5 bogus', 'el log del driver viaja en data-glsl-log');
+    assert.ok(errors.length >= 1 && /compilación GLSL fallida/.test(errors[0]), 'console.error explícito');
+    assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 0, 'no dibuja nada');
+  }
+
+  // --- Link fallido: misma ruta de fallo ---
+  {
+    const { attrs, errors } = runMain({ search: '?probe=5', glOpts: { linkOk: false } });
+    assert.equal(attrs['data-ready'], '0');
+    assert.equal(attrs['data-glsl-log'], 'ERROR: link');
+    assert.ok(errors.length >= 1);
+  }
+
+  // --- Sin WebGL: fail explícito, sin lanzar ---
+  {
+    const { attrs, errors } = runMain({ search: '?probe=5', withGL: false });
+    assert.equal(attrs['data-ready'], '0');
+    assert.ok(errors.length >= 1 && /WebGL no disponible/.test(errors[0]));
+  }
+
+  // --- Self-containment: main.js sin imports hasta el bundler de T4.5 ---
+  {
+    const src = readFileSync(join(srcDir, 'main.js'), 'utf8');
+    assert.ok(!/^import /m.test(src), 'main.js sin imports (bundler real: T4.5)');
+    assert.ok(!src.includes('Math.random'), 'main.js sin Math.random (A3)');
+  }
+}
