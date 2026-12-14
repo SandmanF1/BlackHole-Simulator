@@ -141,7 +141,7 @@ export function createHud(doc) {
   const screens = {
     [PHASE_BOOT]: {
       title: 'ALONE',
-      body: 'agujero negro Schwarzschild — simulación navegable\n\nPULSE ENTER — iniciar\nWASD propulsores · Shift freno · C cámara · P pausa',
+      body: 'agujero negro Schwarzschild — simulación navegable\n\nPULSE ENTER — iniciar\nWASD propulsores · Shift freno · C cámara · P pausa\nCLICK = capturar ratón · Esc = soltar',
     },
     [PHASE_CAPTURED]: {
       title: 'NAVE CAPTURADA',

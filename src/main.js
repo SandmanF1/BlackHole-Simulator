@@ -104,6 +104,17 @@ import { parseProbeQuery } from './hooks.js';
     return;
   }
 
+  // Pointer lock (T11.1): el click captura el ratón (movementX/Y ilimitados más allá de los
+  // bordes de pantalla); Esc libera (nativo) y el siguiente click re-captura. El atributo
+  // data-mouse-lock publica el estado para gate/tests.
+  canvas.setAttribute('data-mouse-lock', '0');
+  canvas.addEventListener('click', () => {
+    if (typeof canvas.requestPointerLock === 'function') canvas.requestPointerLock();
+  });
+  document.addEventListener('pointerlockchange', () => {
+    canvas.setAttribute('data-mouse-lock', document.pointerLockElement === canvas ? '1' : '0');
+  });
+
   // HUD (T4.4): se actualiza SOLO desde telemetry(sim); refresh a HUD_UPDATE_HZ.
   const hud = createHud(document);
   const HUD_INTERVAL = 1 / HUD_UPDATE_HZ;

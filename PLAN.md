@@ -380,10 +380,7 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 >
 > **Tareas (subdivididas bajo el contrato anti-compaction; T11.2 excedía ≤3 src → a/b):**
 >
-> - [ ] **T11.1** Pointer lock del ratón: `main.js` (click→lock, listener `pointerlockchange`,
->   `data-mouse-lock`, hint HUD) + stub `requestPointerLock`/`pointerlockchange` en `main.test.mjs`
->   (assert: click llama lock; evento cambia atributo). src: main.js (1) ✓. **CA:** verify verde;
->   gate exit 0 (DOM nuevo `data-mouse-lock="0"` en headless sin gesto); commit `T11.1`.
+> - [x] **T11.1** (2026-12-14) **Pointer lock CERRADO.** `main.js`: click en canvas → `requestPointerLock()` (guard `typeof`); listener `pointerlockchange` publica `data-mouse-lock` (`1` lock / `0` liberado); atributo inicial `0`. `hud.js`: hint de boot "CLICK = capturar ratón · Esc = soltar". Tests: stub `requestPointerLock` en canvas + `addEventListener`/`pointerLockElement` en document (devueltos por runMain); bloque T11.1 verifica click→lock, change→`1`, Esc→`0`. **Evidencia:** verify verde (24 suites + oráculo 212 semillas); browser-check exit 0 SIN tocar el script (baseline intacto). src: main/hud (2) ✓. Commit `T11.1`.
 > - [ ] **T11.2a** Input de cámara por flechas (parte pura): `input.js` saca las flechas de
 >   `THRUST_KEYS` y las mapea a `camYaw/camPitch` (−1..1) en `buildFrame`; `config.js` +=
 >   `CAM_KEY_RATE`; tests `input.test.mjs` (flechas no-thrust + niveles yaw/pitch + drenaje).

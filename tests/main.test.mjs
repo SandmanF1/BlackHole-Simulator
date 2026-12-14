@@ -78,12 +78,15 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
   const raf = [];
   const winListeners = {};
   const canvasListeners = {};
+  const docListeners = {};
   const canvas = {
     width: 0,
     height: 0,
     getContext: (type, ctxAttrs) => { calls.push(['getContext', type]); return withGL ? stub : null; },
     setAttribute: (name, value) => { attrs[name] = String(value); calls.push(['setAttribute', name, String(value)]); },
     addEventListener: (type, fn) => { (canvasListeners[type] ??= []).push(fn); },
+    // T11.1: pointer lock (stub de captura; el test dispara click y verifica).
+    requestPointerLock: () => { calls.push(['requestPointerLock']); },
     toDataURL: () => 'data:image/png;base64,STUBSHOT',
   };
   // Stub DOM mínimo para createHud (T4.4): elementos con style/setAttribute/
@@ -100,6 +103,9 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
   const document = {
     getElementById: (id) => (id === 'screen' ? canvas : null),
     createElement: () => makeStubEl(),
+    // T11.1: pointerlockchange + pointerLockElement (stub).
+    addEventListener: (type, fn) => { (docListeners[type] ??= []).push(fn); },
+    pointerLockElement: null,
     body,
   };
   const windowStub = {
@@ -120,7 +126,7 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
   // Grafo real cableado vía bundler (T4.2): el mismo IIFE que carga index.html.
   const code = buildBundle({ entry: join(srcDir, 'main.js') });
   vm.runInContext(code, context, { filename: 'blackhole.bundle.js' });
-  return { attrs, calls, errors, raf, canvas, windowStub, winListeners, canvasListeners, body };
+  return { attrs, calls, errors, raf, canvas, document, windowStub, winListeners, canvasListeners, docListeners, body };
 }
 
 export default function () {
@@ -468,6 +474,26 @@ export default function () {
     winListeners.blur[0](); // pérdida de foco: libera teclas sin lanzar
     raf[0](32);
     assert.deepEqual(errors, [], 'segundo frame tras release/blur sin errores');
+  }
+
+  // --- T11.1: pointer lock — click captura, pointerlockchange publica data-mouse-lock ---
+  {
+    const { attrs, calls, errors, canvas, document, canvasListeners, docListeners } = runMain({ search: '' });
+    assert.deepEqual(errors, []);
+    assert.equal(attrs['data-mouse-lock'], '0', 'estado inicial sin lock');
+    // Click en canvas => requestPointerLock (gesto de usuario).
+    assert.ok(Array.isArray(canvasListeners.click) && canvasListeners.click.length === 1, "listener canvas 'click'");
+    canvasListeners.click[0]();
+    assert.ok(calls.some((c) => c[0] === 'requestPointerLock'), 'click -> requestPointerLock');
+    // pointerlockchange con el canvas bloqueado => atributo '1'.
+    assert.ok(Array.isArray(docListeners.pointerlockchange), "listener document 'pointerlockchange'");
+    document.pointerLockElement = canvas;
+    docListeners.pointerlockchange[0]();
+    assert.equal(attrs['data-mouse-lock'], '1', 'lock activo publica 1');
+    // Esc (liberación nativa): pointerLockElement = null => atributo '0'.
+    document.pointerLockElement = null;
+    docListeners.pointerlockchange[0]();
+    assert.equal(attrs['data-mouse-lock'], '0', 'lock liberado publica 0');
   }
 
   // --- T4.2: main.js cablea el grafo real — bundlea limpio y sin prohibidos ---

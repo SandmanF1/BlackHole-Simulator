@@ -468,3 +468,8 @@
 - **Lección:** dos tests de render pineaban el ÚLTIMO set despachado (`calls.at(-1)`) y el conteo wire-level — al añadir uniforms al final hay que buscar por nombre y actualizar el conteo con justificación escrita (deriva reconocida, precedente T5.4a). El gate no exige cambio: el anillo calza dentro de la tolerancia ±3 px del borde analítico con gain 0.5/width 0.3.
 - **Verificación:** verify verde (24 suites + 12 casos/212 semillados); browser-check exit 0 sin tocar el script (borde [195,584] = analítico, frac=0.3456, disco=0.3022, bg-max=1.0000 = baseline exacto); anillo visible en `.browser-tmp/shot.png`; sabotaje RING_GAIN=0 → métricas idénticas al baseline.
 - **Cierre del usuario (2026-12-14):** "necesito probar ya el resultado… cierras por ahora" → T10.2 (docs del anillo) queda pendiente; backlog fuera de alcance moved to `EXPANSIONS.md`.
+
+## 2026-12-14 — T11.1 (pointer lock — CERRADO)
+- **Cambió:** `main.js` click→`requestPointerLock` + `pointerlockchange`→`data-mouse-lock`; `hud.js` hint de boot. Tests: stubs de pointer lock en main.test + bloque nuevo (click/change/Esc).
+- **Lección:** el ratón usaba `movementX/Y` sin lock → limitado a los bordes de pantalla; el patrón estándar es click→lock con fallback a deltas cuando no hay lock (convive con el modo sonda, que no dispara click).
+- **Verificación:** verify verde; browser-check exit 0 sin tocar el script (baseline intacto).
