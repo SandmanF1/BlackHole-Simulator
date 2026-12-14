@@ -63,7 +63,10 @@ export default function () {
   }
   assert.throws(() => g.photonAccel([0, 0, 0], [0, 1, 0], 1), /r = 0/);
   assert.throws(() => g.photonAccel([1, 0, 0], [0, 1, 0], 0), /M/);
-  assert.throws(() => g.photonAccel([1, 0], [0, 1, 0], 1), /vector 3/);
+  // T6.2c3 (B4): gravity migró a checks.js — mensaje de vec3 unificado al estilo
+  // camera/render. Dominio idéntico: array de longitud 2 sigue rechazado; solo
+  // cambia el texto del error.
+  assert.throws(() => g.photonAccel([1, 0], [0, 1, 0], 1), /se esperaba vec3/);
 
   // --- deflectAngle vs geodésica exacta (CA corregido, parte a): b = 10/20/50 r_s ---
   for (const rs of [10, 20, 50]) {

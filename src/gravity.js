@@ -1,6 +1,7 @@
 // Campo gravitatorio y geodésicas (fotones y nave) en Schwarzschild. FUNCIÓN PURA (A1).
 // Unidades geométricas G = c = 1. Vectores como arrays planos [x, y, z].
 import { step } from './integrator.js';
+import { assertVec3, assertPositiveM } from './checks.js';
 
 // --- Álgebra vectorial mínima (sin dependencias) ---
 export function vSub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
@@ -17,28 +18,13 @@ export function vNorm(a) {
   return [a[0] / l, a[1] / l, a[2] / l];
 }
 
-function assertVec3(v, name) {
-  if (!Array.isArray(v) || v.length !== 3) throw new Error(`${name} debe ser un vector 3`);
-  for (let i = 0; i < 3; i++) {
-    if (typeof v[i] !== 'number' || !Number.isFinite(v[i])) {
-      throw new Error(`${name}[${i}] no es finito: ${String(v[i])}`);
-    }
-  }
-}
-
-function assertPositiveM(M) {
-  if (!(typeof M === 'number' && Number.isFinite(M) && M > 0)) {
-    throw new Error(`M debe ser finita y > 0, recibido: ${String(M)}`);
-  }
-}
-
 // --- Geodésica de fotones (null, exacta en Schwarzschild) ---
 // Parámetro de impacto al infinito: b² = |r⃗ × d⃗|². Ecuación (equivalente a Binet u''+u = 3Mu²):
 //   a⃗ = −3M·b²·r⃗ / r⁵
 // `dir` es la dirección que define b (congelada en el estado inicial durante la integración).
 export function photonAccel(r, dir, M) {
-  assertVec3(r, 'r');
-  assertVec3(dir, 'dir');
+  assertVec3('r', r);
+  assertVec3('dir', dir);
   assertPositiveM(M);
   const r2 = vDot(r, r);
   if (r2 === 0) throw new Error('photonAccel: r = 0 (singularidad, fuera del dominio)');
@@ -50,7 +36,7 @@ export function photonAccel(r, dir, M) {
 
 // b² congelado: misma fórmula sin recalcular el cross (la integración lo fija una sola vez).
 export function photonAccelB2(r, b2, M) {
-  assertVec3(r, 'r');
+  assertVec3('r', r);
   assertPositiveM(M);
   const r2 = vDot(r, r);
   if (r2 === 0) throw new Error('photonAccelB2: r = 0 (singularidad, fuera del dominio)');
@@ -64,8 +50,8 @@ export function photonAccelB2(r, b2, M) {
 // (r > escapeR y velocidad radial > 0), o agotar maxSteps (oscilación indeterminada
 // cerca de la esfera de fotones, b ≈ b_crit). Devuelve {captured, escaped, minR, steps, samples}.
 export function tracePhotonRay(state0, dir, M, opts = {}) {
-  assertVec3(state0, 'state0');
-  assertVec3(dir, 'dir');
+  assertVec3('state0', state0);
+  assertVec3('dir', dir);
   assertPositiveM(M);
   const {
     dt = 0.01,
@@ -120,8 +106,8 @@ export function tracePhotonRay(state0, dir, M, opts = {}) {
 // (radio > K·radio inicial). Devuelve el ángulo de deflexión α entre la dirección
 // inicial y la final (radianes). Precisión: colas truncadas ~ M·b/r_fín² (ver tests).
 export function deflectAngle(r0, dir, M, opts = {}) {
-  assertVec3(r0, 'r0');
-  assertVec3(dir, 'dir');
+  assertVec3('r0', r0);
+  assertVec3('dir', dir);
   const d0 = vNorm(dir);
   const r0Len = vLen(r0);
   if (r0Len === 0) throw new Error('deflectAngle: r0 = 0');
@@ -165,8 +151,8 @@ export function deflectAngle(r0, dir, M, opts = {}) {
 // Esta forma reproduce el preceso 6πM/(a(1−e²)) y la ISCO en r = 6M
 // (órbitas circulares: L_circ² = M·r²/(r−3M)).
 export function shipAccel(r, v, L, M) {
-  assertVec3(r, 'r');
-  assertVec3(v, 'v');
+  assertVec3('r', r);
+  assertVec3('v', v);
   assertPositiveM(M);
   if (!(typeof L === 'number' && Number.isFinite(L))) {
     throw new Error(`L debe ser finito, recibido: ${String(L)}`);
@@ -183,8 +169,8 @@ export function shipAccel(r, v, L, M) {
 
 // Momento angular específico L = |r⃗×v⃗| recalculado del estado (conservado sin empuje).
 export function shipAngMom(r, v) {
-  assertVec3(r, 'r');
-  assertVec3(v, 'v');
+  assertVec3('r', r);
+  assertVec3('v', v);
   return vLen(vCross(r, v));
 }
 
@@ -193,8 +179,8 @@ export function shipAngMom(r, v) {
 //   Ẽ² = (1 − 2M/r)(1 + L²/r²) + (ṙ)², con ṙ = radial de v.
 // Se evalúa con la forma radial (más limpia numéricamente): Ẽ² = (ṙ)² + (1−2M/r)(1+L²/r²).
 export function shipEnergy(r, v, L, M) {
-  assertVec3(r, 'r');
-  assertVec3(v, 'v');
+  assertVec3('r', r);
+  assertVec3('v', v);
   assertPositiveM(M);
   const r2 = vDot(r, r);
   if (r2 === 0) throw new Error('shipEnergy: r = 0 (singularidad, fuera del dominio)');
@@ -227,7 +213,7 @@ export function propagateShip(state, dt, thrustAccel, M, opts = {}) {
   }
   let thrust = [0, 0, 0];
   if (thrustAccel !== undefined && thrustAccel !== null) {
-    assertVec3(thrustAccel, 'thrustAccel');
+    assertVec3('thrustAccel', thrustAccel);
     thrust = thrustAccel;
   }
   const { horizonR = null } = opts;

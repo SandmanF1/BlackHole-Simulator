@@ -338,3 +338,9 @@
 - **Test:** checks.test.mjs += contrato assertVec3 (4 aceptados, 12 rechazados incl. `[]`/`{}`/strings/anidados, 2 mensajes exactos) + paridad estructural rng/observables (no re-declaran copias). gravity/camera/render NO se les exige paridad aún (migran en c3/c4).
 - **Verificación:** `./verify.sh` exit 0 (22 suites + 5 casos) + bundle 18 módulos (grafo sin cambio). Ancla vía runner real con error impreso (lección operacional de c1): quitar guarda de longitud → `Missing expected exception: vec3 rechazado: [1,0,0,0]` → restaurar → verde.
 - **Presupuesto:** 3 archivos src (checks/rng/observables) ✓; 0 tests nuevos (checks.test extendida) ✓; ~60 líneas netas ✓. Gate omitido (refactor puro, mensajes idénticos; bundle en vm por main.test.mjs).
+
+## 2026-12-14 — T6.2c3 (B4 lote 3: gravity.js a checks.js)
+- **Cambió:** `gravity.js` importa `assertVec3`/`assertPositiveM` de checks.js y borra sus copias locales. `assertVec3` pasa de `(v, name)` estilo `X debe ser un vector 3` a `(name, v)` estilo camera/render (`X: se esperaba vec3`) → 13 call-sites reordenados (sed quirúrgico `assertVec3(X, 'Y')` → `assertVec3('Y', X)`, verificado línea a línea). `assertPositiveM` idéntica (sin cambio de mensaje).
+- **Test actualizado con justificación escrita:** `gravity_photons.test.mjs:66` `/vector 3/` → `/se esperaba vec3/` (dominio accept/reject idéntico: `[1, 0]` longitud 2 sigue rechazado; solo texto del error). `:65` (`/M/`) intacto. checks.test.mjs += paridad gravity.
+- **Verificación:** `./verify.sh` exit 0 (22 suites + 5 casos) + bundle 18 módulos. Ancla vía runner real: sabotéo photonAccel para validar `[0,0,0]` en vez de `r` → `Missing expected exception` (el array de longitud 2 ya no se rechaza) → restaurar → verde.
+- **Presupuesto:** 1 archivo src (gravity) ✓; 0 tests nuevos ✓; ~20 líneas netas ✓. Gate omitido (mensajes de error no afectan el canvas; bundle evaluado en vm).

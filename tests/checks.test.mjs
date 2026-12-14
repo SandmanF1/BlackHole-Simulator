@@ -94,4 +94,10 @@ export default function () {
     assert.ok(!/function assertPositiveM/.test(obs), 'observables.js no debe re-declarar assertPositiveM (B4/T6.2c2)');
     assert.ok(obs.includes("from './checks.js'"), 'observables.js importa de checks.js');
   }
+  {
+    const grav = readFileSync(join(rootDir, 'src', 'gravity.js'), 'utf8');
+    assert.ok(!/function assertVec3/.test(grav), 'gravity.js no debe re-declarar assertVec3 (B4/T6.2c3)');
+    assert.ok(!/function assertPositiveM/.test(grav), 'gravity.js no debe re-declarar assertPositiveM (B4/T6.2c3)');
+    assert.ok(grav.includes("from './checks.js'"), 'gravity.js importa de checks.js');
+  }
 }
