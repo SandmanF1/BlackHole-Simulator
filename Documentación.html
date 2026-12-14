@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BlackHole/Alone — Documentación Técnica</title>
+  <link rel="stylesheet" href="docs/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-header">
+        <div class="brand-title" id="brandTitle"></div>
+        <div class="brand-sub" id="brandSub"></div>
+        <div class="brand-meta" id="brandMeta"></div>
+      </div>
+      <div class="search-box">
+        <input type="text" id="globalSearch" placeholder="Buscar..." autocomplete="off" />
+        <button id="clearSearch" class="search-clear" title="Limpiar búsqueda" hidden>×</button>
+      </div>
+      <nav class="sidebar-nav" id="sidebarNav"></nav>
+      <div class="sidebar-footer" id="sidebarFooter"></div>
+    </aside>
+    <div class="main-wrap">
+      <header class="topbar">
+        <button class="menu-toggle" id="menuToggle" aria-label="Abrir navegación">☰</button>
+        <div class="breadcrumb" id="breadcrumb">Visión General</div>
+        <div class="topbar-actions">
+          <button class="btn-ghost" id="btnOpenChangelog" title="Ir al Changelog completo"><span class="hist-badge-icon">H</span> Changelog Completo</button>
+          <button class="btn-ghost" id="btnExpandAll" title="Compactar/expandir detalles">⊟ Compactar</button>
+        </div>
+      </header>
+      <main class="content" id="mainContent"></main>
+    </div>
+  </div>
+  <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
+  <aside class="history-drawer" id="historyDrawer" hidden aria-label="Historial de cambios">
+    <div class="drawer-header">
+      <div><div class="drawer-kicker">TRAZABILIDAD</div><h3 id="drawerTitle">Historial</h3></div>
+      <button class="drawer-close" id="drawerClose" aria-label="Cerrar">×</button>
+    </div>
+    <div class="drawer-body" id="drawerBody"></div>
+  </aside>
+  <div class="search-results-panel" id="searchResults" hidden></div>
+  <script src="docs/changelog.js"></script>
+  <script src="docs/data-core.js"></script>
+  <!-- Secciones por dominio (se activan según se crean):
+  <script src="docs/data-physics.js"></script>
+  <script src="docs/data-platform.js"></script>
+  -->
+  <script src="docs/app.js"></script>
+</body>
+</html>

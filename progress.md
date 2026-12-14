@@ -406,3 +406,9 @@
 - **Sabotaje bilateral (copia `tmp-sabotage/sab-t66/`, borrada):** A) `Math.random()` en rngNext → 3 fallos "doble replay divergió" (seed=1095520078), exit 1; B) guardia de shipConsumedEvent rota (`prev===next` eliminada) → "emitido 11756×", exit 1. Repo real intacto; `./verify.sh` verde tras purga (24 suites + 12 casos).
 - **Restricción confirmada:** sabotajes solo dentro del repo (`tmp-sabotage/`), nunca fuera.
 - **Presupuesto:** 2 archivos de tests (oracle + harness), 0 src ✓; 0 tests nuevos de suite (el oráculo es el contrato) ✓; ~200 líneas ✓.
+
+## 2026-12-14 — T8.1a (infraestructura de purga/docs — CERRADO)
+- **Cambió:** `tools/purge-docs.mjs` nuevo (scan/check/apply; scanner con máquina de estados anti-strings — GLSL dentro de templates intocado, bloques `/* */` solo de líneas enteras, comentarios tras código fuera de alcance; apply falla con bloques sin curar o `node --check` roto). `tools/purge-map.json`: 210 bloques curables en 20 src. Docs v2: `Documentación.html` + symlink `Documentacion.html`, `docs/{app.js,styles.css}` copiados del hermano Benchmarks (infraestructura), `docs/data-core.js` (meta/nav/overview/2 secciones, 9 items), `docs/changelog.js` (3 hitos iniciales).
+- **Verificación:** `node --check` ×3 ✓; chequeo equivalente a DOC_VERIFY en node: 0 duplicados/0 refs rotas/0 catálogo roto ✓; Brave headless `file://` exit 0, sin errores de consola de página, DOM renderizado ✓; `./verify.sh` verde (24 suites + 12 casos).
+- **Decisión:** catálogo del overview restringido a vistas existentes (sec-physics/sec-platform se añaden en 8.1b/8.1f con sus secciones). Hito 7 OMITIDO (usuario) y T8.1 subdividida a–i commiteados antes (f6aecf3).
+- **Presupuesto:** 0 src ✓; ~1900 líneas pero ~1930 son copia de infraestructura probada (app.js/styles.css) — lógica nueva solo el scanner (~230 líneas).
