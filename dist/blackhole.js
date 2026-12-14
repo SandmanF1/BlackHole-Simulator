@@ -64,6 +64,12 @@
     const BEAMING_STRENGTH = 0.6;   // intensidad del beaming doppler (uniform)
     const STAR_DENSITY = 14;        // rejilla del campo estelar por unidad de dirección (T3.4)
 
+    // --- Fondo no lensado + nebula (T5.2) ---
+    const STAR_BG_DENSITY = 7;      // rejilla de la capa no lensada (más espaciada que STAR_DENSITY)
+    const STAR_BG_GAIN = 0.6;       // atenuación lineal de la capa no lensada
+    const STAR_BG_DEPTH = 200;      // profundidad del sky sphere: celdas desplazadas por camPos/depth (parallax)
+    const NEBULA_STRENGTH = 0.045;  // intensidad lineal de la nebula (sutil; no toca la máscara de sombra)
+
     // --- Cámara (T3.3a estática; T3.5 inclinada al plano ecuatorial) ---
     const CAM_POS = Object.freeze([8 * M, 0, 6 * M]); // r_obs = 10 M (triángulo 6-8-10), elevación 36.87°
     const CAM_WORLD_UP = Object.freeze([0, 0, 1]); // eje polar (el plano ecuatorial es z=0)
@@ -116,6 +122,10 @@
     __exports["DISK_OUTER_R"] = DISK_OUTER_R;
     __exports["BEAMING_STRENGTH"] = BEAMING_STRENGTH;
     __exports["STAR_DENSITY"] = STAR_DENSITY;
+    __exports["STAR_BG_DENSITY"] = STAR_BG_DENSITY;
+    __exports["STAR_BG_GAIN"] = STAR_BG_GAIN;
+    __exports["STAR_BG_DEPTH"] = STAR_BG_DEPTH;
+    __exports["NEBULA_STRENGTH"] = NEBULA_STRENGTH;
     __exports["CAM_POS"] = CAM_POS;
     __exports["CAM_WORLD_UP"] = CAM_WORLD_UP;
     __exports["CAM_FOLLOW_DIST"] = CAM_FOLLOW_DIST;
@@ -2479,6 +2489,48 @@
       vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.88, 0.72), hash13(cell + 5.0));
       return on * core * core * tint * (0.6 + 0.8 * mag);
     }
+
+    // Variante con parallax (T5.2): la rejilla de celdas se desplaza por
+    // camPos/depth — la traslación de cámara deriva las estrellas (parallax de
+    // profundidad); la rotación solo cambia dir. depth ~ distancia del sky sphere.
+    vec3 starLayerPar(vec3 dir, float density, vec3 camPos, float depth) {
+      return starLayer(dir + camPos / depth, density);
+    }
+    `;
+
+    // Nebulosa procedural sutil (T5.2): value noise trilinear de 3 octavas sobre
+    // la dirección (hash13 con offset 71.0, sin textura ni estado — A3). Tinte
+    // frío→violeta según la densidad local; normalizado por la suma de amplitudes
+    // (componentes en [0,1]). Loop con bound compile-time (GLSL ES 1.0).
+    const NEBULA_GLSL = `
+    vec3 nebula(vec3 dir) {
+      float amp = 1.0;
+      float freq = 2.0;
+      float norm = 0.0;
+      vec3 acc = vec3(0.0);
+      for (int i = 0; i < 3; i++) {
+        vec3 p = dir * freq;
+        vec3 c = floor(p);
+        vec3 f = p - c;
+        f = f * f * (3.0 - 2.0 * f); // smoothstep por eje
+        float n000 = hash13(c + vec3(0.0, 0.0, 0.0) + 71.0);
+        float n100 = hash13(c + vec3(1.0, 0.0, 0.0) + 71.0);
+        float n010 = hash13(c + vec3(0.0, 1.0, 0.0) + 71.0);
+        float n110 = hash13(c + vec3(1.0, 1.0, 0.0) + 71.0);
+        float n001 = hash13(c + vec3(0.0, 0.0, 1.0) + 71.0);
+        float n101 = hash13(c + vec3(1.0, 0.0, 1.0) + 71.0);
+        float n011 = hash13(c + vec3(0.0, 1.0, 1.0) + 71.0);
+        float n111 = hash13(c + vec3(1.0, 1.0, 1.0) + 71.0);
+        float n = mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+                      mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
+        vec3 tint = mix(vec3(0.30, 0.40, 0.85), vec3(0.75, 0.35, 0.70), n);
+        acc += amp * n * tint;
+        norm += amp;
+        amp *= 0.5;
+        freq *= 2.0;
+      }
+      return acc / norm;
+    }
     `;
 
     // Emision del disco en el cruce del plano ecuatorial p (p.z ~ 0), con
@@ -2525,10 +2577,58 @@
       return r - Math.floor(r);
     }
 
+    // Mirror JS de nebula (T5.2): misma matemática del value noise trilinear de
+    // 3 octavas en float64. Referencia de comportamiento (determinismo/rango),
+    // NO bit-exacto con el float32 de la GPU. Devuelve [r, g, b] en [0,1].
+    function nebulaJS(x, y, z) {
+      let amp = 1.0;
+      let freq = 2.0;
+      let norm = 0.0;
+      let r = 0;
+      let g = 0;
+      let b = 0;
+      const mix = (a, c, t) => a + (c - a) * t;
+      for (let i = 0; i < 3; i += 1) {
+        const px = x * freq;
+        const py = y * freq;
+        const pz = z * freq;
+        const cx = Math.floor(px);
+        const cy = Math.floor(py);
+        const cz = Math.floor(pz);
+        let fx = px - cx;
+        let fy = py - cy;
+        let fz = pz - cz;
+        fx = fx * fx * (3 - 2 * fx);
+        fy = fy * fy * (3 - 2 * fy);
+        fz = fz * fz * (3 - 2 * fz);
+        const corner = (ox, oy, oz) => hashStarJS(cx + ox + 71, cy + oy + 71, cz + oz + 71);
+        const n000 = corner(0, 0, 0);
+        const n100 = corner(1, 0, 0);
+        const n010 = corner(0, 1, 0);
+        const n110 = corner(1, 1, 0);
+        const n001 = corner(0, 0, 1);
+        const n101 = corner(1, 0, 1);
+        const n011 = corner(0, 1, 1);
+        const n111 = corner(1, 1, 1);
+        const n = mix(mix(mix(n000, n100, fx), mix(n010, n110, fx), fy),
+          mix(mix(n001, n101, fx), mix(n011, n111, fx), fy), fz);
+        // Tinte mix(frio, violeta, n) canal por canal (idéntico al GLSL).
+        r += amp * n * mix(0.30, 0.75, n);
+        g += amp * n * mix(0.40, 0.35, n);
+        b += amp * n * mix(0.85, 0.70, n);
+        norm += amp;
+        amp *= 0.5;
+        freq *= 2.0;
+      }
+      return [r / norm, g / norm, b / norm];
+    }
+
     __exports["HASH_GLSL"] = HASH_GLSL;
     __exports["STAR_GLSL"] = STAR_GLSL;
+    __exports["NEBULA_GLSL"] = NEBULA_GLSL;
     __exports["DISK_GLSL"] = DISK_GLSL;
     __exports["hashStarJS"] = hashStarJS;
+    __exports["nebulaJS"] = nebulaJS;
   };
   __modules["main.js"] = function (__req, __exports) {
     "use strict";

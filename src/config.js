@@ -48,6 +48,12 @@ export const DISK_OUTER_R = 12 * RS;   // disco de acreción: radio exterior
 export const BEAMING_STRENGTH = 0.6;   // intensidad del beaming doppler (uniform)
 export const STAR_DENSITY = 14;        // rejilla del campo estelar por unidad de dirección (T3.4)
 
+// --- Fondo no lensado + nebula (T5.2) ---
+export const STAR_BG_DENSITY = 7;      // rejilla de la capa no lensada (más espaciada que STAR_DENSITY)
+export const STAR_BG_GAIN = 0.6;       // atenuación lineal de la capa no lensada
+export const STAR_BG_DEPTH = 200;      // profundidad del sky sphere: celdas desplazadas por camPos/depth (parallax)
+export const NEBULA_STRENGTH = 0.045;  // intensidad lineal de la nebula (sutil; no toca la máscara de sombra)
+
 // --- Cámara (T3.3a estática; T3.5 inclinada al plano ecuatorial) ---
 export const CAM_POS = Object.freeze([8 * M, 0, 6 * M]); // r_obs = 10 M (triángulo 6-8-10), elevación 36.87°
 export const CAM_WORLD_UP = Object.freeze([0, 0, 1]); // eje polar (el plano ecuatorial es z=0)

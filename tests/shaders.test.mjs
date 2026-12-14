@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HASH_GLSL, STAR_GLSL, DISK_GLSL, hashStarJS } from '../src/shaders.js';
+import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, DISK_GLSL, hashStarJS, nebulaJS } from '../src/shaders.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -98,5 +98,50 @@ export default function shadersTests() {
     // GLSL canónico: sin smoothstep con edge0 > edge1 (undefined en GLSL ES 1.0).
     assert.ok(!/smoothstep\(\s*[0-9.]+\s*,\s*0\.0\s*,/.test(STAR_GLSL), 'smoothstep con edge0 > edge1');
     assert.ok(STAR_GLSL.includes('1.0 - smoothstep(0.0, rad, d)'), 'forma correcta del núcleo');
+  }
+
+  // --- (4) T5.2a: nebula procedural (mirror JS) + deriva de mirror GLSL ---
+  {
+    // Determinismo estricto + rango [0,1] + sin NaN sobre la misma secuencia
+    // dorada del bloque (1). nebulaJS normaliza por la suma de amplitudes:
+    // componentes en [0,1] (tinte y noise acotados).
+    let sumR = 0;
+    const N = 20000;
+    for (let i = 0; i < N; i += 1) {
+      const t = i * 0.6180339887498949;
+      const x = t - Math.floor(t);
+      const y = (i * 0.7548776662466927) % 1;
+      const z = (i * 0.5698402909980532) % 1;
+      const [r, g, b] = nebulaJS(x, y, z);
+      for (const c of [r, g, b]) {
+        assert.ok(Number.isFinite(c), `nebula finita en i=${i}`);
+        assert.ok(c >= 0 && c <= 1, `rango [0,1] en i=${i}: ${c}`);
+      }
+      sumR += r;
+    }
+    const meanR = sumR / N;
+    assert.ok(meanR > 0.1 && meanR < 0.9, `media del canal R razonable: ${meanR}`);
+    assert.deepEqual(nebulaJS(0.3, -1.7, 4.2), nebulaJS(0.3, -1.7, 4.2), 'determinismo estricto');
+    // Fronteras: mismo conjunto que el hash (0, ±1e6, negativos, -0).
+    for (const [x, y, z] of [[0, 0, 0], [1, 1, 1], [-1, -1, -1], [0, 0, -0], [1e6, -1e6, 0.5], [-0.5, 2.5, -3.5]]) {
+      const c = nebulaJS(x, y, z);
+      for (const v of c) {
+        assert.ok(Number.isFinite(v) && v >= 0 && v <= 1, `frontera nebula (${x},${y},${z}): ${v}`);
+      }
+    }
+    assert.deepEqual(nebulaJS(-0, 0, 0), nebulaJS(0, 0, 0), '-0 y 0 idénticos');
+    // Deriva de mirror: constantes estructurales presentes en el GLSL
+    // (offset 71.0, factor de frecuencia 2.0/0.5 del decay, smoothstep por eje)
+    // y firma de starLayerPar — si el GLSL cambia y el mirror no, estos
+    // asserts fuerzan la sincronía.
+    for (const needle of ['+ 71.0', 'amp *= 0.5', 'freq *= 2.0', '3.0 - 2.0 * f']) {
+      assert.ok(NEBULA_GLSL.includes(needle), `NEBULA_GLSL contiene "${needle}"`);
+    }
+    assert.ok(STAR_GLSL.includes('vec3 starLayerPar(vec3 dir, float density, vec3 camPos, float depth)'),
+      'firma starLayerPar presente en STAR_GLSL');
+    assert.ok(STAR_GLSL.includes('camPos / depth'), 'parallax por camPos/depth');
+    // NEBULA_GLSL no usa smoothstep() con edge0 > edge1 (misma regla que T3.4).
+    assert.ok(!/smoothstep\(/.test(NEBULA_GLSL) || !/smoothstep\(\s*[0-9.]+\s*,\s*0\.0\s*,/.test(NEBULA_GLSL),
+      'sin smoothstep con edge0 > edge1 en NEBULA_GLSL');
   }
 }

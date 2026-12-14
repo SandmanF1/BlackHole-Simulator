@@ -261,3 +261,9 @@
 - **Decisión de alcance:** `&shot=1` solo captura el canvas WebGL (el HUD es DOM superpuesto) → la evidencia del nombre en HUD se saca del `--dump-dom` real + `--screenshot` manual de página completa; el hook `&preset=N` da evidencia determinista en vm sin interacción.
 - **Lección:** al cambiar el shape del frame (`frame.preset`), auditar los consumidores estrictos: `updateCamera` valida claves por lista (ignora extras ✓) y `toShipCommands` selecciona 4 claves fijas ✓ — ningún contrato roto.
 - **Presupuesto:** 3 archivos src (input.js, hud.js, main.js) ✓; 0 tests nuevos (3 suites extendidas) ✓; ~182 líneas netas ✓.
+
+## 2026-12-14 — T5.2a
+- **Cambió:** (1) `shaders.js`: `NEBULA_GLSL` (value noise trilinear 3 octavas sobre dirección, hash13 offset 71.0, tinte frío→violeta, normalizado; smoothstep por eje como `f*f*(3-2f)`), `starLayerPar(dir, density, camPos, depth)` en STAR_GLSL (parallax = celdas desplazadas por `camPos/depth`, reutiliza starLayer) y mirror JS `nebulaJS` (float64, tinte canal por canal idéntico). (2) `config.js`: `STAR_BG_DENSITY=7`, `STAR_BG_GAIN=0.6`, `STAR_BG_DEPTH=200`, `NEBULA_STRENGTH=0.045`. Tests: bloque 4 en `shaders.test.mjs` (determinismo estricto, rango [0,1], 20k muestras secuencia dorada, fronteras ±1e6/negativos/-0≡0, deriva de mirror: constantes 71.0/0.5/2.0/3-2f + firma starLayerPar). Bundle regenerado (16 módulos).
+- **Verificación:** `./verify.sh` exit 0 (19 suites + 5 casos) en primera corrida. Gate no corrado (sin cambios en render/main — se corre en T5.2b con la composición).
+- **Decisión de alcance:** capa lensada T3.4 intacta + capa extra no lensada (preguntado al usuario); la máscara de sombra del gate solo cuenta rayos capturados → el baseline debe quedar exacto en T5.2b.
+- **Presupuesto:** 2 archivos src (shaders.js, config.js) ✓; 0 tests nuevos (1 suite extendida) ✓; ~150 líneas netas ✓.
