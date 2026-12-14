@@ -16,6 +16,7 @@ window.DOC_SITE = {
   navGroups: [
     { id: 'general', label: 'General' },
     { id: 'physics', label: 'Núcleo físico' },
+    { id: 'platform', label: 'Capa plataforma' },
     { id: 'testing', label: 'Tests & Oráculo' },
   ],
 
@@ -45,6 +46,14 @@ window.DOC_SITE = {
         desc: 'Geodésicas nulas y temporales, integrador RK4, estado de la nave, tick canónico del simulador y PRNG determinista.',
         badge: 'data-physics.js (T8.1b–c)',
         accent: '#38bdf8',
+      },
+      {
+        viewId: 'sec-platform',
+        title: 'Capa plataforma',
+        sub: 'src/ DOM · main, input, hud',
+        desc: 'Bootstrap del runtime, capa de input pura sin DOM y HUD actualizado solo desde telemetry(sim).',
+        badge: 'data-platform.js (T8.1f)',
+        accent: '#4ade80',
       },
       {
         viewId: 'sec-general',

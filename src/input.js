@@ -1,14 +1,6 @@
-// Capa de input (T4.1): capa PURA sin DOM — recibe eventos sintéticos
-// (códigos de tecla, deltas de ratón) y produce comandos abstractos.
-// El cableado real (listeners → keyPress/keyRelease/mouseMove/mousePress)
-// lo hace main.js en T4.3. Sin estado de juego: solo traduce teclas/ratón.
-// Estilo fail-fast homólogo al resto de src/: errores con mensaje explícito.
+// Capa de input (T4.1): capa PURA sin DOM — traduce teclas/ratón a comandos abstractos; sin estado de juego.
 
 // --- Tablas de mapeo congeladas (contrato de controles, AGENTS.md) ---
-// Ejes de empuje: { axis, sign }. Claves opuestas del mismo eje se cancelan
-// (suma con signo + clamp [0,1]): W+S → thrustForward = 0. El contrato del
-// buque (ship.js) no tiene eje inverso/derecha: S y D solos son inertes
-// (queda registrado en bugs.md #S11).
 export const THRUST_KEYS = Object.freeze({
   KeyW: Object.freeze({ axis: 'thrustForward', sign: 1 }),
   ArrowUp: Object.freeze({ axis: 'thrustForward', sign: 1 }),
@@ -24,12 +16,7 @@ export const THRUST_KEYS = Object.freeze({
 // Brake: Shift izquierdo o derecho (nivel 1 mientras estén oprimidos).
 export const BRAKE_KEYS = Object.freeze(['ShiftLeft', 'ShiftRight']);
 
-// Teclas de flanco (disparan UNA vez por pulsación física; el flanco se
-// consume en buildFrame): C = cámara, P = pausa, Enter = confirmar,
-// R = reinicio con la misma semilla (T4.8; solo activo en captured),
-// 1–4 = presets de órbita (T5.1b; frame.preset con el índice mayor),
-// M = mute de audio (T5.4b; conmuta el mute propio de main.js),
-// F = panel de física (T5.5; conmuta la visibilidad del panel en main.js).
+// --- Teclas de flanco (UNA vez por pulsación física; se consumen en buildFrame) ---
 export const EDGE_KEYS = Object.freeze({
   KeyC: 'cameraToggle',
   KeyP: 'pause',
@@ -43,8 +30,7 @@ export const EDGE_KEYS = Object.freeze({
   KeyF: 'physicsToggle',
 });
 
-// Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress;
-// buildFrame lo drena: consume flancos pendientes y deltas acumulados).
+// Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress; buildFrame lo drena).
 export function createInput() {
   return {
     heldKeys: new Set(),      // teclas físicamente oprimidas ahora
@@ -61,8 +47,7 @@ function assertCode(code) {
   }
 }
 
-// Tecla oprimida: la agrega a heldKeys; si mapea a una acción de flanco,
-// encola el flanco (aunque la tecla se suelte antes del build).
+// Tecla oprimida: la agrega a heldKeys; si mapea a flanco, encola el flanco (aunque se suelte antes del build).
 export function keyPress(input, code) {
   assertCode(code);
   if (input === null || typeof input !== 'object' || !(input.heldKeys instanceof Set)) {
@@ -73,8 +58,7 @@ export function keyPress(input, code) {
   if (action !== null) input.pendingEdges.add(action);
 }
 
-// Tecla liberada: la quita de heldKeys. NO borra flancos pendientes (una
-// pulsación siempre produce su flanco, aunque keyRelease preceda al build).
+// Tecla liberada: la quita de heldKeys; NO borra flancos pendientes (una pulsación siempre produce su flanco).
 export function keyRelease(input, code) {
   assertCode(code);
   if (input === null || typeof input !== 'object' || !(input.heldKeys instanceof Set)) {
@@ -112,13 +96,7 @@ export function mousePress(input, button, pressed) {
 
 const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
-// Construye el frame de comandos abstractos desde el estado actual:
-// { thrustForward, thrustLeft, thrustUp, brake } — niveles [0,1] opuestos
-// cancelados; { cameraToggle, pause, confirm, restart, muteToggle,
-// physicsToggle } — flancos consumidos (una vez por pulsación); { preset } — índice 1–4 de preset de
-// órbita (0 = ninguno, mayor índice gana); { mouseDX, mouseDY } — deltas
-// consumidos y reiniciados; { mouseButtons } — botones oprimidos, ordenados.
-// Congelada.
+// Construye el frame de comandos abstractos (congelado): niveles [0,1], flancos consumidos, deltas reiniciados.
 export function buildFrame(input) {
   if (input === null || typeof input !== 'object'
       || !(input.heldKeys instanceof Set) || !(input.pendingEdges instanceof Set)
@@ -145,8 +123,7 @@ export function buildFrame(input) {
     restart: input.pendingEdges.has('restart'),
     muteToggle: input.pendingEdges.has('muteToggle'),
     physicsToggle: input.pendingEdges.has('physicsToggle'),
-    // Preset de órbita (T5.1b): índice 1–4; 0 = ninguno. Si varias teclas
-    // 1–4 caen en el mismo frame gana la de mayor índice (determinista).
+    // Preset de órbita (T5.1b): índice 1–4; 0 = ninguno; si varias caen en el mismo frame gana la mayor (determinista).
     preset: input.pendingEdges.has('preset4') ? 4
       : input.pendingEdges.has('preset3') ? 3
         : input.pendingEdges.has('preset2') ? 2
@@ -155,18 +132,14 @@ export function buildFrame(input) {
     mouseDY: input.mouseDY,
     mouseButtons: Object.freeze(Array.from(input.mouseButtons).sort((a, b) => a - b)),
   });
-  // Drenaje: los flancos y deltas quedan consumidos (el próximo frame los
-  // ve en 0/false hasta la próxima pulsación/movimiento).
+  // Drenaje: flancos y deltas quedan consumidos (el próximo frame los ve en 0/false).
   input.pendingEdges.clear();
   input.mouseDX = 0;
   input.mouseDY = 0;
   return frame;
 }
 
-// Proyección del frame a los comandos del buque (los únicos 4 que acepta
-// stepShip; las claves UI cameraToggle/pause/confirm/restart/muteToggle/
-// physicsToggle se descartan).
-// Resultado listo para stepSim(sim, { commands: toShipCommands(buildFrame(input)) }).
+// Proyección del frame a los comandos del buque (los únicos 4 que acepta stepShip; las claves UI se descartan).
 export function toShipCommands(frame) {
   if (frame === null || typeof frame !== 'object') {
     throw new Error(`toShipCommands: frame inválido, recibido: ${String(frame)}`);

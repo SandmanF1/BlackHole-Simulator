@@ -1753,29 +1753,12 @@
   };
   __modules["hud.js"] = function (__req, __exports) {
     "use strict";
-    // HUD en pantalla (T4.4): capa de plataforma (DOM) — allowlist de gl.test.mjs.
-    // Construye la estructura DOM (panel de telemetría + overlay de pantallas) y
-    // la actualiza SOLO desde telemetry(sim): cero estado propio del HUD, cero
-    // física. Excepción acotada: el nombre del preset de órbita activo (label de
-    // update, T5.1b) — dato de UI, no físico. Tipografía monospace; layout fijo
-    // (panel arriba-izquierda, overlay centrado con tamaño acotado) => sin
-    // solapamiento desde 720p.
-    //
-    // Display físico: km y segundos vía units.js asumiendo M = 1 masa solar
-    // (default de units.js); r en r_s (r/RS) es adimensional y no depende de la
-    // masa. z_grav se clampea a HUD_Z_CLAMP (nunca Infinity en pantalla).
-    //
-    // Pantallas por fase: boot (título + prompt ENTER), flying (oculta), captured
-    // (título + estadísticas finales). El arranque con ENTER lo cablea main.js
-    // (flanco confirm de input.js); la reiniciación en captured es T4.8.
-    //
-    // Estilo fail-fast homólogo al resto de src/: errores con mensaje explícito.
+    // HUD en pantalla (T4.4): capa de plataforma (DOM); se actualiza SOLO desde telemetry(sim), cero estado propio.
     const { RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO } = __req('config.js');
     const { geomToKm, geomToSeconds } = __req('units.js');
     const { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } = __req('state.js');
 
-    // Valida el DTO de telemetry(sim): números finitos + fase conocida. La lista
-    // de claves finitas se DERIVA de FIELD_SPECS (B8/T6.3c) — sin listas paralelas.
+    // Valida el DTO de telemetry(sim): números finitos + fase conocida; claves derivadas de FIELD_SPECS (B8/T6.3c).
     function assertTelemetry(t) {
       if (t === null || typeof t !== 'object') {
         throw new Error(`hud: telemetry inválida, recibido: ${String(t)}`);
@@ -1790,9 +1773,7 @@
       }
     }
 
-    // Formateo de duraciones con unidad SI adaptativa: para M = 1 masa solar los
-    // tiempos de misión orbitan en ms/µs (1 M⊙ = GEO_S_PER_SOLAR_MASS s); en
-    // segundos fijos la lectura colapsa a 0.000. Base: units.js (fuente única).
+    // Formateo de duraciones con unidad SI adaptativa: M = 1 masa solar => ms/µs (en segundos fijos colapsa a 0.000).
     const DURATION_UNITS = Object.freeze([[1, 's'], [1e-3, 'ms'], [1e-6, 'µs'], [1e-9, 'ns']]);
     function formatDuration(geomT) {
       const s = geomToSeconds(geomT, 1);
@@ -1803,10 +1784,7 @@
       return `${s.toExponential(2)} s`;
     }
 
-    // Tabla ÚNICA campo→(clave DTO, formateador) (B8/T6.3c): deriva FIELDS (orden
-    // del panel) y FINITE_KEYS (validación de assertTelemetry). Añadir un campo
-    // exige editar solo esta tabla. `preset` no tiene DTO (viene del label de
-    // update); `phase` se valida con isKnownPhase, no con el chequeo finito.
+    // Tabla ÚNICA campo→(clave DTO, formateador) (B8/T6.3c): deriva FIELDS y FINITE_KEYS; añadir un campo exige editar solo esta tabla.
     const clampedZ = (t) => Math.min(t.z_grav, HUD_Z_CLAMP); // clamp único de 1+z
     const FIELD_SPECS = Object.freeze({
       phase: { dto: null, format: (t) => t.phase },
@@ -1825,8 +1803,7 @@
       Object.values(FIELD_SPECS).filter((s) => s.dto !== null).map((s) => s.dto),
     );
 
-    // Formateo de cada campo (monospace, alineación por padEnd). Derivado de la
-    // tabla única: `preset` queda fuera (format null — lo pone el label de update).
+    // Formateo de cada campo (monospace, padEnd); derivado de la tabla única (preset fuera — lo pone el label).
     function formatFields(t) {
       const out = {};
       for (const name of FIELDS) {
@@ -1836,10 +1813,7 @@
       return out;
     }
 
-    // Contenido del panel de física (T5.5): radios de referencia desde config.js
-    // (horizonte RS, esfera de fotones PHOTON_SPHERE, ISCO) como guías en
-    // pantalla + el r actual contra cada uno y la región en la que se halla.
-    // Unidades: r en r_s (adimensional) y km vía units.js (M = 1 masa solar).
+    // Contenido del panel de física (T5.5): radios de referencia de config.js + r actual contra cada uno y su región.
     function formatPhysics(t) {
       const ref = (label, x) => `${label}`.padEnd(12) + `${(x / RS).toFixed(3)} rs  (${geomToKm(x, 1).toFixed(2)} km)`;
       const ratio = (label, x) => `${label}`.padEnd(12) + `×${(t.r / x).toFixed(2)}`;
@@ -1859,8 +1833,7 @@
     }
 
     function makeEl(doc, tag) {
-      // Elemento real del DOM: style/children los aporta el navegador (son
-      // getter-only en Element — asignarlos lanza TypeError en strict mode).
+      // Elemento real del DOM: style/children los aporta el navegador (getter-only en Element — asignarlos lanza TypeError).
       return doc.createElement(tag);
     }
 
@@ -1892,8 +1865,7 @@
       }
       root.appendChild(panel);
 
-      // Panel de física (T5.5, toggle F): arriba-derecha (sin solapar el panel de
-      // telemetría ni el overlay centrado); oculto por defecto.
+      // Panel de física (T5.5, toggle F): arriba-derecha (sin solapar); oculto por defecto.
       const physPanel = makeEl(doc, 'div');
       physPanel.setAttribute('data-hud-phys', 'panel');
       Object.assign(physPanel.style, {
@@ -1932,11 +1904,7 @@
         },
       };
 
-      // Actualización: SOLO desde el DTO de telemetry(sim) (fuente única).
-      // label (opcional, T5.1b): nombre del preset de órbita activo; null/undefined
-      // limpia el campo ('—'). Fail-fast ante cualquier otro valor no string.
-      // physics (opcional, T5.5): booleano que conmuta el panel de física;
-      // undefined => false. Fail-fast ante cualquier valor no booleano.
+      // Actualización: SOLO desde el DTO de telemetry(sim); label de preset (T5.1b) y physics (T5.5) con fail-fast.
       function update(t, label = null, physics = false) {
         assertTelemetry(t);
         if (label !== null && label !== undefined
@@ -1952,8 +1920,7 @@
           fieldEls[name].textContent = `${name}`.padEnd(9) + fmt[name];
         }
         fieldEls.preset.textContent = 'preset'.padEnd(9) + (label ?? '—');
-        // Panel de física (T5.5): visible solo con physics=true; contenido desde
-        // el DTO + constantes de config.js (formatPhysics).
+        // Panel de física (T5.5): visible solo con physics=true; contenido desde el DTO + config.js (formatPhysics).
         physPanel.style.display = physics ? 'block' : 'none';
         if (physics) physPanel.textContent = formatPhysics(t);
         if (t.phase === PHASE_FLYING) {
@@ -1963,8 +1930,7 @@
         const cfg = screens[t.phase];
         screenTitle.textContent = cfg.title;
         if (t.phase === PHASE_CAPTURED) {
-          // Last message (T5.3c): estadísticas finales de la vida con el mismo
-          // formateo del panel (1+z clampeado vía clampedZ, tidal desde la tabla).
+          // Last message (T5.3c): estadísticas finales con el mismo formateo del panel (1+z clampeado vía clampedZ).
           screenBody.textContent = `${cfg.body}\n\nr ${(t.r / RS).toFixed(3)} rs · v ${t.v.toFixed(4)} c\n`
             + `1+z ${clampedZ(t).toFixed(4)} · tidal ${fmt.tidal}\n`
             + `misión ${fmt.t_mission} · propio ${fmt.t_proper} · combustible ${fmt.fuel}`;
@@ -2260,17 +2226,9 @@
   };
   __modules["input.js"] = function (__req, __exports) {
     "use strict";
-    // Capa de input (T4.1): capa PURA sin DOM — recibe eventos sintéticos
-    // (códigos de tecla, deltas de ratón) y produce comandos abstractos.
-    // El cableado real (listeners → keyPress/keyRelease/mouseMove/mousePress)
-    // lo hace main.js en T4.3. Sin estado de juego: solo traduce teclas/ratón.
-    // Estilo fail-fast homólogo al resto de src/: errores con mensaje explícito.
+    // Capa de input (T4.1): capa PURA sin DOM — traduce teclas/ratón a comandos abstractos; sin estado de juego.
 
     // --- Tablas de mapeo congeladas (contrato de controles, AGENTS.md) ---
-    // Ejes de empuje: { axis, sign }. Claves opuestas del mismo eje se cancelan
-    // (suma con signo + clamp [0,1]): W+S → thrustForward = 0. El contrato del
-    // buque (ship.js) no tiene eje inverso/derecha: S y D solos son inertes
-    // (queda registrado en bugs.md #S11).
     const THRUST_KEYS = Object.freeze({
       KeyW: Object.freeze({ axis: 'thrustForward', sign: 1 }),
       ArrowUp: Object.freeze({ axis: 'thrustForward', sign: 1 }),
@@ -2286,12 +2244,7 @@
     // Brake: Shift izquierdo o derecho (nivel 1 mientras estén oprimidos).
     const BRAKE_KEYS = Object.freeze(['ShiftLeft', 'ShiftRight']);
 
-    // Teclas de flanco (disparan UNA vez por pulsación física; el flanco se
-    // consume en buildFrame): C = cámara, P = pausa, Enter = confirmar,
-    // R = reinicio con la misma semilla (T4.8; solo activo en captured),
-    // 1–4 = presets de órbita (T5.1b; frame.preset con el índice mayor),
-    // M = mute de audio (T5.4b; conmuta el mute propio de main.js),
-    // F = panel de física (T5.5; conmuta la visibilidad del panel en main.js).
+    // --- Teclas de flanco (UNA vez por pulsación física; se consumen en buildFrame) ---
     const EDGE_KEYS = Object.freeze({
       KeyC: 'cameraToggle',
       KeyP: 'pause',
@@ -2305,8 +2258,7 @@
       KeyF: 'physicsToggle',
     });
 
-    // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress;
-    // buildFrame lo drena: consume flancos pendientes y deltas acumulados).
+    // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress; buildFrame lo drena).
     function createInput() {
       return {
         heldKeys: new Set(),      // teclas físicamente oprimidas ahora
@@ -2323,8 +2275,7 @@
       }
     }
 
-    // Tecla oprimida: la agrega a heldKeys; si mapea a una acción de flanco,
-    // encola el flanco (aunque la tecla se suelte antes del build).
+    // Tecla oprimida: la agrega a heldKeys; si mapea a flanco, encola el flanco (aunque se suelte antes del build).
     function keyPress(input, code) {
       assertCode(code);
       if (input === null || typeof input !== 'object' || !(input.heldKeys instanceof Set)) {
@@ -2335,8 +2286,7 @@
       if (action !== null) input.pendingEdges.add(action);
     }
 
-    // Tecla liberada: la quita de heldKeys. NO borra flancos pendientes (una
-    // pulsación siempre produce su flanco, aunque keyRelease preceda al build).
+    // Tecla liberada: la quita de heldKeys; NO borra flancos pendientes (una pulsación siempre produce su flanco).
     function keyRelease(input, code) {
       assertCode(code);
       if (input === null || typeof input !== 'object' || !(input.heldKeys instanceof Set)) {
@@ -2374,13 +2324,7 @@
 
     const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
-    // Construye el frame de comandos abstractos desde el estado actual:
-    // { thrustForward, thrustLeft, thrustUp, brake } — niveles [0,1] opuestos
-    // cancelados; { cameraToggle, pause, confirm, restart, muteToggle,
-    // physicsToggle } — flancos consumidos (una vez por pulsación); { preset } — índice 1–4 de preset de
-    // órbita (0 = ninguno, mayor índice gana); { mouseDX, mouseDY } — deltas
-    // consumidos y reiniciados; { mouseButtons } — botones oprimidos, ordenados.
-    // Congelada.
+    // Construye el frame de comandos abstractos (congelado): niveles [0,1], flancos consumidos, deltas reiniciados.
     function buildFrame(input) {
       if (input === null || typeof input !== 'object'
           || !(input.heldKeys instanceof Set) || !(input.pendingEdges instanceof Set)
@@ -2407,8 +2351,7 @@
         restart: input.pendingEdges.has('restart'),
         muteToggle: input.pendingEdges.has('muteToggle'),
         physicsToggle: input.pendingEdges.has('physicsToggle'),
-        // Preset de órbita (T5.1b): índice 1–4; 0 = ninguno. Si varias teclas
-        // 1–4 caen en el mismo frame gana la de mayor índice (determinista).
+        // Preset de órbita (T5.1b): índice 1–4; 0 = ninguno; si varias caen en el mismo frame gana la mayor (determinista).
         preset: input.pendingEdges.has('preset4') ? 4
           : input.pendingEdges.has('preset3') ? 3
             : input.pendingEdges.has('preset2') ? 2
@@ -2417,18 +2360,14 @@
         mouseDY: input.mouseDY,
         mouseButtons: Object.freeze(Array.from(input.mouseButtons).sort((a, b) => a - b)),
       });
-      // Drenaje: los flancos y deltas quedan consumidos (el próximo frame los
-      // ve en 0/false hasta la próxima pulsación/movimiento).
+      // Drenaje: flancos y deltas quedan consumidos (el próximo frame los ve en 0/false).
       input.pendingEdges.clear();
       input.mouseDX = 0;
       input.mouseDY = 0;
       return frame;
     }
 
-    // Proyección del frame a los comandos del buque (los únicos 4 que acepta
-    // stepShip; las claves UI cameraToggle/pause/confirm/restart/muteToggle/
-    // physicsToggle se descartan).
-    // Resultado listo para stepSim(sim, { commands: toShipCommands(buildFrame(input)) }).
+    // Proyección del frame a los comandos del buque (los únicos 4 que acepta stepShip; las claves UI se descartan).
     function toShipCommands(frame) {
       if (frame === null || typeof frame !== 'object') {
         throw new Error(`toShipCommands: frame inválido, recibido: ${String(frame)}`);
@@ -2704,41 +2643,7 @@
   };
   __modules["main.js"] = function (__req, __exports) {
     "use strict";
-    // Bootstrap de runtime (T4.3): script ES cableado al grafo real vía bundler
-    // (tools/bundle.mjs). Capa de plataforma: DOM + WebGL. Todo lo demás vive en
-    // módulos puros: física (sim.js), input puro (input.js), render (render.js +
-    // gl.js), GLSL canónico (shaders.js), constantes (config.js). Espejos
-    // TEMPORALES ELIMINADOS: CFG (T4.2) y GLSL inline (T4.3 — FS_SOURCE se compone
-    // de HASH_GLSL/STAR_GLSL/DISK_GLSL + main(); las declaraciones de uniforms se
-    // derivan de SCENE_UNIFORMS, fuente única con el pipeline).
-    //
-    // Escena: raymarching de geodésicas null por píxel — integración
-    // d²r⃗/dλ² = −3M·b²·r⃗/r⁵ con b² = |r⃗×d|² congelado al inicio (mismo contrato
-    // que src/gravity.js); leapfrog sympléctico. Máscara de sombra: captura
-    // (r < horizonte dentro del budget) → negro puro; escape (r > R_escape con
-    // velocidad radial exterior) o budget agotado → fondo. Cámara estática en el
-    // plano ecuatorial mirando al origen (modos de cámara: T4.7).
-    //
-    // Simulación (T4.2/T4.3): loop de timestep fijo con acumulador
-    // (advanceAccumulator); el rAF inyecta elapsed real troceado en ticks de
-    // DT_SIM (tope MAX_TICKS_PER_FRAME/frame). Auto-arranque provisional: el
-    // primer tick pasa phaseCommand 'start' (boot -> flying); la pantalla boot con
-    // confirm es T4.8. Flancos: cameraToggle lo consume la cámara (T4.7b);
-    // pause/confirm son no-op hasta T4.8.
-    //
-    // Canvas escalable (T4.3): tamaño = frameSize(innerWidth, innerHeight,
-    // devicePixelRatio) — enteros ≥ 1 con tope RENDER_DPR_CAP; listener resize
-    // recalcula canvas + viewport.
-    //
-    // Modo sonda `?probe=N`: simula exactamente N ticks (el tick de arranque
-    // cuenta como el primero) SIN rAF, renderiza un frame y publica en el canvas:
-    // data-probe (ticks simulados), data-phase, data-ready, data-glsl-log,
-    // data-black-frac, data-black-cx, data-black-cy, data-shadow-left/right,
-    // data-bg-max. Override `&steps=N` (solo sonda) fija el budget de pasos.
-    // `&shot=1` publica el framebuffer como PNG en data-shot; `&disk=1` vista de
-    // solo-emisión del disco (data-disk-frac); `&cam=ship|free` fija el modo de
-    // cámara; `&preset=N` (T5.1b) aplica el preset de órbita (data-preset);
-    // `&campos=x,y,z` (T5.2b) reubica la cámara libre (evidencia de parallax).
+    // Bootstrap del runtime (T4.3): capa de plataforma (DOM + WebGL); el resto vive en módulos puros.
     const {
       DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
       HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
@@ -2762,16 +2667,12 @@
       'use strict';
 
       // --- Fuente GLSL del fragment shader (composición de fuentes canónicas) ---
-      // Declara­ciones de uniforms derivadas de SCENE_UNIFORMS (render.js): la spec
-      // del pipeline y el GLSL no pueden derivar (una declaración ausente => localización
-      // null => set() aborta con mensaje explícito).
       const GLSL_TYPE = Object.freeze({ f1: 'float', i1: 'int', v2: 'vec2', v3: 'vec3', v4: 'vec4', m3: 'mat3', m4: 'mat4' });
       const uniformDecls = Object.entries(SCENE_UNIFORMS)
         .map(([name, type]) => `uniform ${GLSL_TYPE[type]} ${name};`)
         .join('\n');
 
-      // Raymarching null: el loop lleva bound compile-time (exigencia GLSL ES 1.0);
-      // el budget efectivo lo marca el uniform uSteps con break.
+      // Raymarching null: bound compile-time (GLSL ES 1.0); budget efectivo por uSteps con break.
       const fsMain = [
         'void main() {',
         '  vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;',
@@ -2809,10 +2710,7 @@
         '  } else if (captured > 0.5) {',
         '    color = vec3(0.0);', // captura: negro puro (mascara de sombra)
         '  } else {',
-        // Fondo: capa lensada (dirección de escape, T3.4) + capa no lensada con
-        // parallax (dirección inicial; la traslación de cámara la deriva, T5.2)
-        // + nebula sutil. La máscara de sombra solo cuenta rayos capturados: el
-        // fondo no altera la medición del gate.
+        // Fondo: capa lensada (T3.4) + capa no lensada con parallax (T5.2) + nebula; la máscara de sombra solo cuenta rayos capturados.
         '    color = vec3(0.02, 0.024, 0.06) + starLayer(normalize(vel), uStarDensity)',
         '      + starLayerPar(dir0, uStarBgDensity, uCamPos, uStarBgDepth) * uStarBgGain',
         '      + nebula(dir0) * uNebula + redshiftDisk(diskAcc, uRedshift);',
@@ -2846,17 +2744,13 @@
         return;
       }
 
-      // HUD (T4.4): se monta sobre el canvas y se actualiza SOLO desde
-      // telemetry(sim); en el loop se refresca a HUD_UPDATE_HZ (config.js).
+      // HUD (T4.4): se actualiza SOLO desde telemetry(sim); refresh a HUD_UPDATE_HZ.
       const hud = createHud(document);
       const HUD_INTERVAL = 1 / HUD_UPDATE_HZ;
       let hudT = Number.NaN; // missionTime del último update (NaN = nunca)
       let presetLabel = null; // nombre del preset de órbita activo (T5.1b; null = ninguno)
 
-      // Modo sonda: parseo de los 9 hooks en una sola llamada (src/hooks.js,
-      // B9/T6.3d — topes PROBE_CAP/FLASH_CAP y validación consolidados; la
-      // semántica de cada hook vive en la cabecera de hooks.js).
-      // Sin match => modo rAF normal.
+      // Modo sonda: parseo de los 9 hooks en una sola llamada (src/hooks.js, B9/T6.3d); sin match => modo rAF normal.
       const query = window.location.search;
       const hooks = parseProbeQuery(query);
       const probe = hooks.probe;            // ticks simulados sin rAF (tope PROBE_CAP)
@@ -2867,8 +2761,7 @@
       const flashValue = hooks.flash;       // &flash=K (nivel de flash; tope FLASH_CAP)
       const physValue = hooks.phys;         // &phys: panel de física (!== null && !== 0)
       const presetValue = hooks.preset;     // &preset=N (1–4)
-      // Frame neutral para el hook de sonda: ceros en todos los ejes (updateCamera
-      // exige la forma completa de buildFrame).
+      // Frame neutral para el hook de sonda: ceros en todos los ejes (updateCamera exige la forma completa).
       const CAMERA_NEUTRAL_FRAME = Object.freeze({
         thrustForward: 0, thrustLeft: 0, thrustUp: 0, brake: 0,
         cameraToggle: false, pause: false, confirm: false,
@@ -2909,12 +2802,7 @@
       const quad = createQuad(gl);
       gl.viewport(0, 0, canvas.width, canvas.height);
 
-      // Un frame de escena: uniforms vía pipeline (render.js drawFrame) + draw del
-      // quad. La cámara (estado congelado de camera.js) aporta posición y base;
-      // en el arranque (y modo sonda) es createCamera() default = CAM_POS + base
-      // look-at al origen (idéntico al baseline del gate).
-      // flash = nivel de captura [0,1] (T5.3b): redshift directo y stretch con
-      // ganancia de config; 0 en vuelo normal (baseline del gate intacto).
+      // Un frame de escena: uniforms vía pipeline (render.js drawFrame) + draw del quad; flash = nivel de captura [0,1] (T5.3b).
       const renderFrame = (cam, flash = 0) => {
         drawFrame(pipeline, {
           camPos: cam.pos,
@@ -2929,9 +2817,7 @@
         drawQuad(gl, program, quad);
       };
 
-      // Sonda de máscara: readPixels completo + fracción/centroide de píxeles
-      // negros (negro puro = captura; fondo nunca es 0). Solo modo sonda: la
-      // asignación del buffer ocurre una vez por carga, no por frame del loop.
+      // Sonda de máscara: readPixels + fracción/centroide de píxeles negros; solo modo sonda (asignación una vez por carga).
       const publishMask = () => {
         const w = canvas.width;
         const h = canvas.height;
@@ -2963,9 +2849,7 @@
         if (diskViewValue !== 0) {
           canvas.setAttribute('data-disk-frac', (lit / n).toFixed(4));
         }
-        // Fila de referencia (T3.3b): fila central, primer/último píxel negro.
-        // Convención: índice de píxel k cubre [k, k+1); el borde analítico se
-        // compara en la misma convención (tools/shadow-edge.mjs).
+        // Fila de referencia (T3.3b): fila central, primer/último píxel negro; convención de índice [k, k+1).
         const py = h >> 1;
         let shadowLeft = -1;
         let shadowRight = -1;
@@ -2981,18 +2865,13 @@
       };
 
       // --- Simulación ---
-      // Semilla por defecto de config.js ("ALON"). Cámara: estado puro de
-      // camera.js; default 'free' en CAM_POS (mismo baseline del gate).
       let sim = createSim(DEFAULT_SEED);
       let cam = createCamera();
 
       if (probe !== null) {
-        // Simula exactamente `probe` ticks sin rAF: el tick de arranque cuenta
-        // como el primero; el resto se conduce por el acumulador con elapsed
-        // conocido (lotes de MAX_TICKS_PER_FRAME·DT_SIM, clamp anti-backlog).
+        // Simula exactamente probe ticks sin rAF: el tick de arranque cuenta como el primero; lotes con clamp anti-backlog.
         let simulated = 0;
-        // Hook &preset=N (T5.1b): sim nueva con los opts del preset + nombre al
-        // HUD (la fase arranca en boot; el tick de arranque la pasa a flying).
+        // Hook &preset=N (T5.1b): sim nueva con los opts del preset + nombre al HUD.
         if (presetValue !== null) {
           const preset = ORBIT_PRESETS[presetValue - 1];
           sim = createSim(sim.state.seed, preset.opts);
@@ -3014,15 +2893,12 @@
             }
           }
         }
-        // Hook &cam=ship: fuerza el modo ship y converge el chase antes del
-        // render único de la sonda (evidencia visual del modo chase sin
-        // interacción; el loop no lo usa — ahí la conmutación es C en flying).
+        // Hook &cam=ship: fuerza el modo ship y converge el chase antes del render único de la sonda.
         if (camProbeMode === 'ship') {
           cam = updateCamera(createCamera('ship', cam.pos), CAMERA_NEUTRAL_FRAME,
             simSnapshot(sim), CAM_PROBE_SETTLE_DT);
         }
-        // Hook &campos=x,y,z (T5.2b): reubica la cámara libre antes del render de
-        // la sonda (evidencia de parallax sin interacción; no combina con &cam=ship).
+        // Hook &campos=x,y,z (T5.2b): reubica la cámara libre antes del render de la sonda.
         if (camposPos !== null && camProbeMode !== 'ship') {
           cam = createCamera('free', camposPos);
         }
@@ -3047,9 +2923,6 @@
       }
 
       // --- Audio procedural (T5.4b): drone de marea + beep de warning ---
-      // El AudioContext se crea en el primer gesto de usuario (política de
-      // autoplay); sin AudioContext (Node/headless sin gesto) createAudio queda
-      // no-op permanente. Mute propio de main.js (flanco M de input.js).
       const audio = createAudio(() => {
         const AC = window.AudioContext || window.webkitAudioContext;
         return typeof AC === 'function' ? new AC() : null;
@@ -3057,9 +2930,6 @@
       let muted = false;
 
       // --- Cableado de input DOM (T4.3): eventos -> input.js puro ---
-      // Teclado en window (no requiere foco en el canvas); ratón en el canvas.
-      // Flancos: cameraToggle lo consume la cámara (T4.7b); pause/confirm siguen
-      // siendo no-op hasta T4.8.
       const input = createInput();
       window.addEventListener('keydown', (e) => { audio.ensureStarted(); keyPress(input, e.code); });
       window.addEventListener('keyup', (e) => keyRelease(input, e.code));
@@ -3082,17 +2952,6 @@
       });
 
       // --- Loop de timestep fijo (A2/T4.2/T4.3) ---
-      // El rAF inyecta elapsed real; el acumulador lo trocea en ticks de DT_SIM
-      // (tope MAX_TICKS_PER_FRAME/frame — frames largos no acumulan backlog).
-      // Auto-arranque provisional: el primer tick pasa phaseCommand 'start'.
-      // Pausa (T4.8): flanco P conmuta 'paused' solo en fase flying; en pausa el
-      // acumulador se drena (last = now) — sin backlog al reanudar — y el render
-      // y la cámara siguen (dt = 0: solo rotación de ratón). Reinicio (T4.8):
-      // en captured, Enter = semilla derivada (deriveSeed, A3) / R = misma
-      // semilla; createSim fresco + cámara y auto-arranque reseteados.
-      // Presets (T5.1b): flanco 1–4 solo en fase flying — createSim con la MISMA
-      // semilla y opts del preset + arranque inmediato ('start' en el acto), cámara
-      // y pausa reseteadas, nombre del preset al HUD; no-op en boot/captured.
       let accState = createAccumulator();
       let last = performance.now();
       let started = false;
@@ -3110,8 +2969,7 @@
           muted = !muted;
           canvas.setAttribute('data-muted', muted ? '1' : '0');
         }
-        // Panel de física (T5.5): flanco F conmuta; hudT = NaN fuerza el refresh
-        // del HUD en este frame (aunque el sim esté pausado o congelado en captured).
+        // Panel de física (T5.5): flanco F conmuta; hudT = NaN fuerza el refresh del HUD en este frame.
         if (frame.physicsToggle) {
           physPanel = !physPanel;
           hudT = Number.NaN;
@@ -3155,22 +3013,18 @@
           }
           ticks = adv.ticks;
         }
-        // Cámara (T4.7b): un solo paso por frame con los deltas de ratón ya
-        // drenados por buildFrame; dt = segundos de simulación del frame.
+        // Cámara (T4.7b): un solo paso por frame con los deltas de ratón ya drenados por buildFrame.
         cam = updateCamera(cam, frame, simSnapshot(sim), ticks * DT_SIM);
-        // Flash de captura (T5.3b): cuenta frames renderizados en captured y
-        // decae lineal (captureFlashLevel); se limpia en reinicio/preset.
+        // Flash de captura (T5.3b): cuenta frames renderizados en captured y decae lineal; se limpia en reinicio/preset.
         if (sim.state.phase === PHASE_CAPTURED) {
           captureFrames = captureFrames === null ? 0 : captureFrames + 1;
         }
         const flashLevel = captureFrames === null ? 0 : captureFlashLevel(captureFrames);
         renderFrame(cam, flashLevel);
         canvas.setAttribute('data-flash', flashLevel.toFixed(3));
-        // Audio (T5.4b): el drone sigue la marea del DTO de telemetry; pausa y
-        // mute silencian (gain 0). Sin gesto previo el módulo es no-op.
+        // Audio (T5.4b): el drone sigue la marea del DTO; pausa y mute silencian (gain 0).
         audio.update(telemetry(sim), { paused, muted });
-        // HUD throttled a HUD_UPDATE_HZ (DOM text updates no por frame): primer
-        // frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.
+        // HUD throttled a HUD_UPDATE_HZ: primer frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.
         const missionT = sim.state.simTime;
         if (Number.isNaN(hudT) || Math.abs(missionT - hudT) >= HUD_INTERVAL) {
           hud.update(telemetry(sim), presetLabel, physPanel);
