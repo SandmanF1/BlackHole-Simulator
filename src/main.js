@@ -42,6 +42,7 @@ import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceA
 import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline } from './gl.js';
 import { SCENE_UNIFORMS, frameSize, drawFrame } from './render.js';
 import { createHud } from './hud.js';
+import { createAudio } from './audio.js';
 import { createCamera, updateCamera } from './camera.js';
 import { deriveSeed } from './rng.js';
 import { PHASE_FLYING, PHASE_CAPTURED } from './state.js';
@@ -361,13 +362,25 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './sh
     return;
   }
 
+  // --- Audio procedural (T5.4b): drone de marea + beep de warning ---
+  // El AudioContext se crea en el primer gesto de usuario (política de
+  // autoplay); sin AudioContext (Node/headless sin gesto) createAudio queda
+  // no-op permanente. Mute propio de main.js (flanco M de input.js).
+  const audio = createAudio(() => {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    return typeof AC === 'function' ? new AC() : null;
+  });
+  let muted = false;
+
   // --- Cableado de input DOM (T4.3): eventos -> input.js puro ---
   // Teclado en window (no requiere foco en el canvas); ratón en el canvas.
   // Flancos: cameraToggle lo consume la cámara (T4.7b); pause/confirm siguen
   // siendo no-op hasta T4.8.
   const input = createInput();
-  window.addEventListener('keydown', (e) => keyPress(input, e.code));
+  window.addEventListener('keydown', (e) => { audio.ensureStarted(); keyPress(input, e.code); });
   window.addEventListener('keyup', (e) => keyRelease(input, e.code));
+  // Primer gesto de usuario: materializa el AudioContext (idempotente).
+  window.addEventListener('pointerdown', () => audio.ensureStarted());
   // Pérdida de foco: liberar teclas sostenidas (evita thrusters pegados).
   window.addEventListener('blur', () => {
     for (const code of Array.from(input.heldKeys)) keyRelease(input, code);
@@ -402,9 +415,15 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './sh
   let paused = false;
   let captureFrames = null; // frames renderizados desde la captura (T5.3b); null = sin captura
   canvas.setAttribute('data-seed', String(sim.state.seed));
+  canvas.setAttribute('data-muted', '0');
   const loop = (now) => {
     const frame = buildFrame(input);
     if (frame.pause && sim.state.phase === PHASE_FLYING) paused = !paused;
+    // Mute de audio (T5.4b): flanco M conmuta; estado publicado al canvas.
+    if (frame.muteToggle) {
+      muted = !muted;
+      canvas.setAttribute('data-muted', muted ? '1' : '0');
+    }
     if (sim.state.phase === PHASE_CAPTURED && (frame.confirm || frame.restart)) {
       const newSeed = frame.confirm ? deriveSeed(sim.state.seed, 'restart') : sim.state.seed;
       sim = createSim(newSeed);
@@ -454,6 +473,9 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './sh
     const flashLevel = captureFrames === null ? 0 : captureFlashLevel(captureFrames);
     renderFrame(cam, flashLevel);
     canvas.setAttribute('data-flash', flashLevel.toFixed(3));
+    // Audio (T5.4b): el drone sigue la marea del DTO de telemetry; pausa y
+    // mute silencian (gain 0). Sin gesto previo el módulo es no-op.
+    audio.update(telemetry(sim), { paused, muted });
     // HUD throttled a HUD_UPDATE_HZ (DOM text updates no por frame): primer
     // frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.
     const missionT = sim.state.simTime;

@@ -24,6 +24,7 @@ test('input: tablas de mapeo congeladas', () => {
   assert.equal(input.EDGE_KEYS.Digit2, 'preset2');
   assert.equal(input.EDGE_KEYS.Digit3, 'preset3');
   assert.equal(input.EDGE_KEYS.Digit4, 'preset4');
+  assert.equal(input.EDGE_KEYS.KeyM, 'muteToggle');
   assert.deepEqual(input.BRAKE_KEYS, ['ShiftLeft', 'ShiftRight']);
   for (const binding of Object.values(input.THRUST_KEYS)) {
     assert.ok(Object.isFrozen(binding));
@@ -113,6 +114,12 @@ test('input: flancos de una pulsación — edge vs nivel', () => {
   const f2 = input.buildFrame(st);
   assert.equal(f2.restart, true);
   assert.equal(input.buildFrame(st).restart, false, 'restart consumido');
+  // T5.4b: flanco muteToggle (KeyM) — una vez por pulsación, independiente.
+  input.keyPress(st, 'KeyM');
+  const f3 = input.buildFrame(st);
+  assert.equal(f3.muteToggle, true);
+  assert.equal(f3.restart, false, 'muteToggle no pisa restart');
+  assert.equal(input.buildFrame(st).muteToggle, false, 'muteToggle consumido');
   // T5.1b: presets 1–4 — índice en frame.preset; 0 sin flancos; si varias
   // caen en el mismo frame gana la de mayor índice (determinista).
   assert.equal(input.buildFrame(st).preset, 0, 'sin flancos => preset 0');

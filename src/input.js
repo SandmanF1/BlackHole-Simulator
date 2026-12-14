@@ -27,7 +27,8 @@ export const BRAKE_KEYS = Object.freeze(['ShiftLeft', 'ShiftRight']);
 // Teclas de flanco (disparan UNA vez por pulsación física; el flanco se
 // consume en buildFrame): C = cámara, P = pausa, Enter = confirmar,
 // R = reinicio con la misma semilla (T4.8; solo activo en captured),
-// 1–4 = presets de órbita (T5.1b; frame.preset con el índice mayor).
+// 1–4 = presets de órbita (T5.1b; frame.preset con el índice mayor),
+// M = mute de audio (T5.4b; conmuta el mute propio de main.js).
 export const EDGE_KEYS = Object.freeze({
   KeyC: 'cameraToggle',
   KeyP: 'pause',
@@ -37,6 +38,7 @@ export const EDGE_KEYS = Object.freeze({
   Digit2: 'preset2',
   Digit3: 'preset3',
   Digit4: 'preset4',
+  KeyM: 'muteToggle',
 });
 
 // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress;
@@ -110,10 +112,11 @@ const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 // Construye el frame de comandos abstractos desde el estado actual:
 // { thrustForward, thrustLeft, thrustUp, brake } — niveles [0,1] opuestos
-// cancelados; { cameraToggle, pause, confirm, restart } — flancos consumidos
-// (una vez por pulsación); { preset } — índice 1–4 de preset de órbita
-// (0 = ninguno, mayor índice gana); { mouseDX, mouseDY } — deltas consumidos
-// y reiniciados; { mouseButtons } — botones oprimidos, ordenados. Congelada.
+// cancelados; { cameraToggle, pause, confirm, restart, muteToggle } — flancos
+// consumidos (una vez por pulsación); { preset } — índice 1–4 de preset de
+// órbita (0 = ninguno, mayor índice gana); { mouseDX, mouseDY } — deltas
+// consumidos y reiniciados; { mouseButtons } — botones oprimidos, ordenados.
+// Congelada.
 export function buildFrame(input) {
   if (input === null || typeof input !== 'object'
       || !(input.heldKeys instanceof Set) || !(input.pendingEdges instanceof Set)
@@ -138,6 +141,7 @@ export function buildFrame(input) {
     pause: input.pendingEdges.has('pause'),
     confirm: input.pendingEdges.has('confirm'),
     restart: input.pendingEdges.has('restart'),
+    muteToggle: input.pendingEdges.has('muteToggle'),
     // Preset de órbita (T5.1b): índice 1–4; 0 = ninguno. Si varias teclas
     // 1–4 caen en el mismo frame gana la de mayor índice (determinista).
     preset: input.pendingEdges.has('preset4') ? 4
@@ -157,7 +161,8 @@ export function buildFrame(input) {
 }
 
 // Proyección del frame a los comandos del buque (los únicos 4 que acepta
-// stepShip; las claves UI cameraToggle/pause/confirm/restart se descartan).
+// stepShip; las claves UI cameraToggle/pause/confirm/restart/muteToggle se
+// descartan).
 // Resultado listo para stepSim(sim, { commands: toShipCommands(buildFrame(input)) }).
 export function toShipCommands(frame) {
   if (frame === null || typeof frame !== 'object') {

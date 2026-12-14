@@ -338,6 +338,24 @@ export default function () {
     // captura no es alcanzable por input — ver progress.md T4.8).
   }
 
+  // --- Audio (T5.4b): flanco M conmuta el mute; data-muted publicado ---
+  // El stub de ventana no tiene AudioContext => la factory devuelve null y el
+  // módulo de audio queda no-op (guard); aquí se verifica el cableado del
+  // flanco (keydown -> buildFrame.muteToggle -> conmutación) y la publicación
+  // del estado al canvas.
+  {
+    const { raf, winListeners, attrs, errors } = runMain({ search: '' });
+    assert.equal(attrs['data-muted'], '0', 'mute inicial publicado');
+    for (let t = 0; t <= 16; t += 16) raf[0](t);
+    winListeners.keydown[0]({ code: 'KeyM' });
+    raf[0](32);
+    assert.equal(attrs['data-muted'], '1', 'M silencia');
+    winListeners.keydown[0]({ code: 'KeyM' });
+    raf[0](48);
+    assert.equal(attrs['data-muted'], '0', 'M reactiva el audio');
+    assert.deepEqual(errors, [], 'sin errores de consola (guard del audio activo)');
+  }
+
   // --- Compilación GLSL inválida: data-ready=0, log del driver publicado ---
   {
     const { attrs, errors, calls } = runMain({ search: '?probe=5', glOpts: { compileOk: false } });
@@ -397,7 +415,7 @@ export default function () {
   // T4.4/T4.7/T4.8 pero buildFrame los consume sin error).
   {
     const { winListeners, canvasListeners, errors, raf, calls } = runMain({ search: '' });
-    for (const t of ['keydown', 'keyup', 'blur', 'resize']) {
+    for (const t of ['keydown', 'keyup', 'blur', 'resize', 'pointerdown']) {
       assert.ok(Array.isArray(winListeners[t]) && winListeners[t].length >= 1, `listener window '${t}'`);
     }
     for (const t of ['mousemove', 'mousedown', 'mouseup']) {

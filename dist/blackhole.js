@@ -1,5 +1,5 @@
 // dist/blackhole.js — generado por tools/bundle.mjs (T4.5). NO editar.
-// Entrada: main.js — 16 módulo(s), orden topológico (dependientes primero).
+// Entrada: main.js — 17 módulo(s), orden topológico (dependientes primero).
 (function () {
   var __modules = Object.create(null);
   var __cache = Object.create(null);
@@ -2139,6 +2139,113 @@
     }
     __exports["createHud"] = createHud;
   };
+  __modules["audio.js"] = function (__req, __exports) {
+    "use strict";
+    // Audio procedural WebAudio (T5.4): capa de plataforma con guard completo.
+    // Todo el sonido nace de un AudioContext inyectado vía factory; si la factory
+    // no es función, devuelve null o el contexto es inválido (Node/headless sin
+    // gesto), createAudio retorna un no-op completo (nunca lanza, nunca muta).
+    //
+    // Sin acoplamiento con sim (A1): update consume un DTO de telemetry. El estado
+    // propio del módulo es solo UI: nodos del drone (construidos una sola vez) y
+    // re-armando del beep. Drone: oscilador grave -> lowpass -> gain ->
+    // destination; el gain sigue la marea (setTargetAtTime suaviza). Silencio en
+    // pausa/mute. Beep de warning: envelope corto en el cruce AL ALZA del umbral
+    // de marea (1x por cruce; se re-arra al bajar del umbral).
+    const {
+      AUDIO_DRONE_FREQ, AUDIO_FILTER_HZ, AUDIO_DRONE_GAIN,
+      AUDIO_WARN_TIDAL, AUDIO_BEEP_HZ, AUDIO_BEEP_GAIN, AUDIO_BEEP_S,
+    } = __req('config.js');
+
+    const NOOP = Object.freeze({
+      ensureStarted() {},
+      update() {},
+    });
+
+    // Valida el DTO de telemetry (marea finita): fail-fast homólogo al resto de src/.
+    function assertTidal(t) {
+      if (t === null || typeof t !== 'object'
+          || !(typeof t.tidal === 'number' && Number.isFinite(t.tidal))) {
+        throw new Error(`audio: telemetry.tidal no finito, recibido: ${String(t === null || t === undefined ? t : t.tidal)}`);
+      }
+    }
+
+    function createAudio(factory) {
+      if (typeof factory !== 'function') return NOOP;
+      let ctx = null;
+      let droneGain = null; // null = drone no construido (guard activo)
+      let beepArmed = true;
+      let started = false;
+
+      // Beep de warning: oscilador + envelope de vida corta (nodos por evento, no
+      // por frame — A5 aplica al steady-state del drone, que se construye 1x).
+      const beep = () => {
+        const osc = ctx.createOscillator();
+        osc.type = 'square';
+        osc.frequency.value = AUDIO_BEEP_HZ;
+        const g = ctx.createGain();
+        const now = ctx.currentTime;
+        g.gain.setValueAtTime(0, now);
+        g.gain.linearRampToValueAtTime(AUDIO_BEEP_GAIN, now + 0.01);
+        g.gain.linearRampToValueAtTime(0, now + AUDIO_BEEP_S);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + AUDIO_BEEP_S + 0.02);
+        osc.onended = () => { g.disconnect(); };
+      };
+
+      const api = {
+        // Construye el drone en el primer gesto de usuario (política de autoplay).
+        // Si la factory devuelve null o un objeto inválido (sin AudioContext),
+        // permanece no-op para siempre. Idempotente.
+        ensureStarted() {
+          if (started) return;
+          const c = factory();
+          if (c === null || typeof c !== 'object'
+              || typeof c.createOscillator !== 'function' || typeof c.createGain !== 'function') {
+            return;
+          }
+          started = true;
+          ctx = c;
+          const osc = ctx.createOscillator();
+          osc.type = 'sawtooth';
+          osc.frequency.value = AUDIO_DRONE_FREQ;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.value = AUDIO_FILTER_HZ;
+          const gain = ctx.createGain();
+          gain.gain.value = 0;
+          osc.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          droneGain = gain;
+        },
+        // t: DTO de telemetry; flags: {paused, muted}. Gain ∝ marea (clamp [0,1]);
+        // 0 en pausa/mute; beep 1x por cruce al alza del umbral de marea.
+        update(t, flags) {
+          assertTidal(t);
+          if (droneGain === null) return; // guard: sin contexto no hay nada que actualizar
+          const paused = flags !== undefined && flags.paused === true;
+          const muted = flags !== undefined && flags.muted === true;
+          const raw = t.tidal * AUDIO_DRONE_GAIN;
+          const target = paused || muted ? 0 : Math.min(1, Math.max(0, raw));
+          droneGain.gain.setTargetAtTime(target, ctx.currentTime, 0.05);
+          if (!paused && !muted && t.tidal > AUDIO_WARN_TIDAL) {
+            if (beepArmed) {
+              beepArmed = false;
+              beep();
+            }
+          } else if (t.tidal <= AUDIO_WARN_TIDAL) {
+            beepArmed = true;
+          }
+        },
+      };
+      return Object.freeze(api);
+    }
+    __exports["createAudio"] = createAudio;
+  };
   __modules["camera.js"] = function (__req, __exports) {
     "use strict";
     // Cámara dinámica pura (T4.7a): estado congelado {mode, pos, basis} y
@@ -2365,7 +2472,8 @@
     // Teclas de flanco (disparan UNA vez por pulsación física; el flanco se
     // consume en buildFrame): C = cámara, P = pausa, Enter = confirmar,
     // R = reinicio con la misma semilla (T4.8; solo activo en captured),
-    // 1–4 = presets de órbita (T5.1b; frame.preset con el índice mayor).
+    // 1–4 = presets de órbita (T5.1b; frame.preset con el índice mayor),
+    // M = mute de audio (T5.4b; conmuta el mute propio de main.js).
     const EDGE_KEYS = Object.freeze({
       KeyC: 'cameraToggle',
       KeyP: 'pause',
@@ -2375,6 +2483,7 @@
       Digit2: 'preset2',
       Digit3: 'preset3',
       Digit4: 'preset4',
+      KeyM: 'muteToggle',
     });
 
     // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress;
@@ -2448,10 +2557,11 @@
 
     // Construye el frame de comandos abstractos desde el estado actual:
     // { thrustForward, thrustLeft, thrustUp, brake } — niveles [0,1] opuestos
-    // cancelados; { cameraToggle, pause, confirm, restart } — flancos consumidos
-    // (una vez por pulsación); { preset } — índice 1–4 de preset de órbita
-    // (0 = ninguno, mayor índice gana); { mouseDX, mouseDY } — deltas consumidos
-    // y reiniciados; { mouseButtons } — botones oprimidos, ordenados. Congelada.
+    // cancelados; { cameraToggle, pause, confirm, restart, muteToggle } — flancos
+    // consumidos (una vez por pulsación); { preset } — índice 1–4 de preset de
+    // órbita (0 = ninguno, mayor índice gana); { mouseDX, mouseDY } — deltas
+    // consumidos y reiniciados; { mouseButtons } — botones oprimidos, ordenados.
+    // Congelada.
     function buildFrame(input) {
       if (input === null || typeof input !== 'object'
           || !(input.heldKeys instanceof Set) || !(input.pendingEdges instanceof Set)
@@ -2476,6 +2586,7 @@
         pause: input.pendingEdges.has('pause'),
         confirm: input.pendingEdges.has('confirm'),
         restart: input.pendingEdges.has('restart'),
+        muteToggle: input.pendingEdges.has('muteToggle'),
         // Preset de órbita (T5.1b): índice 1–4; 0 = ninguno. Si varias teclas
         // 1–4 caen en el mismo frame gana la de mayor índice (determinista).
         preset: input.pendingEdges.has('preset4') ? 4
@@ -2495,7 +2606,8 @@
     }
 
     // Proyección del frame a los comandos del buque (los únicos 4 que acepta
-    // stepShip; las claves UI cameraToggle/pause/confirm/restart se descartan).
+    // stepShip; las claves UI cameraToggle/pause/confirm/restart/muteToggle se
+    // descartan).
     // Resultado listo para stepSim(sim, { commands: toShipCommands(buildFrame(input)) }).
     function toShipCommands(frame) {
       if (frame === null || typeof frame !== 'object') {
@@ -2761,6 +2873,7 @@
     const { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline } = __req('gl.js');
     const { SCENE_UNIFORMS, frameSize, drawFrame } = __req('render.js');
     const { createHud } = __req('hud.js');
+    const { createAudio } = __req('audio.js');
     const { createCamera, updateCamera } = __req('camera.js');
     const { deriveSeed } = __req('rng.js');
     const { PHASE_FLYING, PHASE_CAPTURED } = __req('state.js');
@@ -3080,13 +3193,25 @@
         return;
       }
 
+      // --- Audio procedural (T5.4b): drone de marea + beep de warning ---
+      // El AudioContext se crea en el primer gesto de usuario (política de
+      // autoplay); sin AudioContext (Node/headless sin gesto) createAudio queda
+      // no-op permanente. Mute propio de main.js (flanco M de input.js).
+      const audio = createAudio(() => {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        return typeof AC === 'function' ? new AC() : null;
+      });
+      let muted = false;
+
       // --- Cableado de input DOM (T4.3): eventos -> input.js puro ---
       // Teclado en window (no requiere foco en el canvas); ratón en el canvas.
       // Flancos: cameraToggle lo consume la cámara (T4.7b); pause/confirm siguen
       // siendo no-op hasta T4.8.
       const input = createInput();
-      window.addEventListener('keydown', (e) => keyPress(input, e.code));
+      window.addEventListener('keydown', (e) => { audio.ensureStarted(); keyPress(input, e.code); });
       window.addEventListener('keyup', (e) => keyRelease(input, e.code));
+      // Primer gesto de usuario: materializa el AudioContext (idempotente).
+      window.addEventListener('pointerdown', () => audio.ensureStarted());
       // Pérdida de foco: liberar teclas sostenidas (evita thrusters pegados).
       window.addEventListener('blur', () => {
         for (const code of Array.from(input.heldKeys)) keyRelease(input, code);
@@ -3121,9 +3246,15 @@
       let paused = false;
       let captureFrames = null; // frames renderizados desde la captura (T5.3b); null = sin captura
       canvas.setAttribute('data-seed', String(sim.state.seed));
+      canvas.setAttribute('data-muted', '0');
       const loop = (now) => {
         const frame = buildFrame(input);
         if (frame.pause && sim.state.phase === PHASE_FLYING) paused = !paused;
+        // Mute de audio (T5.4b): flanco M conmuta; estado publicado al canvas.
+        if (frame.muteToggle) {
+          muted = !muted;
+          canvas.setAttribute('data-muted', muted ? '1' : '0');
+        }
         if (sim.state.phase === PHASE_CAPTURED && (frame.confirm || frame.restart)) {
           const newSeed = frame.confirm ? deriveSeed(sim.state.seed, 'restart') : sim.state.seed;
           sim = createSim(newSeed);
@@ -3173,6 +3304,9 @@
         const flashLevel = captureFrames === null ? 0 : captureFlashLevel(captureFrames);
         renderFrame(cam, flashLevel);
         canvas.setAttribute('data-flash', flashLevel.toFixed(3));
+        // Audio (T5.4b): el drone sigue la marea del DTO de telemetry; pausa y
+        // mute silencian (gain 0). Sin gesto previo el módulo es no-op.
+        audio.update(telemetry(sim), { paused, muted });
         // HUD throttled a HUD_UPDATE_HZ (DOM text updates no por frame): primer
         // frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.
         const missionT = sim.state.simTime;

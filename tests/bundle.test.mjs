@@ -54,15 +54,15 @@ test('bundle: salida válida y estricta — compila sin ejecutarse (entrada real
   assert.doesNotThrow(() => new vm.Script(code, { filename: 'blackhole.js' }), 'sintaxis válida');
   assert.ok(code.includes('"use strict";'), 'factory en modo estricto');
   assert.ok(code.startsWith('// dist/blackhole.js — generado por tools/bundle.mjs'), 'cabecera de generado');
-  // T4.3: main.js cablea el grafo real — 16 módulos (entrada + config + sim +
-  // gl + render + hud + camera + input + shaders + transitivos: state, ship,
-  // gravity, integrator, observables, rng, units). La deriva (añadir/quitar un
-  // módulo del grafo) rompe este test hasta reconocerse.
+  // T4.3/T5.4b: main.js cablea el grafo real — 17 módulos (entrada + config +
+  // sim + gl + render + hud + camera + input + shaders + audio + transitivos:
+  // state, ship, gravity, integrator, observables, rng, units). La deriva
+  // (añadir/quitar un módulo del grafo) rompe este test hasta reconocerse.
   const ids = [...code.matchAll(/__modules\["([^"]+)"\]/g)].map((m) => m[1]).sort();
   assert.deepEqual(ids, [
-    'camera.js', 'config.js', 'gl.js', 'gravity.js', 'hud.js', 'input.js',
-    'integrator.js', 'main.js', 'observables.js', 'render.js', 'rng.js',
-    'shaders.js', 'ship.js', 'sim.js', 'state.js', 'units.js',
+    'audio.js', 'camera.js', 'config.js', 'gl.js', 'gravity.js', 'hud.js',
+    'input.js', 'integrator.js', 'main.js', 'observables.js', 'render.js',
+    'rng.js', 'shaders.js', 'ship.js', 'sim.js', 'state.js', 'units.js',
   ]);
 });
 
@@ -70,7 +70,7 @@ test('bundle: CLI sin argumentos == API sobre src/main.js (contrato del gate)', 
   const out = join(REPO, 'dist', 'blackhole.js');
   const res = spawnSync(process.execPath, [join(REPO, 'tools', 'bundle.mjs')], { encoding: 'utf8' });
   assert.equal(res.status, 0, `CLI falló: ${res.stderr}`);
-  assert.match(res.stdout, /bundle: .* -> .* \(16 módulos\)/);
+  assert.match(res.stdout, /bundle: .* -> .* \(17 módulos\)/);
   const fromCli = readFileSync(out, 'utf8');
   const fromApi = buildBundle({ entry: join(REPO, 'src', 'main.js') });
   assert.equal(fromCli, fromApi, 'CLI y API producen el mismo bundle');
