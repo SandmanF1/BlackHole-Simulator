@@ -56,6 +56,12 @@
     const CAM_POS = Object.freeze([8 * M, 0, 6 * M]); // r_obs = 10 M (triángulo 6-8-10), elevación 36.87°
     const CAM_WORLD_UP = Object.freeze([0, 0, 1]); // eje polar (el plano ecuatorial es z=0)
 
+    // --- Cámara dinámica (T4.7) ---
+    const CAM_FOLLOW_DIST = 3 * M;   // chase: distancia radial detrás de la nave
+    const CAM_DAMP = 4;              // amortiguación exponencial del chase (1/s)
+    const CAM_MOVE_SPEED = 2;        // traslación de la cámara libre (unidades/s)
+    const CAM_MOUSE_SENS = 0.0025;   // rotación por delta de ratón (rad/px)
+
     // --- HUD ---
     const HUD_Z_CLAMP = 1e4;        // clamp máximo del redshift (nunca Infinity)
     const HUD_UPDATE_HZ = 20;       // frecuencia de actualización del HUD
@@ -96,6 +102,10 @@
     __exports["STAR_DENSITY"] = STAR_DENSITY;
     __exports["CAM_POS"] = CAM_POS;
     __exports["CAM_WORLD_UP"] = CAM_WORLD_UP;
+    __exports["CAM_FOLLOW_DIST"] = CAM_FOLLOW_DIST;
+    __exports["CAM_DAMP"] = CAM_DAMP;
+    __exports["CAM_MOVE_SPEED"] = CAM_MOVE_SPEED;
+    __exports["CAM_MOUSE_SENS"] = CAM_MOUSE_SENS;
     __exports["HUD_Z_CLAMP"] = HUD_Z_CLAMP;
     __exports["HUD_UPDATE_HZ"] = HUD_UPDATE_HZ;
     __exports["DEFAULT_SEED"] = DEFAULT_SEED;

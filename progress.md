@@ -227,3 +227,9 @@
 - **Lección 2 (stubs vs DOM real):** los stubs modelan lo que se les da; las propiedades de solo lectura del DOM real exigen código que no las asigne. El gate browser sigue siendo el oráculo de la capa plataforma.
 - **Lección 3 (estado residual del browser):** el perfil de Chrome es estado; todo flag de geometría del gate va explícito en el contrato.
 - **Presupuesto:** 2 archivos src (hud.js nuevo + main.js) ≤ 3 ✓; 1 test nuevo ✓; ~340 líneas netas — LEVE exceso sobre ~250: se mantuvo atómico porque hud.js + su suite son una unidad cohesiva (panel+pantallas+formato); registrado como desviación consciente.
+
+## 2026-12-14 — T4.7a
+- **Cambió:** (1) `src/camera.js` nuevo (capa pura): `createCamera(mode, pos)` + `updateCamera(state, frame, snapshot, dt)` + `lookAt`; estado congelado {mode, pos, basis mat3 column-major [right|up|fwd]}; chase 'ship' con amortiguación exponencial hacia el punto radial por detrás de la nave y base lookAt a la nave; 'free' con traslación de los niveles del frame ∝ dt y rotación ratón yaw/pitch (signos: +dx derecha, +dy abajo) re-ortogonalizada anti-deriva; conmutación solo en fase flying; canonicalización -0→0. (2) config.js: CAM_FOLLOW_DIST/CAM_DAMP/CAM_MOVE_SPEED/CAM_MOUSE_SENS. (3) `tests/camera.test.mjs` nueva (7 casos).
+- **Verificación:** `./verify.sh` exit 0 (19 suites + 5 casos); gate exit 0 con baseline exacto (frac 0.3456, [195,584], disco 0.3022 — camera.js aún fuera del grafo del bundle).
+- **Lección (trampa A1 otra vez):** el lint de tokens de gl.test.mjs revisa comentarios también; mi primera versión decía "sin DOM/WebGL" en un comentario y falló el lint. Regla: en src/ puro ni nombrar los tokens prohibidos, ni en prosa.
+- **Lección (signos de rotación):** la convención de pitch depende del eje de rotación elegido (right = fwd×up invierte el signo esperado vs. intuitive +dy=abajo); verificar con un caso numérico explícito en el test, no de memoria.
