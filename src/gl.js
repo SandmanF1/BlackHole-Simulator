@@ -1,7 +1,4 @@
-// Primitivas WebGL1 (T3.1). Capa GPU: el único módulo de src/ que toca la GPU
-// (lint de capa en tests/gl.test.mjs; main.js conserva el bootstrap DOM).
-// SIN LÓGICA DE JUEGO: cero imports — solo contexto, shaders, quad a pantalla
-// completa y pipeline de uniforms. Estilo fail-fast: errores con el log del driver.
+// Primitivas WebGL1 (T3.1): único módulo de src/ que toca la GPU; sin lógica de juego (cero imports).
 
 const CONTEXT_TYPES = ['webgl', 'experimental-webgl'];
 
@@ -42,8 +39,7 @@ export function compileShader(gl, type, source) {
   return shader;
 }
 
-// Programa linkado desde fuentes GLSL ES. Los shaders se liberan tras el link
-// (el programa conserva el código compilado). Aborta con el log del driver.
+// Programa linkado desde fuentes GLSL ES; los shaders se liberan tras el link.
 export function createProgram(gl, vertSource, fragSource) {
   const vert = compileShader(gl, gl.VERTEX_SHADER, vertSource);
   const frag = compileShader(gl, gl.FRAGMENT_SHADER, fragSource);
@@ -62,9 +58,7 @@ export function createProgram(gl, vertSource, fragSource) {
   return program;
 }
 
-// Quad a pantalla completa: 2 triángulos cubriendo el clip space [-1,1]²,
-// atributo vec2 (aPos). Datos subidos una sola vez (STATIC_DRAW). Las typed
-// arrays no congelan (spec); el contenido solo alimenta el buffer estático.
+// Quad a pantalla completa: 2 triángulos en el clip space [-1,1]²; datos subidos una sola vez (STATIC_DRAW).
 const QUAD_CORNERS = new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]);
 
 export function createQuad(gl) {
@@ -92,12 +86,7 @@ export function drawQuad(gl, program, quad, attribName = 'aPos') {
   gl.drawArrays(gl.TRIANGLES, 0, 6);
 }
 
-// Pipeline de uniforms: resuelve las localizaciones UNA vez (construcción) y
-// despacha set() tipado con validación fail-fast. spec: {nombre: tipo} con tipo
-// en f1|i1|v2|v3|v4|m3|m4. NaN/Infinity se rechaza (contrato del oráculo). Una
-// localización null (uniform optimizado fuera por el compilador GLSL) NO falla
-// la construcción — es comportamiento normal del driver — pero set() sobre ella
-// aborta con mensaje explícito.
+// Pipeline de uniforms: localizaciones resueltas una vez; set() tipado fail-fast; NaN/Infinity rechazados.
 const UNIFORM_TYPES = Object.freeze({
   f1: { glsl: 'float', size: null },
   i1: { glsl: 'int', size: null },

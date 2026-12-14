@@ -56,6 +56,14 @@ window.DOC_SITE = {
         accent: '#4ade80',
       },
       {
+        viewId: 'sec-render',
+        title: 'GPU y GLSL',
+        sub: 'src/ GPU · gl, render, shaders',
+        desc: 'Primitivas WebGL1, composición de escena por frame y fuentes GLSL canónicas con sus mirrors JS de referencia.',
+        badge: 'data-platform.js (T8.1g)',
+        accent: '#f472b6',
+      },
+      {
         viewId: 'sec-general',
         title: 'Arquitectura',
         sub: 'reglas A1–A8 · PLAN.md',

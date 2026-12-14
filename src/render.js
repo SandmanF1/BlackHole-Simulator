@@ -1,9 +1,4 @@
-// Composición de escena (T3.6): capa de render por frame. Recibe el pipeline
-// de uniforms (src/gl.js) y una vista de solo lectura; arma los uniforms de la
-// escena raymarchada desde el snapshot del sim y dibuja. CERO estado de juego:
-// nunca muta el snapshot ni el sim (A1); sin DOM — el cableado de plataforma
-// (main.js, T4.3/T4.5) inyecta canvas, resolución y modo de cámara.
-// Estilo fail-fast homólogo a gl.js: errores con mensaje explícito.
+// Composición de escena (T3.6): render por frame desde snapshot de solo lectura; cero estado de juego (A1), sin DOM.
 
 import {
   M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_DT, RENDER_ESCAPE_R,
@@ -13,11 +8,9 @@ import {
 } from './config.js';
 import { assertVec3 } from './checks.js';
 import { vSub, vCross, vNormOrZero } from './vec.js';
-// uRedshift/uStretch llegan por view (nivel de captura, T5.3b); no viven en
-// config.js porque son estado de frame, no constantes de escena.
+// uRedshift/uStretch llegan por view (nivel de captura, T5.3b): estado de frame, no constantes de escena.
 
-// Spec de uniforms de la escena (espejo de la spec inline de main.js hasta
-// T4.5; el bundler importará este módulo y borrará la duplicación).
+// Spec de uniforms de la escena (fuente única con el pipeline).
 export const SCENE_UNIFORMS = Object.freeze({
   uCamPos: 'v3',
   uCamBasis: 'm3',
@@ -41,9 +34,7 @@ export const SCENE_UNIFORMS = Object.freeze({
   uDiskView: 'f1',
 });
 
-// Base de cámara column-major (right | up | forward, direcciones mundo;
-// convención REP-103: forward = hacia el objetivo). Idéntica a main.js.
-// Aborta si la posición es degenerada (paralela al up: base no definida).
+// Base de cámara column-major (right | up | forward; REP-103: forward hacia el objetivo).
 export function cameraBasis(camPos, worldUp = CAM_WORLD_UP) {
   assertVec3('cameraBasis: camPos', camPos);
   assertVec3('cameraBasis: worldUp', worldUp);
@@ -53,8 +44,7 @@ export function cameraBasis(camPos, worldUp = CAM_WORLD_UP) {
     throw new Error('cameraBasis: cámara paralela al worldUp (base degenerada)');
   }
   const up = vCross(right, fwd);
-  // Canonicalización -0 → 0 (convención del oráculo): los cross products con
-  // componentes nulos generan -0; los uniforms se despachan canónicos.
+  // Canonicalización -0 -> 0 (convención del oráculo) en los cross products.
   const nz = (x) => (x === 0 ? 0 : x);
   return Object.freeze([
     nz(right[0]), nz(right[1]), nz(right[2]),
@@ -63,8 +53,7 @@ export function cameraBasis(camPos, worldUp = CAM_WORLD_UP) {
   ]);
 }
 
-// Posición de cámara según el modo: 'ship' = posición de la nave en el
-// snapshot; 'free' = cámara libre (default CFG.CAM_POS). Solo lectura.
+// Posición de cámara según modo: 'ship' = nave del snapshot; 'free' = cámara libre. Solo lectura.
 export function cameraFromSnapshot(snapshot, mode = 'free', freePos = CAM_POS) {
   if (snapshot === null || typeof snapshot !== 'object') {
     throw new Error(`cameraFromSnapshot: snapshot inválido, recibido: ${String(snapshot)}`);
@@ -82,8 +71,7 @@ export function cameraFromSnapshot(snapshot, mode = 'free', freePos = CAM_POS) {
   return freePos;
 }
 
-// Resolución de frame en píxeles de dispositivo: escala CSS por DPR con tope
-// (RENDER_DPR_CAP). Enteros ≥ 1; aborta ante entradas inválidas.
+// Resolución de frame en píxeles de dispositivo: CSS x DPR con tope (RENDER_DPR_CAP); enteros >= 1.
 export function frameSize(cssWidth, cssHeight, dpr) {
   for (const [name, v] of [['cssWidth', cssWidth], ['cssHeight', cssHeight], ['dpr', dpr]]) {
     if (!(typeof v === 'number' && Number.isFinite(v) && v > 0)) {
@@ -96,15 +84,7 @@ export function frameSize(cssWidth, cssHeight, dpr) {
   return Object.freeze({ width, height });
 }
 
-// Dibuja un frame de la escena: usa el pipeline, arma los 20 uniforms de la
-// escena y deja el quad dibujado (el draw lo emite quien posea el pipeline;
-// aquí se despacha todo vía pipeline para mantener el orden testeable).
-// view: {camPos: vec3, basis?: mat3, width: entero>0, height: entero>0,
-//        steps?: entero, diskView?: 0|1, redshift?: [0,1], stretch?: [0,1]}.
-// steps se clampea a [1, RENDER_STEPS_CAP]
-// (bound compile-time del loop GLSL); diskView default 0 (composición
-// completa). basis: base de cámara column-major [right|up|fwd] opcional
-// (T4.7b); default = cameraBasis(camPos) (look-at al origen).
+// Dibuja un frame de la escena: arma los 20 uniforms vía pipeline; steps clampeado a [1, RENDER_STEPS_CAP].
 export function drawFrame(pipeline, view) {
   if (pipeline === null || typeof pipeline !== 'object'
       || typeof pipeline.use !== 'function' || typeof pipeline.set !== 'function') {
@@ -160,8 +140,7 @@ export function drawFrame(pipeline, view) {
   pipeline.set('uSteps', steps);
   pipeline.set('uResolution', [width, height]);
   pipeline.set('uStarDensity', STAR_DENSITY);
-  // Fondo no lensado + nebula (T5.2): densidad/ganancia/profundidad de la capa
-  // con parallax e intensidad de la nebula (dirección inicial del rayo).
+  // Fondo no lensado + nebula (T5.2): densidad/ganancia/profundidad de la capa con parallax.
   pipeline.set('uStarBgDensity', STAR_BG_DENSITY);
   pipeline.set('uStarBgGain', STAR_BG_GAIN);
   pipeline.set('uStarBgDepth', STAR_BG_DEPTH);

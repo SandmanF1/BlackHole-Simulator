@@ -1,13 +1,4 @@
-// Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS.
-// Módulo puro (A1: sin DOM/plataforma); el GLSL se consume como TEXTO.
-// main.js espeja estas funciones inline hasta el bundler de T4.5 (que
-// importará este módulo y eliminará la duplicación). tests/shaders.test.mjs
-// verifica el mirror por deriva de constantes.
-//
-// hash13 (Dave Hoskins): hash 3D determinista sin texturas ni estado —
-// compatible con A3 (sin RNG global ni estado oculto; el campo estelar es
-// función pura de la dirección). GLSL ES 1.0: smoothstep exige edge0 < edge1
-// (usar 1.0 - smoothstep(...) en vez de edge0 > edge1).
+// Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
 
 export const HASH_GLSL = `
 float hash13(vec3 p) {
@@ -17,9 +8,7 @@ float hash13(vec3 p) {
 }
 `;
 
-// Capa de estrellas por celda: una candidata por celda de la rejilla
-// esferica dir*density; nucleo suave + temperatura de color variable.
-// Devolucion lineal (puede exceder 1; el framebuffer recorta).
+// Capa de estrellas por celda: una candidata por celda de la rejilla esférica; devolución lineal.
 export const STAR_GLSL = `
 vec3 starLayer(vec3 dir, float density) {
   vec3 p = dir * density;
@@ -43,10 +32,7 @@ vec3 starLayerPar(vec3 dir, float density, vec3 camPos, float depth) {
 }
 `;
 
-// Nebulosa procedural sutil (T5.2): value noise trilinear de 3 octavas sobre
-// la dirección (hash13 con offset 71.0, sin textura ni estado — A3). Tinte
-// frío→violeta según la densidad local; normalizado por la suma de amplitudes
-// (componentes en [0,1]). Loop con bound compile-time (GLSL ES 1.0).
+// Nebulosa procedural sutil (T5.2): value noise trilinear de 3 octavas sobre la dirección (hash13, A3).
 export const NEBULA_GLSL = `
 vec3 nebula(vec3 dir) {
   float amp = 1.0;
@@ -78,10 +64,7 @@ vec3 nebula(vec3 dir) {
 }
 `;
 
-// Efectos de captura (T5.3b): warp radial de espaguetización + redshift del
-// disco. uStretch/uRedshift = 0 en vuelo normal (el baseline del gate no
-// cambia: la máscara solo cuenta rayos capturados y el warp se aplica al ndc
-// antes del raymarching, sin alterar la captura en vuelo libre).
+// Efectos de captura (T5.3b): warp radial de espaguetización + redshift; 0 en vuelo normal (baseline intacto).
 export const CAPTURE_GLSL = `
 vec2 stretchNdc(vec2 ndc, float stretch) {
   float m = length(ndc);
@@ -93,13 +76,7 @@ vec3 redshiftDisk(vec3 em, float redshift) {
 }
 `;
 
-// Emision del disco en el cruce del plano ecuatorial p (p.z ~ 0), con
-// direccion de rayo rayDir (unitaria). Annulus [rIn, rOut]; temperatura
-// T ~ r^-3/4 mapeada a rampa caliente->fría; rachas deterministas con
-// hash13 en coordenadas polares (espiral phi + 5 ln r); beaming doppler
-// lineal beam = 1 - beamK * dot(phiHat, rayDir) con phiHat tangente a la
-// órbita progradada. Optically thin: quien llama acumula con descuento
-// de transmitancia (ver main.js / bundler T4.5).
+// Emisión del disco en el cruce del plano ecuatorial: annulus, T ~ r^-3/4, rachas hash13, beaming doppler.
 export const DISK_GLSL = `
 vec3 diskEmit(vec3 p, vec3 rayDir, float M, float rIn, float rOut, float beamK) {
   float r = length(p.xy);
@@ -119,8 +96,7 @@ vec3 diskEmit(vec3 p, vec3 rayDir, float M, float rIn, float rOut, float beamK) 
 }
 `;
 
-// Mirror JS de hash13: fract(x) = x - floor(x). Referencia de comportamiento
-// (determinismo/rango), NO bit-exacto con el float32 de la GPU.
+// Mirror JS de hash13: referencia de comportamiento (determinismo/rango), NO bit-exacto con float32.
 export function hashStarJS(x, y, z) {
   let px = x * 0.1031;
   let py = y * 0.1031;
@@ -137,9 +113,7 @@ export function hashStarJS(x, y, z) {
   return r - Math.floor(r);
 }
 
-// Mirror JS de nebula (T5.2): misma matemática del value noise trilinear de
-// 3 octavas en float64. Referencia de comportamiento (determinismo/rango),
-// NO bit-exacto con el float32 de la GPU. Devuelve [r, g, b] en [0,1].
+// Mirror JS de nebula (T5.2): misma matemática en float64; NO bit-exacto con float32. Devuelve [r,g,b] en [0,1].
 export function nebulaJS(x, y, z) {
   let amp = 1.0;
   let freq = 2.0;

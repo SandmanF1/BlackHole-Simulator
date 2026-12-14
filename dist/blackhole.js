@@ -1281,10 +1281,7 @@
   };
   __modules["gl.js"] = function (__req, __exports) {
     "use strict";
-    // Primitivas WebGL1 (T3.1). Capa GPU: el único módulo de src/ que toca la GPU
-    // (lint de capa en tests/gl.test.mjs; main.js conserva el bootstrap DOM).
-    // SIN LÓGICA DE JUEGO: cero imports — solo contexto, shaders, quad a pantalla
-    // completa y pipeline de uniforms. Estilo fail-fast: errores con el log del driver.
+    // Primitivas WebGL1 (T3.1): único módulo de src/ que toca la GPU; sin lógica de juego (cero imports).
 
     const CONTEXT_TYPES = ['webgl', 'experimental-webgl'];
 
@@ -1325,8 +1322,7 @@
       return shader;
     }
 
-    // Programa linkado desde fuentes GLSL ES. Los shaders se liberan tras el link
-    // (el programa conserva el código compilado). Aborta con el log del driver.
+    // Programa linkado desde fuentes GLSL ES; los shaders se liberan tras el link.
     function createProgram(gl, vertSource, fragSource) {
       const vert = compileShader(gl, gl.VERTEX_SHADER, vertSource);
       const frag = compileShader(gl, gl.FRAGMENT_SHADER, fragSource);
@@ -1345,9 +1341,7 @@
       return program;
     }
 
-    // Quad a pantalla completa: 2 triángulos cubriendo el clip space [-1,1]²,
-    // atributo vec2 (aPos). Datos subidos una sola vez (STATIC_DRAW). Las typed
-    // arrays no congelan (spec); el contenido solo alimenta el buffer estático.
+    // Quad a pantalla completa: 2 triángulos en el clip space [-1,1]²; datos subidos una sola vez (STATIC_DRAW).
     const QUAD_CORNERS = new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]);
 
     function createQuad(gl) {
@@ -1375,12 +1369,7 @@
       gl.drawArrays(gl.TRIANGLES, 0, 6);
     }
 
-    // Pipeline de uniforms: resuelve las localizaciones UNA vez (construcción) y
-    // despacha set() tipado con validación fail-fast. spec: {nombre: tipo} con tipo
-    // en f1|i1|v2|v3|v4|m3|m4. NaN/Infinity se rechaza (contrato del oráculo). Una
-    // localización null (uniform optimizado fuera por el compilador GLSL) NO falla
-    // la construcción — es comportamiento normal del driver — pero set() sobre ella
-    // aborta con mensaje explícito.
+    // Pipeline de uniforms: localizaciones resueltas una vez; set() tipado fail-fast; NaN/Infinity rechazados.
     const UNIFORM_TYPES = Object.freeze({
       f1: { glsl: 'float', size: null },
       i1: { glsl: 'int', size: null },
@@ -1478,12 +1467,7 @@
   };
   __modules["render.js"] = function (__req, __exports) {
     "use strict";
-    // Composición de escena (T3.6): capa de render por frame. Recibe el pipeline
-    // de uniforms (src/gl.js) y una vista de solo lectura; arma los uniforms de la
-    // escena raymarchada desde el snapshot del sim y dibuja. CERO estado de juego:
-    // nunca muta el snapshot ni el sim (A1); sin DOM — el cableado de plataforma
-    // (main.js, T4.3/T4.5) inyecta canvas, resolución y modo de cámara.
-    // Estilo fail-fast homólogo a gl.js: errores con mensaje explícito.
+    // Composición de escena (T3.6): render por frame desde snapshot de solo lectura; cero estado de juego (A1), sin DOM.
 
     const {
       M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_DT, RENDER_ESCAPE_R,
@@ -1493,11 +1477,9 @@
     } = __req('config.js');
     const { assertVec3 } = __req('checks.js');
     const { vSub, vCross, vNormOrZero } = __req('vec.js');
-    // uRedshift/uStretch llegan por view (nivel de captura, T5.3b); no viven en
-    // config.js porque son estado de frame, no constantes de escena.
+    // uRedshift/uStretch llegan por view (nivel de captura, T5.3b): estado de frame, no constantes de escena.
 
-    // Spec de uniforms de la escena (espejo de la spec inline de main.js hasta
-    // T4.5; el bundler importará este módulo y borrará la duplicación).
+    // Spec de uniforms de la escena (fuente única con el pipeline).
     const SCENE_UNIFORMS = Object.freeze({
       uCamPos: 'v3',
       uCamBasis: 'm3',
@@ -1521,9 +1503,7 @@
       uDiskView: 'f1',
     });
 
-    // Base de cámara column-major (right | up | forward, direcciones mundo;
-    // convención REP-103: forward = hacia el objetivo). Idéntica a main.js.
-    // Aborta si la posición es degenerada (paralela al up: base no definida).
+    // Base de cámara column-major (right | up | forward; REP-103: forward hacia el objetivo).
     function cameraBasis(camPos, worldUp = CAM_WORLD_UP) {
       assertVec3('cameraBasis: camPos', camPos);
       assertVec3('cameraBasis: worldUp', worldUp);
@@ -1533,8 +1513,7 @@
         throw new Error('cameraBasis: cámara paralela al worldUp (base degenerada)');
       }
       const up = vCross(right, fwd);
-      // Canonicalización -0 → 0 (convención del oráculo): los cross products con
-      // componentes nulos generan -0; los uniforms se despachan canónicos.
+      // Canonicalización -0 -> 0 (convención del oráculo) en los cross products.
       const nz = (x) => (x === 0 ? 0 : x);
       return Object.freeze([
         nz(right[0]), nz(right[1]), nz(right[2]),
@@ -1543,8 +1522,7 @@
       ]);
     }
 
-    // Posición de cámara según el modo: 'ship' = posición de la nave en el
-    // snapshot; 'free' = cámara libre (default CFG.CAM_POS). Solo lectura.
+    // Posición de cámara según modo: 'ship' = nave del snapshot; 'free' = cámara libre. Solo lectura.
     function cameraFromSnapshot(snapshot, mode = 'free', freePos = CAM_POS) {
       if (snapshot === null || typeof snapshot !== 'object') {
         throw new Error(`cameraFromSnapshot: snapshot inválido, recibido: ${String(snapshot)}`);
@@ -1562,8 +1540,7 @@
       return freePos;
     }
 
-    // Resolución de frame en píxeles de dispositivo: escala CSS por DPR con tope
-    // (RENDER_DPR_CAP). Enteros ≥ 1; aborta ante entradas inválidas.
+    // Resolución de frame en píxeles de dispositivo: CSS x DPR con tope (RENDER_DPR_CAP); enteros >= 1.
     function frameSize(cssWidth, cssHeight, dpr) {
       for (const [name, v] of [['cssWidth', cssWidth], ['cssHeight', cssHeight], ['dpr', dpr]]) {
         if (!(typeof v === 'number' && Number.isFinite(v) && v > 0)) {
@@ -1576,15 +1553,7 @@
       return Object.freeze({ width, height });
     }
 
-    // Dibuja un frame de la escena: usa el pipeline, arma los 20 uniforms de la
-    // escena y deja el quad dibujado (el draw lo emite quien posea el pipeline;
-    // aquí se despacha todo vía pipeline para mantener el orden testeable).
-    // view: {camPos: vec3, basis?: mat3, width: entero>0, height: entero>0,
-    //        steps?: entero, diskView?: 0|1, redshift?: [0,1], stretch?: [0,1]}.
-    // steps se clampea a [1, RENDER_STEPS_CAP]
-    // (bound compile-time del loop GLSL); diskView default 0 (composición
-    // completa). basis: base de cámara column-major [right|up|fwd] opcional
-    // (T4.7b); default = cameraBasis(camPos) (look-at al origen).
+    // Dibuja un frame de la escena: arma los 20 uniforms vía pipeline; steps clampeado a [1, RENDER_STEPS_CAP].
     function drawFrame(pipeline, view) {
       if (pipeline === null || typeof pipeline !== 'object'
           || typeof pipeline.use !== 'function' || typeof pipeline.set !== 'function') {
@@ -1640,8 +1609,7 @@
       pipeline.set('uSteps', steps);
       pipeline.set('uResolution', [width, height]);
       pipeline.set('uStarDensity', STAR_DENSITY);
-      // Fondo no lensado + nebula (T5.2): densidad/ganancia/profundidad de la capa
-      // con parallax e intensidad de la nebula (dirección inicial del rayo).
+      // Fondo no lensado + nebula (T5.2): densidad/ganancia/profundidad de la capa con parallax.
       pipeline.set('uStarBgDensity', STAR_BG_DENSITY);
       pipeline.set('uStarBgGain', STAR_BG_GAIN);
       pipeline.set('uStarBgDepth', STAR_BG_DEPTH);
@@ -2393,16 +2361,7 @@
   };
   __modules["shaders.js"] = function (__req, __exports) {
     "use strict";
-    // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS.
-    // Módulo puro (A1: sin DOM/plataforma); el GLSL se consume como TEXTO.
-    // main.js espeja estas funciones inline hasta el bundler de T4.5 (que
-    // importará este módulo y eliminará la duplicación). tests/shaders.test.mjs
-    // verifica el mirror por deriva de constantes.
-    //
-    // hash13 (Dave Hoskins): hash 3D determinista sin texturas ni estado —
-    // compatible con A3 (sin RNG global ni estado oculto; el campo estelar es
-    // función pura de la dirección). GLSL ES 1.0: smoothstep exige edge0 < edge1
-    // (usar 1.0 - smoothstep(...) en vez de edge0 > edge1).
+    // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
 
     const HASH_GLSL = `
     float hash13(vec3 p) {
@@ -2412,9 +2371,7 @@
     }
     `;
 
-    // Capa de estrellas por celda: una candidata por celda de la rejilla
-    // esferica dir*density; nucleo suave + temperatura de color variable.
-    // Devolucion lineal (puede exceder 1; el framebuffer recorta).
+    // Capa de estrellas por celda: una candidata por celda de la rejilla esférica; devolución lineal.
     const STAR_GLSL = `
     vec3 starLayer(vec3 dir, float density) {
       vec3 p = dir * density;
@@ -2438,10 +2395,7 @@
     }
     `;
 
-    // Nebulosa procedural sutil (T5.2): value noise trilinear de 3 octavas sobre
-    // la dirección (hash13 con offset 71.0, sin textura ni estado — A3). Tinte
-    // frío→violeta según la densidad local; normalizado por la suma de amplitudes
-    // (componentes en [0,1]). Loop con bound compile-time (GLSL ES 1.0).
+    // Nebulosa procedural sutil (T5.2): value noise trilinear de 3 octavas sobre la dirección (hash13, A3).
     const NEBULA_GLSL = `
     vec3 nebula(vec3 dir) {
       float amp = 1.0;
@@ -2473,10 +2427,7 @@
     }
     `;
 
-    // Efectos de captura (T5.3b): warp radial de espaguetización + redshift del
-    // disco. uStretch/uRedshift = 0 en vuelo normal (el baseline del gate no
-    // cambia: la máscara solo cuenta rayos capturados y el warp se aplica al ndc
-    // antes del raymarching, sin alterar la captura en vuelo libre).
+    // Efectos de captura (T5.3b): warp radial de espaguetización + redshift; 0 en vuelo normal (baseline intacto).
     const CAPTURE_GLSL = `
     vec2 stretchNdc(vec2 ndc, float stretch) {
       float m = length(ndc);
@@ -2488,13 +2439,7 @@
     }
     `;
 
-    // Emision del disco en el cruce del plano ecuatorial p (p.z ~ 0), con
-    // direccion de rayo rayDir (unitaria). Annulus [rIn, rOut]; temperatura
-    // T ~ r^-3/4 mapeada a rampa caliente->fría; rachas deterministas con
-    // hash13 en coordenadas polares (espiral phi + 5 ln r); beaming doppler
-    // lineal beam = 1 - beamK * dot(phiHat, rayDir) con phiHat tangente a la
-    // órbita progradada. Optically thin: quien llama acumula con descuento
-    // de transmitancia (ver main.js / bundler T4.5).
+    // Emisión del disco en el cruce del plano ecuatorial: annulus, T ~ r^-3/4, rachas hash13, beaming doppler.
     const DISK_GLSL = `
     vec3 diskEmit(vec3 p, vec3 rayDir, float M, float rIn, float rOut, float beamK) {
       float r = length(p.xy);
@@ -2514,8 +2459,7 @@
     }
     `;
 
-    // Mirror JS de hash13: fract(x) = x - floor(x). Referencia de comportamiento
-    // (determinismo/rango), NO bit-exacto con el float32 de la GPU.
+    // Mirror JS de hash13: referencia de comportamiento (determinismo/rango), NO bit-exacto con float32.
     function hashStarJS(x, y, z) {
       let px = x * 0.1031;
       let py = y * 0.1031;
@@ -2532,9 +2476,7 @@
       return r - Math.floor(r);
     }
 
-    // Mirror JS de nebula (T5.2): misma matemática del value noise trilinear de
-    // 3 octavas en float64. Referencia de comportamiento (determinismo/rango),
-    // NO bit-exacto con el float32 de la GPU. Devuelve [r, g, b] en [0,1].
+    // Mirror JS de nebula (T5.2): misma matemática en float64; NO bit-exacto con float32. Devuelve [r,g,b] en [0,1].
     function nebulaJS(x, y, z) {
       let amp = 1.0;
       let freq = 2.0;

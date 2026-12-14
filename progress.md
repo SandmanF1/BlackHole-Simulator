@@ -440,3 +440,8 @@
 - **Lección:** en batches grandes (60 bloques) conviene volcar el texto completo del mapa a un archivo (`/tmp/opencode/move-f.txt`) y leerlo entero antes de curar — el output truncado del inspector no basta para decidir move/keep.
 - **Verificación:** node --check src ×3 + docs ×2 ✓; DOC_VERIFY-equivalente (50 items/7 secciones, 0 duplicados/refs rotas) ✓; Brave file:// + `#sec-platform` exit 0, 0 errores de consola ✓; `tools/browser-check.sh` exit 0, baseline intacto (frac=0.3456, borde [195,584], disco=0.3022) ✓; `./verify.sh` verde (24 suites + 12 casos/212 semillados); bundle 20 módulos.
 - **Presupuesto:** 3 src ✓; 0 tests nuevos ✓; docs +~120 líneas (contador de la purga, lógica nueva 0).
+
+## 2026-12-14 — T8.1g (purga gl/render/shaders — CERRADA)
+- **Cambió:** purga de `src/{gl,render,shaders}.js`: 20 bloques movidos (todos con título corto en código), 6 keep; −78/+20 líneas. `docs/data-platform.js`: sección `sec-render` con 3 items (gl.js: primitivas WebGL1 T3.1 + pipeline de uniforms; render.js: composición T3.6 + drawFrame; shaders.js: GLSL canónico T3.4 + mirrors JS). Tarjeta catálogo `sec-render` en data-core (5 tarjetas). Mapa: 20 títulos registrados, check 0 huérfanos (21 sin curar = 3 src restantes camera/audio/hooks).
+- **Verificación:** node --check src ×3 + docs ✓; DOC_VERIFY-equivalente (53 items/8 secciones, 0 duplicados/refs rotas) ✓; Brave file:// + `#sec-render` exit 0, 0 errores de consola ✓; `tools/browser-check.sh` exit 0, baseline intacto ✓; `./verify.sh` verde (24 suites + 12 casos/212 semillados); bundle 20 módulos.
+- **Presupuesto:** 3 src ✓; 0 tests nuevos ✓; docs +~70 líneas (contador de la purga, lógica nueva 0).
