@@ -11,6 +11,12 @@
 //      KNOWN_DEAD es la lista cerrada vigente (bugs.md B2/B3): añadir muertos
 //      nuevos falla; al corregirlos (T6.2/T6.3) la lista DEBE actualizarse
 //      explícitamente — el ratchet solo se relaja con declaración escrita.
+//   6. T6.4 — Frontera de módulos (A1/A8): los módulos PUROS no importan
+//      módulos de plataforma (main/input/audio/hud/gl); TODO import de src/
+//      es local relativo './x.js' (nada bare/absoluto — file:// sin
+//      node_modules); package.json sin dependencias (ni jsdom ni stubs de
+//      navegador — npm test corre puro Node). render.js cuenta como puro:
+//      recibe el pipeline GL por parámetro (T3.6), sin DOM propio.
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -96,4 +102,33 @@ export default function () {
     'ratchet dead-exports (bugs.md B2/B3): muertos nuevos → eliminarlos o cablearlos; '
     + 'corregidos → actualizar KNOWN_DEAD explícitamente',
   );
+
+  // 6. T6.4 — Frontera de módulos: DAG de imports + cero dependencias.
+  {
+    // Capa de plataforma (DOM/AudioContext/WebGL directo). El resto de src/
+    // es puro: render.js también (pipeline por parámetro, T3.6).
+    const PLATFORM = new Set(['main.js', 'input.js', 'audio.js', 'hud.js', 'gl.js']);
+    const fromRe = /\bimport\s+(?:[^;'"]*?)\bfrom\s*'([^']+)'/g;
+    const bareRe = /\bimport\s*'([^']+)'/g;
+    for (const f of srcFiles) {
+      const name = f.slice(srcDir.length + 1);
+      const src = readFileSync(f, 'utf8');
+      const specs = [...src.matchAll(fromRe), ...src.matchAll(bareRe)].map((m) => m[1]);
+      for (const spec of specs) {
+        assert.ok(
+          spec.startsWith('./'),
+          `${name}: import '${spec}' no es local relativo (A8: file://, sin node_modules)`,
+        );
+        const target = spec.slice(2);
+        assert.ok(
+          PLATFORM.has(name) || !PLATFORM.has(target),
+          `${name}: módulo puro importa '${target}' (plataforma) — viola A1`,
+        );
+      }
+    }
+    // npm test sin jsdom ni stubs de navegador: cero dependencias en package.json.
+    const pkg = JSON.parse(readFileSync(join(rootDir, 'package.json'), 'utf8'));
+    assert.deepEqual(pkg.dependencies ?? {}, {}, 'package.json sin dependencias de runtime');
+    assert.deepEqual(pkg.devDependencies ?? {}, {}, 'package.json sin dependencias de dev');
+  }
 }

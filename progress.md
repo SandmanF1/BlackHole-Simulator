@@ -386,3 +386,9 @@
 - **Verificación:** `./verify.sh` exit 0 (24 suites + 5 casos) + bundle 20. Ancla: clamp de probe quitado → `probe debe clampear a PROBE_CAP` → restaurar → verde. Lint audit: "TODOS" en comentario matcheaba substring TODO → reformulado.
 - **B9 CERRADO → T6.3 CERRADO → B1–B10 todos corregidos.** Hitos 0–6 (salvo T6.4–T6.6) en verde.
 - **Presupuesto:** 3 src (hooks/main/config) ✓; 1 test nuevo (hooks.test) ✓; ~200 líneas ✓. Gate browser pendiente (T6.4 o gate completo post-T6.3; main.test vm cubre cableado).
+
+## 2026-12-14 — T6.4 (frontera de módulos — CERRADO)
+- **Hecho preexistente:** lint de tokens DOM/WebGL en gl.test.mjs (allowlist gl/main/render/hud) + "render solo lee estado" pineado en render.test:182 (snapshot idéntico byte a byte tras drawFrame).
+- **Delta (check 6 en audit.test.mjs):** (a) DAG de imports — todo import de src/ es local relativo `./x.js` (A8); módulos puros (todos salvo main/input/audio/hud/gl; render.js = puro por pipeline-inyectado T3.6) no importan plataforma (A1). (b) package.json sin dependencies/devDependencies (npm test sin jsdom/stubs).
+- **Verificación:** `./verify.sh` exit 0 (24 suites + 5 casos) + bundle 20. Ancla: `import { createHud } from './hud.js'` en units.js → `módulo puro importa 'hud.js' (plataforma) — viola A1` → restaurar → verde.
+- **Presupuesto:** 0 src ✓; 0 tests nuevos (extensión audit) ✓; ~40 líneas ✓. Gate omitido (sin cambios src).
