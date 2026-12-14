@@ -52,18 +52,18 @@ const makeRecordingPipeline = () => {
 // up = right × fwd = [-0.6, 0, 0.8]. Column-major right|up|forward.
 const BASIS_EXPECTED = [0, 1, 0, -0.6, 0, 0.8, -0.8, 0, -0.6];
 
-test('render: spec de uniforms completa (18, espejo de main.js)', () => {
+test('render: spec de uniforms completa (20, espejo de main.js)', () => {
   const names = Object.keys(render.SCENE_UNIFORMS);
-  assert.equal(names.length, 18);
+  assert.equal(names.length, 20);
   for (const required of ['uCamPos', 'uCamBasis', 'uM', 'uHorizonR', 'uFocal', 'uEscapeR',
     'uDt', 'uSteps', 'uResolution', 'uStarDensity', 'uStarBgDensity', 'uStarBgGain',
-    'uStarBgDepth', 'uNebula', 'uDiskIn', 'uDiskOut', 'uBeaming', 'uDiskView']) {
+    'uStarBgDepth', 'uNebula', 'uRedshift', 'uStretch', 'uDiskIn', 'uDiskOut', 'uBeaming', 'uDiskView']) {
     assert.ok(names.includes(required), `falta ${required}`);
   }
   assert.ok(Object.isFrozen(render.SCENE_UNIFORMS));
 });
 
-test('render: drawFrame despacha use + 18 uniforms en orden exacto', () => {
+test('render: drawFrame despacha use + 20 uniforms en orden exacto', () => {
   const { pipeline, calls } = makeRecordingPipeline();
   render.drawFrame(pipeline, { camPos: CAM_POS, width: 780, height: 443 });
   assert.deepEqual(calls, [
@@ -82,6 +82,8 @@ test('render: drawFrame despacha use + 18 uniforms en orden exacto', () => {
     ['set', 'uStarBgGain', STAR_BG_GAIN],
     ['set', 'uStarBgDepth', STAR_BG_DEPTH],
     ['set', 'uNebula', NEBULA_STRENGTH],
+    ['set', 'uRedshift', 0],
+    ['set', 'uStretch', 0],
     ['set', 'uDiskIn', DISK_INNER_R],
     ['set', 'uDiskOut', DISK_OUTER_R],
     ['set', 'uBeaming', BEAMING_STRENGTH],
@@ -91,11 +93,13 @@ test('render: drawFrame despacha use + 18 uniforms en orden exacto', () => {
 
 test('render: steps se clampea al bound compile-time; disco y resolución parametrizables', () => {
   const { pipeline, calls } = makeRecordingPipeline();
-  render.drawFrame(pipeline, { camPos: CAM_POS, width: 64, height: 64, steps: 99999, diskView: 1 });
+  render.drawFrame(pipeline, { camPos: CAM_POS, width: 64, height: 64, steps: 99999, diskView: 1, redshift: 0.5, stretch: 0.25 });
   const byName = Object.fromEntries(calls.filter(([k]) => k === 'set').map(([, n, v]) => [n, v]));
   assert.equal(byName.uSteps, RENDER_STEPS_CAP, 'steps clampeado al cap');
   assert.equal(byName.uDiskView, 1);
   assert.deepEqual(byName.uResolution, [64, 64]);
+  assert.equal(byName.uRedshift, 0.5, 'redshift de vista despachado (T5.3b)');
+  assert.equal(byName.uStretch, 0.25, 'stretch de vista despachado (T5.3b)');
 
   const low = makeRecordingPipeline();
   render.drawFrame(low.pipeline, { camPos: CAM_POS, width: 8, height: 8, steps: 1 });
@@ -115,6 +119,10 @@ test('render: validación fail-fast de view y pipeline', () => {
   assert.throws(() => render.drawFrame(pipeline, { camPos: CAM_POS, width: 8, height: 8, steps: 0 }), /steps/);
   assert.throws(() => render.drawFrame(pipeline, { camPos: CAM_POS, width: 8, height: 8, steps: 1.5 }), /steps/);
   assert.throws(() => render.drawFrame(pipeline, { camPos: CAM_POS, width: 8, height: 8, diskView: 2 }), /diskView/);
+  // T5.3b: niveles de captura validados en [0,1] (default 0).
+  assert.throws(() => render.drawFrame(pipeline, { camPos: CAM_POS, width: 8, height: 8, redshift: Number.NaN }), /redshift/);
+  assert.throws(() => render.drawFrame(pipeline, { camPos: CAM_POS, width: 8, height: 8, redshift: 1.5 }), /redshift/);
+  assert.throws(() => render.drawFrame(pipeline, { camPos: CAM_POS, width: 8, height: 8, stretch: -0.1 }), /stretch/);
 });
 
 test('render: cameraBasis — degenerada (paralela al up) aborta', () => {
@@ -168,7 +176,7 @@ test('render: integración con el pipeline real de gl.js — uniforms wire-level
   assert.deepEqual(get('uniform1i', 'uSteps'), ['uniform1i', 'uSteps', RENDER_STEPS]);
   assert.deepEqual(get('uniform2fv', 'uResolution'), ['uniform2fv', 'uResolution', [780, 443]]);
   assert.deepEqual(get('uniform1f', 'uDiskView'), ['uniform1f', 'uDiskView', 1]);
-  assert.equal(calls.length, 19, '1 useProgram + 18 uniforms, sin llamadas extra');
+  assert.equal(calls.length, 21, '1 useProgram + 20 uniforms, sin llamadas extra');
 });
 
 test('render: cero mutación del sim — snapshot idéntico byte a byte tras drawFrame', () => {

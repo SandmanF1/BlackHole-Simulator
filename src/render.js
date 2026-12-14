@@ -11,6 +11,8 @@ import {
   STAR_BG_DENSITY, STAR_BG_GAIN, STAR_BG_DEPTH, NEBULA_STRENGTH,
   CAM_POS, CAM_WORLD_UP,
 } from './config.js';
+// uRedshift/uStretch llegan por view (nivel de captura, T5.3b); no viven en
+// config.js porque son estado de frame, no constantes de escena.
 
 // Spec de uniforms de la escena (espejo de la spec inline de main.js hasta
 // T4.5; el bundler importará este módulo y borrará la duplicación).
@@ -29,6 +31,8 @@ export const SCENE_UNIFORMS = Object.freeze({
   uStarBgGain: 'f1',
   uStarBgDepth: 'f1',
   uNebula: 'f1',
+  uRedshift: 'f1',
+  uStretch: 'f1',
   uDiskIn: 'f1',
   uDiskOut: 'f1',
   uBeaming: 'f1',
@@ -112,11 +116,12 @@ export function frameSize(cssWidth, cssHeight, dpr) {
   return Object.freeze({ width, height });
 }
 
-// Dibuja un frame de la escena: usa el pipeline, arma los 18 uniforms de la
+// Dibuja un frame de la escena: usa el pipeline, arma los 20 uniforms de la
 // escena y deja el quad dibujado (el draw lo emite quien posea el pipeline;
 // aquí se despacha todo vía pipeline para mantener el orden testeable).
 // view: {camPos: vec3, basis?: mat3, width: entero>0, height: entero>0,
-//        steps?: entero, diskView?: 0|1}. steps se clampea a [1, RENDER_STEPS_CAP]
+//        steps?: entero, diskView?: 0|1, redshift?: [0,1], stretch?: [0,1]}.
+// steps se clampea a [1, RENDER_STEPS_CAP]
 // (bound compile-time del loop GLSL); diskView default 0 (composición
 // completa). basis: base de cámara column-major [right|up|fwd] opcional
 // (T4.7b); default = cameraBasis(camPos) (look-at al origen).
@@ -154,6 +159,15 @@ export function drawFrame(pipeline, view) {
   if (diskView !== 0 && diskView !== 1) {
     throw new Error(`drawFrame: diskView debe ser 0 o 1, recibido: ${String(diskView)}`);
   }
+  // Nivel de captura (T5.3b): [0,1]; default 0 (vuelo normal, baseline intacto).
+  const redshift = view.redshift === undefined ? 0 : view.redshift;
+  if (!(typeof redshift === 'number' && Number.isFinite(redshift) && redshift >= 0 && redshift <= 1)) {
+    throw new Error(`drawFrame: redshift debe ser número en [0,1], recibido: ${String(redshift)}`);
+  }
+  const stretch = view.stretch === undefined ? 0 : view.stretch;
+  if (!(typeof stretch === 'number' && Number.isFinite(stretch) && stretch >= 0 && stretch <= 1)) {
+    throw new Error(`drawFrame: stretch debe ser número en [0,1], recibido: ${String(stretch)}`);
+  }
 
   pipeline.use();
   pipeline.set('uCamPos', camPos);
@@ -172,6 +186,8 @@ export function drawFrame(pipeline, view) {
   pipeline.set('uStarBgGain', STAR_BG_GAIN);
   pipeline.set('uStarBgDepth', STAR_BG_DEPTH);
   pipeline.set('uNebula', NEBULA_STRENGTH);
+  pipeline.set('uRedshift', redshift);
+  pipeline.set('uStretch', stretch);
   pipeline.set('uDiskIn', DISK_INNER_R);
   pipeline.set('uDiskOut', DISK_OUTER_R);
   pipeline.set('uBeaming', BEAMING_STRENGTH);

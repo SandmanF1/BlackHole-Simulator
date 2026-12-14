@@ -326,6 +326,14 @@ export default function () {
       assert.equal(hook.attrs['data-preset'], 'CAÍDA RADIAL 20rs');
       assert.equal(hook.attrs['data-phase'], 'flying', 'probe=1 arranca la órbita del preset');
     }
+    // Hook de sonda &flash=K (T5.3b): nivel de flash publicado sin captura en
+    // vivo (120 de CAPTURE_FLASH_TICKS=240 => 0.5; vuelo normal => 0).
+    {
+      const half = runMain({ search: '?probe=1&flash=120' });
+      assert.equal(half.attrs['data-flash'], '0.500', 'flash 120/240 = 0.5');
+      const zero = runMain({ search: '?probe=1' });
+      assert.equal(zero.attrs['data-flash'], '0.000', 'sin flash en vuelo normal');
+    }
     // No-op en fases no flying no alcanzable E2E (boot es transitorio; la
     // captura no es alcanzable por input — ver progress.md T4.8).
   }

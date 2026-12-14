@@ -78,6 +78,21 @@ vec3 nebula(vec3 dir) {
 }
 `;
 
+// Efectos de captura (T5.3b): warp radial de espaguetización + redshift del
+// disco. uStretch/uRedshift = 0 en vuelo normal (el baseline del gate no
+// cambia: la máscara solo cuenta rayos capturados y el warp se aplica al ndc
+// antes del raymarching, sin alterar la captura en vuelo libre).
+export const CAPTURE_GLSL = `
+vec2 stretchNdc(vec2 ndc, float stretch) {
+  float m = length(ndc);
+  return ndc * (1.0 + stretch * 0.8 * (1.0 - min(m, 1.0)));
+}
+
+vec3 redshiftDisk(vec3 em, float redshift) {
+  return em * mix(vec3(1.0), vec3(1.0, 0.15, 0.08), redshift);
+}
+`;
+
 // Emision del disco en el cruce del plano ecuatorial p (p.z ~ 0), con
 // direccion de rayo rayDir (unitaria). Annulus [rIn, rOut]; temperatura
 // T ~ r^-3/4 mapeada a rampa caliente->fría; rachas deterministas con

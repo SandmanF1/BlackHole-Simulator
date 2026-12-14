@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, DISK_GLSL, hashStarJS, nebulaJS } from '../src/shaders.js';
+import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL, hashStarJS, nebulaJS } from '../src/shaders.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -62,10 +62,10 @@ export default function shadersTests() {
     // bloques trivial, presente en cualquier GLSL).
     const shaderImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\/shaders\.js'/.exec(mainSrc);
     assert.ok(shaderImport !== null, 'main.js importa de ./shaders.js');
-    for (const name of ['HASH_GLSL', 'STAR_GLSL', 'NEBULA_GLSL', 'DISK_GLSL']) {
+    for (const name of ['HASH_GLSL', 'STAR_GLSL', 'NEBULA_GLSL', 'CAPTURE_GLSL', 'DISK_GLSL']) {
       assert.ok(new RegExp(`\\b${name}\\b`).test(shaderImport[1]), `import de ${name}`);
     }
-    for (const [name, glsl] of [['HASH_GLSL', HASH_GLSL], ['STAR_GLSL', STAR_GLSL], ['NEBULA_GLSL', NEBULA_GLSL], ['DISK_GLSL', DISK_GLSL]]) {
+    for (const [name, glsl] of [['HASH_GLSL', HASH_GLSL], ['STAR_GLSL', STAR_GLSL], ['NEBULA_GLSL', NEBULA_GLSL], ['CAPTURE_GLSL', CAPTURE_GLSL], ['DISK_GLSL', DISK_GLSL]]) {
       for (const line of glsl.split('\n')) {
         const t = line.trim();
         if (t === '' || t === '}') continue;

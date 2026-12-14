@@ -36,9 +36,9 @@
 import {
   DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
   RENDER_STEPS, RENDER_STEPS_CAP, HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
-  ORBIT_PRESETS,
+  ORBIT_PRESETS, STRETCH_GAIN,
 } from './config.js';
-import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator } from './sim.js';
+import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } from './sim.js';
 import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline } from './gl.js';
 import { SCENE_UNIFORMS, frameSize, drawFrame } from './render.js';
 import { createHud } from './hud.js';
@@ -48,7 +48,7 @@ import { PHASE_FLYING, PHASE_CAPTURED } from './state.js';
 import {
   createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands,
 } from './input.js';
-import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, DISK_GLSL } from './shaders.js';
+import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './shaders.js';
 
 (function main() {
   'use strict';
@@ -68,6 +68,7 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, DISK_GLSL } from './shaders.js';
     'void main() {',
     '  vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;',
     '  ndc.x *= uResolution.x / uResolution.y;',
+    '  ndc = stretchNdc(ndc, uStretch);', // espaguetización (T5.3b; 0 en vuelo normal)
     '  vec3 vel = normalize(uCamBasis * vec3(ndc, uFocal));',
     '  vec3 dir0 = vel;', // dirección inicial del rayo (fondo no lensado, T5.2)
     '  vec3 pos = uCamPos;',
@@ -106,7 +107,7 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, DISK_GLSL } from './shaders.js';
     // fondo no altera la medición del gate.
     '    color = vec3(0.02, 0.024, 0.06) + starLayer(normalize(vel), uStarDensity)',
     '      + starLayerPar(dir0, uStarBgDensity, uCamPos, uStarBgDepth) * uStarBgGain',
-    '      + nebula(dir0) * uNebula + diskAcc;',
+    '      + nebula(dir0) * uNebula + redshiftDisk(diskAcc, uRedshift);',
     '  }',
     '  gl_FragColor = vec4(color, 1.0);',
     '}',
@@ -125,6 +126,7 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, DISK_GLSL } from './shaders.js';
     HASH_GLSL,
     STAR_GLSL,
     NEBULA_GLSL,
+    CAPTURE_GLSL,
     DISK_GLSL,
     fsMain,
   ].join('\n');
@@ -171,6 +173,11 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, DISK_GLSL } from './shaders.js';
   const camposMatch = /(?:^|[?&])campos=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:&|$)/.exec(query);
   const camposPos = camposMatch === null ? null
     : Object.freeze([Number(camposMatch[1]), Number(camposMatch[2]), Number(camposMatch[3])]);
+  // &flash=K (solo sonda, T5.3b): fuerza el nivel de flash de captura K frames
+  // tras la captura (evidencia visual de redshift/stretch sin captura en vivo;
+  // el loop cuenta captureFrames de forma natural).
+  const flashMatch = /(?:^|[?&])flash=(\d+)(?:&|$)/.exec(query);
+  const flashValue = flashMatch === null ? null : Number(flashMatch[1]);
   // &preset=N (solo sonda, T5.1b): aplica el preset de órbita N (1–4) antes
   // de los ticks (evidencia visual del cableado sin interacción; el loop usa
   // las teclas 1–4).
@@ -222,7 +229,9 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, DISK_GLSL } from './shaders.js';
   // quad. La cámara (estado congelado de camera.js) aporta posición y base;
   // en el arranque (y modo sonda) es createCamera() default = CAM_POS + base
   // look-at al origen (idéntico al baseline del gate).
-  const renderFrame = (cam) => {
+  // flash = nivel de captura [0,1] (T5.3b): redshift directo y stretch con
+  // ganancia de config; 0 en vuelo normal (baseline del gate intacto).
+  const renderFrame = (cam, flash = 0) => {
     drawFrame(pipeline, {
       camPos: cam.pos,
       basis: cam.basis,
@@ -230,6 +239,8 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, DISK_GLSL } from './shaders.js';
       height: canvas.height,
       steps: stepsValue,
       diskView: diskViewValue,
+      redshift: flash,
+      stretch: flash * STRETCH_GAIN,
     });
     drawQuad(gl, program, quad);
   };
@@ -331,7 +342,10 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, DISK_GLSL } from './shaders.js';
     if (camposPos !== null && camProbeMode !== 'ship') {
       cam = createCamera('free', camposPos);
     }
-    renderFrame(cam);
+    // Nivel de flash (T5.3b): en sonda lo fuerza &flash=K; sin hook, 0.
+    const probeFlash = flashValue === null ? 0 : captureFlashLevel(flashValue);
+    renderFrame(cam, probeFlash);
+    canvas.setAttribute('data-flash', probeFlash.toFixed(3));
     hud.update(telemetry(sim), presetLabel); // un solo update en modo sonda (evidencia visual)
     publishMask();
     canvas.setAttribute('data-probe', String(simulated));
@@ -386,6 +400,7 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, DISK_GLSL } from './shaders.js';
   let last = performance.now();
   let started = false;
   let paused = false;
+  let captureFrames = null; // frames renderizados desde la captura (T5.3b); null = sin captura
   canvas.setAttribute('data-seed', String(sim.state.seed));
   const loop = (now) => {
     const frame = buildFrame(input);
@@ -398,6 +413,7 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, DISK_GLSL } from './shaders.js';
       paused = false;
       started = false;
       presetLabel = null; // el reinicio limpia el preset (T5.1b)
+      captureFrames = null; // el reinicio limpia el flash de captura (T5.3b)
       last = now; // drena el acumulador tras el reinicio
     }
     if (frame.preset !== 0 && sim.state.phase === PHASE_FLYING) {
@@ -409,6 +425,7 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, DISK_GLSL } from './shaders.js';
       started = true; // ya arrancada: el loop no repite 'start'
       presetLabel = preset.name;
       hudT = Number.NaN; // fuerza el refresh del HUD en este frame
+      captureFrames = null; // el preset reinicia la sim: sin flash pendiente
       canvas.setAttribute('data-seed', String(sim.state.seed));
       last = now; // drena el acumulador (sin ticks dobles en este frame)
     }
@@ -429,7 +446,14 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, DISK_GLSL } from './shaders.js';
     // Cámara (T4.7b): un solo paso por frame con los deltas de ratón ya
     // drenados por buildFrame; dt = segundos de simulación del frame.
     cam = updateCamera(cam, frame, simSnapshot(sim), ticks * DT_SIM);
-    renderFrame(cam);
+    // Flash de captura (T5.3b): cuenta frames renderizados en captured y
+    // decae lineal (captureFlashLevel); se limpia en reinicio/preset.
+    if (sim.state.phase === PHASE_CAPTURED) {
+      captureFrames = captureFrames === null ? 0 : captureFrames + 1;
+    }
+    const flashLevel = captureFrames === null ? 0 : captureFlashLevel(captureFrames);
+    renderFrame(cam, flashLevel);
+    canvas.setAttribute('data-flash', flashLevel.toFixed(3));
     // HUD throttled a HUD_UPDATE_HZ (DOM text updates no por frame): primer
     // frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.
     const missionT = sim.state.simTime;
