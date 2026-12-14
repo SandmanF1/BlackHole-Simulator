@@ -1,7 +1,9 @@
-// Tests T3.2 (smoke de runtime): src/main.js se ejecuta REAL en node:vm con
-// DOM/WebGL stub. CA: uniforms obligatorios (uResolution con las dims del
-// canvas), atributos de sonda (data-probe/data-ready/data-glsl-log), modo
-// rAF sin sonda, y rutas de fallo explícitas (compilación GLSL, sin WebGL).
+// Tests T3.2/T3.3a (smoke de runtime): src/main.js se ejecuta REAL en node:vm
+// con DOM/WebGL stub. CA: uniforms obligatorios (uResolution con las dims del
+// canvas + uniforms de raymarching uCamPos/uCamBasis/uM/uSteps/...), atributos
+// de sonda (data-probe/data-ready/data-glsl-log + máscara data-black-*), modo
+// rAF sin sonda, override &steps=N (con clamp al cap), y rutas de fallo
+// explícitas (compilación GLSL, sin WebGL).
 // main.js es autocontenido (IIFE sin imports) hasta el bundler de T4.5.
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
@@ -12,13 +14,15 @@ import { fileURLToPath } from 'node:url';
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
 // Stub GL grabador (mismo patrón que tests/gl.test.mjs, mínimo para main.js).
-function makeStubGL({ compileOk = true, linkOk = true } = {}) {
+// fill: valor de relleno que devuelve readPixels (sondeo de la máscara).
+function makeStubGL({ compileOk = true, linkOk = true, fill = 255 } = {}) {
   const calls = [];
   let nextId = 1;
   const obj = (kind) => ({ id: nextId++, kind });
   const stub = {
     COMPILE_STATUS: 1, LINK_STATUS: 2, VERTEX_SHADER: 3, FRAGMENT_SHADER: 4,
     ARRAY_BUFFER: 5, STATIC_DRAW: 6, FLOAT: 7, TRIANGLES: 8,
+    RGBA: 6408, UNSIGNED_BYTE: 5121,
     createShader: (t) => { calls.push(['createShader', t]); return obj('shader'); },
     shaderSource: (sh, src) => { calls.push(['shaderSource', sh.id, src]); },
     compileShader: (sh) => { calls.push(['compileShader', sh.id]); },
@@ -39,7 +43,15 @@ function makeStubGL({ compileOk = true, linkOk = true } = {}) {
     useProgram: (p) => { calls.push(['useProgram', p.id]); },
     getUniformLocation: (p, name) => { calls.push(['getUniformLocation', name]); return { ...obj('uloc'), name }; },
     viewport: (x, y, w, h) => { calls.push(['viewport', x, y, w, h]); },
+    uniform1f: (loc, v) => { calls.push(['uniform1f', loc.name, v]); },
+    uniform1i: (loc, v) => { calls.push(['uniform1i', loc.name, v]); },
     uniform2f: (loc, a, b) => { calls.push(['uniform2f', loc.name, a, b]); },
+    uniform3fv: (loc, v) => { calls.push(['uniform3fv', loc.name, Array.from(v)]); },
+    uniformMatrix3fv: (loc, t, v) => { calls.push(['uniformMatrix3fv', loc.name, t, Array.from(v)]); },
+    readPixels: (x, y, w, h, fmt, type, buf) => {
+      calls.push(['readPixels', x, y, w, h, fmt, type]);
+      buf.fill(fill);
+    },
     drawArrays: (mode, first, count) => { calls.push(['drawArrays', mode, first, count]); },
   };
   return { stub, calls };
@@ -97,6 +109,46 @@ export default function () {
     assert.ok(names.indexOf('getUniformLocation') < names.indexOf('uniform2f'));
     assert.ok(names.indexOf('uniform2f') < names.indexOf('drawArrays'));
     assert.deepEqual(calls.find((c) => c[0] === 'viewport').slice(1), [0, 0, 1280, 720]);
+  }
+
+  // --- T3.3a: uniforms de raymarching (cámara estática en plano ecuatorial) ---
+  {
+    const { calls } = runMain({ search: '?probe=1' });
+    const find = (kind, name) => calls.find((c) => c[0] === kind && c[1] === name);
+    assert.deepEqual(find('uniform3fv', 'uCamPos')[2], [10, 0, 0], 'cámara en (10M, 0, 0)');
+    // Base column-major right|up|forward: fwd=(-1,0,0), right=(0,1,0), up=(0,0,1).
+    // Normalización -0→0 (convención del oráculo): el cross product produce -0.
+    const norm0 = (a) => a.map((x) => (x === 0 ? 0 : x));
+    assert.deepEqual(norm0(find('uniformMatrix3fv', 'uCamBasis')[3]), [0, 1, 0, 0, 0, 1, -1, 0, 0], 'base de cámara');
+    assert.equal(find('uniform1f', 'uM')[2], 1);
+    assert.equal(find('uniform1f', 'uHorizonR')[2], 2);
+    assert.equal(find('uniform1f', 'uFocal')[2], 1.5);
+    assert.equal(find('uniform1f', 'uEscapeR')[2], 12);
+    assert.equal(find('uniform1f', 'uDt')[2], 0.125);
+    assert.equal(find('uniform1i', 'uSteps')[2], 96, 'budget por defecto = RENDER_STEPS');
+  }
+
+  // --- T3.3a: override &steps=N (solo sonda) con clamp al cap ---
+  {
+    const { calls } = runMain({ search: '?probe=1&steps=1' });
+    assert.equal(calls.find((c) => c[0] === 'uniform1i' && c[1] === 'uSteps')[2], 1);
+    const capped = runMain({ search: '?probe=1&steps=99999' });
+    assert.equal(capped.calls.find((c) => c[0] === 'uniform1i' && c[1] === 'uSteps')[2], 512, 'clamp a RENDER_STEPS_CAP');
+  }
+
+  // --- T3.3a: sonda de máscara (readPixels + data-black-frac/cx/cy) ---
+  {
+    // Fill 255 (ningún píxel negro): fracción 0, centroide 0.
+    const bright = runMain({ search: '?probe=1' });
+    assert.deepEqual(bright.calls.find((c) => c[0] === 'readPixels'), ['readPixels', 0, 0, 1280, 720, 6408, 5121]);
+    assert.equal(bright.attrs['data-black-frac'], '0.0000');
+    assert.equal(bright.attrs['data-black-cx'], '0');
+    assert.equal(bright.attrs['data-black-cy'], '0');
+    // Fill 0 (todo negro): fracción 1, centroide ≈ (0,0).
+    const dark = runMain({ search: '?probe=1', glOpts: { fill: 0 } });
+    assert.equal(dark.attrs['data-black-frac'], '1.0000');
+    assert.ok(Math.abs(Number(dark.attrs['data-black-cx'])) < 0.01, 'centroide x ≈ 0');
+    assert.ok(Math.abs(Number(dark.attrs['data-black-cy'])) < 0.01, 'centroide y ≈ 0');
   }
 
   // --- Frontera probe=0: cero frames, atributos publicados, sin errores ---

@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Gate headless (T3.2): Brave/Chrome headless sobre file:// + ?probe=N.
-# Exit 0 solo si: sin errores de consola + data-ready="1" en el canvas +
-# log de compilación GLSL vacío (data-glsl-log="") + data-probe="N" publicado.
+# Gate headless (T3.2/T3.3a): Brave/Chrome headless sobre file:// + ?probe=N.
+# Exit 0 solo si: sin errores de consola + data-ready="1" + log de compilación
+# GLSL vacío + data-probe="N" + máscara de sombra presente (data-black-frac en
+# [0.15, 0.40] y centroide en ±0.15) + run &steps=1 con fracción ≈ 0 (el
+# uniform de budget es efectivo).
 # Artefactos en .browser-tmp/ (gitignored): profile, DOM volcado, stderr.
 # El exit code propio del browser NO es la señal (SwiftShader puede advertir);
 # la señal son el DOM y el stderr capturados.
@@ -31,30 +33,34 @@ fi
 # Bundle fresco desde src (el gate prueba lo que se envía).
 node "$ROOT/tools/bundle.mjs" >/dev/null
 
-URL="file://$ROOT/index.html?probe=$PROBE"
+BASE="file://$ROOT/index.html"
 # Timeout duro del browser: un page con WebGL fallido puede colgar el dump-dom
 # (stall de SwiftShader ReadPixels observado en Brave 159). Browser colgado =
 # DOM vacío = FAIL (exit ≠ 0), nunca un cuelgue indefinido del gate.
 BROWSER_TIMEOUT=$(( BUDGET / 1000 + 20 ))
-set +e
-timeout -k 5 "$BROWSER_TIMEOUT" "$BROWSER" \
-  --headless=new --disable-gpu --no-sandbox --disable-extensions \
-  --enable-unsafe-swiftshader \
-  --enable-logging=stderr --virtual-time-budget="$BUDGET" \
-  --user-data-dir="$PROFILE" \
-  --dump-dom "$URL" >"$DOM" 2>"$STDERR_LOG"
-BROWSER_EXIT=$?
-set -e
+
+run_probe() { # $1 = query con '?' inicial, $2 = archivo DOM destino; eco: exit del browser
+  set +e
+  timeout -k 5 "$BROWSER_TIMEOUT" "$BROWSER" \
+    --headless=new --disable-gpu --no-sandbox --disable-extensions \
+    --enable-unsafe-swiftshader \
+    --enable-logging=stderr --virtual-time-budget="$BUDGET" \
+    --user-data-dir="$PROFILE" \
+    --dump-dom "$BASE$1" >"$2" 2>"$STDERR_LOG"
+  local rc=$?
+  set -e
+  echo "$rc"
+}
+
+attr() { # $1 = archivo DOM, $2 = nombre de atributo (sin prefijo data-)
+  grep -o "data-$2=\"[^\"]*\"" "$1" | head -1 | cut -d'"' -f2
+}
 
 fail() {
   echo "browser-check: FAIL — $1" >&2
   exit 1
 }
 
-[ -s "$DOM" ] || fail "DOM vacío (browser exit=$BROWSER_EXIT)"
-grep -q 'data-ready="1"' "$DOM" || fail 'canvas sin data-ready="1"'
-grep -q "data-probe=\"$PROBE\"" "$DOM" || fail "canvas sin data-probe=\"$PROBE\""
-grep -q 'data-glsl-log=""' "$DOM" || fail "log de compilación GLSL no vacío"
 # Señal de consola: main.js loguea TODOS sus errores con prefijo "main:" y las
 # excepciones no capturadas llegan como "Uncaught". Se grep-ea `"main:` (la
 # comilla es del formateo de Chromium: el mensaje va entrecomillado) para no
@@ -62,9 +68,39 @@ grep -q 'data-glsl-log=""' "$DOM" || fail "log de compilación GLSL no vacío"
 # driver SwiftShader loguea mensajes inofensivos como "INFO:CONSOLE ... GL
 # Driver Message ... GPU stall due to ReadPixels" (falso positivo), y el ruido
 # dbus/sandbox del entorno headless tampoco matchea.
-if grep -qE '"main:|Uncaught|FATAL:' "$STDERR_LOG"; then
-  grep -E '"main:|Uncaught|FATAL:' "$STDERR_LOG" | head -5 >&2
-  fail "errores de consola capturados"
-fi
+check_console() {
+  if grep -qE '"main:|Uncaught|FATAL:' "$STDERR_LOG"; then
+    grep -E '"main:|Uncaught|FATAL:' "$STDERR_LOG" | head -5 >&2
+    fail "errores de consola capturados"
+  fi
+}
 
-echo "ok   browser-check: data-ready=1 data-probe=$PROBE glsl-log vacío (browser exit=$BROWSER_EXIT)"
+# --- Run 1: máscara de sombra con budget de steps por defecto (T3.3a) ---
+RC=$(run_probe "?probe=$PROBE" "$DOM")
+[ -s "$DOM" ] || fail "DOM vacío (browser exit=$RC)"
+grep -q 'data-ready="1"' "$DOM" || fail 'canvas sin data-ready="1"'
+grep -q "data-probe=\"$PROBE\"" "$DOM" || fail "canvas sin data-probe=\"$PROBE\""
+grep -q 'data-glsl-log=""' "$DOM" || fail "log de compilación GLSL no vacío"
+check_console
+# Sombra presente (~disco analítico: fracción ≈ 0.277 para focal 1.5, cámara
+# r=10M) y centrada. Rangos holgados: la precisión del borde es T3.3b.
+FRAC=$(attr "$DOM" black-frac)
+[ -n "$FRAC" ] || fail "canvas sin data-black-frac"
+awk -v f="$FRAC" 'BEGIN { exit !(f >= 0.15 && f <= 0.40) }' || fail "fracción de sombra $FRAC fuera de [0.15, 0.40]"
+CX=$(attr "$DOM" black-cx)
+CY=$(attr "$DOM" black-cy)
+[ -n "$CX" ] && [ -n "$CY" ] || fail "canvas sin data-black-cx/cy"
+awk -v c="$CX" 'BEGIN { exit !(c >= -0.15 && c <= 0.15) }' || fail "centroide sombra cx=$CX fuera de ±0.15"
+awk -v c="$CY" 'BEGIN { exit !(c >= -0.15 && c <= 0.15) }' || fail "centroide sombra cy=$CY fuera de ±0.15"
+
+# --- Run 2: steps=1 => el uniform de budget es efectivo (sin sombra) ---
+RC=$(run_probe "?probe=$PROBE&steps=1" "$DOM")
+[ -s "$DOM" ] || fail "DOM vacío run steps=1 (browser exit=$RC)"
+grep -q 'data-ready="1"' "$DOM" || fail 'run steps=1 sin data-ready="1"'
+grep -q 'data-glsl-log=""' "$DOM" || fail "run steps=1 con log GLSL no vacío"
+check_console
+FRAC1=$(attr "$DOM" black-frac)
+[ -n "$FRAC1" ] || fail "run steps=1 sin data-black-frac"
+awk -v f="$FRAC1" 'BEGIN { exit !(f < 0.01) }' || fail "steps=1 debería dar ~0 sombra, got $FRAC1"
+
+echo "ok   browser-check: sombra frac=$FRAC centrada ($CX,$CY), steps=1 => frac=$FRAC1 (browser exit=$RC)"
