@@ -4,6 +4,7 @@
 // La serialización canónica sigue el contrato del oráculo (AGENTS.md): claves ordenadas,
 // números exactos (JSON.stringify es round-trip shortest), -0 -> 0, NaN/Infinity abortan.
 import { streamState } from './rng.js';
+import { assertUint32 } from './checks.js';
 
 export const PHASE_BOOT = 'boot';
 export const PHASE_FLYING = 'flying';
@@ -17,20 +18,12 @@ export function isKnownPhase(phase) {
   return PHASES.has(phase);
 }
 
-const UINT32_MAX = 0xFFFFFFFF;
-
 // Máquina de estados: boot --start--> flying --capture--> captured.
 // 'capture' lo dispara la física al cruzar el horizonte (T2.3), nunca la entrada.
 const TRANSITIONS = new Map([
   ['start', { from: PHASE_BOOT, to: PHASE_FLYING }],
   ['capture', { from: PHASE_FLYING, to: PHASE_CAPTURED }],
 ]);
-
-function assertUint32(value, name) {
-  if (!Number.isInteger(value) || value < 0 || value > UINT32_MAX) {
-    throw new Error(`${name} debe ser un entero uint32, recibido: ${String(value)}`);
-  }
-}
 
 // Vector de nave: 6 números finitos [x, y, z, vx, vy, vz] (la forma que consume propagateShip).
 function assertShip(ship) {

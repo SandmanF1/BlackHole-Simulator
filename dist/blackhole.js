@@ -1,5 +1,5 @@
 // dist/blackhole.js — generado por tools/bundle.mjs (T4.5). NO editar.
-// Entrada: main.js — 17 módulo(s), orden topológico (dependientes primero).
+// Entrada: main.js — 18 módulo(s), orden topológico (dependientes primero).
 (function () {
   var __modules = Object.create(null);
   var __cache = Object.create(null);
@@ -233,6 +233,42 @@
     __exports["streamState"] = streamState;
     __exports["deriveSeed"] = deriveSeed;
   };
+  __modules["checks.js"] = function (__req, __exports) {
+    "use strict";
+    // Aserciones compartidas (B4/T6.2c): módulo PURO (A1: sin DOM), contrato único
+    // de validación de valores para los módulos del proyecto. Los mensajes siguen
+    // el formato estándar del proyecto (`<name> debe ser ..., recibido: <valor>`).
+    // Convenciones: aserciones escalares (value, name); la de vectores será
+    // (name, v) — convención mayoritaria (camera/render), adoptada por gravity.js
+    // en T6.2c2. Dominios idénticos a las copias locales que sustituye: la
+    // unificación es de mantenimiento, no de comportamiento.
+
+    const UINT32_MAX = 0xFFFFFFFF;
+
+    // value es un entero en [0, 2^32−1].
+    function assertUint32(value, name) {
+      if (!Number.isInteger(value) || value < 0 || value > UINT32_MAX) {
+        throw new Error(`${name} debe ser un entero uint32, recibido: ${String(value)}`);
+      }
+    }
+
+    // M es finita y > 0 (masa geométrica).
+    function assertPositiveM(M) {
+      if (!(typeof M === 'number' && Number.isFinite(M) && M > 0)) {
+        throw new Error(`M debe ser finita y > 0, recibido: ${String(M)}`);
+      }
+    }
+
+    // value es un número finito.
+    function assertFinite(value, name) {
+      if (typeof value !== 'number' || !Number.isFinite(value)) {
+        throw new Error(`${name} debe ser un número finito, recibido: ${String(value)}`);
+      }
+    }
+    __exports["assertUint32"] = assertUint32;
+    __exports["assertPositiveM"] = assertPositiveM;
+    __exports["assertFinite"] = assertFinite;
+  };
   __modules["state.js"] = function (__req, __exports) {
     "use strict";
     // Estado del simulador como dato puro (T1.9): forma, máquina de estados y
@@ -241,6 +277,7 @@
     // La serialización canónica sigue el contrato del oráculo (AGENTS.md): claves ordenadas,
     // números exactos (JSON.stringify es round-trip shortest), -0 -> 0, NaN/Infinity abortan.
     const { streamState } = __req('rng.js');
+    const { assertUint32 } = __req('checks.js');
 
     const PHASE_BOOT = 'boot';
     const PHASE_FLYING = 'flying';
@@ -254,20 +291,12 @@
       return PHASES.has(phase);
     }
 
-    const UINT32_MAX = 0xFFFFFFFF;
-
     // Máquina de estados: boot --start--> flying --capture--> captured.
     // 'capture' lo dispara la física al cruzar el horizonte (T2.3), nunca la entrada.
     const TRANSITIONS = new Map([
       ['start', { from: PHASE_BOOT, to: PHASE_FLYING }],
       ['capture', { from: PHASE_FLYING, to: PHASE_CAPTURED }],
     ]);
-
-    function assertUint32(value, name) {
-      if (!Number.isInteger(value) || value < 0 || value > UINT32_MAX) {
-        throw new Error(`${name} debe ser un entero uint32, recibido: ${String(value)}`);
-      }
-    }
 
     // Vector de nave: 6 números finitos [x, y, z, vx, vy, vz] (la forma que consume propagateShip).
     function assertShip(ship) {
@@ -875,14 +904,7 @@
     const { rngNext, streamState } = __req('rng.js');
     const { propagateShip } = __req('gravity.js');
     const { tidalWarning } = __req('observables.js');
-
-    const UINT32_MAX = 0xFFFFFFFF;
-
-    function assertPositiveM(Mass) {
-      if (!(typeof Mass === 'number' && Number.isFinite(Mass) && Mass > 0)) {
-        throw new Error(`M debe ser finita y > 0, recibido: ${String(Mass)}`);
-      }
-    }
+    const { assertUint32, assertPositiveM, assertFinite } = __req('checks.js');
 
     // Orientación inicial: matriz de rotación identidad 3x3 (sin ambigüedad de sign,
     // a diferencia de un cuaternión). La rota la capa de actitud (T4.x), no los propulsores.
@@ -891,18 +913,6 @@
       Object.freeze([0, 1, 0]),
       Object.freeze([0, 0, 1]),
     ]);
-
-    function assertUint32(value, name) {
-      if (!Number.isInteger(value) || value < 0 || value > UINT32_MAX) {
-        throw new Error(`${name} debe ser un entero uint32, recibido: ${String(value)}`);
-      }
-    }
-
-    function assertFinite(value, name) {
-      if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new Error(`${name} debe ser un número finito, recibido: ${String(value)}`);
-      }
-    }
 
     // Rotación alrededor del eje x por el ángulo i (inclinación del plano orbital).
     function rotX(v, i) {

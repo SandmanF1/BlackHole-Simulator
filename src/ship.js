@@ -13,14 +13,7 @@ import { M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R, HULL_DAMA
 import { rngNext, streamState } from './rng.js';
 import { propagateShip } from './gravity.js';
 import { tidalWarning } from './observables.js';
-
-const UINT32_MAX = 0xFFFFFFFF;
-
-function assertPositiveM(Mass) {
-  if (!(typeof Mass === 'number' && Number.isFinite(Mass) && Mass > 0)) {
-    throw new Error(`M debe ser finita y > 0, recibido: ${String(Mass)}`);
-  }
-}
+import { assertUint32, assertPositiveM, assertFinite } from './checks.js';
 
 // Orientación inicial: matriz de rotación identidad 3x3 (sin ambigüedad de sign,
 // a diferencia de un cuaternión). La rota la capa de actitud (T4.x), no los propulsores.
@@ -29,18 +22,6 @@ const IDENTITY_ORIENT = Object.freeze([
   Object.freeze([0, 1, 0]),
   Object.freeze([0, 0, 1]),
 ]);
-
-function assertUint32(value, name) {
-  if (!Number.isInteger(value) || value < 0 || value > UINT32_MAX) {
-    throw new Error(`${name} debe ser un entero uint32, recibido: ${String(value)}`);
-  }
-}
-
-function assertFinite(value, name) {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new Error(`${name} debe ser un número finito, recibido: ${String(value)}`);
-  }
-}
 
 // Rotación alrededor del eje x por el ángulo i (inclinación del plano orbital).
 function rotX(v, i) {
