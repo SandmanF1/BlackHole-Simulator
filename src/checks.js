@@ -1,9 +1,4 @@
-// Aserciones compartidas (B4/T6.2c): módulo PURO (A1: sin DOM), contrato único
-// de validación de valores para los módulos del proyecto. Los mensajes siguen
-// el formato estándar del proyecto (`<name> debe ser ..., recibido: <valor>`).
-// Convenciones: aserciones escalares (value, name); la de vectores (name, v)
-// — convención mayoritaria (camera/render), adoptada por gravity.js en T6.2c3. Dominios idénticos a las copias locales que sustituye: la
-// unificación es de mantenimiento, no de comportamiento.
+// Aserciones compartidas (B4/T6.2c): módulo PURO (A1), contrato único de validación; formato estándar de mensajes.
 
 const UINT32_MAX = 0xFFFFFFFF;
 
@@ -28,9 +23,7 @@ export function assertFinite(value, name) {
   }
 }
 
-// v es un array de 3 números finitos. Orden (name, v): convención mayoritaria
-// (camera/render), adoptada por gravity.js en T6.2c3. Mensajes verbatim de
-// camera.js/render.js (ids.; gravity migrará a este estilo).
+// v es un array de 3 números finitos; orden (name, v) = convención mayoritaria (camera/render).
 export function assertVec3(name, v) {
   if (!Array.isArray(v) || v.length !== 3) {
     throw new Error(`${name}: se esperaba vec3, recibido: ${String(v)}`);

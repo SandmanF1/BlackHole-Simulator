@@ -348,3 +348,59 @@ window.DOC_SITE.sections.push({
     },
   ],
 });
+
+// --- T8.1d: módulos de soporte puro (src/{vec,units,checks}.js) ---
+window.DOC_SITE.sections.push({
+  id: 'sec-support',
+  group: 'physics',
+  navLabel: 'Soporte puro',
+  icon: '⌗',
+  accent: '#38bdf8',
+  kicker: 'src/ puros · vec.js · units.js · checks.js',
+  title: 'Soporte: álgebra, unidades y aserciones',
+  desc: 'Módulos puros de soporte compartido (B4/B5/B7): álgebra vectorial con fuente única, conversión geométricas↔display y contrato único de validación de valores.',
+  items: [
+    {
+      id: 'sup-vec-module',
+      title: 'vec.js: álgebra vectorial 3D (B5/T6.2d)',
+      tag: 'soporte',
+      status: 'vigente',
+      source: { file: 'src/vec.js', lines: '1-13', symbols: ['vSub', 'vAdd', 'vScale', 'vDot', 'vCross', 'vLen', 'vNorm', 'vNormOrZero'] },
+      bullets: [
+        'Módulo PURO (A1: sin DOM); fuente única de verdad para los módulos puros de física y cámara.',
+        'Convenciones pin-eadas por tests/vec.test.mjs (regresión ante "simplificaciones"): vectores como arrays planos [x, y, z]; sin clases ni estado.',
+        'Dos normalizaciones, ambas explícitas: vNorm(a) lanza en vector nulo/norma no finita (fail-fast físico; la usa gravity.js — un dir nulo en photonStep debe abortar, no propagar NaN ni colgar el integrador); vNormOrZero(a) guarda a [0,0,0] (la usan camera.js/render.js, cuyos chequeos de degeneración producen los mismos mensajes "base degenerada" que antes de la unificación).',
+        'vNorm con fail-fast estricto: el guard original de gravity solo cubría l ≤ 0/NaN; Infinity se colaba y devolvía NaN. Dominio inalcanzable tras assertVec3, pero el contrato de la cabecera exige abortar.',
+        'La canonización -0 → 0 (convención del oráculo) NO vive aquí: es canonización escalar de salida (camera.js/render.js), fuera del alcance B5.',
+      ],
+    },
+    {
+      id: 'sup-units-module',
+      title: 'units.js: conversión geométricas ↔ display (B7/T6.3b)',
+      tag: 'soporte',
+      status: 'vigente',
+      source: { file: 'src/units.js', lines: '1-12', symbols: ['kmPerGeomUnit', 'secondsPerGeomUnit', 'geomToKm', 'kmToGeom', 'geomToSeconds', 'secondsToGeom', 'convert', 'makePixelScale'] },
+      bullets: [
+        'Conversión de unidades geométricas (G=c=1, distancias/tiempos en unidades de M) ↔ display. ÚNICA fuente de conversión del proyecto (PLAN.md §especificación física).',
+        'Funciones puras con validación fail-fast; sin DOM (A1). Dimensiones soportadas con su unidad base geométrica; factores geométrico→km y geométrico→segundos para una masa dada (en masas solares).',
+        'CONTRATO DE SUPERFICIE (decisión congelada KEEP + contrato): consumidas por src: geomToKm, geomToSeconds (hud.js — display físico). API pública deliberada (tests + internas; el display las consumirá en hitos posteriores — podarlas rompería comportamiento testeado sin beneficio): kmToGeom, secondsToGeom, convert, makePixelScale, kmPerGeomUnit, secondsPerGeomUnit.',
+        'La superficie de exports está pineada por tests/config_units.test.mjs: añadir/quitar/renombrar un export exige actualizar este contrato y el test.',
+        'convert: conversión genérica por nombre de unidad, fail-fast ante unidades o dimensiones desconocidas. makePixelScale: escala de pantalla (px por unidad geométrica), devuelve conversores con validación.',
+      ],
+    },
+    {
+      id: 'sup-checks-module',
+      title: 'checks.js: aserciones compartidas (B4/T6.2c)',
+      tag: 'soporte',
+      status: 'vigente',
+      source: { file: 'src/checks.js', lines: '1-6', symbols: ['assertUint32', 'assertPositiveM', 'assertFinite', 'assertVec3'] },
+      bullets: [
+        'Módulo PURO (A1: sin DOM); contrato único de validación de valores para los módulos del proyecto.',
+        'Formato estándar de mensajes: `<name> debe ser ..., recibido: <valor>`.',
+        'Convenciones de orden: aserciones escalares (value, name); la de vectores (name, v) — convención mayoritaria (camera/render), adoptada por gravity.js en T6.2c3. Mensajes verbatim de camera.js/render.js.',
+        'Dominios idénticos a las copias locales que sustituye: la unificación es de mantenimiento, no de comportamiento.',
+        'assertUint32: entero en [0, 2^32−1] (estado del PRNG). assertPositiveM: M finita y > 0 (masa geométrica). assertFinite: número finito. assertVec3: array de 3 números finitos.',
+      ],
+    },
+  ],
+});

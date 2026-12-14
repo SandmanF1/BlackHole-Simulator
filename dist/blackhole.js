@@ -172,12 +172,7 @@
   };
   __modules["checks.js"] = function (__req, __exports) {
     "use strict";
-    // Aserciones compartidas (B4/T6.2c): módulo PURO (A1: sin DOM), contrato único
-    // de validación de valores para los módulos del proyecto. Los mensajes siguen
-    // el formato estándar del proyecto (`<name> debe ser ..., recibido: <valor>`).
-    // Convenciones: aserciones escalares (value, name); la de vectores (name, v)
-    // — convención mayoritaria (camera/render), adoptada por gravity.js en T6.2c3. Dominios idénticos a las copias locales que sustituye: la
-    // unificación es de mantenimiento, no de comportamiento.
+    // Aserciones compartidas (B4/T6.2c): módulo PURO (A1), contrato único de validación; formato estándar de mensajes.
 
     const UINT32_MAX = 0xFFFFFFFF;
 
@@ -202,9 +197,7 @@
       }
     }
 
-    // v es un array de 3 números finitos. Orden (name, v): convención mayoritaria
-    // (camera/render), adoptada por gravity.js en T6.2c3. Mensajes verbatim de
-    // camera.js/render.js (ids.; gravity migrará a este estilo).
+    // v es un array de 3 números finitos; orden (name, v) = convención mayoritaria (camera/render).
     function assertVec3(name, v) {
       if (!Array.isArray(v) || v.length !== 3) {
         throw new Error(`${name}: se esperaba vec3, recibido: ${String(v)}`);
@@ -456,19 +449,7 @@
   };
   __modules["vec.js"] = function (__req, __exports) {
     "use strict";
-    // Álgebra vectorial 3D del proyecto (B5/T6.2d): módulo PURO (A1: sin DOM),
-    // fuente única de verdad para los módulos puros de física y cámara.
-    // Convenciones (pin-eadas por tests/vec.test.mjs — regresión ante "simplificaciones"):
-    //   - Vectores como arrays planos [x, y, z]; sin clases ni estado.
-    //   - Dos normalizaciones, ambas explícitas:
-    //       vNorm(a)       lanza en vector nulo/norma no finita (fail-fast físico;
-    //                      la usa gravity.js — un dir nulo en photonStep debe abortar,
-    //                      no propagar NaN ni colgar el integrador);
-    //       vNormOrZero(a) guarda a [0,0,0] (la usan camera.js/render.js, cuyos
-    //                      chequeos de degeneración producen los mismos mensajes
-    //                      'base degenerada' que antes de la unificación).
-    //   - La canonización -0 → 0 (nz, convención del oráculo) NO vive aquí: es
-    //      canonización escalar de salida (camera.js/render.js), fuera del alcance B5.
+    // Álgebra vectorial 3D (B5/T6.2d): módulo PURO (A1), fuente única de verdad; vNorm fail-fast, vNormOrZero guarda a [0,0,0].
     function vSub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
     function vAdd(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
     function vScale(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
@@ -482,10 +463,7 @@
     }
     function vLen(a) { return Math.sqrt(vDot(a, a)); }
 
-    // Normalización con fail-fast: lanza si la norma no es finita o es cero.
-    // (El guard original de gravity solo cubría l <= 0/NaN; Infinity se colaba y
-    // devolvía NaN. Dominio inalcanzable tras assertVec3, pero el contrato
-    // fijado en la cabecera exige abortar.)
+    // Normalización con fail-fast: lanza si la norma no es finita o es cero (contrato de la cabecera).
     function vNorm(a) {
       const l = vLen(a);
       if (!Number.isFinite(l)) throw new Error('vNorm: norma no finita');
@@ -1729,18 +1707,7 @@
   };
   __modules["units.js"] = function (__req, __exports) {
     "use strict";
-    // Conversión de unidades geométricas (G=c=1, distancias/tiempos en unidades de M) ↔ display.
-    // ÚNICA fuente de conversión del proyecto (regla de PLAN.md §especificación física).
-    // Funciones puras con validación fail-fast; sin DOM (regla A1).
-    //
-    // CONTRATO DE SUPERFICIE (B7/T6.3b) — decisión congelada KEEP + contrato:
-    //   Consumidas por src:  geomToKm, geomToSeconds (hud.js — display físico).
-    //   API pública deliberada (tests + internas; el display las consumirá en
-    //   Hito 7/8 — podarlas ahora rompería comportamiento testeado sin beneficio):
-    //     kmToGeom, secondsToGeom, convert, makePixelScale,
-    //     kmPerGeomUnit, secondsPerGeomUnit.
-    // La superficie de exports está pineada por tests/config_units.test.mjs:
-    // añadir/quitar/renombrar un export exige actualizar este contrato y el test.
+    // Conversión de unidades geométricas (G=c=1) ↔ display: ÚNICA fuente de conversión del proyecto; contrato de superficie B7/T6.3b pineado por tests.
     const { GEO_KM_PER_SOLAR_MASS, GEO_S_PER_SOLAR_MASS } = __req('config.js');
     const { assertFinite } = __req('checks.js');
 

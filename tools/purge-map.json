@@ -177,13 +177,13 @@
     ],
     "src/checks.js": [
       {
-        "key": "512@0",
+        "key": "115@0",
         "start": 1,
-        "end": 6,
+        "end": 1,
         "kind": "line",
         "symbol": null,
-        "text": "// Aserciones compartidas (B4/T6.2c): módulo PURO (A1: sin DOM), contrato único\n// de validación de valores para los módulos del proyecto. Los mensajes siguen\n// el formato estándar del proyecto (`<name> debe ser ..., recibido: <valor>`).\n// Convenciones: aserciones escalares (value, name); la de vectores (name, v)\n// — convención mayoritaria (camera/render), adoptada por gravity.js en T6.2c3. Dominios idénticos a las copias locales que sustituye: la\n// unificación es de mantenimiento, no de comportamiento.",
-        "decision": null,
+        "text": "// Aserciones compartidas (B4/T6.2c): módulo PURO (A1), contrato único de validación; formato estándar de mensajes.",
+        "decision": "keep",
         "title": null
       },
       {
@@ -193,7 +193,7 @@
         "kind": "line",
         "symbol": "UINT32_MAX",
         "text": "// value es un entero en [0, 2^32−1].",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
@@ -203,7 +203,7 @@
         "kind": "line",
         "symbol": "assertUint32",
         "text": "// M es finita y > 0 (masa geométrica).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
@@ -213,17 +213,17 @@
         "kind": "line",
         "symbol": "assertPositiveM",
         "text": "// value es un número finito.",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "216@0",
-        "start": 31,
-        "end": 33,
+        "key": "96@0",
+        "start": 26,
+        "end": 26,
         "kind": "line",
-        "symbol": "assertFinite",
-        "text": "// v es un array de 3 números finitos. Orden (name, v): convención mayoritaria\n// (camera/render), adoptada por gravity.js en T6.2c3. Mensajes verbatim de\n// camera.js/render.js (ids.; gravity migrará a este estilo).",
-        "decision": null,
+        "symbol": null,
+        "text": "// v es un array de 3 números finitos; orden (name, v) = convención mayoritaria (camera/render).",
+        "decision": "keep",
         "title": null
       }
     ],
@@ -2029,13 +2029,13 @@
     ],
     "src/units.js": [
       {
-        "key": "806@0",
+        "key": "148@0",
         "start": 1,
-        "end": 12,
+        "end": 1,
         "kind": "line",
         "symbol": null,
-        "text": "// Conversión de unidades geométricas (G=c=1, distancias/tiempos en unidades de M) ↔ display.\n// ÚNICA fuente de conversión del proyecto (regla de PLAN.md §especificación física).\n// Funciones puras con validación fail-fast; sin DOM (regla A1).\n//\n// CONTRATO DE SUPERFICIE (B7/T6.3b) — decisión congelada KEEP + contrato:\n//   Consumidas por src:  geomToKm, geomToSeconds (hud.js — display físico).\n//   API pública deliberada (tests + internas; el display las consumirá en\n//   Hito 7/8 — podarlas ahora rompería comportamiento testeado sin beneficio):\n//     kmToGeom, secondsToGeom, convert, makePixelScale,\n//     kmPerGeomUnit, secondsPerGeomUnit.\n// La superficie de exports está pineada por tests/config_units.test.mjs:\n// añadir/quitar/renombrar un export exige actualizar este contrato y el test.",
-        "decision": null,
+        "text": "// Conversión de unidades geométricas (G=c=1) ↔ display: ÚNICA fuente de conversión del proyecto; contrato de superficie B7/T6.3b pineado por tests.",
+        "decision": "keep",
         "title": null
       },
       {
@@ -2045,7 +2045,7 @@
         "kind": "line",
         "symbol": null,
         "text": "// Dimensiones soportadas y su unidad base geométrica.",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
@@ -2055,7 +2055,7 @@
         "kind": "line",
         "symbol": "assertMass",
         "text": "// Factor geométrico -> km para una masa dada (en masas solares).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
@@ -2065,7 +2065,7 @@
         "kind": "line",
         "symbol": "kmPerGeomUnit",
         "text": "// Factor geométrico -> segundos para una masa dada (en masas solares).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
@@ -2075,7 +2075,7 @@
         "kind": "line",
         "symbol": "secondsToGeom",
         "text": "// Conversión genérica por nombre de unidad. Fail-fast ante unidades o dimensiones desconocidas.",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
@@ -2085,29 +2085,29 @@
         "kind": "line",
         "symbol": "dimTo",
         "text": "// Escala de pantalla: px por unidad geométrica. Devuelve conversores con validación.",
-        "decision": null,
+        "decision": "keep",
         "title": null
       }
     ],
     "src/vec.js": [
       {
-        "key": "963@0",
+        "key": "124@0",
         "start": 1,
-        "end": 13,
+        "end": 1,
         "kind": "line",
         "symbol": null,
-        "text": "// Álgebra vectorial 3D del proyecto (B5/T6.2d): módulo PURO (A1: sin DOM),\n// fuente única de verdad para los módulos puros de física y cámara.\n// Convenciones (pin-eadas por tests/vec.test.mjs — regresión ante \"simplificaciones\"):\n//   - Vectores como arrays planos [x, y, z]; sin clases ni estado.\n//   - Dos normalizaciones, ambas explícitas:\n//       vNorm(a)       lanza en vector nulo/norma no finita (fail-fast físico;\n//                      la usa gravity.js — un dir nulo en photonStep debe abortar,\n//                      no propagar NaN ni colgar el integrador);\n//       vNormOrZero(a) guarda a [0,0,0] (la usan camera.js/render.js, cuyos\n//                      chequeos de degeneración producen los mismos mensajes\n//                      'base degenerada' que antes de la unificación).\n//   - La canonización -0 → 0 (nz, convención del oráculo) NO vive aquí: es\n//      canonización escalar de salida (camera.js/render.js), fuera del alcance B5.",
-        "decision": null,
+        "text": "// Álgebra vectorial 3D (B5/T6.2d): módulo PURO (A1), fuente única de verdad; vNorm fail-fast, vNormOrZero guarda a [0,0,0].",
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "264@0",
-        "start": 27,
-        "end": 30,
+        "key": "99@0",
+        "start": 15,
+        "end": 15,
         "kind": "line",
-        "symbol": "vLen",
-        "text": "// Normalización con fail-fast: lanza si la norma no es finita o es cero.\n// (El guard original de gravity solo cubría l <= 0/NaN; Infinity se colaba y\n// devolvía NaN. Dominio inalcanzable tras assertVec3, pero el contrato\n// fijado en la cabecera exige abortar.)",
-        "decision": null,
+        "symbol": null,
+        "text": "// Normalización con fail-fast: lanza si la norma no es finita o es cero (contrato de la cabecera).",
+        "decision": "keep",
         "title": null
       },
       {
@@ -2117,7 +2117,7 @@
         "kind": "line",
         "symbol": "l",
         "text": "// Normalización con guarda de cero: vector nulo → [0,0,0] (sin NaN, sin throw).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       }
     ]
