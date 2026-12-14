@@ -1,6 +1,6 @@
-// Estado de la nave (T2.1, parte 1): objeto dato puro + spawn en órbita configurable.
-// CAPA PURA (A1): sin DOM; la propagación vive en propagateShip (T1.6) y los propulsores
-// llegan en T2.2. Este módulo solo CREA y valida la nave.
+// Estado de la nave (T2.1 spawn, T2.2 propulsores): objeto dato puro + dinámica.
+// CAPA PURA (A1): sin DOM; la geodésica temporal la integra propagateShip (T1.6),
+// que este módulo reutiliza para los ticks con empuje.
 //
 // Spawn: punto de periastro a radio r con excentricidad e e inclinación orbital i,
 // fase azimutal φ0 derivada de la semilla (stream 'ship', A3). Forma unificada de
@@ -9,13 +9,20 @@
 // que en e=0 reduce exactamente a la circular temporal L_circ² = M·r²/(r−3M).
 // Dominio físico: r > 0, e ≥ 0, i ∈ [0, π] y p > M·(3+e²) (garantiza L² > 0; incluye
 // circulares, elípticas e hiperbólicas ligadas/no ligadas con periastro válido).
-import { M, FUEL_MAX_KG, SHIP_SPAWN_R } from './config.js';
+import { M, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R } from './config.js';
 import { rngNext, streamState } from './rng.js';
+import { propagateShip } from './gravity.js';
 
 const UINT32_MAX = 0xFFFFFFFF;
 
+function assertPositiveM(Mass) {
+  if (!(typeof Mass === 'number' && Number.isFinite(Mass) && Mass > 0)) {
+    throw new Error(`M debe ser finita y > 0, recibido: ${String(Mass)}`);
+  }
+}
+
 // Orientación inicial: matriz de rotación identidad 3x3 (sin ambigüedad de sign,
-// a diferencia de un cuaternión). T2.2 la rota con los comandos de actitud.
+// a diferencia de un cuaternión). La rota la capa de actitud (T4.x), no los propulsores.
 const IDENTITY_ORIENT = Object.freeze([
   Object.freeze([1, 0, 0]),
   Object.freeze([0, 1, 0]),
@@ -80,5 +87,136 @@ export function createShip(seed, opts = {}) {
     fuel: FUEL_MAX_KG,
     thrust: 0,
     alive: true,
+  });
+}
+// --- Propulsores (T2.2, parte 2) ---
+// Convención de eje corporal (ROS REP-103): +x = adelante, +y = izquierda, +z = arriba.
+// `orient` mapea local->mundo (world = R·local), así que las direcciones mundo son
+// las COLUMNAS de R. Comandos abstractos: niveles ∈ [0,1] (la capa T4.1 traduce teclas
+// a niveles); ausente = 0. `brake` frena en sentido opuesto a la velocidad actual.
+const THRUST_AXES = ['thrustForward', 'thrustLeft', 'thrustUp', 'brake'];
+
+function assertCommands(commands) {
+  if (commands === null || typeof commands !== 'object' || Array.isArray(commands)) {
+    throw new Error(`commands debe ser un objeto, recibido: ${String(commands)}`);
+  }
+  for (const key of Object.keys(commands)) {
+    if (!THRUST_AXES.includes(key)) {
+      throw new Error(`comando desconocido: ${key} (válidos: ${THRUST_AXES.join(', ')})`);
+    }
+    const lv = commands[key];
+    if (typeof lv !== 'number' || !Number.isFinite(lv) || lv < 0 || lv > 1) {
+      throw new Error(`${key} debe ser un nivel finito en [0,1], recibido: ${String(lv)}`);
+    }
+  }
+}
+
+function assertOrient(orient) {
+  if (!Array.isArray(orient) || orient.length !== 3) {
+    throw new Error(`orient debe ser una matriz 3x3, recibido: ${String(orient)}`);
+  }
+  for (let i = 0; i < 3; i++) {
+    if (!Array.isArray(orient[i]) || orient[i].length !== 3) {
+      throw new Error(`orient[${i}] debe ser un vector de 3 números`);
+    }
+    for (let j = 0; j < 3; j++) {
+      if (typeof orient[i][j] !== 'number' || !Number.isFinite(orient[i][j])) {
+        throw new Error(`orient[${i}][${j}] no es finito: ${String(orient[i][j])}`);
+      }
+    }
+  }
+}
+
+function assertShipState(ship) {
+  if (ship === null || typeof ship !== 'object') {
+    throw new Error(`ship debe ser un objeto, recibido: ${String(ship)}`);
+  }
+  for (const key of ['pos', 'vel']) {
+    const v = ship[key];
+    if (!Array.isArray(v) || v.length !== 3) {
+      throw new Error(`ship.${key} debe ser un vector de 3 números`);
+    }
+    for (let i = 0; i < 3; i++) {
+      if (typeof v[i] !== 'number' || !Number.isFinite(v[i])) {
+        throw new Error(`ship.${key}[${i}] no es finito: ${String(v[i])}`);
+      }
+    }
+  }
+  if (typeof ship.fuel !== 'number' || !Number.isFinite(ship.fuel) || ship.fuel < 0) {
+    throw new Error(`ship.fuel debe ser finito y >= 0, recibido: ${String(ship.fuel)}`);
+  }
+  if (typeof ship.alive !== 'boolean') {
+    throw new Error(`ship.alive debe ser booleano, recibido: ${String(ship.alive)}`);
+  }
+  assertOrient(ship.orient);
+}
+
+// Columna j de la matriz de orientación (dirección mundo del eje j local).
+function orientColumn(orient, j) {
+  return [orient[0][j], orient[1][j], orient[2][j]];
+}
+
+// Aceleración de empuje en coordenadas del mundo para un frame de comandos.
+// Superposición lineal de los 3 ejes + brake (−nivel·THRUST_MAX·v̂, congelada en v
+// durante el tick; sin dirección si |v| = 0). PURE: no toca combustible.
+export function shipThrustAccel(commands, orient, v) {
+  assertCommands(commands);
+  assertOrient(orient);
+  if (!Array.isArray(v) || v.length !== 3) {
+    throw new Error(`v debe ser un vector de 3 números`);
+  }
+  for (let i = 0; i < 3; i++) {
+    if (typeof v[i] !== 'number' || !Number.isFinite(v[i])) {
+      throw new Error(`v[${i}] no es finito: ${String(v[i])}`);
+    }
+  }
+  const a = [0, 0, 0];
+  const levels = [commands.thrustForward ?? 0, commands.thrustLeft ?? 0, commands.thrustUp ?? 0];
+  for (let j = 0; j < 3; j++) {
+    const col = orientColumn(orient, j);
+    const k = THRUST_MAX * levels[j];
+    a[0] += k * col[0];
+    a[1] += k * col[1];
+    a[2] += k * col[2];
+  }
+  const brake = commands.brake ?? 0;
+  if (brake > 0) {
+    const speed = Math.sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+    if (speed > 0) {
+      const k = (THRUST_MAX * brake) / speed;
+      a[0] -= k * v[0];
+      a[1] -= k * v[1];
+      a[2] -= k * v[2];
+    }
+  }
+  return a;
+}
+
+// Un tick de la nave: RK4 de la geodésica temporal (propagateShip, L instantáneo por
+// paso) + empuje constante del frame + consumo de combustible.
+// Combustible: burn = FUEL_BURN_RATE·(|a_empuje|/THRUST_MAX)·dt (empuje total de un
+// eje = 1 kg/s, coherente con config); se aplica el empuje completo si hay algo de
+// combustible al inicio del tick y el resultado se trunca a 0 (nunca negativo).
+// Sin combustible (o nave muerta) el empuje es no-op. El umbral de combustible se
+// evalúa al inicio del tick; la dirección del brake se congela en v del inicio
+// (error O(dt²), consistente con el paso fijo).
+// Devuelve una nave NUEVA congelada; `thrust` = |a_empuje|/THRUST_MAX (0 si no hay).
+export function stepShip(ship, dt, commands, M) {
+  assertShipState(ship);
+  assertPositiveM(M);
+  if (!(typeof dt === 'number' && Number.isFinite(dt) && dt > 0)) {
+    throw new Error(`dt debe ser finito y > 0, recibido: ${String(dt)}`);
+  }
+  const canThrust = ship.alive === true && ship.fuel > 0;
+  const a = canThrust ? shipThrustAccel(commands, ship.orient, ship.vel) : [0, 0, 0];
+  const out = propagateShip([ship.pos[0], ship.pos[1], ship.pos[2], ship.vel[0], ship.vel[1], ship.vel[2]], dt, a, M);
+  const aMag = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) / THRUST_MAX;
+  const fuel = Math.max(0, ship.fuel - FUEL_BURN_RATE * aMag * dt);
+  return Object.freeze({
+    ...ship,
+    pos: Object.freeze([out.state[0], out.state[1], out.state[2]]),
+    vel: Object.freeze([out.state[3], out.state[4], out.state[5]]),
+    fuel,
+    thrust: aMag,
   });
 }

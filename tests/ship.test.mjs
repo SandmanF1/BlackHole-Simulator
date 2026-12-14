@@ -1,15 +1,20 @@
-// Tests T2.1: estado de la nave + spawn en órbita configurable.
-// CA: spawn determinista por semilla; órbita inicial circular estable (error radial
+// Tests T2.1 + T2.2: estado de la nave, spawn en órbita configurable y propulsores.
+// CA T2.1: spawn determinista por semilla; órbita inicial circular estable (error radial
 // < 1e-3 tras 1000 ticks sin input); fail-fast de parámetros fuera de dominio.
+// CA T2.2: empuje constante → Δv = a·t en línea recta lejos del BH (forma cerrada);
+// combustible monótono decreciente y nunca negativo; empuje sin combustible = no-op;
+// frame rotado 45° → dirección exacta.
 // Anclas: L unificado de Darwin L² = p²M/(p−M(3+e²)) (e=0 => L_circ² = Mr²/(r−3M)),
 // spawn en periastro (ṙ = 0 => pos·vel = 0), plano orbital con normal rotX(i)·ẑ.
+// Frame corporal ROS REP-103 (+x adelante, +y izquierda, +z arriba); world = R·local,
+// direcciones mundo = columnas de R. RK4 con empuje constante es exacto para a = cte.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as sh from '../src/ship.js';
 import * as g from '../src/gravity.js';
-import { M, RS, FUEL_MAX_KG, SHIP_SPAWN_R, DEFAULT_SEED } from '../src/config.js';
+import { M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R, DEFAULT_SEED } from '../src/config.js';
 
 const DT = 1e-3;
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
@@ -138,6 +143,167 @@ export default function () {
     for (const bad of [-0.1, Math.PI + 0.1, NaN]) {
       assert.throws(() => sh.createShip(DEFAULT_SEED, { inclination: bad }), /inclination/, `inclination inválido: ${String(bad)}`);
     }
+  }
+
+  // --- T2.2 CA: empuje constante -> Δv = a·t en línea recta lejos del BH ---
+  {
+    // Nave en reposo a r = 1e6 M: gravedad ~M/r² = 1e-12 despreciable frente a
+    // THRUST_MAX. Identidad + thrustForward=1 => a = THRUST_MAX·x̂ (se aleja del BH).
+    const ID3 = Object.freeze([Object.freeze([1, 0, 0]), Object.freeze([0, 1, 0]), Object.freeze([0, 0, 1])]);
+    const R0 = 1e6;
+    const s0 = Object.freeze({
+      pos: Object.freeze([R0, 0, 0]),
+      vel: Object.freeze([0, 0, 0]),
+      orient: ID3,
+      fuel: 100,
+      thrust: 0,
+      alive: true,
+    });
+    const T = 10;
+    const dt = 0.01;
+    let s = s0;
+    for (let i = 0; i < T / dt; i++) s = sh.stepShip(s, dt, { thrustForward: 1 }, M);
+    // Forma cerrada: Δv = a·T (RK4 exacto para a cte), x = R0 + ½·a·T².
+    assert.ok(Math.abs(s.vel[0] - THRUST_MAX * T) < 1e-8, `Δv_x = ${s.vel[0]} vs ${THRUST_MAX * T}`);
+    assert.ok(Math.abs(s.vel[1]) < 1e-11, `Δv_y = ${s.vel[1]} (debería ser ~0)`);
+    assert.ok(Math.abs(s.vel[2]) < 1e-11, `Δv_z = ${s.vel[2]} (debería ser ~0)`);
+    assert.ok(Math.abs(s.pos[0] - (R0 + 0.5 * THRUST_MAX * T * T)) < 1e-5, `x = ${s.pos[0]}`);
+    assert.ok(Math.abs(s.pos[1]) < 1e-11 && Math.abs(s.pos[2]) < 1e-11, 'línea recta: y = z = 0');
+    // Combustible: burn = FUEL_BURN_RATE·1·T = 10 kg (un eje a nivel 1).
+    assert.ok(Math.abs(s.fuel - (100 - FUEL_BURN_RATE * T)) < 1e-8, `fuel = ${s.fuel}`);
+    assert.equal(s.thrust, 1, 'thrust = |a|/THRUST_MAX = 1');
+    // Pureza: nave original intacta; resultado congelado y determinista.
+    assert.equal(s0.fuel, 100);
+    assert.throws(() => { s.fuel = 0; }, TypeError);
+    const replay = (() => {
+      let r = s0;
+      for (let i = 0; i < T / dt; i++) r = sh.stepShip(r, dt, { thrustForward: 1 }, M);
+      return r;
+    })();
+    assert.deepEqual(s, replay, 'mismo resultado en replay');
+  }
+
+  // --- T2.2 CA: frame rotado 45° -> dirección exacta (columnas de R) ---
+  {
+    const c45 = Math.cos(Math.PI / 4);
+    const s45 = Math.sin(Math.PI / 4);
+    const R45 = Object.freeze([
+      Object.freeze([c45, -s45, 0]),
+      Object.freeze([s45, c45, 0]),
+      Object.freeze([0, 0, 1]),
+    ]);
+    // Forward = columna 0 de R = (c45, s45, 0); Left = columna 1 = (−s45, c45, 0).
+    const af = sh.shipThrustAccel({ thrustForward: 1 }, R45, [0, 0, 0]);
+    assert.ok(Math.abs(af[0] - THRUST_MAX * c45) < 1e-15, `a_x = ${af[0]}`);
+    assert.ok(Math.abs(af[1] - THRUST_MAX * s45) < 1e-15, `a_y = ${af[1]}`);
+    assert.equal(af[2], 0);
+    const al = sh.shipThrustAccel({ thrustLeft: 1 }, R45, [0, 0, 0]);
+    assert.ok(Math.abs(al[0] + THRUST_MAX * s45) < 1e-15, `left a_x = ${al[0]}`);
+    assert.ok(Math.abs(al[1] - THRUST_MAX * c45) < 1e-15, `left a_y = ${al[1]}`);
+    // Superposición forward+left: |a| = THRUST_MAX·√2, thrust field = √2.
+    const as = sh.shipThrustAccel({ thrustForward: 1, thrustLeft: 1 }, R45, [0, 0, 0]);
+    const amag = Math.hypot(as[0], as[1], as[2]);
+    assert.ok(Math.abs(amag - THRUST_MAX * Math.SQRT2) < 1e-15, `|a| = ${amag}`);
+    // Integrado lejos del BH: Δv apunta a 45° exactos (componentes iguales).
+    const s0 = Object.freeze({
+      pos: Object.freeze([1e6, 0, 0]),
+      vel: Object.freeze([0, 0, 0]),
+      orient: R45,
+      fuel: 100,
+      thrust: 0,
+      alive: true,
+    });
+    const T = 1;
+    let s = s0;
+    for (let i = 0; i < T / 0.01; i++) s = sh.stepShip(s, 0.01, { thrustForward: 1 }, M);
+    assert.ok(Math.abs(s.vel[0] - THRUST_MAX * c45 * T) < 1e-9, `Δv_x = ${s.vel[0]}`);
+    assert.ok(Math.abs(s.vel[1] - THRUST_MAX * s45 * T) < 1e-9, `Δv_y = ${s.vel[1]}`);
+    assert.ok(Math.abs(s.vel[2]) < 1e-11, 'Δv_z ~ 0');
+  }
+
+  // --- Brake: frena en −v̂ con magnitud nivel·THRUST_MAX; |v|=0 => sin dirección ---
+  {
+    const ID3 = Object.freeze([Object.freeze([1, 0, 0]), Object.freeze([0, 1, 0]), Object.freeze([0, 0, 1])]);
+    const a = sh.shipThrustAccel({ brake: 1 }, ID3, [3, 4, 0]); // |v| = 5
+    assert.ok(Math.abs(a[0] + 0.3) < 1e-15, `brake a_x = ${a[0]} (esperado −0.3)`);
+    assert.ok(Math.abs(a[1] + 0.4) < 1e-15, `brake a_y = ${a[1]} (esperado −0.4)`);
+    assert.equal(a[2], 0);
+    const a0 = sh.shipThrustAccel({ brake: 1 }, ID3, [0, 0, 0]);
+    assert.deepEqual(a0, [0, 0, 0], 'brake con |v| = 0 no tiene dirección');
+  }
+
+  // --- T2.2 CA: combustible monótono decreciente y nunca negativo ---
+  {
+    // Empuje total (1 eje, nivel 1): burn = 1 kg/s; 500 kg se agotan en 500 s.
+    // 62000 ticks a dt = 1/120 (516.7 s) cubren el agotamiento + margen.
+    const s0 = sh.createShip(DEFAULT_SEED, { r: 10 });
+    const dt = 1 / 120;
+    let s = s0;
+    let prev = s0.fuel;
+    for (let i = 0; i < 62000; i++) {
+      s = sh.stepShip(s, dt, { thrustForward: 1 }, M);
+      assert.ok(s.fuel >= 0, `fuel negativo en el tick ${i}: ${s.fuel}`);
+      assert.ok(s.fuel <= prev + 1e-15, `fuel creció en el tick ${i}: ${prev} -> ${s.fuel}`);
+      prev = s.fuel;
+    }
+    assert.equal(s.fuel, 0, 'fuel termina exactamente en 0 (clamp)');
+    assert.equal(s.thrust, 0, 'sin combustible thrust = 0');
+  }
+
+  // --- T2.2 CA: empuje sin combustible (o nave muerta) = no-op ---
+  {
+    const s0 = sh.createShip(DEFAULT_SEED, { r: 10 });
+    const dt = 1 / 120;
+    const empty = Object.freeze({ ...s0, fuel: 0 });
+    const withCmd = sh.stepShip(empty, dt, { thrustForward: 1, brake: 1, thrustLeft: 0.5 }, M);
+    const coast = sh.stepShip(empty, dt, {}, M);
+    assert.deepEqual(withCmd.pos, coast.pos, 'fuel = 0: pos idéntica a inercia');
+    assert.deepEqual(withCmd.vel, coast.vel, 'fuel = 0: vel idéntica a inercia');
+    assert.equal(withCmd.thrust, 0);
+    assert.equal(withCmd.fuel, 0, 'fuel sigue en 0');
+    // Nave muerta con combustible: tampoco empuja.
+    const dead = Object.freeze({ ...s0, alive: false });
+    const d1 = sh.stepShip(dead, dt, { thrustForward: 1 }, M);
+    const d2 = sh.stepShip(dead, dt, {}, M);
+    assert.deepEqual(d1.pos, d2.pos);
+    assert.deepEqual(d1.vel, d2.vel);
+    assert.equal(d1.thrust, 0);
+    // Coast sin comandos: combustible intacto (byte a byte).
+    assert.equal(coast.fuel, 0);
+    const fresh = sh.stepShip(s0, dt, {}, M);
+    assert.equal(fresh.fuel, s0.fuel, 'sin empuje no se consume combustible');
+    assert.equal(fresh.thrust, 0);
+  }
+
+  // --- T2.2 fail-fast: ship, dt, M, commands y v fuera de dominio ---
+  {
+    const s0 = sh.createShip(DEFAULT_SEED, { r: 10 });
+    const dt = 1 / 120;
+    assert.throws(() => sh.stepShip(null, dt, {}, M), /ship/);
+    assert.throws(() => sh.stepShip(Object.freeze({ ...s0, fuel: -1 }), dt, {}, M), /fuel/);
+    assert.throws(() => sh.stepShip(Object.freeze({ ...s0, fuel: NaN }), dt, {}, M), /fuel/);
+    assert.throws(() => sh.stepShip(Object.freeze({ ...s0, pos: Object.freeze([1, 2]) }), dt, {}, M), /pos/);
+    assert.throws(() => sh.stepShip(Object.freeze({ ...s0, vel: Object.freeze([1, NaN, 0]) }), dt, {}, M), /vel/);
+    assert.throws(() => sh.stepShip(Object.freeze({ ...s0, alive: 'si' }), dt, {}, M), /alive/);
+    assert.throws(() => sh.stepShip(Object.freeze({ ...s0, orient: Object.freeze([[1, 0, 0]]) }), dt, {}, M), /orient/);
+    for (const bad of [0, -1, NaN, '0.1']) {
+      assert.throws(() => sh.stepShip(s0, bad, {}, M), /dt/, `dt inválido: ${String(bad)}`);
+    }
+    for (const bad of [0, -1, NaN]) {
+      assert.throws(() => sh.stepShip(s0, dt, {}, bad), /M/, `M inválido: ${String(bad)}`);
+    }
+    assert.throws(() => sh.stepShip(s0, dt, null, M), /commands/);
+    assert.throws(() => sh.stepShip(s0, dt, [], M), /commands/);
+    assert.throws(() => sh.stepShip(s0, dt, { nope: 1 }, M), /desconocido/);
+    for (const bad of [1.5, -0.1, NaN]) {
+      assert.throws(() => sh.stepShip(s0, dt, { thrustForward: bad }, M), /thrustForward/, `nivel inválido: ${String(bad)}`);
+      assert.throws(() => sh.stepShip(s0, dt, { brake: bad }, M), /brake/, `brake inválido: ${String(bad)}`);
+    }
+    const ID3 = Object.freeze([Object.freeze([1, 0, 0]), Object.freeze([0, 1, 0]), Object.freeze([0, 0, 1])]);
+    assert.throws(() => sh.shipThrustAccel({}, ID3, [1, 2]), /v/);
+    assert.throws(() => sh.shipThrustAccel({}, ID3, [1, NaN, 0]), /v/);
+    assert.throws(() => sh.shipThrustAccel({}, null, [0, 0, 0]), /orient/);
+    assert.throws(() => sh.shipThrustAccel(null, ID3, [0, 0, 0]), /commands/);
   }
 
   // --- Lint A1: sin identificadores DOM/WebGL en ship.js ---
