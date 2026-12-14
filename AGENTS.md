@@ -14,7 +14,7 @@ Flags del gate browser (ver `progress.md`): `--headless=new --disable-gpu --no-s
 
 ## Estructura
 ```
-index.html  package.json  verify.sh  PLAN.md  bugs.md  progress.md  AGENTS.md
+index.html  package.json  verify.sh  PLAN.md  bugs.md  progress.md  AGENTS.md  EXPANSIONS.md
 Documentación.html + Documentacion.html (symlink ASCII)   # docs v2, 100% offline file://
 docs/  styles.css app.js changelog.js data-core.js data-physics.js data-platform.js
 tools/bundle.mjs        # bundler propio ES→IIFE (real desde T4.5/T4.6)

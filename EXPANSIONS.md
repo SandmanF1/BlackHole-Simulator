@@ -1,0 +1,119 @@
+# EXPANSIONS.md — Características fuera del alcance del proyecto ALONE
+
+> Registro de todo lo que quedó **deliberadamente fuera** del alcance de la simulación
+> (Hitos 0–8 + Hito 10), clasificado por tipo. Nada de esto es un bug: son expansiones
+> defendibles para una versión futura. Lo que SÍ está planificado pero pendiente vive en
+> `PLAN.md` (Hito 9 backlog: C2 nave visible/chase, C3 indicadores de peligro HUD; y T10.2
+> cierre de docs del anillo de fotones).
+>
+> Estado del repo al escribir esto: `./verify.sh` verde (24 suites + oráculo 12 casos/212
+> semillas), `tools/browser-check.sh` exit 0, anillo de fotones gateado (T10.1).
+
+## 1. Formalidad física (acercarse más a la realidad)
+
+- **Kerr aproximado (era T7.1, OMITIDO por decisión del usuario):** arrastre de marcos como
+  términos adicionales en la geodésica (precesión nodal + lensado asimétrico), `spin` uniform
+  y anclas analíticas (frecuencias orbitales Kerr en el horizonte). Subdivisión propuesta:
+  7.1a términos + ancla spin=0 ≡ Schwarzschild; 7.1b spin>0 + shader. Documentar el límite de
+  validez (aproximación, no solución exacta de Kerr).
+- **Ergosphere y proceso Penrose:** solo con Kerr; extracción de energía de agujeros negros
+  rotantes.
+- **Chorros relativistas (jets Blandford–Znaje):** conos polares de plasma a lo largo del eje
+  de rotación; estéticos y físicos, requieren Kerr o al menos eje preferente.
+- **Disrupción de mareas estelar (TDE):** una estrella que pasa a ~1 r_t se rompe en un
+  chorro; la mecánica de marea ya existe (`tidalMagnitude ~ 2M/r³`, daño opt-in en `ship.js`)
+  — faltaría el objeto "estrella" como partícula de prueba con su propia destrucción.
+- **Viscosidad del disco / arrastre Poynting–Robertson:** evolución temporal del disco de
+  acreción (acreción real, no estático); hoy `diskEmit` es emisión estacionaria T ∝ r^-3/4.
+- **Hotspots turbulentos del disco:** manchas de emisión variable que orbitan (imágenes tipo
+  EHT de M87*); hoy el disco es liso.
+- **Ondas gravitacionales de binaries (chirp):** inspiral de dos compactos con retroceso de
+  la métrica; fuera de toda aproximación de una métrica estática.
+- **Redshift de Shapiro en telemetría:** retardo de trayecto ya implícito en la geodésica;
+  formalizarlo como observable más (`observables.js`).
+- **Modo estrella de neutrones:** sin horizonte; superficie con redshift ~0.3 y esferas de
+  fotones distintas; cambia la máscara de sombra.
+- **Radiación de Hawking / evaporación:** puramente formal (escala 10^67 años para M solar);
+  curiosidad didáctica, no visual.
+- **Múltiples agujeros negros / binaries:** no hay solución exacta; requeriría métrica
+  numérica (relatividad numérica) — fuera de alcance de un raymarcher de una métrica.
+- **Fondo cosmológico en expansión:** redshift del campo estelar con la distancia; hoy el
+  skybox es estático.
+- **Masas variables (M ≠ 1):** el contrato M=1 es inamovible (B6/T6.3a); soportar otra masa
+  exige re-derivar constantes de display + anclas AGENTS.md + re-ejecutar oráculo (documentado
+  en `config.js`). Expansión: selector de masa con re-derivación automática y gate por masa.
+
+## 2. Shaders / estética (hacerlo más vistoso)
+
+- **Bloom / tone mapping HDR:** el anillo de fotones y los núcleos estariales saturan a 1.0;
+  un pass de bloom (blur + add) daría el halo característico. Requiere framebuffer extra
+  (WebGL1: dos pasadas con texturas).
+- **Aberración cromática + viñeta + grano de película:** post-proceso barato en el mismo
+  fragment shader (offsets por canal radiales); look cinematográfico.
+- **Estrellas con temperatura de color:** hoy blancas (hash13); muestrear color negro de
+  cuerpo (azul→rojo) y escintilación dependiente de la masa/evolución.
+- **Nebulosa fractal:** hoy `nebula()` es ruido hash; fbm/curl-noise daría filamentos.
+- **Anillos de fotones de orden superior (n=2, n=3):** ecos del anillo principal en
+  `b_crit·(1 − c·e^{−πn})`; hoy solo se renderiza el n=1 (T10.1).
+- **Lensing de la propia nave:** la nave (cuando sea visible, C2) debería deformarse/redshift-
+  earse según su posición; hoy no se renderiza.
+- **Lens flare / glare del disco:** hoy el beaming doppler (`uBeaming`) cambia intensidad, no
+  color; shifts azul/rojo del disco serían más realistas.
+- **Anillos de Einstein de fuentes de fondo:** fuentes puntuales detrás del BH que se
+  estiran en arcos; hoy el fondo es campo estadístico, no fuentes nombradas.
+- **Glow volumétrico del anillo:** ensanchar visualmente el anillo con occlusions suaves sin
+  mover el borde de captura (contrato del gate).
+
+## 3. Cámara / controles / UI
+
+- **Cámara libre:** YA EXISTE (tecla C, `camera.js` modo 'free' + WASD traslación + ratón).
+  Expansiones: cámara orbital alrededor de la nave, camera cinematográfica automática
+  (seguidora con amortiguación ya existe en chase), slider de FOV/zoom.
+- **Controles de timeline:** NO existen más allá de pausa (P). Expansiones: time-warp
+  (×0.1–×10 sobre el acumulador de timestep fijo, manteniendo dt fijo de sim — solo escala
+  ticks por frame), slow-motion, y **replay/scrubbing** de la trayectoria grabada (depende de
+  T7.3 below).
+- **T7.2 modo fotografía (OMITIDO por decisión del usuario):** F12 congela y exporta el frame
+  como PNG (`canvas.toBlob` + download) con metadatos de telemetría en el nombre. El mecanismo
+  `&shot=1` ya existe (`data-shot` con data-URL PNG) — falta el cableado de tecla + filename.
+- **T7.3 grabación de telemetría (OMITIDO):** registrar `r(t), v(t), z(t)` en array semillado
+  (A3: PRNG/semilla inyectada) y exportar CSV; gráfico simple en HUD. Base para el replay.
+- **Controles táctiles / gamepad:** hoy solo teclado+ratón; mobile y gamepad ampliarían el
+  público (Capacitor-friendly: input.js es capa pura, fácil de mapear).
+- **Accesibilidad:** modo daltónico (paletas del disco/estrellas), subtítulos de cues de audio
+  (el beep de marea ya tiene umbral `AUDIO_WARN_TIDAL`), tamaño de fuente del HUD.
+- **Tutorial / guía de controles in-game:** hoy solo el texto de boot del HUD
+  (`hud.js:144`); overlay dismissible con diagrama de teclas.
+- **i18n:** textos 100% en español hoy; extraer a diccionario para EN/other.
+
+## 4. Jugabilidad / contenido
+
+- **Objetivos y desafíos:** "alcanza el ISCO y vuelve", "sobrevive X s a marea > umbral",
+  "slingshot hasta escape"; hoy vuelo libre con presets.
+- **Gestión de combustible visible:** `FUEL_MAX_KG`/`FUEL_BURN_RATE` existen en `config.js`;
+  si el HUD no muestra barra de combustible, exponerla (decisión de diseño pendiente).
+- **Customización de nave:** masa/empuje ajustables (hoy `THRUST_MAX` fijo); cambia la
+  balística y las anclas de tests.
+- **Varias naves / tráfico AI:** varias sondas semilladas con PRNG; el oráculo ya soporta
+  listas (invariante "sin entidades muertas residuales" lo exige por construcción).
+- **Acoplamiento / salvamento:** puntos de interés (estaciones, resto de TDE) como objetivos.
+- **Mutar la métrica en vivo:** slider de M o de spin (ver §1) como modo "laboratorio".
+
+## 5. Ingeniería / render
+
+- **WebGL2 + compute/transform feedback:** hoy WebGL1 raymarch (contrato A8/file://);
+  WebGL2 permitiría raymarching con storage buffers y más steps a 4K.
+- **Renderer offline de referencia:** path tracer CPU/GPU que genere imágenes analíticas de
+  referencia (comparación con el raymarcher en tests visuales).
+- **WASM para la física:** la capa pura (`gravity/ship/integrator`) migrable a WASM para
+  10^6 ticks/s; hoy 341 k ticks/s medidos (`tests/bench.mjs`) — holgado, solo si se requiere.
+- **PWA / instalación offline:** manifest + service worker para `file://`→hosted; el proyecto
+  es 100% offline hoy, un manifest lo haría instalable.
+- **Presupuesto de render por dispositivo:** hoy DPR cap 2 + steps fijos 384; adaptativo por
+  FPS medido (el gate 1080p ya existe como referencia de costo).
+
+---
+
+*Fin del registro. Para retomar cualquiera de estos: proposer en el `Backlog` del Hito 9 de
+`PLAN.md` → formalizar como hito nuevo → implementar con el contrato anti-compaction
+(≤3 src, ≤1 test nuevo, ~250 líneas netas).*
