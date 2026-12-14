@@ -32,6 +32,21 @@ test('input: tablas de mapeo congeladas', () => {
     assert.ok(['thrustForward', 'thrustLeft', 'thrustUp'].includes(binding.axis));
     assert.ok(binding.sign === 1 || binding.sign === -1);
   }
+  // T11.2a: las flechas ya NO son propulsores (pasaron a cámara).
+  for (const code of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
+    assert.ok(!Object.hasOwn(input.THRUST_KEYS, code), `${code} fuera de THRUST_KEYS`);
+  }
+  assert.ok(Object.isFrozen(input.CAM_KEY_BINDINGS));
+  for (const binding of Object.values(input.CAM_KEY_BINDINGS)) {
+    assert.ok(Object.isFrozen(binding));
+    assert.ok(['camYaw', 'camPitch'].includes(binding.axis));
+    assert.ok(binding.sign === 1 || binding.sign === -1);
+  }
+  // Signos en el espacio de deltas del ratón: +camYaw => +right, +camPitch => abajo.
+  assert.equal(input.CAM_KEY_BINDINGS.ArrowRight.sign, 1);
+  assert.equal(input.CAM_KEY_BINDINGS.ArrowLeft.sign, -1);
+  assert.equal(input.CAM_KEY_BINDINGS.ArrowUp.sign, -1);
+  assert.equal(input.CAM_KEY_BINDINGS.ArrowDown.sign, 1);
 });
 
 test('input: niveles sostenidos — held persiste entre builds; Shift = brake', () => {
@@ -55,13 +70,50 @@ test('input: niveles sostenidos — held persiste entre builds; Shift = brake', 
   assert.equal(input.buildFrame(st).brake, 1);
   input.keyRelease(st, 'ShiftRight');
   assert.equal(input.buildFrame(st).brake, 0);
-  // Flechas equivalen a WASD.
-  input.keyPress(st, 'ArrowUp');
-  assert.equal(input.buildFrame(st).thrustForward, 1);
-  input.keyRelease(st, 'ArrowUp');
+});
+
+// T11.2a: flechas = cámara (redundancia del ratón). Niveles [-1,1] en el
+// espacio de deltas; opuestos se cancelan; no tocan los ejes de propulsión.
+test('input: flechas -> camYaw/camPitch (T11.2a)', () => {
+  const st = input.createInput();
+  input.keyPress(st, 'ArrowRight');
+  let f = input.buildFrame(st);
+  assert.equal(f.camYaw, 1);
+  assert.equal(f.camPitch, 0);
+  assert.equal(f.thrustForward, 0, 'flechas no empujan');
+  assert.equal(f.thrustLeft, 0);
+  assert.equal(f.camYaw, 1, 'nivel sostenido, no flanco');
   input.keyPress(st, 'ArrowLeft');
-  assert.equal(input.buildFrame(st).thrustLeft, 1);
+  f = input.buildFrame(st);
+  assert.equal(f.camYaw, 0, 'opuestos del mismo eje se cancelan');
+  input.keyRelease(st, 'ArrowRight');
+  f = input.buildFrame(st);
+  assert.equal(f.camYaw, -1);
   input.keyRelease(st, 'ArrowLeft');
+  input.keyPress(st, 'ArrowUp');
+  f = input.buildFrame(st);
+  assert.equal(f.camPitch, -1, 'arriba = delta dy negativo (mira arriba)');
+  input.keyPress(st, 'ArrowDown');
+  assert.equal(input.buildFrame(st).camPitch, 0, 'pitch opuestos se cancelan');
+  input.keyRelease(st, 'ArrowUp');
+  input.keyRelease(st, 'ArrowDown');
+  f = input.buildFrame(st);
+  assert.equal(f.camYaw, 0);
+  assert.equal(f.camPitch, 0);
+  // WASD sigue siendo propulsión pura (sin fuga a cámara).
+  input.keyPress(st, 'KeyW');
+  input.keyPress(st, 'KeyA');
+  f = input.buildFrame(st);
+  assert.equal(f.thrustForward, 1);
+  assert.equal(f.thrustLeft, 1);
+  assert.equal(f.camYaw, 0);
+  assert.equal(f.camPitch, 0);
+  // La cámara no se cuela en los comandos del buque.
+  input.keyRelease(st, 'KeyW');
+  input.keyRelease(st, 'KeyA');
+  input.keyPress(st, 'ArrowRight');
+  const cmds = input.toShipCommands(input.buildFrame(st));
+  assert.deepEqual(Object.keys(cmds).sort(), ['brake', 'thrustForward', 'thrustLeft', 'thrustUp']);
 });
 
 test('input: cancelación de opuestos — W+S y A+D se cancelan; S/D solos inertes', () => {
@@ -73,10 +125,10 @@ test('input: cancelación de opuestos — W+S y A+D se cancelan; S/D solos inert
   assert.equal(input.buildFrame(st).thrustForward, 0, 'S solo: sin eje inverso en el contrato del buque (inerte)');
   input.keyRelease(st, 'KeyS');
   input.keyPress(st, 'KeyA');
-  input.keyPress(st, 'ArrowRight');
+  input.keyPress(st, 'KeyD');
   assert.equal(input.buildFrame(st).thrustLeft, 0, 'A+D se cancelan');
   input.keyRelease(st, 'KeyA');
-  input.keyRelease(st, 'ArrowRight');
+  input.keyRelease(st, 'KeyD');
   // Opuestos en ejes DISTINTOS no se interfieren.
   input.keyPress(st, 'KeyW');
   input.keyPress(st, 'KeyA');

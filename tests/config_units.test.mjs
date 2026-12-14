@@ -30,6 +30,8 @@ export default function () {
   // exp(-Δ/width); uPhotonR se deriva de PHOTON_SPHERE (pin arriba, M=1).
   assert.ok(cfg.RING_GAIN > 0 && cfg.RING_GAIN <= 1, `RING_GAIN fuera de (0,1]: ${cfg.RING_GAIN}`);
   assert.ok(cfg.RING_WIDTH_M > 0, `RING_WIDTH_M debe ser > 0: ${cfg.RING_WIDTH_M}`);
+  // T11.2a: tasa de cámara por tecla (px-equivalente/s) finita y positiva.
+  assert.ok(Number.isFinite(cfg.CAM_KEY_RATE) && cfg.CAM_KEY_RATE > 0, `CAM_KEY_RATE inválido: ${cfg.CAM_KEY_RATE}`);
 
   // Todas las constantes numéricas de config son finitas.
   for (const [k, v] of Object.entries(cfg)) {

@@ -90,6 +90,7 @@
     const CAM_DAMP = 4;              // amortiguación exponencial del chase (1/s)
     const CAM_MOVE_SPEED = 2;        // traslación de la cámara libre (unidades/s)
     const CAM_MOUSE_SENS = 0.0025;   // rotación por delta de ratón (rad/px)
+    const CAM_KEY_RATE = 600;        // teclas de cámara: px-equivalente/s a deflexión plena (T11.2a)
     // Hook &cam=ship (T4.7): dt grande para converger el chase.
     const CAM_PROBE_SETTLE_DT = 10;
 
@@ -152,6 +153,7 @@
     __exports["CAM_DAMP"] = CAM_DAMP;
     __exports["CAM_MOVE_SPEED"] = CAM_MOVE_SPEED;
     __exports["CAM_MOUSE_SENS"] = CAM_MOUSE_SENS;
+    __exports["CAM_KEY_RATE"] = CAM_KEY_RATE;
     __exports["CAM_PROBE_SETTLE_DT"] = CAM_PROBE_SETTLE_DT;
     __exports["HUD_Z_CLAMP"] = HUD_Z_CLAMP;
     __exports["HUD_UPDATE_HZ"] = HUD_UPDATE_HZ;
@@ -2173,16 +2175,23 @@
     // Capa de input (T4.1): capa PURA sin DOM — traduce teclas/ratón a comandos abstractos; sin estado de juego.
 
     // --- Tablas de mapeo congeladas (contrato de controles, AGENTS.md) ---
+    // T11.2a: las flechas pasan de propulsores a cámara (redundancia del ratón);
+    // WASD/Space siguen siendo los propulsores.
     const THRUST_KEYS = Object.freeze({
       KeyW: Object.freeze({ axis: 'thrustForward', sign: 1 }),
-      ArrowUp: Object.freeze({ axis: 'thrustForward', sign: 1 }),
       KeyS: Object.freeze({ axis: 'thrustForward', sign: -1 }),
-      ArrowDown: Object.freeze({ axis: 'thrustForward', sign: -1 }),
       KeyA: Object.freeze({ axis: 'thrustLeft', sign: 1 }),
-      ArrowLeft: Object.freeze({ axis: 'thrustLeft', sign: 1 }),
       KeyD: Object.freeze({ axis: 'thrustLeft', sign: -1 }),
-      ArrowRight: Object.freeze({ axis: 'thrustLeft', sign: -1 }),
       Space: Object.freeze({ axis: 'thrustUp', sign: 1 }),
+    });
+
+    // Flechas = cámara libre (mismo espacio de deltas que el ratón: +camYaw mira a
+    // +right, +camPitch mira abajo; camera.js los integra con CAM_KEY_RATE·dt).
+    const CAM_KEY_BINDINGS = Object.freeze({
+      ArrowUp: Object.freeze({ axis: 'camPitch', sign: -1 }),
+      ArrowDown: Object.freeze({ axis: 'camPitch', sign: 1 }),
+      ArrowLeft: Object.freeze({ axis: 'camYaw', sign: -1 }),
+      ArrowRight: Object.freeze({ axis: 'camYaw', sign: 1 }),
     });
 
     // Brake: Shift izquierdo o derecho (nivel 1 mientras estén oprimidos).
@@ -2267,6 +2276,7 @@
     }
 
     const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+    const clamp11 = (x) => (x < -1 ? -1 : x > 1 ? 1 : x);
 
     // Construye el frame de comandos abstractos (congelado): niveles [0,1], flancos consumidos, deltas reiniciados.
     function buildFrame(input) {
@@ -2275,10 +2285,12 @@
           || !(input.mouseButtons instanceof Set)) {
         throw new Error('buildFrame: input inválido (use createInput)');
       }
-      const levels = { thrustForward: 0, thrustLeft: 0, thrustUp: 0 };
+      const levels = { thrustForward: 0, thrustLeft: 0, thrustUp: 0, camYaw: 0, camPitch: 0 };
       for (const code of input.heldKeys) {
         const binding = Object.hasOwn(THRUST_KEYS, code) ? THRUST_KEYS[code] : null;
         if (binding !== null) levels[binding.axis] += binding.sign;
+        const camBinding = Object.hasOwn(CAM_KEY_BINDINGS, code) ? CAM_KEY_BINDINGS[code] : null;
+        if (camBinding !== null) levels[camBinding.axis] += camBinding.sign;
       }
       let brake = 0;
       for (const code of BRAKE_KEYS) {
@@ -2288,6 +2300,10 @@
         thrustForward: clamp01(levels.thrustForward),
         thrustLeft: clamp01(levels.thrustLeft),
         thrustUp: clamp01(levels.thrustUp),
+        // T11.2a: cámara por flechas — niveles [-1,1] en el espacio de deltas del
+        // ratón (+camYaw => mira a +right; +camPitch => mira abajo).
+        camYaw: clamp11(levels.camYaw),
+        camPitch: clamp11(levels.camPitch),
         brake,
         cameraToggle: input.pendingEdges.has('cameraToggle'),
         pause: input.pendingEdges.has('pause'),
@@ -2325,6 +2341,7 @@
     }
 
     __exports["THRUST_KEYS"] = THRUST_KEYS;
+    __exports["CAM_KEY_BINDINGS"] = CAM_KEY_BINDINGS;
     __exports["BRAKE_KEYS"] = BRAKE_KEYS;
     __exports["EDGE_KEYS"] = EDGE_KEYS;
     __exports["createInput"] = createInput;

@@ -74,6 +74,7 @@ export const CAM_FOLLOW_DIST = 3 * M;   // chase: distancia radial detrás de la
 export const CAM_DAMP = 4;              // amortiguación exponencial del chase (1/s)
 export const CAM_MOVE_SPEED = 2;        // traslación de la cámara libre (unidades/s)
 export const CAM_MOUSE_SENS = 0.0025;   // rotación por delta de ratón (rad/px)
+export const CAM_KEY_RATE = 600;        // teclas de cámara: px-equivalente/s a deflexión plena (T11.2a)
 // Hook &cam=ship (T4.7): dt grande para converger el chase.
 export const CAM_PROBE_SETTLE_DT = 10;
 
