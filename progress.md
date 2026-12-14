@@ -369,3 +369,9 @@
 - **T6.3a:** comentario de contrato en config.js (M=1 INAMOVIBLE; cambiar M exige re-derivar + revisar anclas AGENTS.md + re-ejecutar oráculo) + pines ABSOLUTOS en config_units.test (RS===2, PHOTON_SPHERE===3, ISCO===6; los relacionales M===1/RS===2*M/1.5*RS/3*RS/B_CRIT ya existían). src: config.js (solo comentario) ✓.
 - **Verificación:** `./verify.sh` exit 0 (23 suites + 5 casos) + bundle 19. Ancla: `M = 2` → config_units falla (`Expected values to be strictly equal`) → restaurar → verde (RESTAURADO_OK + VERIFY_POS=0).
 - **Presupuesto:** 1 src (comentario) ✓; 0 tests nuevos (extensión config_units) ✓; ~25 líneas ✓. Gate omitido (comentario + test).
+
+## 2026-12-14 — T6.3b (B7: units.js KEEP+contrato — B7 CERRADO)
+- **Cambió:** (1) comment block de contrato en la cabecera de units.js: geomToKm/geomToSeconds consumidas por src (hud.js:19); kmToGeom/secondsToGeom/convert/makePixelScale/kmPerGeomUnit/secondsPerGeomUnit = API pública deliberada (tests+internas; display las consumirá en Hito 7/8). (2) Pin de superficie en config_units.test.mjs: extrae `export function NAME` del fuente de units.js y compara contra lista congelada ordenada — divergencia rompe el test hasta actualizar contrato+lista juntos. src: units.js (solo comentario) ✓; 0 tests nuevos ✓.
+- **Corrección factual registrada en bugs.md:** B7 afirmaba "cero consumo en src" — desactualizado (hud.js:19 importa geomToKm/geomToSeconds). Título de B7 corregido.
+- **Verificación:** `./verify.sh` exit 0 (23 suites + 5 casos) + bundle 19. Ancla: `export function fakeExtra` añadido → config_units falla (`superficie de exports ... diverge del contrato`) → restaurar → verde.
+- **Presupuesto:** 1 src (comentario) ✓; 0 tests nuevos ✓; ~25 líneas ✓. Gate omitido.

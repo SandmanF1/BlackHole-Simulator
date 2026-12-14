@@ -1,6 +1,15 @@
 // Conversión de unidades geométricas (G=c=1, distancias/tiempos en unidades de M) ↔ display.
 // ÚNICA fuente de conversión del proyecto (regla de PLAN.md §especificación física).
 // Funciones puras con validación fail-fast; sin DOM (regla A1).
+//
+// CONTRATO DE SUPERFICIE (B7/T6.3b) — decisión congelada KEEP + contrato:
+//   Consumidas por src:  geomToKm, geomToSeconds (hud.js — display físico).
+//   API pública deliberada (tests + internas; el display las consumirá en
+//   Hito 7/8 — podarlas ahora rompería comportamiento testeado sin beneficio):
+//     kmToGeom, secondsToGeom, convert, makePixelScale,
+//     kmPerGeomUnit, secondsPerGeomUnit.
+// La superficie de exports está pineada por tests/config_units.test.mjs:
+// añadir/quitar/renombrar un export exige actualizar este contrato y el test.
 import { GEO_KM_PER_SOLAR_MASS, GEO_S_PER_SOLAR_MASS } from './config.js';
 import { assertFinite } from './checks.js';
 

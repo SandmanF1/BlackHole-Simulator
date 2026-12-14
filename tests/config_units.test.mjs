@@ -30,6 +30,18 @@ export default function () {
     if (typeof v === 'number') assert.ok(Number.isFinite(v), `config.${k} no es finito`);
   }
 
+  // B7/T6.3b: pin de la superficie de exports de units.js (contrato KEEP+contrato
+  // en la cabecera de units.js). Añadir/quitar/renombrar un export rompe este
+  // test hasta que el contrato y la lista se actualicen juntos.
+  {
+    const unitsSrc = readFileSync(join(srcDir, 'units.js'), 'utf8');
+    const exported = [...unitsSrc.matchAll(/^export function ([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]).sort();
+    assert.deepEqual(exported, [
+      'convert', 'geomToKm', 'geomToSeconds', 'kmPerGeomUnit',
+      'kmToGeom', 'makePixelScale', 'secondsPerGeomUnit', 'secondsToGeom',
+    ], 'superficie de exports de units.js diverge del contrato (B7/T6.3b)');
+  }
+
   // Conversión ida y vuelta sin deriva (< 1e-9 relativo).
   const mass = 4.3e6; // masas solares (referencia Sgr A*)
   for (const x of [0.5, 1, 2, 3, 27, 1000]) {

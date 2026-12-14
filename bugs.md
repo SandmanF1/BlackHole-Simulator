@@ -166,11 +166,11 @@
 - **Corrección (hecha, T6.3a):** decisión congelada — **M=1 inamovible** (opción (a)). config.js ya derivaba RS/PHOTON_SPHERE/ISCO de M; se añade comentario de contrato (cambiar M exige re-derivar + revisar anclas AGENTS.md + re-ejecutar oráculo) y pines ABSOLUTOS en config_units.test (RS===2, PHOTON_SPHERE===3, ISCO===6, junto a los relaciones ya existentes). Los puros M-paramétricos no cambian (reciben M por argumento; sus umbrales inline son anclas correctas).
 - **Estado:** corregido en T6.3a.
 
-## B7 — Superficie de API de units.js sin consumo en src
+## B7 — Superficie de API de units.js: consumo tests-only sin marcar (corrección: `geomToKm`/`geomToSeconds` sí consume hud.js)
 - **Problema:** `kmToGeom`, `secondsToGeom`, `convert`, `makePixelScale` solo se usan en `tests/config_units.test.mjs` (cero consumo en src); `kmPerGeomUnit`/`secondsPerGeomUnit` están exportados pero solo se consumen dentro de units.js. Tests que ejercitan API no consumida dan falsa confianza de cobertura de comportamiento real.
 - **Reproducción:** `grep -rlw "kmToGeom" src tests tools | grep -v units` → solo el test.
-- **Corrección (T6.3):** podar lo no consumido o marcarlo API pública deliberada (comentario de contrato). El ratchet de audit.test.mjs cubre el caso "export muerto total"; este hallazgo es el caso intermedio "solo tests".
-- **Estado:** pendiente T6.3.
+- **Corrección (hecha, T6.3b):** decisión congelada **KEEP + contrato** (podar arriesga comportamiento testeado justo antes del trabajo de display Hito 7–8). **Corrección factual:** `geomToKm`/`geomToSeconds` YA tienen consumo en src (`hud.js:19`) — la afirmación original "cero consumo en src" es desactualizada. Los tests-only (`kmToGeom/secondsToGeom/convert/makePixelScale`) e internos (`kmPerGeomUnit/secondsPerGeomUnit`) quedan marcados API pública deliberada en comment block de contrato (cabecera de units.js). Enforcement: pin de superficie de exports en `config_units.test.mjs` (leer el fuente, extraer `export function NAME`, comparar contra lista congelada — divergencia rompe el test hasta actualizar contrato+lista juntos). El ratchet de audit.test cubre el caso "export muerto total"; este pin cubre el intermedio.
+- **Estado:** corregido en T6.3b.
 
 ## B8 — hud.js: listas paralelas y clamp duplicado
 - **Problema:** (1) `FIELDS` (mostrar) y la lista de claves de `assertTelemetry` (validar) son dos listas que deben sincronizarse a mano con el DTO de `telemetry(sim)`; añadir un campo exige editar 3 sitios sin test de sincronía. (2) `Math.min(t.z_grav, HUD_Z_CLAMP)` se aplica en DOS sitios (formatFields y el last-message de capturada): cambiar la semántica del clamp exige acordarse de ambos.
