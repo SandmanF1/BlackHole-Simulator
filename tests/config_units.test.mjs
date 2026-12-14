@@ -25,6 +25,12 @@ export default function () {
   assert.equal(cfg.ISCO, 6);
   assert.equal(cfg.DT_SIM, 1 / 120);
 
+  // T10.1 (Hito 10): dominio del anillo de fotones. RING_GAIN ≤ 1 protege el
+  // gate bg-max ∈ [0.20, 1.0]; RING_WIDTH_M > 0 evita división por cero en
+  // exp(-Δ/width); uPhotonR se deriva de PHOTON_SPHERE (pin arriba, M=1).
+  assert.ok(cfg.RING_GAIN > 0 && cfg.RING_GAIN <= 1, `RING_GAIN fuera de (0,1]: ${cfg.RING_GAIN}`);
+  assert.ok(cfg.RING_WIDTH_M > 0, `RING_WIDTH_M debe ser > 0: ${cfg.RING_WIDTH_M}`);
+
   // Todas las constantes numéricas de config son finitas.
   for (const [k, v] of Object.entries(cfg)) {
     if (typeof v === 'number') assert.ok(Number.isFinite(v), `config.${k} no es finito`);

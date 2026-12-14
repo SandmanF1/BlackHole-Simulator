@@ -4,6 +4,7 @@ import {
   M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_DT, RENDER_ESCAPE_R,
   RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, BEAMING_STRENGTH,
   STAR_BG_DENSITY, STAR_BG_GAIN, STAR_BG_DEPTH, NEBULA_STRENGTH,
+  RING_GAIN, RING_WIDTH_M, PHOTON_SPHERE,
   CAM_POS, CAM_WORLD_UP,
 } from './config.js';
 import { assertVec3 } from './checks.js';
@@ -32,6 +33,9 @@ export const SCENE_UNIFORMS = Object.freeze({
   uDiskOut: 'f1',
   uBeaming: 'f1',
   uDiskView: 'f1',
+  uRingGain: 'f1',
+  uRingWidth: 'f1',
+  uPhotonR: 'f1',
 });
 
 // Base de cámara column-major (right | up | forward; REP-103: forward hacia el objetivo).
@@ -84,7 +88,7 @@ export function frameSize(cssWidth, cssHeight, dpr) {
   return Object.freeze({ width, height });
 }
 
-// Dibuja un frame de la escena: arma los 20 uniforms vía pipeline; steps clampeado a [1, RENDER_STEPS_CAP].
+// Dibuja un frame de la escena: arma los 23 uniforms vía pipeline; steps clampeado a [1, RENDER_STEPS_CAP].
 export function drawFrame(pipeline, view) {
   if (pipeline === null || typeof pipeline !== 'object'
       || typeof pipeline.use !== 'function' || typeof pipeline.set !== 'function') {
@@ -151,4 +155,8 @@ export function drawFrame(pipeline, view) {
   pipeline.set('uDiskOut', DISK_OUTER_R);
   pipeline.set('uBeaming', BEAMING_STRENGTH);
   pipeline.set('uDiskView', diskView);
+  // Anillo de fotones (T10.1): estáticos desde config (M=1 inamovible → uPhotonR = PHOTON_SPHERE).
+  pipeline.set('uRingGain', RING_GAIN);
+  pipeline.set('uRingWidth', RING_WIDTH_M);
+  pipeline.set('uPhotonR', PHOTON_SPHERE);
 }

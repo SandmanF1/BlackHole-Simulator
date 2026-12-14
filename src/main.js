@@ -41,9 +41,11 @@ import { parseProbeQuery } from './hooks.js';
     '  float captured = 0.0;',
     '  vec3 diskAcc = vec3(0.0);',
     '  float diskSeen = 0.0;',
+    '  float minR = length(uCamPos);', // radio mínimo de la geodésica (periastron; anillo de fotones T10.1)
     '  for (int i = 0; i < 512; i++) {',
     '    if (i >= uSteps) break;',
     '    float r = length(pos);',
+    '    minR = min(minR, r);',
     '    if (r < uHorizonR) { captured = 1.0; break; }',
     '    if (r > uEscapeR && dot(pos, vel) > 0.0) break;',
     '    float r2 = r * r;',
@@ -69,6 +71,9 @@ import { parseProbeQuery } from './hooks.js';
     '    color = vec3(0.02, 0.024, 0.06) + starLayer(normalize(vel), uStarDensity)',
     '      + starLayerPar(dir0, uStarBgDensity, uCamPos, uStarBgDepth) * uStarBgGain',
     '      + nebula(dir0) * uNebula + redshiftDisk(diskAcc, uRedshift);',
+    // Anillo de fotones (T10.1): emisión exp(-Δperiastron/ancho) para rayos escapados con periastron ≈ 3M (b → b_crit⁺).
+    '    float ring = uRingGain * exp(-max(0.0, minR - uPhotonR) / uRingWidth);',
+    '    color += vec3(1.0) * ring;',
     '  }',
     '  gl_FragColor = vec4(color, 1.0);',
     '}',

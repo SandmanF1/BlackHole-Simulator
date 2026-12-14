@@ -63,6 +63,10 @@
     const STAR_BG_DEPTH = 200;      // profundidad del sky sphere: celdas desplazadas por camPos/depth (parallax)
     const NEBULA_STRENGTH = 0.045;  // intensidad lineal de la nebula (sutil; no toca la máscara de sombra)
 
+    // --- Anillo de fotones (T10.1, Hito 10): emisión de rayos con periastron junto a la esfera de fotones ---
+    const RING_GAIN = 0.5;          // pico de emisión del anillo (≤ 1: gate bg-max ∈ [0.20, 1.0])
+    const RING_WIDTH_M = 0.3;       // ancho de decaimiento exponencial del periastron (unidades de M)
+
     // --- Efectos de captura (T5.3) ---
     const CAPTURE_FLASH_TICKS = 240; // decaimiento del flash en frames renderizados (2 s a 120 Hz)
     const FLASH_CAP = 10 * CAPTURE_FLASH_TICKS; // tope de ?flash=K (B9): simetría de contrato — captureFlashLevel ya satura el nivel a [0,1]
@@ -130,6 +134,8 @@
     __exports["STAR_BG_GAIN"] = STAR_BG_GAIN;
     __exports["STAR_BG_DEPTH"] = STAR_BG_DEPTH;
     __exports["NEBULA_STRENGTH"] = NEBULA_STRENGTH;
+    __exports["RING_GAIN"] = RING_GAIN;
+    __exports["RING_WIDTH_M"] = RING_WIDTH_M;
     __exports["CAPTURE_FLASH_TICKS"] = CAPTURE_FLASH_TICKS;
     __exports["FLASH_CAP"] = FLASH_CAP;
     __exports["STRETCH_GAIN"] = STRETCH_GAIN;
@@ -1473,6 +1479,7 @@
       M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_DT, RENDER_ESCAPE_R,
       RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, BEAMING_STRENGTH,
       STAR_BG_DENSITY, STAR_BG_GAIN, STAR_BG_DEPTH, NEBULA_STRENGTH,
+      RING_GAIN, RING_WIDTH_M, PHOTON_SPHERE,
       CAM_POS, CAM_WORLD_UP,
     } = __req('config.js');
     const { assertVec3 } = __req('checks.js');
@@ -1501,6 +1508,9 @@
       uDiskOut: 'f1',
       uBeaming: 'f1',
       uDiskView: 'f1',
+      uRingGain: 'f1',
+      uRingWidth: 'f1',
+      uPhotonR: 'f1',
     });
 
     // Base de cámara column-major (right | up | forward; REP-103: forward hacia el objetivo).
@@ -1553,7 +1563,7 @@
       return Object.freeze({ width, height });
     }
 
-    // Dibuja un frame de la escena: arma los 20 uniforms vía pipeline; steps clampeado a [1, RENDER_STEPS_CAP].
+    // Dibuja un frame de la escena: arma los 23 uniforms vía pipeline; steps clampeado a [1, RENDER_STEPS_CAP].
     function drawFrame(pipeline, view) {
       if (pipeline === null || typeof pipeline !== 'object'
           || typeof pipeline.use !== 'function' || typeof pipeline.set !== 'function') {
@@ -1620,6 +1630,10 @@
       pipeline.set('uDiskOut', DISK_OUTER_R);
       pipeline.set('uBeaming', BEAMING_STRENGTH);
       pipeline.set('uDiskView', diskView);
+      // Anillo de fotones (T10.1): estáticos desde config (M=1 inamovible → uPhotonR = PHOTON_SPHERE).
+      pipeline.set('uRingGain', RING_GAIN);
+      pipeline.set('uRingWidth', RING_WIDTH_M);
+      pipeline.set('uPhotonR', PHOTON_SPHERE);
     }
 
     __exports["SCENE_UNIFORMS"] = SCENE_UNIFORMS;
@@ -2578,9 +2592,11 @@
         '  float captured = 0.0;',
         '  vec3 diskAcc = vec3(0.0);',
         '  float diskSeen = 0.0;',
+        '  float minR = length(uCamPos);', // radio mínimo de la geodésica (periastron; anillo de fotones T10.1)
         '  for (int i = 0; i < 512; i++) {',
         '    if (i >= uSteps) break;',
         '    float r = length(pos);',
+        '    minR = min(minR, r);',
         '    if (r < uHorizonR) { captured = 1.0; break; }',
         '    if (r > uEscapeR && dot(pos, vel) > 0.0) break;',
         '    float r2 = r * r;',
@@ -2606,6 +2622,9 @@
         '    color = vec3(0.02, 0.024, 0.06) + starLayer(normalize(vel), uStarDensity)',
         '      + starLayerPar(dir0, uStarBgDensity, uCamPos, uStarBgDepth) * uStarBgGain',
         '      + nebula(dir0) * uNebula + redshiftDisk(diskAcc, uRedshift);',
+        // Anillo de fotones (T10.1): emisión exp(-Δperiastron/ancho) para rayos escapados con periastron ≈ 3M (b → b_crit⁺).
+        '    float ring = uRingGain * exp(-max(0.0, minR - uPhotonR) / uRingWidth);',
+        '    color += vec3(1.0) * ring;',
         '  }',
         '  gl_FragColor = vec4(color, 1.0);',
         '}',
