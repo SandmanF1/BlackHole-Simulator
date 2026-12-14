@@ -267,3 +267,9 @@
 - **Verificación:** `./verify.sh` exit 0 (19 suites + 5 casos) en primera corrida. Gate no corrado (sin cambios en render/main — se corre en T5.2b con la composición).
 - **Decisión de alcance:** capa lensada T3.4 intacta + capa extra no lensada (preguntado al usuario); la máscara de sombra del gate solo cuenta rayos capturados → el baseline debe quedar exacto en T5.2b.
 - **Presupuesto:** 2 archivos src (shaders.js, config.js) ✓; 0 tests nuevos (1 suite extendida) ✓; ~150 líneas netas ✓.
+
+## 2026-12-14 — T5.2b
+- **Cambió:** (1) `render.js`: uniforms `uStarBgDensity/uStarBgGain/uStarBgDepth/uNebula` (SCENE_UNIFORMS 14→18, set en drawFrame tras uStarDensity con valores de config). (2) `main.js`: `vec3 dir0 = vel` antes del loop; rama no capturada compone `starLayer(normalize(vel), uStarDensity)` (lensada intacta) + `starLayerPar(dir0, …) * uStarBgGain` + `nebula(dir0) * uNebula`; NEBULA_GLSL importado y añadido a FS_SOURCE; hook de sonda `&campos=x,y,z` (reubica cámara libre, no combina con `&cam=ship`). Tests: `render.test.mjs` (spec 18 + orden exacto + wire-level 19 llamadas); `shaders.test.mjs` bloque 3 (NEBULA_GLSL en import + mirror). Bundle regenerado (16 módulos).
+- **Verificación:** `./verify.sh` exit 0 (19 suites + 5 casos); gate exit 0 baseline EXACTO (frac 0.3456, [195,584], disco 0.3022 — confirmado: el fondo no altera la máscara porque solo cuenta rayos capturados); evidencia visual `.browser-tmp/bg-cam-a.png` (cámara default) vs `bg-cam-b.png` (`&campos=20,0,15`): el campo estelar se deriva con la traslación (parallax) y la nebula aporta wash azul-violeta sutil.
+- **Lección:** el contrato "14 uniforms" de render.test.mjs es un test de forma cerrada — al extender la spec hay que actualizar spec+orden+wire-level juntos (3 asserts del mismo contrato), no solo añadir el uniform.
+- **Presupuesto:** 2 archivos src (render.js, main.js) ✓; 0 tests nuevos (2 suites extendidas) ✓; ~90 líneas netas ✓.

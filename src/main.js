@@ -31,7 +31,8 @@
 // data-bg-max. Override `&steps=N` (solo sonda) fija el budget de pasos.
 // `&shot=1` publica el framebuffer como PNG en data-shot; `&disk=1` vista de
 // solo-emisión del disco (data-disk-frac); `&cam=ship|free` fija el modo de
-// cámara; `&preset=N` (T5.1b) aplica el preset de órbita N (data-preset).
+// cámara; `&preset=N` (T5.1b) aplica el preset de órbita (data-preset);
+// `&campos=x,y,z` (T5.2b) reubica la cámara libre (evidencia de parallax).
 import {
   DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
   RENDER_STEPS, RENDER_STEPS_CAP, HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
@@ -47,7 +48,7 @@ import { PHASE_FLYING, PHASE_CAPTURED } from './state.js';
 import {
   createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands,
 } from './input.js';
-import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
+import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, DISK_GLSL } from './shaders.js';
 
 (function main() {
   'use strict';
@@ -68,6 +69,7 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
     '  vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;',
     '  ndc.x *= uResolution.x / uResolution.y;',
     '  vec3 vel = normalize(uCamBasis * vec3(ndc, uFocal));',
+    '  vec3 dir0 = vel;', // dirección inicial del rayo (fondo no lensado, T5.2)
     '  vec3 pos = uCamPos;',
     '  vec3 cv = cross(pos, vel);',
     '  float h2 = dot(cv, cv);', // b² congelado al inicio (contrato gravity.js)
@@ -98,7 +100,13 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
     '  } else if (captured > 0.5) {',
     '    color = vec3(0.0);', // captura: negro puro (mascara de sombra)
     '  } else {',
-    '    color = vec3(0.02, 0.024, 0.06) + starLayer(normalize(vel), uStarDensity) + diskAcc;',
+    // Fondo: capa lensada (dirección de escape, T3.4) + capa no lensada con
+    // parallax (dirección inicial; la traslación de cámara la deriva, T5.2)
+    // + nebula sutil. La máscara de sombra solo cuenta rayos capturados: el
+    // fondo no altera la medición del gate.
+    '    color = vec3(0.02, 0.024, 0.06) + starLayer(normalize(vel), uStarDensity)',
+    '      + starLayerPar(dir0, uStarBgDensity, uCamPos, uStarBgDepth) * uStarBgGain',
+    '      + nebula(dir0) * uNebula + diskAcc;',
     '  }',
     '  gl_FragColor = vec4(color, 1.0);',
     '}',
@@ -116,6 +124,7 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
     uniformDecls,
     HASH_GLSL,
     STAR_GLSL,
+    NEBULA_GLSL,
     DISK_GLSL,
     fsMain,
   ].join('\n');
@@ -156,6 +165,12 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
   // visual del modo chase sin interacción). El loop usa el modo dinámico.
   const camMatch = /(?:^|[?&])cam=(ship|free)(?:&|$)/.exec(query);
   const camProbeMode = camMatch !== null ? camMatch[1] : null;
+  // &campos=x,y,z (solo sonda, T5.2b): fija la posición de cámara libre para
+  // la evidencia de parallax (starLayerPar desplaza las celdas por
+  // camPos/depth; la máscara de sombra no cambia — solo cuenta capturados).
+  const camposMatch = /(?:^|[?&])campos=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)(?:&|$)/.exec(query);
+  const camposPos = camposMatch === null ? null
+    : Object.freeze([Number(camposMatch[1]), Number(camposMatch[2]), Number(camposMatch[3])]);
   // &preset=N (solo sonda, T5.1b): aplica el preset de órbita N (1–4) antes
   // de los ticks (evidencia visual del cableado sin interacción; el loop usa
   // las teclas 1–4).
@@ -310,6 +325,11 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
     if (camProbeMode === 'ship') {
       cam = updateCamera(createCamera('ship', cam.pos), CAMERA_NEUTRAL_FRAME,
         simSnapshot(sim), CAM_PROBE_SETTLE_DT);
+    }
+    // Hook &campos=x,y,z (T5.2b): reubica la cámara libre antes del render de
+    // la sonda (evidencia de parallax sin interacción; no combina con &cam=ship).
+    if (camposPos !== null && camProbeMode !== 'ship') {
+      cam = createCamera('free', camposPos);
     }
     renderFrame(cam);
     hud.update(telemetry(sim), presetLabel); // un solo update en modo sonda (evidencia visual)

@@ -8,6 +8,7 @@
 import {
   M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_DT, RENDER_ESCAPE_R,
   RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, BEAMING_STRENGTH,
+  STAR_BG_DENSITY, STAR_BG_GAIN, STAR_BG_DEPTH, NEBULA_STRENGTH,
   CAM_POS, CAM_WORLD_UP,
 } from './config.js';
 
@@ -24,6 +25,10 @@ export const SCENE_UNIFORMS = Object.freeze({
   uSteps: 'i1',
   uResolution: 'v2',
   uStarDensity: 'f1',
+  uStarBgDensity: 'f1',
+  uStarBgGain: 'f1',
+  uStarBgDepth: 'f1',
+  uNebula: 'f1',
   uDiskIn: 'f1',
   uDiskOut: 'f1',
   uBeaming: 'f1',
@@ -107,7 +112,7 @@ export function frameSize(cssWidth, cssHeight, dpr) {
   return Object.freeze({ width, height });
 }
 
-// Dibuja un frame de la escena: usa el pipeline, arma los 14 uniforms de la
+// Dibuja un frame de la escena: usa el pipeline, arma los 18 uniforms de la
 // escena y deja el quad dibujado (el draw lo emite quien posea el pipeline;
 // aquí se despacha todo vía pipeline para mantener el orden testeable).
 // view: {camPos: vec3, basis?: mat3, width: entero>0, height: entero>0,
@@ -161,6 +166,12 @@ export function drawFrame(pipeline, view) {
   pipeline.set('uSteps', steps);
   pipeline.set('uResolution', [width, height]);
   pipeline.set('uStarDensity', STAR_DENSITY);
+  // Fondo no lensado + nebula (T5.2): densidad/ganancia/profundidad de la capa
+  // con parallax e intensidad de la nebula (dirección inicial del rayo).
+  pipeline.set('uStarBgDensity', STAR_BG_DENSITY);
+  pipeline.set('uStarBgGain', STAR_BG_GAIN);
+  pipeline.set('uStarBgDepth', STAR_BG_DEPTH);
+  pipeline.set('uNebula', NEBULA_STRENGTH);
   pipeline.set('uDiskIn', DISK_INNER_R);
   pipeline.set('uDiskOut', DISK_OUTER_R);
   pipeline.set('uBeaming', BEAMING_STRENGTH);
