@@ -2007,14 +2007,13 @@
     const { geomToKm, geomToSeconds } = __req('units.js');
     const { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } = __req('state.js');
 
-    const FIELDS = ['phase', 'r', 'v', '1+z', 'dilation', 'tidal', 'fuel', 't_mission', 't_proper', 'preset'];
-
-    // Valida el DTO de telemetry(sim): números finitos + fase conocida.
+    // Valida el DTO de telemetry(sim): números finitos + fase conocida. La lista
+    // de claves finitas se DERIVA de FIELD_SPECS (B8/T6.3c) — sin listas paralelas.
     function assertTelemetry(t) {
       if (t === null || typeof t !== 'object') {
         throw new Error(`hud: telemetry inválida, recibido: ${String(t)}`);
       }
-      for (const key of ['r', 'v', 'z_grav', 'dilation', 'tidal', 'fuel', 'missionTime', 'properTime']) {
+      for (const key of FINITE_KEYS) {
         if (!(typeof t[key] === 'number' && Number.isFinite(t[key]))) {
           throw new Error(`hud: telemetry.${key} no finito: ${String(t[key])}`);
         }
@@ -2037,20 +2036,37 @@
       return `${s.toExponential(2)} s`;
     }
 
-    // Formateo de cada campo (monospace, alineación por padEnd).
+    // Tabla ÚNICA campo→(clave DTO, formateador) (B8/T6.3c): deriva FIELDS (orden
+    // del panel) y FINITE_KEYS (validación de assertTelemetry). Añadir un campo
+    // exige editar solo esta tabla. `preset` no tiene DTO (viene del label de
+    // update); `phase` se valida con isKnownPhase, no con el chequeo finito.
+    const clampedZ = (t) => Math.min(t.z_grav, HUD_Z_CLAMP); // clamp único de 1+z
+    const FIELD_SPECS = Object.freeze({
+      phase: { dto: null, format: (t) => t.phase },
+      r: { dto: 'r', format: (t) => `${(t.r / RS).toFixed(3)} rs  (${geomToKm(t.r, 1).toFixed(2)} km)` },
+      v: { dto: 'v', format: (t) => `${t.v.toFixed(4)} c` },
+      '1+z': { dto: 'z_grav', format: (t) => clampedZ(t).toFixed(4) },
+      dilation: { dto: 'dilation', format: (t) => t.dilation.toFixed(4) },
+      tidal: { dto: 'tidal', format: (t) => t.tidal.toExponential(2) },
+      fuel: { dto: 'fuel', format: (t) => `${t.fuel.toFixed(1)} / ${FUEL_MAX_KG} kg` },
+      t_mission: { dto: 'missionTime', format: (t) => formatDuration(t.missionTime) },
+      t_proper: { dto: 'properTime', format: (t) => formatDuration(t.properTime) },
+      preset: { dto: null, format: null }, // se rellena aparte desde el label
+    });
+    const FIELDS = Object.freeze(Object.keys(FIELD_SPECS));
+    const FINITE_KEYS = Object.freeze(
+      Object.values(FIELD_SPECS).filter((s) => s.dto !== null).map((s) => s.dto),
+    );
+
+    // Formateo de cada campo (monospace, alineación por padEnd). Derivado de la
+    // tabla única: `preset` queda fuera (format null — lo pone el label de update).
     function formatFields(t) {
-      const z = Math.min(t.z_grav, HUD_Z_CLAMP);
-      return {
-        phase: t.phase,
-        r: `${(t.r / RS).toFixed(3)} rs  (${geomToKm(t.r, 1).toFixed(2)} km)`,
-        v: `${t.v.toFixed(4)} c`,
-        '1+z': z.toFixed(4),
-        dilation: t.dilation.toFixed(4),
-        tidal: t.tidal.toExponential(2),
-        fuel: `${t.fuel.toFixed(1)} / ${FUEL_MAX_KG} kg`,
-        t_mission: formatDuration(t.missionTime),
-        t_proper: formatDuration(t.properTime),
-      };
+      const out = {};
+      for (const name of FIELDS) {
+        const spec = FIELD_SPECS[name];
+        if (spec.format !== null) out[name] = spec.format(t);
+      }
+      return out;
     }
 
     // Contenido del panel de física (T5.5): radios de referencia desde config.js
@@ -2181,9 +2197,9 @@
         screenTitle.textContent = cfg.title;
         if (t.phase === PHASE_CAPTURED) {
           // Last message (T5.3c): estadísticas finales de la vida con el mismo
-          // formateo del panel (1+z clampeado, tidal exponencial).
+          // formateo del panel (1+z clampeado vía clampedZ, tidal desde la tabla).
           screenBody.textContent = `${cfg.body}\n\nr ${(t.r / RS).toFixed(3)} rs · v ${t.v.toFixed(4)} c\n`
-            + `1+z ${Math.min(t.z_grav, HUD_Z_CLAMP).toFixed(4)} · tidal ${t.tidal.toExponential(2)}\n`
+            + `1+z ${clampedZ(t).toFixed(4)} · tidal ${fmt.tidal}\n`
             + `misión ${fmt.t_mission} · propio ${fmt.t_proper} · combustible ${fmt.fuel}`;
         } else {
           screenBody.textContent = cfg.body;

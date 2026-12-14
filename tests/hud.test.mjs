@@ -146,6 +146,23 @@ test('hud: DTO inválido lanza (fail-fast)', () => {
   assert.throws(() => hud.update(fakeTelemetry({ phase: 'exploded' })), /phase desconocida/);
 });
 
+test('hud: sincronía tabla↔validación — quitar una clave DTO derivada lanza (B8/T6.3c)', () => {
+  const doc = makeStubDoc();
+  const hud = createHud(doc);
+  // Claves finitas DERIVADAS de FIELD_SPECS (contrato B8): la validación ya
+  // no es una lista suelta — quitar cualquiera del DTO debe romper update.
+  // Si se añade un campo a la tabla sin su clave DTO, este test lo pinta.
+  for (const key of ['r', 'v', 'z_grav', 'dilation', 'tidal', 'fuel', 'missionTime', 'properTime']) {
+    const tel = fakeTelemetry();
+    delete tel[key];
+    assert.throws(
+      () => hud.update(tel),
+      new RegExp(`telemetry\\.${key} no finito`),
+      `falta la clave ${key} en el DTO y update no lanzó`,
+    );
+  }
+});
+
 test('hud: label de preset opcional (T5.1b)', () => {
   const doc = makeStubDoc();
   const hud = createHud(doc);

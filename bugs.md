@@ -175,8 +175,8 @@
 ## B8 — hud.js: listas paralelas y clamp duplicado
 - **Problema:** (1) `FIELDS` (mostrar) y la lista de claves de `assertTelemetry` (validar) son dos listas que deben sincronizarse a mano con el DTO de `telemetry(sim)`; añadir un campo exige editar 3 sitios sin test de sincronía. (2) `Math.min(t.z_grav, HUD_Z_CLAMP)` se aplica en DOS sitios (formatFields y el last-message de capturada): cambiar la semántica del clamp exige acordarse de ambos.
 - **Reproducción:** lectura `src/hud.js:23,30,55,199`.
-- **Corrección (T6.3):** tabla única campo→formato que derive ambas listas; clamp en un solo helper (`clampedZ(t)`).
-- **Estado:** pendiente T6.3.
+- **Corrección (hecha, T6.3c):** tabla única `FIELD_SPECS` campo→(clave DTO, formateador) en hud.js que deriva `FIELDS` (orden del panel) y `FINITE_KEYS` (validación de `assertTelemetry`); clamp único `clampedZ(t)` usado en el formateo de `1+z` Y en el last-message de capturada (que además reusa `fmt.tidal` de la tabla). `preset` (sin DTO, viene del label) y `phase` (validada con `isKnownPhase`) explícitos en la tabla. Test: hud.test += caso de sincronía — quitar CUALQUIERA de las 8 claves DTO derivadas del fake hace lanzar update (si se añade un campo sin su clave DTO, el test lo pinta).
+- **Estado:** corregido en T6.3c.
 
 ## B9 — main.js: parseo de hooks repetido 9× y sin topes
 - **Problema:** `probe/steps/shot/disk/cam/campos/flash/phys/preset` repiten el mismo patrón de regex `/(?:^|[?&])nombre=(...)(?:&|$)/` con validaciones ad-hoc inconsistentes: `steps` se clampea a `[1, RENDER_STEPS_CAP]` pero `probe` y `flash` no tienen tope (`?probe=1e9` cuelga el gate headless hasta el timeout). Copy-paste + validación dispersa.

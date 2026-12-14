@@ -375,3 +375,8 @@
 - **Corrección factual registrada en bugs.md:** B7 afirmaba "cero consumo en src" — desactualizado (hud.js:19 importa geomToKm/geomToSeconds). Título de B7 corregido.
 - **Verificación:** `./verify.sh` exit 0 (23 suites + 5 casos) + bundle 19. Ancla: `export function fakeExtra` añadido → config_units falla (`superficie de exports ... diverge del contrato`) → restaurar → verde.
 - **Presupuesto:** 1 src (comentario) ✓; 0 tests nuevos ✓; ~25 líneas ✓. Gate omitido.
+
+## 2026-12-14 — T6.3c (B8: hud.js tabla única + clampedZ — B8 CERRADO)
+- **Cambió:** hud.js pasa de 3 listas sincronizadas a mano (FIELDS, claves de assertTelemetry, clamp×2) a una tabla única `FIELD_SPECS` campo→{dto, format} que deriva `FIELDS` (orden del panel) y `FINITE_KEYS` (validación); `clampedZ(t)` como clamp único (formatFields `1+z` + last-message de capturada, que además reusa `fmt.tidal`). `preset` (format null — lo pone el label) y `phase` (dto null — isKnownPhase) explícitos. formatFields ahora table-driven (mismo output byte a byte). hud.test += caso de sincronía: quitar cualquiera de las 8 claves DTO derivadas del fake → update lanza (un campo nuevo sin su clave DTO lo pinta).
+- **Verificación:** `./verify.sh` exit 0 (23 suites + 5 casos) + bundle 19. Ancla: FINITE_KEYS vacío → `falta la clave r en el DTO y update no lanzó` (SAB_EXIT=1) → restaurar → verde. Nota: run.mjs confirma el manejo dual de estilos (default-export directo; node:test → spawn aislado `node --test`, cierre del agujero S12).
+- **Presupuesto:** 1 src ✓; 0 tests nuevos (extensión hud.test) ✓; ~60 líneas ✓. Gate omitido (output del panel idéntico; main.test vm cubre el cableado).
