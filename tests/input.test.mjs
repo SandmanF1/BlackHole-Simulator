@@ -1,0 +1,199 @@
+// T4.1 — src/input.js: capa pura de input.
+// Contrato: niveles sostenidos (held → build), flancos de una sola pulsación
+// (press → build una vez), cancelación de opuestos por eje, deltas de ratón
+// consumidos, fail-fast, y el frame se proyecta a los comandos que stepSim
+// acepta (eventos sintéticos → frame → stepSim responde). Lint A1: la capa
+// pura no toca DOM (lo enforcea tests/gl.test.mjs sobre todo src/*.js).
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+
+import * as input from '../src/input.js';
+import { createSim, stepSim, simSnapshot } from '../src/sim.js';
+import { FUEL_MAX_KG } from '../src/config.js';
+
+test('input: tablas de mapeo congeladas', () => {
+  assert.ok(Object.isFrozen(input.THRUST_KEYS));
+  assert.ok(Object.isFrozen(input.BRAKE_KEYS));
+  assert.ok(Object.isFrozen(input.EDGE_KEYS));
+  assert.equal(input.EDGE_KEYS.KeyC, 'cameraToggle');
+  assert.equal(input.EDGE_KEYS.KeyP, 'pause');
+  assert.equal(input.EDGE_KEYS.Enter, 'confirm');
+  assert.deepEqual(input.BRAKE_KEYS, ['ShiftLeft', 'ShiftRight']);
+  for (const binding of Object.values(input.THRUST_KEYS)) {
+    assert.ok(Object.isFrozen(binding));
+    assert.ok(['thrustForward', 'thrustLeft', 'thrustUp'].includes(binding.axis));
+    assert.ok(binding.sign === 1 || binding.sign === -1);
+  }
+});
+
+test('input: niveles sostenidos — held persiste entre builds; Shift = brake', () => {
+  const st = input.createInput();
+  input.keyPress(st, 'KeyW');
+  assert.equal(input.buildFrame(st).thrustForward, 1);
+  assert.equal(input.buildFrame(st).thrustForward, 1, 'nivel sostenido, no flanco');
+  input.keyPress(st, 'Space');
+  const both = input.buildFrame(st);
+  assert.equal(both.thrustForward, 1);
+  assert.equal(both.thrustUp, 1);
+  input.keyRelease(st, 'KeyW');
+  input.keyRelease(st, 'Space');
+  const none = input.buildFrame(st);
+  assert.equal(none.thrustForward, 0);
+  assert.equal(none.thrustUp, 0);
+  input.keyPress(st, 'ShiftLeft');
+  assert.equal(input.buildFrame(st).brake, 1);
+  input.keyRelease(st, 'ShiftLeft');
+  input.keyPress(st, 'ShiftRight');
+  assert.equal(input.buildFrame(st).brake, 1);
+  input.keyRelease(st, 'ShiftRight');
+  assert.equal(input.buildFrame(st).brake, 0);
+  // Flechas equivalen a WASD.
+  input.keyPress(st, 'ArrowUp');
+  assert.equal(input.buildFrame(st).thrustForward, 1);
+  input.keyRelease(st, 'ArrowUp');
+  input.keyPress(st, 'ArrowLeft');
+  assert.equal(input.buildFrame(st).thrustLeft, 1);
+  input.keyRelease(st, 'ArrowLeft');
+});
+
+test('input: cancelación de opuestos — W+S y A+D se cancelan; S/D solos inertes', () => {
+  const st = input.createInput();
+  input.keyPress(st, 'KeyW');
+  input.keyPress(st, 'KeyS');
+  assert.equal(input.buildFrame(st).thrustForward, 0, 'opuestos del mismo eje se cancelan');
+  input.keyRelease(st, 'KeyW');
+  assert.equal(input.buildFrame(st).thrustForward, 0, 'S solo: sin eje inverso en el contrato del buque (inerte)');
+  input.keyRelease(st, 'KeyS');
+  input.keyPress(st, 'KeyA');
+  input.keyPress(st, 'ArrowRight');
+  assert.equal(input.buildFrame(st).thrustLeft, 0, 'A+D se cancelan');
+  input.keyRelease(st, 'KeyA');
+  input.keyRelease(st, 'ArrowRight');
+  // Opuestos en ejes DISTINTOS no se interfieren.
+  input.keyPress(st, 'KeyW');
+  input.keyPress(st, 'KeyA');
+  const frame = input.buildFrame(st);
+  assert.equal(frame.thrustForward, 1);
+  assert.equal(frame.thrustLeft, 1);
+});
+
+test('input: flancos de una pulsación — edge vs nivel', () => {
+  const st = input.createInput();
+  input.keyPress(st, 'KeyC');
+  assert.equal(input.buildFrame(st).cameraToggle, true, 'el flanco se emite una vez');
+  assert.equal(input.buildFrame(st).cameraToggle, false, 'consumido: el segundo build ya no lo ve');
+  input.keyRelease(st, 'KeyC');
+  input.keyPress(st, 'KeyC');
+  assert.equal(input.buildFrame(st).cameraToggle, true, 'nueva pulsación → nuevo flanco');
+  // Doble press sin build entre medias: un solo flanco (conjunto de pendientes).
+  input.keyRelease(st, 'KeyC');
+  input.keyPress(st, 'KeyC');
+  input.keyPress(st, 'KeyC');
+  assert.equal(input.buildFrame(st).cameraToggle, true);
+  assert.equal(input.buildFrame(st).cameraToggle, false);
+  // Press + release ANTES del build: el flanco sobrevive (buffer de entrada).
+  input.keyPress(st, 'KeyP');
+  input.keyRelease(st, 'KeyP');
+  assert.equal(input.buildFrame(st).pause, true);
+  // Los tres flancos son independientes.
+  input.keyPress(st, 'Enter');
+  input.keyPress(st, 'KeyC');
+  const f = input.buildFrame(st);
+  assert.equal(f.confirm, true);
+  assert.equal(f.cameraToggle, true);
+  assert.equal(f.pause, false);
+});
+
+test('input: ratón — deltas acumulados y consumidos; botones ordenados', () => {
+  const st = input.createInput();
+  input.mouseMove(st, 3, -2);
+  input.mouseMove(st, 1, 4);
+  const f1 = input.buildFrame(st);
+  assert.equal(f1.mouseDX, 4);
+  assert.equal(f1.mouseDY, 2);
+  const f2 = input.buildFrame(st);
+  assert.equal(f2.mouseDX, 0, 'delta consumido');
+  assert.equal(f2.mouseDY, 0);
+  input.mousePress(st, 2, true);
+  input.mousePress(st, 0, true);
+  assert.deepEqual(input.buildFrame(st).mouseButtons, [0, 2], 'ordenados');
+  input.mousePress(st, 0, false);
+  assert.deepEqual(input.buildFrame(st).mouseButtons, [2]);
+  input.mousePress(st, 2, false);
+  assert.deepEqual(input.buildFrame(st).mouseButtons, []);
+});
+
+test('input: fail-fast completo', () => {
+  const st = input.createInput();
+  assert.throws(() => input.keyPress(st, null), /code/);
+  assert.throws(() => input.keyPress(st, ''), /code/);
+  assert.throws(() => input.keyPress(null, 'KeyW'), /input inválido/);
+  assert.throws(() => input.keyRelease(null, 'KeyW'), /input inválido/);
+  assert.throws(() => input.mouseMove(st, NaN, 0), /finitos/);
+  assert.throws(() => input.mouseMove(st, 0, Infinity), /finitos/);
+  assert.throws(() => input.mouseMove(null, 0, 0), /input inválido/);
+  assert.throws(() => input.mousePress(st, -1, true), /entero/);
+  assert.throws(() => input.mousePress(st, 1.5, true), /entero/);
+  assert.throws(() => input.mousePress(st, 0, 'yes'), /booleano/);
+  assert.throws(() => input.mousePress(null, 0, true), /input inválido/);
+  assert.throws(() => input.buildFrame(null), /input inválido/);
+  assert.throws(() => input.buildFrame({}), /input inválido/);
+  assert.throws(() => input.toShipCommands(null), /frame inválido/);
+});
+
+test('input: toShipCommands proyecta solo los 4 comandos del buque', () => {
+  const st = input.createInput();
+  input.keyPress(st, 'KeyW');
+  input.keyPress(st, 'KeyC'); // clave UI: no debe colarse
+  const frame = input.buildFrame(st);
+  const cmds = input.toShipCommands(frame);
+  assert.deepEqual(Object.keys(cmds).sort(), ['brake', 'thrustForward', 'thrustLeft', 'thrustUp']);
+  assert.equal(cmds.thrustForward, 1);
+  assert.equal(cmds.brake, 0);
+  assert.ok(Object.isFrozen(cmds));
+  // Frame ausente de claves opcionales → defaults 0.
+  assert.deepEqual(input.toShipCommands({}), {
+    thrustForward: 0, thrustLeft: 0, thrustUp: 0, brake: 0,
+  });
+});
+
+test('input: eventos sintéticos → frame → stepSim responde (integración)', () => {
+  // Ancla: carrera de coasting puro (misma semilla/estado inicial, comandos
+  // vacíos). La gravedad actúa durante el coast, así que "el empuje existe" se
+  // prueba contra coast, no contra el estado inicial.
+  const start = () => stepSim(createSim(42), { commands: {}, phaseCommand: 'start' });
+  let sC = start();
+  for (let i = 0; i < 10; i += 1) sC = stepSim(sC, { commands: {} });
+  assert.equal(sC.state.phase, 'flying');
+  assert.equal(sC.ship.fuel, FUEL_MAX_KG, 'coasting no consume');
+
+  // Carrera con W sostenida: el frame de input se proyecta a comandos del buque.
+  const stW = input.createInput();
+  input.keyPress(stW, 'KeyW');
+  let sW = start();
+  for (let i = 0; i < 10; i += 1) {
+    sW = stepSim(sW, { commands: input.toShipCommands(input.buildFrame(stW)) });
+  }
+  assert.notDeepEqual(sW.ship.vel, sC.ship.vel, 'el empuje W cambia la velocidad vs gravedad pura');
+  assert.ok(sW.ship.fuel < FUEL_MAX_KG, 'el empuje consume combustible');
+
+  // Cancelación total: W+S sostenidos → frame sin empuje → idéntico a coast.
+  const stX = input.createInput();
+  input.keyPress(stX, 'KeyW');
+  input.keyPress(stX, 'KeyS');
+  let sX = start();
+  for (let i = 0; i < 10; i += 1) {
+    sX = stepSim(sX, { commands: input.toShipCommands(input.buildFrame(stX)) });
+  }
+  assert.equal(JSON.stringify(simSnapshot(sX)), JSON.stringify(simSnapshot(sC)), 'W+S cancelado = coasting');
+
+  // Determinismo: la misma secuencia de eventos reproduce el estado exacto.
+  const stW2 = input.createInput();
+  input.keyPress(stW2, 'KeyW');
+  let sW2 = start();
+  for (let i = 0; i < 10; i += 1) {
+    sW2 = stepSim(sW2, { commands: input.toShipCommands(input.buildFrame(stW2)) });
+  }
+  assert.equal(JSON.stringify(simSnapshot(sW2)), JSON.stringify(simSnapshot(sW)));
+});

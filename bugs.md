@@ -65,3 +65,15 @@
 - **No es relajación de tolerancia:** `SHADOW_TOL` sigue en ±3 px (0.5 px cuantización + ~2 px error de integración). La tolerancia vieja "pasaba" solo porque el borde medido estaba truncado por budget; con el budget converge, el check exige la sombra física correcta. Ancla: misma convención de captura que `gravity_photons.test.mjs` (b_crit = √27·M).
 - **Lección:** un check que pasa con un artefacto numérico (truncamiento por budget) es peor que uno que falla: la corrección exige convergencia demostrada (independencia de dt) antes de reclamar el borde.
 - **Estado:** corregido en `tools/shadow-edge.mjs`; gate verde con `[195,584]` ≈ `[194.5,584.5]` ±3 px.
+
+## S11 — T4.1: mapeo de teclas vs contrato de comandos del buque (re-especificación)
+- **Problema:** el CA de T4.1 pedía "tablas de mapeo congeladas (WASD + flechas, ratón para orientar, Shift = brake…)" y "cancelación de opuestos", pero el contrato del buque (`ship.js`, `THRUST_AXES = [thrustForward, thrustLeft, thrustUp, brake]`, niveles ∈ [0,1], claves desconocidas → throw) NO tiene ejes inverso/derecha/abajo, y la lista de controles de AGENTS.md no asigna tecla al eje vertical. Ambigüedad real: ¿qué hace S/↓ y D/→ si no hay empuje inverso/derecha?
+- **Re-especificación congelada (2026-12-14, T4.1, patrón S1–S6):**
+  - `thrustForward`: W/ArrowUp = +1, S/ArrowDown = −1 (opuestos del mismo eje se cancelan por suma con signo + clamp [0,1]: W+S → 0).
+  - `thrustLeft`: A/ArrowLeft = +1, D/ArrowRight = −1 (ídem).
+  - `thrustUp`: Space = +1 (sin tecla negativa; AGENTS.md no especifica bajada).
+  - `brake`: ShiftLeft/ShiftRight (nivel 1 sostenido).
+  - **Limitación registrada:** S y D solos son inertes (clamp a 0) — el contrato del buque carece de eje inverso/derecha; un empuje inverso futuro requeriría extender `THRUST_AXES` (fuera de alcance T4.1).
+  - Las claves UI (C/P/Enter → `cameraToggle`/`pause`/`confirm`, flancos de una pulsación) NO son comandos del buque: `toShipCommands(frame)` proyecta solo los 4 ejes válidos (assertCommands lanzaría con claves extra).
+- **Verificación:** `tests/input.test.mjs` (8 casos): cancelación W+S/A+D = coasting (idéntico a comandos vacíos tras 10 ticks), S/D solos inertes, niveles sostenidos vs flancos de una pulsación (doble press = un flanco; press+release antes del build = flanco sobrevive), ratón (deltas consumidos, botones ordenados), fail-fast completo, integración eventos→frame→stepSim (thrust vs coast, combustibles, determinismo de replay).
+- **Estado:** implementado en `src/input.js` + `tests/input.test.mjs`.
