@@ -3,13 +3,13 @@
   "files": {
     "src/audio.js": [
       {
-        "key": "753@0",
+        "key": "106@0",
         "start": 1,
-        "end": 11,
+        "end": 1,
         "kind": "line",
         "symbol": null,
-        "text": "// Audio procedural WebAudio (T5.4): capa de plataforma con guard completo.\n// Todo el sonido nace de un AudioContext inyectado vía factory; si la factory\n// no es función, devuelve null o el contexto es inválido (Node/headless sin\n// gesto), createAudio retorna un no-op completo (nunca lanza, nunca muta).\n//\n// Sin acoplamiento con sim (A1): update consume un DTO de telemetry. El estado\n// propio del módulo es solo UI: nodos del drone (construidos una sola vez) y\n// re-armando del beep. Drone: oscilador grave -> lowpass -> gain ->\n// destination; el gain sigue la marea (setTargetAtTime suaviza). Silencio en\n// pausa/mute. Beep de warning: envelope corto en el cruce AL ALZA del umbral\n// de marea (1x por cruce; se re-arra al bajar del umbral).",
-        "decision": null,
+        "text": "// Audio procedural WebAudio (T5.4): capa de plataforma con guard completo; sin acoplamiento con sim (A1).",
+        "decision": "keep",
         "title": null
       },
       {
@@ -19,69 +19,79 @@
         "kind": "line",
         "symbol": "NOOP",
         "text": "// Valida el DTO de telemetry (marea finita): fail-fast homólogo al resto de src/.",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "154@0",
-        "start": 37,
-        "end": 38,
+        "key": "105@0",
+        "start": 27,
+        "end": 27,
         "kind": "line",
-        "symbol": "started",
-        "text": "  // Beep de warning: oscilador + envelope de vida corta (nodos por evento, no\n  // por frame — A5 aplica al steady-state del drone, que se construye 1x).",
-        "decision": null,
+        "symbol": null,
+        "text": "  // Beep de warning: oscilador + envelope corto; nodos por evento (A5 aplica al steady-state del drone).",
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "205@0",
-        "start": 56,
-        "end": 58,
+        "key": "114@0",
+        "start": 45,
+        "end": 45,
         "kind": "line",
-        "symbol": "api",
-        "text": "    // Construye el drone en el primer gesto de usuario (política de autoplay).\n    // Si la factory devuelve null o un objeto inválido (sin AudioContext),\n    // permanece no-op para siempre. Idempotente.",
-        "decision": null,
+        "symbol": null,
+        "text": "    // Drone construido en el primer gesto de usuario (política de autoplay); sin contexto válido permanece no-op.",
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "150@0",
-        "start": 82,
-        "end": 83,
+        "key": "101@0",
+        "start": 69,
+        "end": 69,
         "kind": "line",
-        "symbol": "gain",
-        "text": "    // t: DTO de telemetry; flags: {paused, muted}. Gain ∝ marea (clamp [0,1]);\n    // 0 en pausa/mute; beep 1x por cruce al alza del umbral de marea.",
-        "decision": null,
+        "symbol": null,
+        "text": "    // update: gain sigue la marea del DTO (clamp [0,1]); 0 en pausa/mute; beep 1x por cruce al alza.",
+        "decision": "keep",
         "title": null
       }
     ],
     "src/camera.js": [
       {
-        "key": "1104@0",
+        "key": "115@0",
         "start": 1,
-        "end": 18,
+        "end": 1,
         "kind": "line",
         "symbol": null,
-        "text": "// Cámara dinámica pura (T4.7a): estado congelado {mode, pos, basis} y\n// updateCamera(state, {frame, snapshot, dt}) -> estado nuevo congelado.\n// Capa pura (A1): sin DOM ni GPU; solo lectura del snapshot del sim.\n//\n// Modos:\n// - 'ship': chase con amortiguación exponencial (factor 1-exp(-CAM_DAMP·dt))\n//   hacia el punto radial por detrás de la nave (ship.pos - r̂·CAM_FOLLOW_DIST);\n//   la base mira a la nave (lookAt) con mundo CAM_WORLD_UP.\n// - 'free': traslación en el plano de la cámara (thrustForward/thrustLeft/\n//   thrustUp del frame, ∝ dt·CAM_MOVE_SPEED) + rotación por deltas de ratón\n//   (yaw alrededor del up, pitch alrededor del right) con re-ortogonalización\n//   de la base tras cada rotación (deriva numérica acotada).\n// La conmutación (flanco cameraToggle) sólo opera en fase 'flying': fuera de\n// ella es no-op (el flanco ya fue drenado por buildFrame; no se re-encola).\n//\n// Convención de signos: mouseDX > 0 mira a la DERECHA de la base actual;\n// mouseDY > 0 mira ABAJO. La base es column-major [right|up|fwd] (direcciones\n// mundo), idéntica a la spec uCamBasis del shader.",
-        "decision": null,
+        "text": "// Cámara dinámica pura (T4.7a): estado congelado {mode, pos, basis}; updateCamera -> estado nuevo. Capa pura (A1).",
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "150@0",
-        "start": 28,
-        "end": 29,
+        "key": "93@0",
+        "start": 11,
+        "end": 11,
         "kind": "line",
-        "symbol": "MODES",
-        "text": "// Canonicalización -0 → 0 (convención del oráculo): los products/cross con\n// componentes nulos generan -0; el estado de cámara se despacha canónico.",
-        "decision": null,
+        "symbol": null,
+        "text": "// Canonicalización -0 -> 0 (convención del oráculo) en products/cross con componentes nulos.",
+        "decision": "keep",
         "title": null
       },
       {
-        "key": "147@0",
-        "start": 32,
-        "end": 33,
+        "key": "86@0",
+        "start": 14,
+        "end": 14,
         "kind": "line",
-        "symbol": "nz",
-        "text": "// Base lookAt column-major: mira de pos hacia target con mundo `up`.\n// Aborta si pos∥up (right degenerada). Exportada para tests y reutilización.",
-        "decision": null,
+        "symbol": null,
+        "text": "// Base lookAt column-major: mira de pos hacia target con mundo up. Aborta si pos||up.",
+        "decision": "keep",
+        "title": null
+      },
+      {
+        "key": "97@0",
+        "start": 44,
+        "end": 44,
+        "kind": "line",
+        "symbol": null,
+        "text": "// Rota la base por yaw (alrededor del up) y pitch (alrededor del right) con re-ortogonalización.",
+        "decision": "keep",
         "title": null
       },
       {
@@ -91,7 +101,7 @@
         "kind": "line",
         "symbol": "upv",
         "text": "// Columna i de la base (right=0, up=1, fwd=2).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
@@ -101,17 +111,7 @@
         "kind": "line",
         "symbol": "col",
         "text": "// Rotación de Rodrigues de v alrededor del eje unitario k por angulo a.",
-        "decision": null,
-        "title": null
-      },
-      {
-        "key": "222@0",
-        "start": 63,
-        "end": 65,
-        "kind": "line",
-        "symbol": "kdv",
-        "text": "// Rota la base por yaw (alrededor del up) y pitch (alrededor del right) y la\n// re-ortogonaliza: right' = norm(fwd × up), up' = right' × fwd (convención\n// lookAt). mouseDX>0 => mira a la derecha; mouseDY>0 => mira abajo.",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
@@ -121,7 +121,17 @@
         "kind": "line",
         "symbol": "pitch",
         "text": "                                      // eje es right = fwd×up, cuyo signo invierte",
-        "decision": null,
+        "decision": "keep",
+        "title": null
+      },
+      {
+        "key": "103@0",
+        "start": 78,
+        "end": 78,
+        "kind": "line",
+        "symbol": null,
+        "text": "// Paso de cámara: frame de input, snapshot de solo lectura y dt >= 0; devuelve estado nuevo congelado.",
+        "decision": "keep",
         "title": null
       },
       {
@@ -131,17 +141,7 @@
         "kind": "line",
         "symbol": "up2",
         "text": "// Estado inicial congelado. mode ∈ {ship, free}; pos default CAM_POS.",
-        "decision": null,
-        "title": null
-      },
-      {
-        "key": "298@0",
-        "start": 99,
-        "end": 102,
-        "kind": "line",
-        "symbol": "createCamera",
-        "text": "// Paso de cámara: frame = buildFrame(input) (niveles + flancos + deltas de\n// ratón), snapshot = simSnapshot(sim) (solo lectura), dt = segundos de sim\n// del frame (≥ 0; con dt=0 la amortiguación y la traslación son no-op y sólo\n// se aplica la rotación de ratón). Devuelve estado nuevo congelado.",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
@@ -151,7 +151,7 @@
         "kind": "line",
         "symbol": "updateCamera",
         "text": "  // Conmutación de modo: sólo en fase flying (fuera es no-op explícito).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
@@ -161,7 +161,7 @@
         "kind": "line",
         "symbol": "mode",
         "text": "    // Chase radial: objetivo por detrás de la nave (alejándose del origen).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       },
       {
@@ -171,7 +171,7 @@
         "kind": "line",
         "symbol": "pos",
         "text": "  // Modo libre: rotación por ratón (independiente de dt) + traslación ∝ dt.",
-        "decision": null,
+        "decision": "keep",
         "title": null
       }
     ],
@@ -605,13 +605,13 @@
     ],
     "src/hooks.js": [
       {
-        "key": "858@0",
+        "key": "105@0",
         "start": 1,
-        "end": 12,
+        "end": 1,
         "kind": "line",
         "symbol": null,
-        "text": "// Parseo de los hooks de sonda `?probe=N&...` (B9/T6.3d): módulo PURO (A1) —\n// fuente única de los 9 hooks del gate headless. Consolida el regex + la\n// validación que main.js repetía 9 veces con chequeos ad-hoc inconsistentes:\n//   - probe: clampeado a [0, PROBE_CAP] (drivea el loop de ticks; sin tope,\n//     ?probe=1e9 cuelga el gate hasta el timeout).\n//   - steps: clampeado a [1, RENDER_STEPS_CAP] (default RENDER_STEPS).\n//   - flash: clampeado a [0, FLASH_CAP] (captureFlashLevel ya satura el nivel\n//     a [0,1]; el tope es simetría de contrato).\n//   - campos: componente no finito (p. ej. 400 dígitos → Infinity) se descarta\n//     a null (antes crashaba después vía assertVec3 de la cámara).\n//   - phys: valor crudo (se consume como `!== null && !== 0`; flag inofensivo).\n// El resto de la semántica es idéntica a la de main.js pre-refactor.",
-        "decision": null,
+        "text": "// Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 9 hooks del gate headless.",
+        "decision": "keep",
         "title": null
       },
       {
@@ -621,7 +621,17 @@
         "kind": "line",
         "symbol": null,
         "text": "// Hook entero `nombre=<dígitos>`; null si no hay match (fronteras ?/&).",
-        "decision": null,
+        "decision": "keep",
+        "title": null
+      },
+      {
+        "key": "96@0",
+        "start": 18,
+        "end": 18,
+        "kind": "line",
+        "symbol": null,
+        "text": "// Parsea el query string completo y devuelve el objeto congelado de hooks; puro y determinista.",
+        "decision": "keep",
         "title": null
       },
       {
@@ -631,17 +641,7 @@
         "kind": "line",
         "symbol": "m",
         "text": "// Hook decimal con signo `nombre=<n[,n,n]>` para campos; null si no hay match.",
-        "decision": null,
-        "title": null
-      },
-      {
-        "key": "144@0",
-        "start": 29,
-        "end": 30,
-        "kind": "line",
-        "symbol": "v",
-        "text": "// Parsea el query string completo y devuelve el objeto congelado de hooks.\n// Sin efectos secundarios; puro y determinista (testeable sin DOM).",
-        "decision": null,
+        "decision": "keep",
         "title": null
       }
     ],

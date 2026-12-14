@@ -1,21 +1,4 @@
-// Cámara dinámica pura (T4.7a): estado congelado {mode, pos, basis} y
-// updateCamera(state, {frame, snapshot, dt}) -> estado nuevo congelado.
-// Capa pura (A1): sin DOM ni GPU; solo lectura del snapshot del sim.
-//
-// Modos:
-// - 'ship': chase con amortiguación exponencial (factor 1-exp(-CAM_DAMP·dt))
-//   hacia el punto radial por detrás de la nave (ship.pos - r̂·CAM_FOLLOW_DIST);
-//   la base mira a la nave (lookAt) con mundo CAM_WORLD_UP.
-// - 'free': traslación en el plano de la cámara (thrustForward/thrustLeft/
-//   thrustUp del frame, ∝ dt·CAM_MOVE_SPEED) + rotación por deltas de ratón
-//   (yaw alrededor del up, pitch alrededor del right) con re-ortogonalización
-//   de la base tras cada rotación (deriva numérica acotada).
-// La conmutación (flanco cameraToggle) sólo opera en fase 'flying': fuera de
-// ella es no-op (el flanco ya fue drenado por buildFrame; no se re-encola).
-//
-// Convención de signos: mouseDX > 0 mira a la DERECHA de la base actual;
-// mouseDY > 0 mira ABAJO. La base es column-major [right|up|fwd] (direcciones
-// mundo), idéntica a la spec uCamBasis del shader.
+// Cámara dinámica pura (T4.7a): estado congelado {mode, pos, basis}; updateCamera -> estado nuevo. Capa pura (A1).
 import {
   CAM_POS, CAM_WORLD_UP, CAM_FOLLOW_DIST, CAM_DAMP, CAM_MOVE_SPEED, CAM_MOUSE_SENS,
 } from './config.js';
@@ -25,12 +8,10 @@ import { vSub, vAdd, vScale, vCross, vDot, vNormOrZero } from './vec.js';
 
 const MODES = new Set(['ship', 'free']);
 
-// Canonicalización -0 → 0 (convención del oráculo): los products/cross con
-// componentes nulos generan -0; el estado de cámara se despacha canónico.
+// Canonicalización -0 -> 0 (convención del oráculo) en products/cross con componentes nulos.
 const nz = (x) => (x === 0 ? 0 : x);
 
-// Base lookAt column-major: mira de pos hacia target con mundo `up`.
-// Aborta si pos∥up (right degenerada). Exportada para tests y reutilización.
+// Base lookAt column-major: mira de pos hacia target con mundo up. Aborta si pos||up.
 export function lookAt(pos, target, up = CAM_WORLD_UP) {
   assertVec3('lookAt: pos', pos);
   assertVec3('lookAt: target', target);
@@ -60,9 +41,7 @@ function rotAxis(v, k, a) {
   return vAdd(vAdd(vScale(v, c), vScale(kxv, s)), vScale(k, kdv * (1 - c)));
 }
 
-// Rota la base por yaw (alrededor del up) y pitch (alrededor del right) y la
-// re-ortogonaliza: right' = norm(fwd × up), up' = right' × fwd (convención
-// lookAt). mouseDX>0 => mira a la derecha; mouseDY>0 => mira abajo.
+// Rota la base por yaw (alrededor del up) y pitch (alrededor del right) con re-ortogonalización.
 function rotateBasis(basis, dx, dy) {
   const right = col(basis, 0);
   const up = col(basis, 1);
@@ -96,10 +75,7 @@ export function createCamera(mode = 'free', pos = CAM_POS) {
   });
 }
 
-// Paso de cámara: frame = buildFrame(input) (niveles + flancos + deltas de
-// ratón), snapshot = simSnapshot(sim) (solo lectura), dt = segundos de sim
-// del frame (≥ 0; con dt=0 la amortiguación y la traslación son no-op y sólo
-// se aplica la rotación de ratón). Devuelve estado nuevo congelado.
+// Paso de cámara: frame de input, snapshot de solo lectura y dt >= 0; devuelve estado nuevo congelado.
 export function updateCamera(state, frame, snapshot, dt) {
   if (state === null || typeof state !== 'object' || !MODES.has(state.mode)) {
     throw new Error(`updateCamera: state inválido, recibido: ${String(state)}`);

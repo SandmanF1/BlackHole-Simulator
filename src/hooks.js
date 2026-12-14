@@ -1,15 +1,4 @@
-// Parseo de los hooks de sonda `?probe=N&...` (B9/T6.3d): módulo PURO (A1) —
-// fuente única de los 9 hooks del gate headless. Consolida el regex + la
-// validación que main.js repetía 9 veces con chequeos ad-hoc inconsistentes:
-//   - probe: clampeado a [0, PROBE_CAP] (drivea el loop de ticks; sin tope,
-//     ?probe=1e9 cuelga el gate hasta el timeout).
-//   - steps: clampeado a [1, RENDER_STEPS_CAP] (default RENDER_STEPS).
-//   - flash: clampeado a [0, FLASH_CAP] (captureFlashLevel ya satura el nivel
-//     a [0,1]; el tope es simetría de contrato).
-//   - campos: componente no finito (p. ej. 400 dígitos → Infinity) se descarta
-//     a null (antes crashaba después vía assertVec3 de la cámara).
-//   - phys: valor crudo (se consume como `!== null && !== 0`; flag inofensivo).
-// El resto de la semántica es idéntica a la de main.js pre-refactor.
+// Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 9 hooks del gate headless.
 import { RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP } from './config.js';
 
 // Hook entero `nombre=<dígitos>`; null si no hay match (fronteras ?/&).
@@ -26,8 +15,7 @@ function tripleHook(query) {
   return v.every((x) => Number.isFinite(x)) ? v : null;
 }
 
-// Parsea el query string completo y devuelve el objeto congelado de hooks.
-// Sin efectos secundarios; puro y determinista (testeable sin DOM).
+// Parsea el query string completo y devuelve el objeto congelado de hooks; puro y determinista.
 export function parseProbeQuery(query) {
   const probeRaw = intHook(query, 'probe');
   const stepsRaw = intHook(query, 'steps');

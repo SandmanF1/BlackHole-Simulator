@@ -1,14 +1,4 @@
-// Audio procedural WebAudio (T5.4): capa de plataforma con guard completo.
-// Todo el sonido nace de un AudioContext inyectado vía factory; si la factory
-// no es función, devuelve null o el contexto es inválido (Node/headless sin
-// gesto), createAudio retorna un no-op completo (nunca lanza, nunca muta).
-//
-// Sin acoplamiento con sim (A1): update consume un DTO de telemetry. El estado
-// propio del módulo es solo UI: nodos del drone (construidos una sola vez) y
-// re-armando del beep. Drone: oscilador grave -> lowpass -> gain ->
-// destination; el gain sigue la marea (setTargetAtTime suaviza). Silencio en
-// pausa/mute. Beep de warning: envelope corto en el cruce AL ALZA del umbral
-// de marea (1x por cruce; se re-arra al bajar del umbral).
+// Audio procedural WebAudio (T5.4): capa de plataforma con guard completo; sin acoplamiento con sim (A1).
 import {
   AUDIO_DRONE_FREQ, AUDIO_FILTER_HZ, AUDIO_DRONE_GAIN,
   AUDIO_WARN_TIDAL, AUDIO_BEEP_HZ, AUDIO_BEEP_GAIN, AUDIO_BEEP_S,
@@ -34,8 +24,7 @@ export function createAudio(factory) {
   let beepArmed = true;
   let started = false;
 
-  // Beep de warning: oscilador + envelope de vida corta (nodos por evento, no
-  // por frame — A5 aplica al steady-state del drone, que se construye 1x).
+  // Beep de warning: oscilador + envelope corto; nodos por evento (A5 aplica al steady-state del drone).
   const beep = () => {
     const osc = ctx.createOscillator();
     osc.type = 'square';
@@ -53,9 +42,7 @@ export function createAudio(factory) {
   };
 
   const api = {
-    // Construye el drone en el primer gesto de usuario (política de autoplay).
-    // Si la factory devuelve null o un objeto inválido (sin AudioContext),
-    // permanece no-op para siempre. Idempotente.
+    // Drone construido en el primer gesto de usuario (política de autoplay); sin contexto válido permanece no-op.
     ensureStarted() {
       if (started) return;
       const c = factory();
@@ -79,8 +66,7 @@ export function createAudio(factory) {
       osc.start();
       droneGain = gain;
     },
-    // t: DTO de telemetry; flags: {paused, muted}. Gain ∝ marea (clamp [0,1]);
-    // 0 en pausa/mute; beep 1x por cruce al alza del umbral de marea.
+    // update: gain sigue la marea del DTO (clamp [0,1]); 0 en pausa/mute; beep 1x por cruce al alza.
     update(t, flags) {
       assertTidal(t);
       if (droneGain === null) return; // guard: sin contexto no hay nada que actualizar

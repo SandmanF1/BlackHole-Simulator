@@ -64,6 +64,14 @@ window.DOC_SITE = {
         accent: '#f472b6',
       },
       {
+        viewId: 'sec-runtime',
+        title: 'Runtime',
+        sub: 'src/ runtime · camera, audio, hooks',
+        desc: 'Cámara dinámica pura (chase/rotación), audio WebAudio con guard completo y parseo puro de los 9 hooks del gate.',
+        badge: 'data-platform.js (T8.1h)',
+        accent: '#a78bfa',
+      },
+      {
         viewId: 'sec-general',
         title: 'Arquitectura',
         sub: 'reglas A1–A8 · PLAN.md',

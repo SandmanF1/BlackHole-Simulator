@@ -1914,17 +1914,7 @@
   };
   __modules["audio.js"] = function (__req, __exports) {
     "use strict";
-    // Audio procedural WebAudio (T5.4): capa de plataforma con guard completo.
-    // Todo el sonido nace de un AudioContext inyectado vía factory; si la factory
-    // no es función, devuelve null o el contexto es inválido (Node/headless sin
-    // gesto), createAudio retorna un no-op completo (nunca lanza, nunca muta).
-    //
-    // Sin acoplamiento con sim (A1): update consume un DTO de telemetry. El estado
-    // propio del módulo es solo UI: nodos del drone (construidos una sola vez) y
-    // re-armando del beep. Drone: oscilador grave -> lowpass -> gain ->
-    // destination; el gain sigue la marea (setTargetAtTime suaviza). Silencio en
-    // pausa/mute. Beep de warning: envelope corto en el cruce AL ALZA del umbral
-    // de marea (1x por cruce; se re-arra al bajar del umbral).
+    // Audio procedural WebAudio (T5.4): capa de plataforma con guard completo; sin acoplamiento con sim (A1).
     const {
       AUDIO_DRONE_FREQ, AUDIO_FILTER_HZ, AUDIO_DRONE_GAIN,
       AUDIO_WARN_TIDAL, AUDIO_BEEP_HZ, AUDIO_BEEP_GAIN, AUDIO_BEEP_S,
@@ -1950,8 +1940,7 @@
       let beepArmed = true;
       let started = false;
 
-      // Beep de warning: oscilador + envelope de vida corta (nodos por evento, no
-      // por frame — A5 aplica al steady-state del drone, que se construye 1x).
+      // Beep de warning: oscilador + envelope corto; nodos por evento (A5 aplica al steady-state del drone).
       const beep = () => {
         const osc = ctx.createOscillator();
         osc.type = 'square';
@@ -1969,9 +1958,7 @@
       };
 
       const api = {
-        // Construye el drone en el primer gesto de usuario (política de autoplay).
-        // Si la factory devuelve null o un objeto inválido (sin AudioContext),
-        // permanece no-op para siempre. Idempotente.
+        // Drone construido en el primer gesto de usuario (política de autoplay); sin contexto válido permanece no-op.
         ensureStarted() {
           if (started) return;
           const c = factory();
@@ -1995,8 +1982,7 @@
           osc.start();
           droneGain = gain;
         },
-        // t: DTO de telemetry; flags: {paused, muted}. Gain ∝ marea (clamp [0,1]);
-        // 0 en pausa/mute; beep 1x por cruce al alza del umbral de marea.
+        // update: gain sigue la marea del DTO (clamp [0,1]); 0 en pausa/mute; beep 1x por cruce al alza.
         update(t, flags) {
           assertTidal(t);
           if (droneGain === null) return; // guard: sin contexto no hay nada que actualizar
@@ -2021,24 +2007,7 @@
   };
   __modules["camera.js"] = function (__req, __exports) {
     "use strict";
-    // Cámara dinámica pura (T4.7a): estado congelado {mode, pos, basis} y
-    // updateCamera(state, {frame, snapshot, dt}) -> estado nuevo congelado.
-    // Capa pura (A1): sin DOM ni GPU; solo lectura del snapshot del sim.
-    //
-    // Modos:
-    // - 'ship': chase con amortiguación exponencial (factor 1-exp(-CAM_DAMP·dt))
-    //   hacia el punto radial por detrás de la nave (ship.pos - r̂·CAM_FOLLOW_DIST);
-    //   la base mira a la nave (lookAt) con mundo CAM_WORLD_UP.
-    // - 'free': traslación en el plano de la cámara (thrustForward/thrustLeft/
-    //   thrustUp del frame, ∝ dt·CAM_MOVE_SPEED) + rotación por deltas de ratón
-    //   (yaw alrededor del up, pitch alrededor del right) con re-ortogonalización
-    //   de la base tras cada rotación (deriva numérica acotada).
-    // La conmutación (flanco cameraToggle) sólo opera en fase 'flying': fuera de
-    // ella es no-op (el flanco ya fue drenado por buildFrame; no se re-encola).
-    //
-    // Convención de signos: mouseDX > 0 mira a la DERECHA de la base actual;
-    // mouseDY > 0 mira ABAJO. La base es column-major [right|up|fwd] (direcciones
-    // mundo), idéntica a la spec uCamBasis del shader.
+    // Cámara dinámica pura (T4.7a): estado congelado {mode, pos, basis}; updateCamera -> estado nuevo. Capa pura (A1).
     const {
       CAM_POS, CAM_WORLD_UP, CAM_FOLLOW_DIST, CAM_DAMP, CAM_MOVE_SPEED, CAM_MOUSE_SENS,
     } = __req('config.js');
@@ -2048,12 +2017,10 @@
 
     const MODES = new Set(['ship', 'free']);
 
-    // Canonicalización -0 → 0 (convención del oráculo): los products/cross con
-    // componentes nulos generan -0; el estado de cámara se despacha canónico.
+    // Canonicalización -0 -> 0 (convención del oráculo) en products/cross con componentes nulos.
     const nz = (x) => (x === 0 ? 0 : x);
 
-    // Base lookAt column-major: mira de pos hacia target con mundo `up`.
-    // Aborta si pos∥up (right degenerada). Exportada para tests y reutilización.
+    // Base lookAt column-major: mira de pos hacia target con mundo up. Aborta si pos||up.
     function lookAt(pos, target, up = CAM_WORLD_UP) {
       assertVec3('lookAt: pos', pos);
       assertVec3('lookAt: target', target);
@@ -2083,9 +2050,7 @@
       return vAdd(vAdd(vScale(v, c), vScale(kxv, s)), vScale(k, kdv * (1 - c)));
     }
 
-    // Rota la base por yaw (alrededor del up) y pitch (alrededor del right) y la
-    // re-ortogonaliza: right' = norm(fwd × up), up' = right' × fwd (convención
-    // lookAt). mouseDX>0 => mira a la derecha; mouseDY>0 => mira abajo.
+    // Rota la base por yaw (alrededor del up) y pitch (alrededor del right) con re-ortogonalización.
     function rotateBasis(basis, dx, dy) {
       const right = col(basis, 0);
       const up = col(basis, 1);
@@ -2119,10 +2084,7 @@
       });
     }
 
-    // Paso de cámara: frame = buildFrame(input) (niveles + flancos + deltas de
-    // ratón), snapshot = simSnapshot(sim) (solo lectura), dt = segundos de sim
-    // del frame (≥ 0; con dt=0 la amortiguación y la traslación son no-op y sólo
-    // se aplica la rotación de ratón). Devuelve estado nuevo congelado.
+    // Paso de cámara: frame de input, snapshot de solo lectura y dt >= 0; devuelve estado nuevo congelado.
     function updateCamera(state, frame, snapshot, dt) {
       if (state === null || typeof state !== 'object' || !MODES.has(state.mode)) {
         throw new Error(`updateCamera: state inválido, recibido: ${String(state)}`);
@@ -2530,18 +2492,7 @@
   };
   __modules["hooks.js"] = function (__req, __exports) {
     "use strict";
-    // Parseo de los hooks de sonda `?probe=N&...` (B9/T6.3d): módulo PURO (A1) —
-    // fuente única de los 9 hooks del gate headless. Consolida el regex + la
-    // validación que main.js repetía 9 veces con chequeos ad-hoc inconsistentes:
-    //   - probe: clampeado a [0, PROBE_CAP] (drivea el loop de ticks; sin tope,
-    //     ?probe=1e9 cuelga el gate hasta el timeout).
-    //   - steps: clampeado a [1, RENDER_STEPS_CAP] (default RENDER_STEPS).
-    //   - flash: clampeado a [0, FLASH_CAP] (captureFlashLevel ya satura el nivel
-    //     a [0,1]; el tope es simetría de contrato).
-    //   - campos: componente no finito (p. ej. 400 dígitos → Infinity) se descarta
-    //     a null (antes crashaba después vía assertVec3 de la cámara).
-    //   - phys: valor crudo (se consume como `!== null && !== 0`; flag inofensivo).
-    // El resto de la semántica es idéntica a la de main.js pre-refactor.
+    // Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 9 hooks del gate headless.
     const { RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP } = __req('config.js');
 
     // Hook entero `nombre=<dígitos>`; null si no hay match (fronteras ?/&).
@@ -2558,8 +2509,7 @@
       return v.every((x) => Number.isFinite(x)) ? v : null;
     }
 
-    // Parsea el query string completo y devuelve el objeto congelado de hooks.
-    // Sin efectos secundarios; puro y determinista (testeable sin DOM).
+    // Parsea el query string completo y devuelve el objeto congelado de hooks; puro y determinista.
     function parseProbeQuery(query) {
       const probeRaw = intHook(query, 'probe');
       const stepsRaw = intHook(query, 'steps');
