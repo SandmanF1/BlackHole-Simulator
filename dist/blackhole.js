@@ -74,6 +74,15 @@
     const CAPTURE_FLASH_TICKS = 240; // decaimiento del flash en frames renderizados (2 s a 120 Hz)
     const STRETCH_GAIN = 0.5;        // ganancia del warp radial de espaguetización (T5.3b)
 
+    // --- Audio procedural (T5.4) ---
+    const AUDIO_DRONE_FREQ = 38;    // Hz del oscilador del drone grave
+    const AUDIO_FILTER_HZ = 220;    // cutoff del lowpass del drone
+    const AUDIO_DRONE_GAIN = 200;   // escala marea -> gain del drone (clamp [0,1])
+    const AUDIO_WARN_TIDAL = 5e-2;  // umbral de marea del beep de warning
+    const AUDIO_BEEP_HZ = 880;      // frecuencia del beep de warning
+    const AUDIO_BEEP_GAIN = 0.2;    // pico del envelope del beep
+    const AUDIO_BEEP_S = 0.12;      // duración del beep en segundos
+
     // --- Cámara (T3.3a estática; T3.5 inclinada al plano ecuatorial) ---
     const CAM_POS = Object.freeze([8 * M, 0, 6 * M]); // r_obs = 10 M (triángulo 6-8-10), elevación 36.87°
     const CAM_WORLD_UP = Object.freeze([0, 0, 1]); // eje polar (el plano ecuatorial es z=0)
@@ -132,6 +141,13 @@
     __exports["NEBULA_STRENGTH"] = NEBULA_STRENGTH;
     __exports["CAPTURE_FLASH_TICKS"] = CAPTURE_FLASH_TICKS;
     __exports["STRETCH_GAIN"] = STRETCH_GAIN;
+    __exports["AUDIO_DRONE_FREQ"] = AUDIO_DRONE_FREQ;
+    __exports["AUDIO_FILTER_HZ"] = AUDIO_FILTER_HZ;
+    __exports["AUDIO_DRONE_GAIN"] = AUDIO_DRONE_GAIN;
+    __exports["AUDIO_WARN_TIDAL"] = AUDIO_WARN_TIDAL;
+    __exports["AUDIO_BEEP_HZ"] = AUDIO_BEEP_HZ;
+    __exports["AUDIO_BEEP_GAIN"] = AUDIO_BEEP_GAIN;
+    __exports["AUDIO_BEEP_S"] = AUDIO_BEEP_S;
     __exports["CAM_POS"] = CAM_POS;
     __exports["CAM_WORLD_UP"] = CAM_WORLD_UP;
     __exports["CAM_FOLLOW_DIST"] = CAM_FOLLOW_DIST;

@@ -58,6 +58,15 @@ export const NEBULA_STRENGTH = 0.045;  // intensidad lineal de la nebula (sutil;
 export const CAPTURE_FLASH_TICKS = 240; // decaimiento del flash en frames renderizados (2 s a 120 Hz)
 export const STRETCH_GAIN = 0.5;        // ganancia del warp radial de espaguetización (T5.3b)
 
+// --- Audio procedural (T5.4) ---
+export const AUDIO_DRONE_FREQ = 38;    // Hz del oscilador del drone grave
+export const AUDIO_FILTER_HZ = 220;    // cutoff del lowpass del drone
+export const AUDIO_DRONE_GAIN = 200;   // escala marea -> gain del drone (clamp [0,1])
+export const AUDIO_WARN_TIDAL = 5e-2;  // umbral de marea del beep de warning
+export const AUDIO_BEEP_HZ = 880;      // frecuencia del beep de warning
+export const AUDIO_BEEP_GAIN = 0.2;    // pico del envelope del beep
+export const AUDIO_BEEP_S = 0.12;      // duración del beep en segundos
+
 // --- Cámara (T3.3a estática; T3.5 inclinada al plano ecuatorial) ---
 export const CAM_POS = Object.freeze([8 * M, 0, 6 * M]); // r_obs = 10 M (triángulo 6-8-10), elevación 36.87°
 export const CAM_WORLD_UP = Object.freeze([0, 0, 1]); // eje polar (el plano ecuatorial es z=0)
