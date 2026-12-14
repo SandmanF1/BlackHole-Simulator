@@ -14,7 +14,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as sh from '../src/ship.js';
 import * as g from '../src/gravity.js';
-import { M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R, DEFAULT_SEED } from '../src/config.js';
+import { M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R, DEFAULT_SEED, TIDAL_DESTROY_R } from '../src/config.js';
 
 const DT = 1e-3;
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
@@ -24,12 +24,13 @@ export default function () {
   // --- Forma y defaults ---
   {
     const s = sh.createShip(DEFAULT_SEED);
-    assert.deepEqual(Object.keys(s).sort(), ['alive', 'fuel', 'lastSignal', 'orient', 'pos', 'thrust', 'time', 'vel']);
+    assert.deepEqual(Object.keys(s).sort(), ['alive', 'damage', 'fuel', 'lastSignal', 'orient', 'pos', 'thrust', 'time', 'vel']);
     assert.equal(s.fuel, FUEL_MAX_KG);
     assert.equal(s.thrust, 0);
     assert.equal(s.alive, true);
     assert.equal(s.time, 0);
     assert.equal(s.lastSignal, null);
+    assert.equal(s.damage, 0);
     assert.deepEqual(s.orient, [[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
     assert.equal(s.pos.length, 3);
     assert.equal(s.vel.length, 3);
@@ -164,6 +165,7 @@ export default function () {
       alive: true,
       time: 0,
       lastSignal: null,
+      damage: 0,
     });
     const T = 10;
     const dt = 0.01;
@@ -220,6 +222,7 @@ export default function () {
       alive: true,
       time: 0,
       lastSignal: null,
+      damage: 0,
     });
     const T = 1;
     let s = s0;
@@ -329,6 +332,7 @@ export default function () {
       alive: true,
       time: 0,
       lastSignal: null,
+      damage: 0,
     });
     const fly = () => {
       let s = mkShip();
@@ -387,6 +391,7 @@ export default function () {
       alive: true,
       time: 0,
       lastSignal: null,
+      damage: 0,
     });
     // Frontera exacta r = r_s: el criterio es r <= horizonR -> captura en el 1er tick.
     const atRS = mkAt(RS);
@@ -436,6 +441,126 @@ export default function () {
     assert.throws(() => sh.stepShip(Object.freeze({ ...s0, lastSignal: { pos: [1, 2], r: 1, time: 0 } }), dt, {}, M), /lastSignal/);
     assert.throws(() => sh.stepShip(Object.freeze({ ...s0, lastSignal: { pos: [1, 2, 3], r: -1, time: 0 } }), dt, {}, M), /lastSignal/);
     assert.throws(() => sh.stepShip(Object.freeze({ ...s0, lastSignal: { pos: [1, 2, 3], r: 1, time: NaN } }), dt, {}, M), /lastSignal/);
+  }
+
+  // --- T2.4 mareas: daño acumulado determinista, destrucción instantánea,
+  //     umbrales configurables y precedencia sobre la captura ---
+  {
+    const ID3 = Object.freeze([Object.freeze([1, 0, 0]), Object.freeze([0, 1, 0]), Object.freeze([0, 0, 1])]);
+    const mkAt = (x, vx = 0) => Object.freeze({
+      pos: Object.freeze([x, 0, 0]),
+      vel: Object.freeze([vx, 0, 0]),
+      orient: ID3,
+      fuel: FUEL_MAX_KG,
+      thrust: 0,
+      alive: true,
+      time: 0,
+      lastSignal: null,
+      damage: 0,
+    });
+    const dt = 1 / 120;
+
+    // (1) tidal INACTIVO por defecto: la caída radial de T2.3 no cambia —
+    //     captura en el horizonte con damage = 0 intacto.
+    {
+      let s = mkAt(10);
+      let n = 0;
+      while (s.alive && n < 20000) {
+        s = sh.stepShip(s, dt, {}, M);
+        n += 1;
+      }
+      assert.equal(s.alive, false, 'sin tidal: la caída captura');
+      assert.equal(s.damage, 0, 'sin tidal: damage se queda en 0');
+      assert.ok(s.lastSignal.r <= RS, `sin tidal: captura en el horizonte (r = ${s.lastSignal.r})`);
+    }
+
+    // (2) Daño acumulado determinista y monótono: nave en reposo en r=6 (dentro de
+    //     warnR=12, fuera de destroyR=2.4) con tidal activo. El daño crece con el
+    //     warning y destruye antes del horizonte.
+    {
+      const fly = () => {
+        let s = mkAt(6);
+        let prevDamage = 0;
+        let destroyedAt = -1;
+        for (let i = 0; i < 20000 && destroyedAt < 0; i++) {
+          s = sh.stepShip(s, dt, {}, M, { tidal: true });
+          assert.ok(s.damage >= 0 && s.damage <= 1, `damage fuera de [0,1]: ${s.damage}`);
+          assert.ok(s.damage >= prevDamage, `damage no monótono en el tick ${i}: ${prevDamage} -> ${s.damage}`);
+          if (s.alive) assert.ok(s.damage < 1, `viva con damage = 1 en el tick ${i}`);
+          prevDamage = s.damage;
+          if (!s.alive) destroyedAt = s.time;
+        }
+        return { s, destroyedAt };
+      };
+      const r1 = fly();
+      const r2 = fly();
+      assert.ok(r1.destroyedAt > 0, 'el daño acumulado debe destruir la nave en ticks finitos');
+      assert.deepEqual(r1.s, r2.s, 'daño acumulado determinista (doble replay)');
+      assert.equal(r1.s.damage, 1, 'destruida: damage = 1');
+      assert.ok(r1.s.lastSignal.r > RS, `destruida fuera del horizonte (r = ${r1.s.lastSignal.r})`);
+      // Ancla: la destrucción ocurre antes que la captura por horizonte (que sería
+      // τ = freeFallTau(6, 2) ≈ 25.9); con daño acumulado llega antes.
+      const tauCapture = g.freeFallTau(6, RS, M);
+      assert.ok(r1.destroyedAt < tauCapture, `destruida en τ=${r1.destroyedAt} < τ_captura=${tauCapture}`);
+      // Freeze tras la destrucción: misma referencia, sin errores.
+      const after = sh.stepShip(r1.s, dt, { thrustForward: 1 }, M, { tidal: true });
+      assert.equal(after, r1.s, 'nave destruida: no-op de identidad');
+    }
+
+    // (3) Destrucción instantánea a r < destroyR: nave en r=2.5 con vX = −10 y un
+    //     tick grande: cruza 2.4 en un paso -> destruida con damage = 1.
+    {
+      const s0 = mkAt(2.5, -10);
+      const s1 = sh.stepShip(s0, 0.01, {}, M, { tidal: true });
+      const rNew = Math.hypot(...s1.pos);
+      assert.equal(s1.alive, false, 'r < destroyR: destrucción instantánea');
+      assert.equal(s1.damage, 1);
+      assert.ok(rNew < TIDAL_DESTROY_R, `pos de destrucción r = ${rNew} < ${TIDAL_DESTROY_R}`);
+      assert.ok(rNew > RS, `destrucción instantánea fuera del horizonte (r = ${rNew})`);
+      assert.equal(s1.lastSignal.r, rNew);
+    }
+
+    // (4) Precedencia observable: nave en reposo en r=2.3 (entre RS y destroyR).
+    //     Con tidal: destrucción instantánea (r < destroyR). Sin tidal: sobrevive
+    //     (r > RS, sin captura) — la diferencia es el modo de muerte.
+    {
+      const withTidal = sh.stepShip(mkAt(2.3), dt, {}, M, { tidal: true });
+      assert.equal(withTidal.alive, false, 'tidal activo: r=2.3 < destroyR destruye');
+      assert.ok(withTidal.lastSignal.r > RS, 'muerte por marea fuera del horizonte');
+      const noTidal = sh.stepShip(mkAt(2.3), dt, {}, M);
+      assert.equal(noTidal.alive, true, 'tidal inactivo: r=2.3 > RS sobrevive un tick');
+    }
+
+    // (5) Umbrales configurables en stepShip: destroyR = 5.4 (custom) destruye
+    //     instantáneamente donde el default (2.4) deja vivir.
+    {
+      const s1 = sh.stepShip(mkAt(5.5, -10), 0.01, {}, M, { tidal: true, warnR: 20, destroyR: 5.4 });
+      assert.equal(s1.alive, false, 'custom destroyR=5.4: destrucción instantánea');
+      const rNew = Math.hypot(...s1.pos);
+      assert.ok(rNew < 5.4, `destrucción a r = ${rNew} < 5.4`);
+      assert.equal(s1.damage, 1);
+      // Control: con destroyR default la misma nave sobrevive este tick.
+      const s2 = sh.stepShip(mkAt(5.5, -10), 0.01, {}, M, { tidal: true });
+      assert.equal(s2.alive, true, 'default destroyR: sobrevive este tick');
+    }
+
+    // (6) Fail-fast: opts.tidal no booleano, umbrales inválidos, damage inválido.
+    {
+      const s0 = mkAt(10);
+      assert.throws(() => sh.stepShip(s0, dt, {}, M, { tidal: 'si' }), /tidal/);
+      assert.throws(() => sh.stepShip(s0, dt, {}, M, { tidal: true, warnR: 4, destroyR: 12 }), /destroyR < warnR/);
+      assert.throws(() => sh.stepShip(s0, dt, {}, M, { tidal: true, destroyR: 0 }), /destroyR/);
+      assert.throws(() => sh.stepShip(s0, dt, {}, M, { tidal: true, warnR: NaN }), /warnR/);
+      // Sin tidal los umbrales no se validan (inofensivos).
+      assert.doesNotThrow(() => sh.stepShip(s0, dt, {}, M, { warnR: -1 }));
+      for (const bad of [-0.1, 1.5, NaN, undefined]) {
+        assert.throws(
+          () => sh.stepShip(Object.freeze({ ...s0, damage: bad }), dt, {}, M),
+          /damage/,
+          `damage inválido: ${String(bad)}`,
+        );
+      }
+    }
   }
 
   // --- Lint A1: sin identificadores DOM/WebGL en ship.js ---

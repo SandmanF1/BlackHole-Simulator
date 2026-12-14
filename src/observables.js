@@ -10,7 +10,7 @@
 // extrae r del estado de la nave.
 // r_s = 2M y la esfera de fotones 3M se calculan desde la M del llamador (misma convención
 // que gravity.js); los clones de config.js (RS, PHOTON_SPHERE) reflejan la M por defecto.
-import { HUD_Z_CLAMP } from './config.js';
+import { HUD_Z_CLAMP, TIDAL_WARN_R, TIDAL_DESTROY_R } from './config.js';
 
 function assertFiniteNumber(value, name) {
   if (typeof value !== 'number' || !Number.isFinite(value)) {
@@ -68,6 +68,35 @@ export function tidalMagnitude(r, M) {
   assertRadius(r, 'r');
   assertPositiveM(M);
   return (2 * M) / (r * r * r);
+}
+
+// Warning progresivo de marea (T2.4) ∈ [0,1]: 0 para r >= warnR, 1 para r <= destroyR,
+// y entre ambos umbral lineal en la magnitud de marea:
+//   w(r) = (T(r) − T(warnR)) / (T(destroyR) − T(warnR)),  T = 2M/r³.
+// Monótono estrictamente creciente al acercarse (T ∝ 1/r³). La M se cancela en el
+// cociente: w es independiente de M para umbrales fijos (w = ((warnR/r)³−1)/((warnR/destroyR)³−1)).
+// Umbrales configurables por opts (CA T2.4); deben cumplir 0 < destroyR < warnR.
+// Dominio r >= 0: r = 0 (frontera admisible de los predicados) satura en 1 sin evaluar T(0).
+export function tidalWarning(r, M, opts = {}) {
+  assertNonNegativeRadius(r, 'r');
+  assertPositiveM(M);
+  if (opts === null || typeof opts !== 'object') {
+    throw new Error(`opts debe ser un objeto, recibido: ${String(opts)}`);
+  }
+  const { warnR = TIDAL_WARN_R, destroyR = TIDAL_DESTROY_R } = opts;
+  for (const [name, value] of [['warnR', warnR], ['destroyR', destroyR]]) {
+    if (!(typeof value === 'number' && Number.isFinite(value) && value > 0)) {
+      throw new Error(`${name} debe ser finito y > 0, recibido: ${String(value)}`);
+    }
+  }
+  if (destroyR >= warnR) {
+    throw new Error(`umbrales de marea exigen destroyR < warnR, recibido destroyR = ${destroyR}, warnR = ${warnR}`);
+  }
+  if (r >= warnR) return 0;
+  if (r <= destroyR) return 1;
+  const tWarn = tidalMagnitude(warnR, M);
+  const tDest = tidalMagnitude(destroyR, M);
+  return (tidalMagnitude(r, M) - tWarn) / (tDest - tWarn);
 }
 
 // Verdadero si r está estrictamente dentro del horizonte de sucesos (r < r_s = 2M).

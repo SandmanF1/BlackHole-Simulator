@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as o from '../src/observables.js';
-import { RS, HUD_Z_CLAMP } from '../src/config.js';
+import { RS, HUD_Z_CLAMP, TIDAL_WARN_R, TIDAL_DESTROY_R } from '../src/config.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const M = 1;
@@ -132,6 +132,57 @@ export default function () {
     assert.throws(() => o.isInsideHorizon(0, 0), /M/);
     assert.throws(() => o.isInsidePhotonSphere(-1, M), /r/);
     assert.throws(() => o.isInsideHorizon(NaN, M), /r/);
+  }
+
+  // --- T2.4 tidalWarning: 0 lejos, ->1 al umbral, monótono, umbrales configurables ---
+  {
+    const wR = TIDAL_WARN_R; // 12
+    const dR = TIDAL_DESTROY_R; // 2.4
+    // Lejos del BH: warning 0 (r >= warnR), incluida la frontera exacta.
+    assert.equal(o.tidalWarning(100, M), 0, 'r >> warnR: warning 0');
+    assert.equal(o.tidalWarning(wR, M), 0, 'r = warnR exacto: warning 0');
+    assert.equal(o.tidalWarning(wR + 1e-9, M), 0, 'ligeramente fuera de warnR: 0');
+    // Cerca: warning 1 (r <= destroyR), incluida la frontera y r = 0.
+    assert.equal(o.tidalWarning(dR, M), 1, 'r = destroyR exacto: warning 1');
+    assert.equal(o.tidalWarning(dR - 1e-9, M), 1, 'ligeramente dentro de destroyR: 1');
+    assert.equal(o.tidalWarning(0, M), 1, 'r = 0 (frontera admisible): satura en 1 sin evaluar T(0)');
+    // Monotonía estricta al acercarse: 200 muestras de wR a dR con r decreciente.
+    let prev = -1;
+    for (let i = 0; i <= 200; i++) {
+      const r = wR - ((wR - dR) * i) / 200; // de wR (i=0) hasta dR (i=200)
+      const w = o.tidalWarning(r, M);
+      assert.ok(w >= prev && w >= 0 && w <= 1, `monotonía/rango en r=${r}: w=${w} prev=${prev}`);
+      if (i > 0 && r < wR && r > dR) {
+        assert.ok(w > prev, `crecimiento estricto en r=${r}: ${prev} -> ${w}`);
+      }
+      prev = w;
+    }
+    // Forma cerrada intermedia (lineal en la marea T = 2M/r³):
+    // w(6) = ((wR/6)³ − 1) / ((wR/dR)³ − 1) = (8 − 1)/(125 − 1) = 7/124.
+    const w6 = ((wR / 6) ** 3 - 1) / ((wR / dR) ** 3 - 1);
+    assert.ok(Math.abs(o.tidalWarning(6, M) - w6) < 1e-15, `w(6) = ${o.tidalWarning(6, M)} vs ${w6}`);
+    assert.ok(Math.abs(w6 - 7 / 124) < 1e-15, `w(6) = ${w6} vs 7/124`);
+    // Continuidad en las fronteras: el límite lateral coincide con el valor asignado.
+    assert.ok(Math.abs(o.tidalWarning(wR - 1e-12, M)) < 1e-9, 'continuo en warnR por debajo');
+    assert.ok(Math.abs(o.tidalWarning(dR + 1e-12, M) - 1) < 1e-9, 'continuo en destroyR por encima');
+    // Independencia de M: la M se cancela en el cociente (umbrales fijos).
+    assert.equal(o.tidalWarning(6, 1), o.tidalWarning(6, 2), 'w independiente de M');
+    assert.equal(o.tidalWarning(3.7, 0.5), o.tidalWarning(3.7, 7), 'w independiente de M (otro par)');
+    // Umbrales configurables (CA T2.4): otra geometía de umbrales reescala la curva.
+    const cw = o.tidalWarning(6, M, { warnR: 20, destroyR: 4 });
+    const closed = ((20 / 6) ** 3 - 1) / ((20 / 4) ** 3 - 1);
+    assert.ok(Math.abs(cw - closed) < 1e-15, `umbrales custom: w(6) = ${cw} vs ${closed}`);
+    assert.equal(o.tidalWarning(20, M, { warnR: 20, destroyR: 4 }), 0, 'custom: r = warnR -> 0');
+    assert.equal(o.tidalWarning(4, M, { warnR: 20, destroyR: 4 }), 1, 'custom: r = destroyR -> 1');
+    // Fail-fast.
+    assert.throws(() => o.tidalWarning(-1, M), /r/);
+    assert.throws(() => o.tidalWarning(NaN, M), /r/);
+    assert.throws(() => o.tidalWarning(6, 0), /M/);
+    assert.throws(() => o.tidalWarning(6, M, null), /opts/);
+    assert.throws(() => o.tidalWarning(6, M, { warnR: 4, destroyR: 12 }), /destroyR < warnR/, 'warnR <= destroyR');
+    assert.throws(() => o.tidalWarning(6, M, { warnR: -1, destroyR: 4 }), /warnR/);
+    assert.throws(() => o.tidalWarning(6, M, { destroyR: 0 }), /destroyR/);
+    assert.throws(() => o.tidalWarning(6, M, { warnR: NaN }), /warnR/);
   }
 
   // --- Lint A1: sin identificadores DOM/WebGL en observables.js ---

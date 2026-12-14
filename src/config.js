@@ -22,6 +22,7 @@ export const FUEL_BURN_RATE = 1;       // consumo por segundo de empuje máximo
 export const THRUST_MAX = 0.5;         // aceleración máxima de propulsores (geométricas/s²)
 export const TIDAL_WARN_R = 6 * RS;    // radio donde arranca el warning de marea
 export const TIDAL_DESTROY_R = 1.2 * RS; // radio de destrucción estructural
+export const HULL_DAMAGE_RATE = 1;     // daño estructural por segundo a warning = 1
 
 // --- Render ---
 export const RENDER_STEPS = 96;        // pasos de raymarching por píxel (budget)

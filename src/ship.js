@@ -9,9 +9,10 @@
 // que en e=0 reduce exactamente a la circular temporal L_circ² = M·r²/(r−3M).
 // Dominio físico: r > 0, e ≥ 0, i ∈ [0, π] y p > M·(3+e²) (garantiza L² > 0; incluye
 // circulares, elípticas e hiperbólicas ligadas/no ligadas con periastro válido).
-import { M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R } from './config.js';
+import { M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R, HULL_DAMAGE_RATE, TIDAL_WARN_R, TIDAL_DESTROY_R } from './config.js';
 import { rngNext, streamState } from './rng.js';
 import { propagateShip } from './gravity.js';
+import { tidalWarning } from './observables.js';
 
 const UINT32_MAX = 0xFFFFFFFF;
 
@@ -89,6 +90,7 @@ export function createShip(seed, opts = {}) {
     alive: true,
     time: 0, // tiempo de misión acumulado (segundos de paso RK4)
     lastSignal: null, // telemetría de la última señal; se rellena en la captura (T2.3)
+    damage: 0, // daño estructural acumulado por mareas ∈ [0,1] (T2.4)
   });
 }
 // --- Propulsores (T2.2, parte 2) ---
@@ -152,6 +154,9 @@ function assertShipState(ship) {
   }
   if (typeof ship.time !== 'number' || !Number.isFinite(ship.time) || ship.time < 0) {
     throw new Error(`ship.time debe ser finito y >= 0, recibido: ${String(ship.time)}`);
+  }
+  if (typeof ship.damage !== 'number' || !Number.isFinite(ship.damage) || ship.damage < 0 || ship.damage > 1) {
+    throw new Error(`ship.damage debe ser finito en [0,1], recibido: ${String(ship.damage)}`);
   }
   if (ship.lastSignal !== null) {
     const ls = ship.lastSignal;
@@ -226,6 +231,14 @@ export function shipThrustAccel(commands, orient, v) {
 // alive pasa a false y se graba lastSignal = {pos, r, time} del tick de captura;
 // a partir de ahí la nave queda CONGELADA (stepShip devuelve el mismo objeto:
 // la última señal es telemetría final y el bucle del sim sigue corriendo sin errores).
+// Daño estructural por mareas (T2.4, opt-in `opts.tidal`): damage += HULL_DAMAGE_RATE·
+// tidalWarning(r)·dt; destrucción instantánea si r < opts.destroyR (default
+// TIDAL_DESTROY_R) o si damage >= 1. La destrucción por mareas TIENE PRECEDENCIA
+// sobre la captura del horizonte: destroyR (1.2·RS) > RS, así que toda trayectoria
+// que alcanza r <= horizonR con tidal activo cruzó antes r < destroyR (en un tick
+// previo —ya destruida— o a mitad del tick actual). Umbrales configurables
+// (opts.warnR/opts.destroyR, CA T2.4); con tidal inactivo (default) damage queda
+// intacto y la captura se comporta exactamente como en T2.3.
 // Devuelve una nave NUEVA congelada; `thrust` = |a_empuje|/THRUST_MAX (0 si no hay).
 export function stepShip(ship, dt, commands, M, opts = {}) {
   assertShipState(ship);
@@ -236,9 +249,22 @@ export function stepShip(ship, dt, commands, M, opts = {}) {
   if (opts === null || typeof opts !== 'object') {
     throw new Error(`opts debe ser un objeto, recibido: ${String(opts)}`);
   }
-  const { horizonR = RS } = opts;
+  const { horizonR = RS, tidal = false, warnR = TIDAL_WARN_R, destroyR = TIDAL_DESTROY_R } = opts;
   if (horizonR !== null && !(typeof horizonR === 'number' && Number.isFinite(horizonR) && horizonR > 0)) {
     throw new Error(`horizonR debe ser finito y > 0 o null, recibido: ${String(horizonR)}`);
+  }
+  if (typeof tidal !== 'boolean') {
+    throw new Error(`opts.tidal debe ser booleano, recibido: ${String(tidal)}`);
+  }
+  if (tidal) {
+    for (const [name, value] of [['warnR', warnR], ['destroyR', destroyR]]) {
+      if (!(typeof value === 'number' && Number.isFinite(value) && value > 0)) {
+        throw new Error(`opts.${name} debe ser finito y > 0, recibido: ${String(value)}`);
+      }
+    }
+    if (destroyR >= warnR) {
+      throw new Error(`opts de marea exigen destroyR < warnR, recibido destroyR = ${destroyR}, warnR = ${warnR}`);
+    }
   }
   // Nave muerta: no-op de identidad (la última señal se preserva intacta).
   if (ship.alive !== true) return ship;
@@ -255,7 +281,21 @@ export function stepShip(ship, dt, commands, M, opts = {}) {
   const time = ship.time + dt;
   const pos = Object.freeze([out.state[0], out.state[1], out.state[2]]);
   const vel = Object.freeze([out.state[3], out.state[4], out.state[5]]);
-  if (out.captured) {
+  const rNew = Math.hypot(pos[0], pos[1], pos[2]);
+  let { damage } = ship;
+  let lastSignal = ship.lastSignal;
+  let alive = true;
+  if (tidal) {
+    const w = tidalWarning(rNew, M, { warnR, destroyR });
+    if (rNew < destroyR || damage + HULL_DAMAGE_RATE * w * dt >= 1) {
+      alive = false;
+      damage = 1;
+      if (lastSignal === null) lastSignal = Object.freeze({ pos, r: rNew, time });
+    } else {
+      damage += HULL_DAMAGE_RATE * w * dt;
+    }
+  }
+  if (alive && out.captured) {
     return Object.freeze({
       ...ship,
       pos,
@@ -263,11 +303,12 @@ export function stepShip(ship, dt, commands, M, opts = {}) {
       fuel,
       thrust: aMag,
       time,
+      damage,
       alive: false,
-      lastSignal: Object.freeze({ pos, r: Math.hypot(pos[0], pos[1], pos[2]), time }),
+      lastSignal: Object.freeze({ pos, r: rNew, time }),
     });
   }
-  return Object.freeze({ ...ship, pos, vel, fuel, thrust: aMag, time });
+  return Object.freeze({ ...ship, pos, vel, fuel, thrust: aMag, time, damage, alive, lastSignal });
 }
 
 // Evento de captura `ship_consumed`: se emite SOLO en la transición alive true->false
