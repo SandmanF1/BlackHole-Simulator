@@ -5,6 +5,7 @@
 // u'' + u = M/L² + 3Mu², verificado contra propagateShip a 2.3e-12 (una vuelta completa).
 import assert from 'node:assert/strict';
 import * as g from '../src/gravity.js';
+import { vDot } from '../src/vec.js';
 import { M, RS } from '../src/config.js';
 
 export default function () {
@@ -19,7 +20,7 @@ export default function () {
     const L = 3.5, rr = [6, 8, 0]; // |r| = 10
     const aa = g.shipAccel(rr, [0, 0, 0], L, M);
     const rHat = [rr[0] / 10, rr[1] / 10, rr[2] / 10];
-    const aRadial = g.vDot(aa, rHat);
+    const aRadial = vDot(aa, rHat);
     const rdd = aRadial + (L * L) / 1000; // L²/r³
     const anchor = -M / 100 + (L * L) / 1000 - (3 * M * L * L) / 10000;
     assert.ok(Math.abs(aRadial - (-M / 100 - (3 * M * L * L) / 10000)) < 1e-15, 'a⃗·r̂ sin centrífugo');

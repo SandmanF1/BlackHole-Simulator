@@ -21,22 +21,10 @@ import {
 } from './config.js';
 import { PHASE_FLYING } from './state.js';
 import { assertVec3 } from './checks.js';
+import { vSub, vAdd, vScale, vCross, vDot, vNormOrZero } from './vec.js';
 
 const MODES = new Set(['ship', 'free']);
 
-const vSub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-const vAdd = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-const vScale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
-const vCross = (a, b) => [
-  a[1] * b[2] - a[2] * b[1],
-  a[2] * b[0] - a[0] * b[2],
-  a[0] * b[1] - a[1] * b[0],
-];
-const vDot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-const vNorm = (a) => {
-  const l = Math.sqrt(vDot(a, a));
-  return [a[0] / l, a[1] / l, a[2] / l];
-};
 // Canonicalización -0 → 0 (convención del oráculo): los products/cross con
 // componentes nulos generan -0; el estado de cámara se despacha canónico.
 const nz = (x) => (x === 0 ? 0 : x);
@@ -47,8 +35,8 @@ export function lookAt(pos, target, up = CAM_WORLD_UP) {
   assertVec3('lookAt: pos', pos);
   assertVec3('lookAt: target', target);
   assertVec3('lookAt: up', up);
-  const fwd = vNorm(vSub(target, pos));
-  const right = vNorm(vCross(fwd, up));
+  const fwd = vNormOrZero(vSub(target, pos));
+  const right = vNormOrZero(vCross(fwd, up));
   if (vDot(right, right) === 0 || !Number.isFinite(right[0])) {
     throw new Error('lookAt: cámara paralela al up (base degenerada)');
   }
@@ -86,7 +74,7 @@ function rotateBasis(basis, dx, dy) {
   f = rotAxis(f, right, pitch);
   let u = rotAxis(up, up, yaw);
   u = rotAxis(u, right, pitch);
-  const right2 = vNorm(vCross(f, u));
+  const right2 = vNormOrZero(vCross(f, u));
   const up2 = vCross(right2, f);
   return Object.freeze([
     nz(right2[0]), nz(right2[1]), nz(right2[2]),

@@ -19,7 +19,7 @@ tools/bundle.mjs        # bundler propio ES→IIFE (stub en Hito 0, real en T4.5
 tools/browser-check.sh  # gate headless (T3.2)
 dist/blackhole.js       # bundle generado, versionado
 src/config.js units.js rng.js state.js gravity.js integrator.js observables.js
-    checks.js ship.js sim.js  # capa PURA (física/sim); checks = aserciones compartidas (B4/T6.2c)
+    checks.js vec.js ship.js sim.js  # capa PURA (física/sim); checks = aserciones compartidas (B4/T6.2c), vec = álgebra vectorial única (B5/T6.2d)
 src/input.js gl.js render.js hud.js main.js   # capa DOM (input es pura/testable)
 tests/run.mjs oracle.mjs harness.mjs *.test.mjs
 ```

@@ -2,21 +2,10 @@
 // Unidades geométricas G = c = 1. Vectores como arrays planos [x, y, z].
 import { step } from './integrator.js';
 import { assertVec3, assertPositiveM } from './checks.js';
+import { vDot, vCross, vLen, vNorm } from './vec.js';
 
-// --- Álgebra vectorial mínima (sin dependencias) ---
-export function vSub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
-export function vAdd(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
-export function vScale(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
-export function vDot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-export function vCross(a, b) {
-  return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-}
-export function vLen(a) { return Math.sqrt(vDot(a, a)); }
-export function vNorm(a) {
-  const l = vLen(a);
-  if (!(l > 0)) throw new Error('vNorm sobre vector nulo');
-  return [a[0] / l, a[1] / l, a[2] / l];
-}
+// Álgebra vectorial: fuente única en src/vec.js (B5/T6.2d). vSub/vAdd/vScale
+// no se usan aquí; sus consumidores los importan directamente de vec.js.
 
 // --- Geodésica de fotones (null, exacta en Schwarzschild) ---
 // Parámetro de impacto al infinito: b² = |r⃗ × d⃗|². Ecuación (equivalente a Binet u''+u = 3Mu²):

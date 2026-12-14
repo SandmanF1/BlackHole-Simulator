@@ -1,5 +1,5 @@
 // dist/blackhole.js — generado por tools/bundle.mjs (T4.5). NO editar.
-// Entrada: main.js — 18 módulo(s), orden topológico (dependientes primero).
+// Entrada: main.js — 19 módulo(s), orden topológico (dependientes primero).
 (function () {
   var __modules = Object.create(null);
   var __cache = Object.create(null);
@@ -462,27 +462,70 @@
     __exports["step"] = step;
     __exports["integrate"] = integrate;
   };
+  __modules["vec.js"] = function (__req, __exports) {
+    "use strict";
+    // Álgebra vectorial 3D del proyecto (B5/T6.2d): módulo PURO (A1: sin DOM),
+    // fuente única de verdad para los módulos puros de física y cámara.
+    // Convenciones (pin-eadas por tests/vec.test.mjs — regresión ante "simplificaciones"):
+    //   - Vectores como arrays planos [x, y, z]; sin clases ni estado.
+    //   - Dos normalizaciones, ambas explícitas:
+    //       vNorm(a)       lanza en vector nulo/norma no finita (fail-fast físico;
+    //                      la usa gravity.js — un dir nulo en photonStep debe abortar,
+    //                      no propagar NaN ni colgar el integrador);
+    //       vNormOrZero(a) guarda a [0,0,0] (la usan camera.js/render.js, cuyos
+    //                      chequeos de degeneración producen los mismos mensajes
+    //                      'base degenerada' que antes de la unificación).
+    //   - La canonización -0 → 0 (nz, convención del oráculo) NO vive aquí: es
+    //      canonización escalar de salida (camera.js/render.js), fuera del alcance B5.
+    function vSub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
+    function vAdd(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
+    function vScale(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
+    function vDot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+    function vCross(a, b) {
+      return [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+      ];
+    }
+    function vLen(a) { return Math.sqrt(vDot(a, a)); }
+
+    // Normalización con fail-fast: lanza si la norma no es finita o es cero.
+    // (El guard original de gravity solo cubría l <= 0/NaN; Infinity se colaba y
+    // devolvía NaN. Dominio inalcanzable tras assertVec3, pero el contrato
+    // fijado en la cabecera exige abortar.)
+    function vNorm(a) {
+      const l = vLen(a);
+      if (!Number.isFinite(l)) throw new Error('vNorm: norma no finita');
+      if (!(l > 0)) throw new Error('vNorm sobre vector nulo');
+      return [a[0] / l, a[1] / l, a[2] / l];
+    }
+
+    // Normalización con guarda de cero: vector nulo → [0,0,0] (sin NaN, sin throw).
+    function vNormOrZero(a) {
+      const l = vLen(a);
+      if (!(l > 0)) return [0, 0, 0];
+      return [a[0] / l, a[1] / l, a[2] / l];
+    }
+    __exports["vSub"] = vSub;
+    __exports["vAdd"] = vAdd;
+    __exports["vScale"] = vScale;
+    __exports["vDot"] = vDot;
+    __exports["vCross"] = vCross;
+    __exports["vLen"] = vLen;
+    __exports["vNorm"] = vNorm;
+    __exports["vNormOrZero"] = vNormOrZero;
+  };
   __modules["gravity.js"] = function (__req, __exports) {
     "use strict";
     // Campo gravitatorio y geodésicas (fotones y nave) en Schwarzschild. FUNCIÓN PURA (A1).
     // Unidades geométricas G = c = 1. Vectores como arrays planos [x, y, z].
     const { step } = __req('integrator.js');
     const { assertVec3, assertPositiveM } = __req('checks.js');
+    const { vDot, vCross, vLen, vNorm } = __req('vec.js');
 
-    // --- Álgebra vectorial mínima (sin dependencias) ---
-    function vSub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
-    function vAdd(a, b) { return [a[0] + b[0], a[1] + b[1], a[2] + b[2]]; }
-    function vScale(a, s) { return [a[0] * s, a[1] * s, a[2] * s]; }
-    function vDot(a, b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-    function vCross(a, b) {
-      return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
-    }
-    function vLen(a) { return Math.sqrt(vDot(a, a)); }
-    function vNorm(a) {
-      const l = vLen(a);
-      if (!(l > 0)) throw new Error('vNorm sobre vector nulo');
-      return [a[0] / l, a[1] / l, a[2] / l];
-    }
+    // Álgebra vectorial: fuente única en src/vec.js (B5/T6.2d). vSub/vAdd/vScale
+    // no se usan aquí; sus consumidores los importan directamente de vec.js.
 
     // --- Geodésica de fotones (null, exacta en Schwarzschild) ---
     // Parámetro de impacto al infinito: b² = |r⃗ × d⃗|². Ecuación (equivalente a Binet u''+u = 3Mu²):
@@ -736,13 +779,6 @@
       return Math.sqrt((r0 * r0 * r0) / (8 * M)) * (eta + Math.sin(eta));
     }
 
-    __exports["vSub"] = vSub;
-    __exports["vAdd"] = vAdd;
-    __exports["vScale"] = vScale;
-    __exports["vDot"] = vDot;
-    __exports["vCross"] = vCross;
-    __exports["vLen"] = vLen;
-    __exports["vNorm"] = vNorm;
     __exports["photonAccel"] = photonAccel;
     __exports["photonAccelB2"] = photonAccelB2;
     __exports["tracePhotonRay"] = tracePhotonRay;
@@ -2285,22 +2321,10 @@
     } = __req('config.js');
     const { PHASE_FLYING } = __req('state.js');
     const { assertVec3 } = __req('checks.js');
+    const { vSub, vAdd, vScale, vCross, vDot, vNormOrZero } = __req('vec.js');
 
     const MODES = new Set(['ship', 'free']);
 
-    const vSub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    const vAdd = (a, b) => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];
-    const vScale = (a, s) => [a[0] * s, a[1] * s, a[2] * s];
-    const vCross = (a, b) => [
-      a[1] * b[2] - a[2] * b[1],
-      a[2] * b[0] - a[0] * b[2],
-      a[0] * b[1] - a[1] * b[0],
-    ];
-    const vDot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    const vNorm = (a) => {
-      const l = Math.sqrt(vDot(a, a));
-      return [a[0] / l, a[1] / l, a[2] / l];
-    };
     // Canonicalización -0 → 0 (convención del oráculo): los products/cross con
     // componentes nulos generan -0; el estado de cámara se despacha canónico.
     const nz = (x) => (x === 0 ? 0 : x);
@@ -2311,8 +2335,8 @@
       assertVec3('lookAt: pos', pos);
       assertVec3('lookAt: target', target);
       assertVec3('lookAt: up', up);
-      const fwd = vNorm(vSub(target, pos));
-      const right = vNorm(vCross(fwd, up));
+      const fwd = vNormOrZero(vSub(target, pos));
+      const right = vNormOrZero(vCross(fwd, up));
       if (vDot(right, right) === 0 || !Number.isFinite(right[0])) {
         throw new Error('lookAt: cámara paralela al up (base degenerada)');
       }
@@ -2350,7 +2374,7 @@
       f = rotAxis(f, right, pitch);
       let u = rotAxis(up, up, yaw);
       u = rotAxis(u, right, pitch);
-      const right2 = vNorm(vCross(f, u));
+      const right2 = vNormOrZero(vCross(f, u));
       const up2 = vCross(right2, f);
       return Object.freeze([
         nz(right2[0]), nz(right2[1]), nz(right2[2]),
