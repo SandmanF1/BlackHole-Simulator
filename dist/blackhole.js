@@ -1,5 +1,5 @@
 // dist/blackhole.js — generado por tools/bundle.mjs (T4.5). NO editar.
-// Entrada: main.js — 9 módulo(s), orden topológico (dependientes primero).
+// Entrada: main.js — 13 módulo(s), orden topológico (dependientes primero).
 (function () {
   var __modules = Object.create(null);
   var __cache = Object.create(null);
@@ -1369,127 +1369,689 @@
     __exports["createAccumulator"] = createAccumulator;
     __exports["advanceAccumulator"] = advanceAccumulator;
   };
+  __modules["gl.js"] = function (__req, __exports) {
+    "use strict";
+    // Primitivas WebGL1 (T3.1). Capa GPU: el único módulo de src/ que toca la GPU
+    // (lint de capa en tests/gl.test.mjs; main.js conserva el bootstrap DOM).
+    // SIN LÓGICA DE JUEGO: cero imports — solo contexto, shaders, quad a pantalla
+    // completa y pipeline de uniforms. Estilo fail-fast: errores con el log del driver.
+
+    const CONTEXT_TYPES = ['webgl', 'experimental-webgl'];
+
+    // Contexto WebGL1 desde un canvas. attrs se reenvía tal cual a getContext.
+    function createGLContext(canvas, attrs = {}) {
+      if (canvas === null || typeof canvas !== 'object') {
+        throw new Error(`createGLContext: canvas debe ser un objeto, recibido: ${String(canvas)}`);
+      }
+      if (typeof canvas.getContext !== 'function') {
+        throw new Error('createGLContext: canvas sin método getContext');
+      }
+      if (attrs === null || typeof attrs !== 'object' || Array.isArray(attrs)) {
+        throw new Error(`createGLContext: attrs debe ser un objeto, recibido: ${String(attrs)}`);
+      }
+      for (const type of CONTEXT_TYPES) {
+        const gl = canvas.getContext(type, attrs);
+        if (gl !== null && typeof gl === 'object') return gl;
+      }
+      throw new Error('createGLContext: contexto no disponible (canvas sin soporte WebGL)');
+    }
+
+    // Compila un shader. Aborta con el info log del driver y libera el objeto.
+    function compileShader(gl, type, source) {
+      if (gl === null || typeof gl !== 'object') {
+        throw new Error(`compileShader: gl debe ser un objeto, recibido: ${String(gl)}`);
+      }
+      if (typeof source !== 'string' || source.length === 0) {
+        throw new Error(`compileShader: source debe ser un string no vacío, recibido: ${String(source)}`);
+      }
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        const log = gl.getShaderInfoLog(shader) || '';
+        gl.deleteShader(shader);
+        throw new Error(`compileShader: compilación fallida — ${log}`);
+      }
+      return shader;
+    }
+
+    // Programa linkado desde fuentes GLSL ES. Los shaders se liberan tras el link
+    // (el programa conserva el código compilado). Aborta con el log del driver.
+    function createProgram(gl, vertSource, fragSource) {
+      const vert = compileShader(gl, gl.VERTEX_SHADER, vertSource);
+      const frag = compileShader(gl, gl.FRAGMENT_SHADER, fragSource);
+      const program = gl.createProgram();
+      gl.attachShader(program, vert);
+      gl.attachShader(program, frag);
+      gl.linkProgram(program);
+      const ok = gl.getProgramParameter(program, gl.LINK_STATUS);
+      const log = ok ? '' : gl.getProgramInfoLog(program) || '';
+      gl.deleteShader(vert);
+      gl.deleteShader(frag);
+      if (!ok) {
+        gl.deleteProgram(program);
+        throw new Error(`createProgram: link fallido — ${log}`);
+      }
+      return program;
+    }
+
+    // Quad a pantalla completa: 2 triángulos cubriendo el clip space [-1,1]²,
+    // atributo vec2 (aPos). Datos subidos una sola vez (STATIC_DRAW). Las typed
+    // arrays no congelan (spec); el contenido solo alimenta el buffer estático.
+    const QUAD_CORNERS = new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]);
+
+    function createQuad(gl) {
+      if (gl === null || typeof gl !== 'object') {
+        throw new Error(`createQuad: gl debe ser un objeto, recibido: ${String(gl)}`);
+      }
+      const buffer = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
+      gl.bufferData(gl.ARRAY_BUFFER, QUAD_CORNERS, gl.STATIC_DRAW);
+      return Object.freeze({ buffer, corners: QUAD_CORNERS });
+    }
+
+    // Dibuja el quad con el atributo `attribName` del programa (default 'aPos').
+    function drawQuad(gl, program, quad, attribName = 'aPos') {
+      if (quad === null || typeof quad !== 'object' || quad.buffer === undefined) {
+        throw new Error(`drawQuad: quad inválido (use createQuad), recibido: ${String(quad)}`);
+      }
+      const loc = gl.getAttribLocation(program, attribName);
+      if (!(loc >= 0)) {
+        throw new Error(`drawQuad: atributo '${attribName}' no encontrado en el programa`);
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, quad.buffer);
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+    }
+
+    // Pipeline de uniforms: resuelve las localizaciones UNA vez (construcción) y
+    // despacha set() tipado con validación fail-fast. spec: {nombre: tipo} con tipo
+    // en f1|i1|v2|v3|v4|m3|m4. NaN/Infinity se rechaza (contrato del oráculo). Una
+    // localización null (uniform optimizado fuera por el compilador GLSL) NO falla
+    // la construcción — es comportamiento normal del driver — pero set() sobre ella
+    // aborta con mensaje explícito.
+    const UNIFORM_TYPES = Object.freeze({
+      f1: { glsl: 'float', size: null },
+      i1: { glsl: 'int', size: null },
+      v2: { glsl: 'vec2', size: 2 },
+      v3: { glsl: 'vec3', size: 3 },
+      v4: { glsl: 'vec4', size: 4 },
+      m3: { glsl: 'mat3', size: 9 },
+      m4: { glsl: 'mat4', size: 16 },
+    });
+
+    function assertFiniteArray(name, value, size, type) {
+      if (!Array.isArray(value) && !(value instanceof Float32Array)) {
+        throw new Error(`uniform '${name}' (${type}): se esperaba array, recibido: ${String(value)}`);
+      }
+      if (size !== null && value.length !== size) {
+        throw new Error(`uniform '${name}' (${type}): se esperaban ${size} componentes, recibidos ${value.length}`);
+      }
+      for (let i = 0; i < value.length; i += 1) {
+        const x = value[i];
+        if (!(typeof x === 'number' && Number.isFinite(x))) {
+          throw new Error(`uniform '${name}' (${type}): componente ${i} no finito: ${String(x)}`);
+        }
+      }
+    }
+
+    function uniformPipeline(gl, program, spec) {
+      if (gl === null || typeof gl !== 'object') {
+        throw new Error(`uniformPipeline: gl debe ser un objeto, recibido: ${String(gl)}`);
+      }
+      if (program === null || typeof program !== 'object') {
+        throw new Error(`uniformPipeline: programa inválido, recibido: ${String(program)}`);
+      }
+      if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) {
+        throw new Error(`uniformPipeline: spec debe ser un objeto {nombre: tipo}, recibido: ${String(spec)}`);
+      }
+      const locations = Object.create(null);
+      const types = Object.create(null);
+      for (const [name, type] of Object.entries(spec)) {
+        if (!Object.hasOwn(UNIFORM_TYPES, type)) {
+          throw new Error(`uniformPipeline: tipo desconocido '${type}' para '${name}' (esperados: ${Object.keys(UNIFORM_TYPES).join('|')})`);
+        }
+        types[name] = type;
+        locations[name] = gl.getUniformLocation(program, name);
+      }
+      const names = Object.freeze(Object.keys(spec));
+
+      function set(name, value) {
+        if (!Object.hasOwn(types, name)) {
+          throw new Error(`uniformPipeline: uniform '${name}' no declarado en la spec`);
+        }
+        const type = types[name];
+        const loc = locations[name];
+        if (loc === null || loc === undefined) {
+          throw new Error(`uniformPipeline: '${name}' optimizado fuera del programa (localización null)`);
+        }
+        const meta = UNIFORM_TYPES[type];
+        switch (type) {
+          case 'f1': {
+            if (!(typeof value === 'number' && Number.isFinite(value))) {
+              throw new Error(`uniform '${name}' (f1): se esperaba número finito, recibido: ${String(value)}`);
+            }
+            gl.uniform1f(loc, value);
+            break;
+          }
+          case 'i1': {
+            if (!(typeof value === 'number' && Number.isInteger(value))) {
+              throw new Error(`uniform '${name}' (i1): se esperaba entero, recibido: ${String(value)}`);
+            }
+            gl.uniform1i(loc, value);
+            break;
+          }
+          default: {
+            assertFiniteArray(name, value, meta.size, type);
+            if (type === 'v2') gl.uniform2fv(loc, value);
+            else if (type === 'v3') gl.uniform3fv(loc, value);
+            else if (type === 'v4') gl.uniform4fv(loc, value);
+            else if (type === 'm3') gl.uniformMatrix3fv(loc, false, value);
+            else gl.uniformMatrix4fv(loc, false, value);
+          }
+        }
+      }
+
+      function use() {
+        gl.useProgram(program);
+      }
+
+      return Object.freeze({ names, set, use });
+    }
+    __exports["createGLContext"] = createGLContext;
+    __exports["compileShader"] = compileShader;
+    __exports["createProgram"] = createProgram;
+    __exports["createQuad"] = createQuad;
+    __exports["drawQuad"] = drawQuad;
+    __exports["uniformPipeline"] = uniformPipeline;
+  };
+  __modules["render.js"] = function (__req, __exports) {
+    "use strict";
+    // Composición de escena (T3.6): capa de render por frame. Recibe el pipeline
+    // de uniforms (src/gl.js) y una vista de solo lectura; arma los uniforms de la
+    // escena raymarchada desde el snapshot del sim y dibuja. CERO estado de juego:
+    // nunca muta el snapshot ni el sim (A1); sin DOM — el cableado de plataforma
+    // (main.js, T4.3/T4.5) inyecta canvas, resolución y modo de cámara.
+    // Estilo fail-fast homólogo a gl.js: errores con mensaje explícito.
+
+    const {
+      M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_DT, RENDER_ESCAPE_R,
+      RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, BEAMING_STRENGTH,
+      CAM_POS, CAM_WORLD_UP,
+    } = __req('config.js');
+
+    // Spec de uniforms de la escena (espejo de la spec inline de main.js hasta
+    // T4.5; el bundler importará este módulo y borrará la duplicación).
+    const SCENE_UNIFORMS = Object.freeze({
+      uCamPos: 'v3',
+      uCamBasis: 'm3',
+      uM: 'f1',
+      uHorizonR: 'f1',
+      uFocal: 'f1',
+      uEscapeR: 'f1',
+      uDt: 'f1',
+      uSteps: 'i1',
+      uResolution: 'v2',
+      uStarDensity: 'f1',
+      uDiskIn: 'f1',
+      uDiskOut: 'f1',
+      uBeaming: 'f1',
+      uDiskView: 'f1',
+    });
+
+    const vSub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+    const vCross = (a, b) => [
+      a[1] * b[2] - a[2] * b[1],
+      a[2] * b[0] - a[0] * b[2],
+      a[0] * b[1] - a[1] * b[0],
+    ];
+    const vNorm = (a) => {
+      const l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
+      return [a[0] / l, a[1] / l, a[2] / l];
+    };
+
+    function assertVec3(name, v) {
+      if (!Array.isArray(v) || v.length !== 3) {
+        throw new Error(`${name}: se esperaba vec3, recibido: ${String(v)}`);
+      }
+      for (let i = 0; i < 3; i += 1) {
+        if (!(typeof v[i] === 'number' && Number.isFinite(v[i]))) {
+          throw new Error(`${name}: componente ${i} no finito: ${String(v[i])}`);
+        }
+      }
+    }
+
+    // Base de cámara column-major (right | up | forward, direcciones mundo;
+    // convención REP-103: forward = hacia el objetivo). Idéntica a main.js.
+    // Aborta si la posición es degenerada (paralela al up: base no definida).
+    function cameraBasis(camPos, worldUp = CAM_WORLD_UP) {
+      assertVec3('cameraBasis: camPos', camPos);
+      assertVec3('cameraBasis: worldUp', worldUp);
+      const fwd = vNorm(vSub([0, 0, 0], camPos)); // objetivo = origen
+      const right = vNorm(vCross(fwd, worldUp));
+      if (!Number.isFinite(right[0]) || (right[0] === 0 && right[1] === 0 && right[2] === 0)) {
+        throw new Error('cameraBasis: cámara paralela al worldUp (base degenerada)');
+      }
+      const up = vCross(right, fwd);
+      // Canonicalización -0 → 0 (convención del oráculo): los cross products con
+      // componentes nulos generan -0; los uniforms se despachan canónicos.
+      const nz = (x) => (x === 0 ? 0 : x);
+      return Object.freeze([
+        nz(right[0]), nz(right[1]), nz(right[2]),
+        nz(up[0]), nz(up[1]), nz(up[2]),
+        nz(fwd[0]), nz(fwd[1]), nz(fwd[2]),
+      ]);
+    }
+
+    // Posición de cámara según el modo: 'ship' = posición de la nave en el
+    // snapshot; 'free' = cámara libre (default CFG.CAM_POS). Solo lectura.
+    function cameraFromSnapshot(snapshot, mode = 'free', freePos = CAM_POS) {
+      if (snapshot === null || typeof snapshot !== 'object') {
+        throw new Error(`cameraFromSnapshot: snapshot inválido, recibido: ${String(snapshot)}`);
+      }
+      if (mode === 'ship') {
+        const ship = snapshot.ship;
+        if (ship === null || typeof ship !== 'object' || ship.pos === undefined) {
+          throw new Error('cameraFromSnapshot: modo ship exige snapshot.ship.pos');
+        }
+        return ship.pos;
+      }
+      if (mode !== 'free') {
+        throw new Error(`cameraFromSnapshot: modo desconocido '${String(mode)}' (esperados: ship|free)`);
+      }
+      return freePos;
+    }
+
+    // Resolución de frame en píxeles de dispositivo: escala CSS por DPR con tope
+    // (RENDER_DPR_CAP). Enteros ≥ 1; aborta ante entradas inválidas.
+    function frameSize(cssWidth, cssHeight, dpr) {
+      for (const [name, v] of [['cssWidth', cssWidth], ['cssHeight', cssHeight], ['dpr', dpr]]) {
+        if (!(typeof v === 'number' && Number.isFinite(v) && v > 0)) {
+          throw new Error(`frameSize: ${name} debe ser finito y > 0, recibido: ${String(v)}`);
+        }
+      }
+      const scale = Math.min(dpr, RENDER_DPR_CAP);
+      const width = Math.max(1, Math.round(cssWidth * scale));
+      const height = Math.max(1, Math.round(cssHeight * scale));
+      return Object.freeze({ width, height });
+    }
+
+    // Dibuja un frame de la escena: usa el pipeline, arma los 14 uniforms de la
+    // escena y deja el quad dibujado (el draw lo emite quien posea el pipeline;
+    // aquí se despacha todo vía pipeline para mantener el orden testeable).
+    // view: {camPos: vec3, width: entero>0, height: entero>0, steps?: entero,
+    //        diskView?: 0|1}. steps se clampea a [1, RENDER_STEPS_CAP] (bound
+    // compile-time del loop GLSL); diskView default 0 (composición completa).
+    function drawFrame(pipeline, view) {
+      if (pipeline === null || typeof pipeline !== 'object'
+          || typeof pipeline.use !== 'function' || typeof pipeline.set !== 'function') {
+        throw new Error('drawFrame: pipeline inválido (use createUniformPipeline de gl.js)');
+      }
+      if (view === null || typeof view !== 'object') {
+        throw new Error(`drawFrame: view inválido, recibido: ${String(view)}`);
+      }
+      const { camPos, width, height } = view;
+      assertVec3('drawFrame: camPos', camPos);
+      if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
+        throw new Error(`drawFrame: resolution inválida (${String(width)}×${String(height)})`);
+      }
+      const stepsRaw = view.steps === undefined ? RENDER_STEPS : view.steps;
+      if (!Number.isInteger(stepsRaw) || stepsRaw < 1) {
+        throw new Error(`drawFrame: steps inválido: ${String(stepsRaw)}`);
+      }
+      const steps = Math.min(stepsRaw, RENDER_STEPS_CAP);
+      const diskView = view.diskView === undefined ? 0 : view.diskView;
+      if (diskView !== 0 && diskView !== 1) {
+        throw new Error(`drawFrame: diskView debe ser 0 o 1, recibido: ${String(diskView)}`);
+      }
+
+      pipeline.use();
+      pipeline.set('uCamPos', camPos);
+      pipeline.set('uCamBasis', cameraBasis(camPos));
+      pipeline.set('uM', M);
+      pipeline.set('uHorizonR', RS);
+      pipeline.set('uFocal', RENDER_FOCAL);
+      pipeline.set('uEscapeR', RENDER_ESCAPE_R);
+      pipeline.set('uDt', RENDER_DT);
+      pipeline.set('uSteps', steps);
+      pipeline.set('uResolution', [width, height]);
+      pipeline.set('uStarDensity', STAR_DENSITY);
+      pipeline.set('uDiskIn', DISK_INNER_R);
+      pipeline.set('uDiskOut', DISK_OUTER_R);
+      pipeline.set('uBeaming', BEAMING_STRENGTH);
+      pipeline.set('uDiskView', diskView);
+    }
+
+    __exports["SCENE_UNIFORMS"] = SCENE_UNIFORMS;
+    __exports["cameraBasis"] = cameraBasis;
+    __exports["cameraFromSnapshot"] = cameraFromSnapshot;
+    __exports["frameSize"] = frameSize;
+    __exports["drawFrame"] = drawFrame;
+  };
+  __modules["input.js"] = function (__req, __exports) {
+    "use strict";
+    // Capa de input (T4.1): capa PURA sin DOM — recibe eventos sintéticos
+    // (códigos de tecla, deltas de ratón) y produce comandos abstractos.
+    // El cableado real (listeners → keyPress/keyRelease/mouseMove/mousePress)
+    // lo hace main.js en T4.3. Sin estado de juego: solo traduce teclas/ratón.
+    // Estilo fail-fast homólogo al resto de src/: errores con mensaje explícito.
+
+    // --- Tablas de mapeo congeladas (contrato de controles, AGENTS.md) ---
+    // Ejes de empuje: { axis, sign }. Claves opuestas del mismo eje se cancelan
+    // (suma con signo + clamp [0,1]): W+S → thrustForward = 0. El contrato del
+    // buque (ship.js) no tiene eje inverso/derecha: S y D solos son inertes
+    // (queda registrado en bugs.md #S11).
+    const THRUST_KEYS = Object.freeze({
+      KeyW: Object.freeze({ axis: 'thrustForward', sign: 1 }),
+      ArrowUp: Object.freeze({ axis: 'thrustForward', sign: 1 }),
+      KeyS: Object.freeze({ axis: 'thrustForward', sign: -1 }),
+      ArrowDown: Object.freeze({ axis: 'thrustForward', sign: -1 }),
+      KeyA: Object.freeze({ axis: 'thrustLeft', sign: 1 }),
+      ArrowLeft: Object.freeze({ axis: 'thrustLeft', sign: 1 }),
+      KeyD: Object.freeze({ axis: 'thrustLeft', sign: -1 }),
+      ArrowRight: Object.freeze({ axis: 'thrustLeft', sign: -1 }),
+      Space: Object.freeze({ axis: 'thrustUp', sign: 1 }),
+    });
+
+    // Brake: Shift izquierdo o derecho (nivel 1 mientras estén oprimidos).
+    const BRAKE_KEYS = Object.freeze(['ShiftLeft', 'ShiftRight']);
+
+    // Teclas de flanco (disparan UNA vez por pulsación física; el flanco se
+    // consume en buildFrame): C = cámara, P = pausa, Enter = confirmar.
+    const EDGE_KEYS = Object.freeze({
+      KeyC: 'cameraToggle',
+      KeyP: 'pause',
+      Enter: 'confirm',
+    });
+
+    // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress;
+    // buildFrame lo drena: consume flancos pendientes y deltas acumulados).
+    function createInput() {
+      return {
+        heldKeys: new Set(),      // teclas físicamente oprimidas ahora
+        pendingEdges: new Set(),  // acciones de flanco pendientes de consumir
+        mouseDX: 0,               // delta acumulado del ratón (consumido al build)
+        mouseDY: 0,
+        mouseButtons: new Set(),  // botones del ratón oprimidos ahora
+      };
+    }
+
+    function assertCode(code) {
+      if (typeof code !== 'string' || code.length === 0) {
+        throw new Error(`keyPress/keyRelease: code debe ser string no vacío, recibido: ${String(code)}`);
+      }
+    }
+
+    // Tecla oprimida: la agrega a heldKeys; si mapea a una acción de flanco,
+    // encola el flanco (aunque la tecla se suelte antes del build).
+    function keyPress(input, code) {
+      assertCode(code);
+      if (input === null || typeof input !== 'object' || !(input.heldKeys instanceof Set)) {
+        throw new Error('keyPress: input inválido (use createInput)');
+      }
+      input.heldKeys.add(code);
+      const action = Object.hasOwn(EDGE_KEYS, code) ? EDGE_KEYS[code] : null;
+      if (action !== null) input.pendingEdges.add(action);
+    }
+
+    // Tecla liberada: la quita de heldKeys. NO borra flancos pendientes (una
+    // pulsación siempre produce su flanco, aunque keyRelease preceda al build).
+    function keyRelease(input, code) {
+      assertCode(code);
+      if (input === null || typeof input !== 'object' || !(input.heldKeys instanceof Set)) {
+        throw new Error('keyRelease: input inválido (use createInput)');
+      }
+      input.heldKeys.delete(code);
+    }
+
+    // Delta de ratón (movimiento relativo): se acumula hasta el próximo buildFrame.
+    function mouseMove(input, dx, dy) {
+      if (input === null || typeof input !== 'object' || !(input.heldKeys instanceof Set)) {
+        throw new Error('mouseMove: input inválido (use createInput)');
+      }
+      if (!(typeof dx === 'number' && Number.isFinite(dx)) || !(typeof dy === 'number' && Number.isFinite(dy))) {
+        throw new Error(`mouseMove: dx/dy deben finitos, recibidos: ${String(dx)}, ${String(dy)}`);
+      }
+      input.mouseDX += dx;
+      input.mouseDY += dy;
+    }
+
+    // Botón de ratón oprimido/soltado (button entero ≥ 0; pressed booleano).
+    function mousePress(input, button, pressed) {
+      if (input === null || typeof input !== 'object' || !(input.mouseButtons instanceof Set)) {
+        throw new Error('mousePress: input inválido (use createInput)');
+      }
+      if (!Number.isInteger(button) || button < 0) {
+        throw new Error(`mousePress: button debe ser entero ≥ 0, recibido: ${String(button)}`);
+      }
+      if (typeof pressed !== 'boolean') {
+        throw new Error(`mousePress: pressed debe ser booleano, recibido: ${String(pressed)}`);
+      }
+      if (pressed) input.mouseButtons.add(button);
+      else input.mouseButtons.delete(button);
+    }
+
+    const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
+
+    // Construye el frame de comandos abstractos desde el estado actual:
+    // { thrustForward, thrustLeft, thrustUp, brake } — niveles [0,1] opuestos
+    // cancelados; { cameraToggle, pause, confirm } — flancos consumidos (una vez
+    // por pulsación); { mouseDX, mouseDY } — deltas consumidos y reiniciados;
+    // { mouseButtons } — botones oprimidos, ordenados. Objeto congelado.
+    function buildFrame(input) {
+      if (input === null || typeof input !== 'object'
+          || !(input.heldKeys instanceof Set) || !(input.pendingEdges instanceof Set)
+          || !(input.mouseButtons instanceof Set)) {
+        throw new Error('buildFrame: input inválido (use createInput)');
+      }
+      const levels = { thrustForward: 0, thrustLeft: 0, thrustUp: 0 };
+      for (const code of input.heldKeys) {
+        const binding = Object.hasOwn(THRUST_KEYS, code) ? THRUST_KEYS[code] : null;
+        if (binding !== null) levels[binding.axis] += binding.sign;
+      }
+      let brake = 0;
+      for (const code of BRAKE_KEYS) {
+        if (input.heldKeys.has(code)) { brake = 1; break; }
+      }
+      const frame = Object.freeze({
+        thrustForward: clamp01(levels.thrustForward),
+        thrustLeft: clamp01(levels.thrustLeft),
+        thrustUp: clamp01(levels.thrustUp),
+        brake,
+        cameraToggle: input.pendingEdges.has('cameraToggle'),
+        pause: input.pendingEdges.has('pause'),
+        confirm: input.pendingEdges.has('confirm'),
+        mouseDX: input.mouseDX,
+        mouseDY: input.mouseDY,
+        mouseButtons: Object.freeze(Array.from(input.mouseButtons).sort((a, b) => a - b)),
+      });
+      // Drenaje: los flancos y deltas quedan consumidos (el próximo frame los
+      // ve en 0/false hasta la próxima pulsación/movimiento).
+      input.pendingEdges.clear();
+      input.mouseDX = 0;
+      input.mouseDY = 0;
+      return frame;
+    }
+
+    // Proyección del frame a los comandos del buque (los únicos 4 que acepta
+    // stepShip; las claves UI cameraToggle/pause/confirm se descartan). Resultado
+    // listo para stepSim(sim, { commands: toShipCommands(buildFrame(input)) }).
+    function toShipCommands(frame) {
+      if (frame === null || typeof frame !== 'object') {
+        throw new Error(`toShipCommands: frame inválido, recibido: ${String(frame)}`);
+      }
+      return Object.freeze({
+        thrustForward: frame.thrustForward ?? 0,
+        thrustLeft: frame.thrustLeft ?? 0,
+        thrustUp: frame.thrustUp ?? 0,
+        brake: frame.brake ?? 0,
+      });
+    }
+
+    __exports["THRUST_KEYS"] = THRUST_KEYS;
+    __exports["BRAKE_KEYS"] = BRAKE_KEYS;
+    __exports["EDGE_KEYS"] = EDGE_KEYS;
+    __exports["createInput"] = createInput;
+    __exports["keyPress"] = keyPress;
+    __exports["keyRelease"] = keyRelease;
+    __exports["mouseMove"] = mouseMove;
+    __exports["mousePress"] = mousePress;
+    __exports["buildFrame"] = buildFrame;
+    __exports["toShipCommands"] = toShipCommands;
+  };
+  __modules["shaders.js"] = function (__req, __exports) {
+    "use strict";
+    // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS.
+    // Módulo puro (A1: sin DOM/plataforma); el GLSL se consume como TEXTO.
+    // main.js espeja estas funciones inline hasta el bundler de T4.5 (que
+    // importará este módulo y eliminará la duplicación). tests/shaders.test.mjs
+    // verifica el mirror por deriva de constantes.
+    //
+    // hash13 (Dave Hoskins): hash 3D determinista sin texturas ni estado —
+    // compatible con A3 (sin RNG global ni estado oculto; el campo estelar es
+    // función pura de la dirección). GLSL ES 1.0: smoothstep exige edge0 < edge1
+    // (usar 1.0 - smoothstep(...) en vez de edge0 > edge1).
+
+    const HASH_GLSL = `
+    float hash13(vec3 p) {
+      p = fract(p * 0.1031);
+      p += dot(p, p.zyx + 31.32);
+      return fract((p.x + p.y) * p.z);
+    }
+    `;
+
+    // Capa de estrellas por celda: una candidata por celda de la rejilla
+    // esferica dir*density; nucleo suave + temperatura de color variable.
+    // Devolucion lineal (puede exceder 1; el framebuffer recorta).
+    const STAR_GLSL = `
+    vec3 starLayer(vec3 dir, float density) {
+      vec3 p = dir * density;
+      vec3 cell = floor(p);
+      vec3 f = p - cell;
+      vec3 sp = vec3(hash13(cell + 11.0), hash13(cell + 27.0), hash13(cell + 43.0));
+      float d = length(f - sp);
+      float rad = 0.06 + 0.06 * hash13(cell + 7.0);
+      float core = 1.0 - smoothstep(0.0, rad, d);
+      float mag = hash13(cell + 3.0);
+      float on = step(0.65, mag);
+      vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.88, 0.72), hash13(cell + 5.0));
+      return on * core * core * tint * (0.6 + 0.8 * mag);
+    }
+    `;
+
+    // Emision del disco en el cruce del plano ecuatorial p (p.z ~ 0), con
+    // direccion de rayo rayDir (unitaria). Annulus [rIn, rOut]; temperatura
+    // T ~ r^-3/4 mapeada a rampa caliente->fría; rachas deterministas con
+    // hash13 en coordenadas polares (espiral phi + 5 ln r); beaming doppler
+    // lineal beam = 1 - beamK * dot(phiHat, rayDir) con phiHat tangente a la
+    // órbita progradada. Optically thin: quien llama acumula con descuento
+    // de transmitancia (ver main.js / bundler T4.5).
+    const DISK_GLSL = `
+    vec3 diskEmit(vec3 p, vec3 rayDir, float M, float rIn, float rOut, float beamK) {
+      float r = length(p.xy);
+      if (r < rIn || r > rOut) return vec3(0.0);
+      float t = (r - rIn) / (rOut - rIn);
+      float temp = pow(rIn / r, 0.75);
+      float phi = atan(p.y, p.x) + 2.0 * log(r);
+      float streak = 0.70 + 0.50 * hash13(vec3(floor(r * 1.5), floor(phi * 4.0), 7.0));
+      float edge = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.88, 1.0, t));
+      vec3 hot = vec3(1.0, 0.92, 0.80);
+      vec3 mid = vec3(1.0, 0.52, 0.14);
+      vec3 cool = vec3(0.45, 0.10, 0.04);
+      vec3 col = t < 0.5 ? mix(hot, mid, t * 2.0) : mix(mid, cool, (t - 0.5) * 2.0);
+      vec3 phiHat = vec3(-p.y, p.x, 0.0) / r;
+      float beam = 1.0 - beamK * dot(phiHat, rayDir);
+      return col * (temp * temp) * streak * edge * beam * 0.8;
+    }
+    `;
+
+    // Mirror JS de hash13: fract(x) = x - floor(x). Referencia de comportamiento
+    // (determinismo/rango), NO bit-exacto con el float32 de la GPU.
+    function hashStarJS(x, y, z) {
+      let px = x * 0.1031;
+      let py = y * 0.1031;
+      let pz = z * 0.1031;
+      px -= Math.floor(px);
+      py -= Math.floor(py);
+      pz -= Math.floor(pz);
+      // dot(p, p.zyx + 31.32) = px*(pz+31.32) + py*(py+31.32) + pz*(px+31.32)
+      const d = px * (pz + 31.32) + py * (py + 31.32) + pz * (px + 31.32);
+      px += d;
+      py += d;
+      pz += d;
+      const r = (px + py) * pz;
+      return r - Math.floor(r);
+    }
+
+    __exports["HASH_GLSL"] = HASH_GLSL;
+    __exports["STAR_GLSL"] = STAR_GLSL;
+    __exports["DISK_GLSL"] = DISK_GLSL;
+    __exports["hashStarJS"] = hashStarJS;
+  };
   __modules["main.js"] = function (__req, __exports) {
     "use strict";
-    // Bootstrap de runtime (T4.2): script ES cableado al grafo real vía bundler
-    // (tools/bundle.mjs): imports de config.js + sim.js. El espejo CFG temporal de
-    // T3.2 está ELIMINADO (la fuente canónica es src/config.js). El espejo GLSL
-    // inline de shaders.js PERSISTE hasta T4.3 (que cablea el render por render.js
-    // y compone el FS_SOURCE desde la fuente canónica).
+    // Bootstrap de runtime (T4.3): script ES cableado al grafo real vía bundler
+    // (tools/bundle.mjs). Capa de plataforma: DOM + WebGL. Todo lo demás vive en
+    // módulos puros: física (sim.js), input puro (input.js), render (render.js +
+    // gl.js), GLSL canónico (shaders.js), constantes (config.js). Espejos
+    // TEMPORALES ELIMINADOS: CFG (T4.2) y GLSL inline (T4.3 — FS_SOURCE se compone
+    // de HASH_GLSL/STAR_GLSL/DISK_GLSL + main(); las declaraciones de uniforms se
+    // derivan de SCENE_UNIFORMS, fuente única con el pipeline).
     //
     // Escena: raymarching de geodésicas null por píxel — integración
     // d²r⃗/dλ² = −3M·b²·r⃗/r⁵ con b² = |r⃗×d|² congelado al inicio (mismo contrato
     // que src/gravity.js); leapfrog sympléctico. Máscara de sombra: captura
     // (r < horizonte dentro del budget) → negro puro; escape (r > R_escape con
     // velocidad radial exterior) o budget agotado → fondo. Cámara estática en el
-    // plano ecuatorial mirando al origen.
+    // plano ecuatorial mirando al origen (modos de cámara: T4.7).
     //
-    // Simulación (T4.2): cableado mínimo con sim.js — createSim(DEFAULT_SEED) +
-    // arranque boot->flying provisional (la pantalla boot con confirm es T4.3/T4.4)
-    // + loop de timestep fijo con acumulador (advanceAccumulator): el rAF inyecta
-    // elapsed real troceado en ticks de DT_SIM (tope MAX_TICKS_PER_FRAME/frame).
+    // Simulación (T4.2/T4.3): loop de timestep fijo con acumulador
+    // (advanceAccumulator); el rAF inyecta elapsed real troceado en ticks de
+    // DT_SIM (tope MAX_TICKS_PER_FRAME/frame). Auto-arranque provisional: el
+    // primer tick pasa phaseCommand 'start' (boot -> flying); la pantalla boot con
+    // confirm es T4.4. Flancos de UI (cameraToggle/pause/confirm) los consume
+    // buildFrame pero son no-op hasta T4.4/T4.7/T4.8; deltas de ratón se drenan
+    // sin consumo hasta T4.7.
     //
-    // Modo sonda `?probe=N`: simula exactamente N ticks (el tick de arranque cuenta
-    // como el primero) SIN rAF, renderiza un frame y publica en el canvas:
+    // Canvas escalable (T4.3): tamaño = frameSize(innerWidth, innerHeight,
+    // devicePixelRatio) — enteros ≥ 1 con tope RENDER_DPR_CAP; listener resize
+    // recalcula canvas + viewport.
+    //
+    // Modo sonda `?probe=N`: simula exactamente N ticks (el tick de arranque
+    // cuenta como el primero) SIN rAF, renderiza un frame y publica en el canvas:
     // data-probe (ticks simulados), data-phase, data-ready, data-glsl-log,
     // data-black-frac, data-black-cx, data-black-cy, data-shadow-left/right,
     // data-bg-max. Override `&steps=N` (solo sonda) fija el budget de pasos.
     // `&shot=1` publica el framebuffer como PNG en data-shot; `&disk=1` vista de
     // solo-emisión del disco (data-disk-frac).
     const {
-      M, RS, DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
-      RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_DT, RENDER_ESCAPE_R,
-      CAM_POS, CAM_WORLD_UP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, BEAMING_STRENGTH,
+      DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
+      RENDER_STEPS, RENDER_STEPS_CAP, CAM_POS,
     } = __req('config.js');
     const { createSim, stepSim, createAccumulator, advanceAccumulator } = __req('sim.js');
+    const { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline } = __req('gl.js');
+    const { SCENE_UNIFORMS, frameSize, drawFrame } = __req('render.js');
+    const {
+      createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands,
+    } = __req('input.js');
+    const { HASH_GLSL, STAR_GLSL, DISK_GLSL } = __req('shaders.js');
 
     (function main() {
       'use strict';
 
-      // --- Vectores 3D mínimos (puros; la base de cámara se deriva aquí) ---
-      const vSub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-      const vCross = (a, b) => [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-      ];
-      const vNorm = (a) => {
-        const l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-        return [a[0] / l, a[1] / l, a[2] / l];
-      };
+      // --- Fuente GLSL del fragment shader (composición de fuentes canónicas) ---
+      // Declara­ciones de uniforms derivadas de SCENE_UNIFORMS (render.js): la spec
+      // del pipeline y el GLSL no pueden derivar (una declaración ausente => localización
+      // null => set() aborta con mensaje explícito).
+      const GLSL_TYPE = Object.freeze({ f1: 'float', i1: 'int', v2: 'vec2', v3: 'vec3', v4: 'vec4', m3: 'mat3', m4: 'mat4' });
+      const uniformDecls = Object.entries(SCENE_UNIFORMS)
+        .map(([name, type]) => `uniform ${GLSL_TYPE[type]} ${name};`)
+        .join('\n');
 
-      // Base de cámara: columnas = right | up | forward (direcciones mundo,
-      // convención REP-103: forward = hacia el objetivo). order column-major.
-      const camFwd = vNorm(vSub([0, 0, 0], CAM_POS)); // objetivo = origen
-      const camRight = vNorm(vCross(camFwd, CAM_WORLD_UP));
-      const camUp = vCross(camRight, camFwd);
-      const CAM_BASIS = [
-        camRight[0], camRight[1], camRight[2],
-        camUp[0], camUp[1], camUp[2],
-        camFwd[0], camFwd[1], camFwd[2],
-      ];
-
-      const VS_SOURCE = [
-        'attribute vec2 aPos;',
-        'void main() {',
-        '  gl_Position = vec4(aPos, 0.0, 1.0);',
-        '}',
-      ].join('\n');
-
-      // Raymarching null: el loop lleva bound compile-time (exigencia GLSL ES
-      // 1.0); el budget efectivo lo marca el uniform uSteps con break.
-      // hash13/starLayer/diskEmit: espejo inline de src/shaders.js (T3.4/T3.5);
-      // la composición desde la fuente canónica llega con T4.3.
-      const FS_SOURCE = [
-        'precision highp float;',
-        'uniform vec3 uCamPos;',
-        'uniform mat3 uCamBasis;',
-        'uniform float uM;',
-        'uniform float uHorizonR;',
-        'uniform float uFocal;',
-        'uniform float uEscapeR;',
-        'uniform float uDt;',
-        'uniform int uSteps;',
-        'uniform vec2 uResolution;',
-        'uniform float uStarDensity;',
-        'uniform float uDiskIn;',
-        'uniform float uDiskOut;',
-        'uniform float uBeaming;',
-        'uniform float uDiskView;',
-        'float hash13(vec3 p) {',
-        '  p = fract(p * 0.1031);',
-        '  p += dot(p, p.zyx + 31.32);',
-        '  return fract((p.x + p.y) * p.z);',
-        '}',
-        'vec3 starLayer(vec3 dir, float density) {',
-        '  vec3 p = dir * density;',
-        '  vec3 cell = floor(p);',
-        '  vec3 f = p - cell;',
-        '  vec3 sp = vec3(hash13(cell + 11.0), hash13(cell + 27.0), hash13(cell + 43.0));',
-        '  float d = length(f - sp);',
-        '  float rad = 0.06 + 0.06 * hash13(cell + 7.0);',
-        '  float core = 1.0 - smoothstep(0.0, rad, d);',
-        '  float mag = hash13(cell + 3.0);',
-        '  float on = step(0.65, mag);',
-        '  vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.88, 0.72), hash13(cell + 5.0));',
-        '  return on * core * core * tint * (0.6 + 0.8 * mag);',
-        '}',
-        'vec3 diskEmit(vec3 p, vec3 rayDir, float M, float rIn, float rOut, float beamK) {',
-        '  float r = length(p.xy);',
-        '  if (r < rIn || r > rOut) return vec3(0.0);',
-        '  float t = (r - rIn) / (rOut - rIn);',
-        '  float temp = pow(rIn / r, 0.75);',
-        '  float phi = atan(p.y, p.x) + 2.0 * log(r);',
-        '  float streak = 0.70 + 0.50 * hash13(vec3(floor(r * 1.5), floor(phi * 4.0), 7.0));',
-        '  float edge = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.88, 1.0, t));',
-        '  vec3 hot = vec3(1.0, 0.92, 0.80);',
-        '  vec3 mid = vec3(1.0, 0.52, 0.14);',
-        '  vec3 cool = vec3(0.45, 0.10, 0.04);',
-        '  vec3 col = t < 0.5 ? mix(hot, mid, t * 2.0) : mix(mid, cool, (t - 0.5) * 2.0);',
-        '  vec3 phiHat = vec3(-p.y, p.x, 0.0) / r;',
-        '  float beam = 1.0 - beamK * dot(phiHat, rayDir);',
-        '  return col * (temp * temp) * streak * edge * beam * 0.8;',
-        '}',
+      // Raymarching null: el loop lleva bound compile-time (exigencia GLSL ES 1.0);
+      // el budget efectivo lo marca el uniform uSteps con break.
+      const fsMain = [
         'void main() {',
         '  vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;',
         '  ndc.x *= uResolution.x / uResolution.y;',
@@ -1530,6 +2092,23 @@
         '}',
       ].join('\n');
 
+      const VS_SOURCE = [
+        'attribute vec2 aPos;',
+        'void main() {',
+        '  gl_Position = vec4(aPos, 0.0, 1.0);',
+        '}',
+      ].join('\n');
+
+      const FS_SOURCE = [
+        'precision highp float;',
+        uniformDecls,
+        HASH_GLSL,
+        STAR_GLSL,
+        DISK_GLSL,
+        fsMain,
+      ].join('\n');
+
+      // --- Canvas + modo sonda ---
       const canvas = document.getElementById('screen');
       if (canvas === null || typeof canvas.setAttribute !== 'function') {
         console.error('main: canvas #screen no encontrado');
@@ -1554,52 +2133,29 @@
       const diskMatch = /(?:^|[?&])disk=(\d+)(?:&|$)/.exec(query);
       const diskViewValue = diskMatch !== null && Number(diskMatch[1]) !== 0 ? 1 : 0;
 
-      canvas.width = window.innerWidth; // DPR/resize: T4.3
-      canvas.height = window.innerHeight;
+      // Tamaño inicial del framebuffer: CSS × DPR con tope (enteros ≥ 1).
+      const initialSize = frameSize(window.innerWidth, window.innerHeight, window.devicePixelRatio);
+      canvas.width = initialSize.width;
+      canvas.height = initialSize.height;
 
       const fail = (message) => {
         console.error(`main: ${message}`);
         canvas.setAttribute('data-ready', '0');
       };
 
-      let gl = null;
+      // --- Pipeline GL (gl.js) ---
       const contextAttrs = { alpha: false, antialias: false, depth: false, stencil: false };
-      for (const type of ['webgl', 'experimental-webgl']) {
-        gl = canvas.getContext(type, contextAttrs);
-        if (gl !== null && typeof gl === 'object') break;
-        gl = null;
-      }
-      if (gl === null) {
+      let gl;
+      try {
+        gl = createGLContext(canvas, contextAttrs);
+      } catch {
         fail('contexto WebGL no disponible');
         return;
       }
 
-      // Compilación/link inline con log explícito del driver (espejo de src/gl.js).
-      const compile = (type, source) => {
-        const shader = gl.createShader(type);
-        gl.shaderSource(shader, source);
-        gl.compileShader(shader);
-        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-          const log = gl.getShaderInfoLog(shader) || '';
-          gl.deleteShader(shader);
-          throw new Error(log);
-        }
-        return shader;
-      };
-
       let program;
       try {
-        const vert = compile(gl.VERTEX_SHADER, VS_SOURCE);
-        const frag = compile(gl.FRAGMENT_SHADER, FS_SOURCE);
-        program = gl.createProgram();
-        gl.attachShader(program, vert);
-        gl.attachShader(program, frag);
-        gl.linkProgram(program);
-        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-          throw new Error(gl.getProgramInfoLog(program) || '');
-        }
-        gl.deleteShader(vert);
-        gl.deleteShader(frag);
+        program = createProgram(gl, VS_SOURCE, FS_SOURCE);
       } catch (err) {
         canvas.setAttribute('data-glsl-log', String(err.message || err));
         fail(`compilación GLSL fallida — ${String(err.message || err)}`);
@@ -1607,63 +2163,21 @@
       }
       canvas.setAttribute('data-glsl-log', ''); // log de compilación limpio
 
-      const buffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]), gl.STATIC_DRAW);
-      const aPos = gl.getAttribLocation(program, 'aPos');
-      if (!(aPos >= 0)) {
-        fail("atributo 'aPos' no encontrado en el programa");
-        return;
-      }
-      gl.enableVertexAttribArray(aPos);
-      gl.vertexAttribPointer(aPos, 2, gl.FLOAT, false, 0, 0);
-
-      // Localizaciones de uniforms resueltas una vez post-link (espejo de
-      // uniformPipeline de src/gl.js; el cableado por render.js llega en T4.3).
-      const loc = (name) => {
-        const l = gl.getUniformLocation(program, name);
-        if (l === null) fail(`uniform '${name}' optimizado fuera del programa`);
-        return l;
-      };
-      const uCamPos = loc('uCamPos');
-      const uCamBasis = loc('uCamBasis');
-      const uM = loc('uM');
-      const uHorizonR = loc('uHorizonR');
-      const uFocal = loc('uFocal');
-      const uEscapeR = loc('uEscapeR');
-      const uDt = loc('uDt');
-      const uSteps = loc('uSteps');
-      const uResolution = loc('uResolution');
-      const uStarDensity = loc('uStarDensity');
-      const uDiskIn = loc('uDiskIn');
-      const uDiskOut = loc('uDiskOut');
-      const uBeaming = loc('uBeaming');
-      const uDiskView = loc('uDiskView');
-      if (uCamPos === null || uCamBasis === null || uM === null || uHorizonR === null ||
-          uFocal === null || uEscapeR === null || uDt === null || uSteps === null ||
-          uResolution === null || uStarDensity === null || uDiskIn === null ||
-          uDiskOut === null || uBeaming === null || uDiskView === null) {
-        return;
-      }
+      const pipeline = uniformPipeline(gl, program, SCENE_UNIFORMS);
+      const quad = createQuad(gl);
       gl.viewport(0, 0, canvas.width, canvas.height);
 
+      // Un frame de escena: uniforms vía pipeline (render.js drawFrame) + draw del
+      // quad. La cámara es estática (CAM_POS); los modos de cámara llegan en T4.7.
       const renderFrame = () => {
-        gl.useProgram(program);
-        gl.uniform3fv(uCamPos, CAM_POS);
-        gl.uniformMatrix3fv(uCamBasis, false, CAM_BASIS);
-        gl.uniform1f(uM, M);
-        gl.uniform1f(uHorizonR, RS);
-        gl.uniform1f(uFocal, RENDER_FOCAL);
-        gl.uniform1f(uEscapeR, RENDER_ESCAPE_R);
-        gl.uniform1f(uDt, RENDER_DT);
-        gl.uniform1i(uSteps, stepsValue);
-        gl.uniform2f(uResolution, canvas.width, canvas.height);
-        gl.uniform1f(uStarDensity, STAR_DENSITY);
-        gl.uniform1f(uDiskIn, DISK_INNER_R);
-        gl.uniform1f(uDiskOut, DISK_OUTER_R);
-        gl.uniform1f(uBeaming, BEAMING_STRENGTH);
-        gl.uniform1f(uDiskView, diskViewValue);
-        gl.drawArrays(gl.TRIANGLES, 0, 6);
+        drawFrame(pipeline, {
+          camPos: CAM_POS,
+          width: canvas.width,
+          height: canvas.height,
+          steps: stepsValue,
+          diskView: diskViewValue,
+        });
+        drawQuad(gl, program, quad);
       };
 
       // Sonda de máscara: readPixels completo + fracción/centroide de píxeles
@@ -1717,9 +2231,8 @@
         canvas.setAttribute('data-shadow-right', String(shadowRight));
       };
 
-      // --- Simulación (T4.2): cableado mínimo con sim.js ---
-      // Semilla por defecto de config.js ("ALON"). El arranque boot->flying es
-      // provisional (auto-start): la pantalla boot con confirm es T4.3/T4.4.
+      // --- Simulación ---
+      // Semilla por defecto de config.js ("ALON").
       let sim = createSim(DEFAULT_SEED);
 
       if (probe !== null) {
@@ -1756,17 +2269,44 @@
         return;
       }
 
-      // Loop de timestep fijo (A2/T4.2): el rAF inyecta elapsed real; el
-      // acumulador lo trocea en ticks de DT_SIM (tope MAX_TICKS_PER_FRAME/frame —
-      // frames largos no acumulan backlog). Comandos vacíos hasta T4.3 (coasting).
+      // --- Cableado de input DOM (T4.3): eventos -> input.js puro ---
+      // Teclado en window (no requiere foco en el canvas); ratón en el canvas.
+      // Los flancos de UI y los deltas de ratón los consume buildFrame cada frame
+      // pero aún no tienen efecto (T4.4 pantallas, T4.7 cámara/ratón, T4.8 pausa).
+      const input = createInput();
+      window.addEventListener('keydown', (e) => keyPress(input, e.code));
+      window.addEventListener('keyup', (e) => keyRelease(input, e.code));
+      // Pérdida de foco: liberar teclas sostenidas (evita thrusters pegados).
+      window.addEventListener('blur', () => {
+        for (const code of Array.from(input.heldKeys)) keyRelease(input, code);
+      });
+      canvas.addEventListener('mousemove', (e) => mouseMove(input, e.movementX || 0, e.movementY || 0));
+      canvas.addEventListener('mousedown', (e) => mousePress(input, e.button, true));
+      canvas.addEventListener('mouseup', (e) => mousePress(input, e.button, false));
+
+      // --- Canvas escalable (T4.3): resize -> frameSize + viewport ---
+      window.addEventListener('resize', () => {
+        const size = frameSize(window.innerWidth, window.innerHeight, window.devicePixelRatio);
+        canvas.width = size.width;
+        canvas.height = size.height;
+        gl.viewport(0, 0, canvas.width, canvas.height);
+      });
+
+      // --- Loop de timestep fijo (A2/T4.2/T4.3) ---
+      // El rAF inyecta elapsed real; el acumulador lo trocea en ticks de DT_SIM
+      // (tope MAX_TICKS_PER_FRAME/frame — frames largos no acumulan backlog).
+      // Auto-arranque provisional: el primer tick pasa phaseCommand 'start'.
       let accState = createAccumulator();
       let last = performance.now();
+      let started = false;
       const loop = (now) => {
         const adv = advanceAccumulator(accState, (now - last) / 1000);
         accState = adv;
         last = now;
+        const commands = toShipCommands(buildFrame(input));
         for (let i = 0; i < adv.ticks; i += 1) {
-          sim = stepSim(sim, { commands: {} });
+          sim = stepSim(sim, started ? { commands } : { commands, phaseCommand: 'start' });
+          started = true;
         }
         renderFrame();
         window.requestAnimationFrame(loop);

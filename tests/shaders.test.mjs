@@ -1,11 +1,10 @@
 // Tests T3.4: campo estelar procedural determinista.
 // CA: (1) hashStarJS determinista (misma entrada => misma salida), rango
 // [0,1), sin NaN, distribución uniforme aproximada; (2) fronteras (0,0,0),
-// negativos, valores grandes; (3) mirror: la fuente canónica GLSL de
-// src/shaders.js y el espejo inline de src/main.js no derivan (constantes del
-// hash + nombre de la función + uniform de densidad). Desde T4.2 las
-// constantes de config.js NO se espejan: main.js las importa directamente
-// (fuente única) y el test verifica el import + ausencia de redeclaración.
+// negativos, valores grandes; (3) fuente única: la fuente canónica GLSL de
+// src/shaders.js se importa en main.js sin duplicación (T4.3 eliminó el espejo
+// inline; el assert invierte la dirección: ninguna línea canónica aparece en
+// main.js) + constantes de config.js importadas, no redeclaradas (T4.2).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -52,25 +51,40 @@ export default function shadersTests() {
     assert.equal(hashStarJS(-0, 0, 0), hashStarJS(0, 0, 0));
   }
 
-  // --- (3) Mirror shaders.js <-> main.js (deriva de constantes) ---
+  // --- (3) Fuente única shaders.js <-> main.js (T4.3: sin espejo inline) ---
   {
     const mainSrc = readFileSync(join(root, 'src', 'main.js'), 'utf8');
-    // Mirror por líneas: cada línea no vacía del GLSL canónico debe existir
-    // verbatim (recortada) en el espejo inline de main.js.
+    // T4.3: main.js compone el FS_SOURCE desde la fuente canónica — importa
+    // HASH_GLSL/STAR_GLSL/DISK_GLSL y NO duplica ninguna línea del GLSL
+    // (antes había espejo inline verificado por deriva; ahora la duplicación
+    // es estructuralmente imposible: cualquier línea canónica presente en
+    // main.js rompería este assert). Las líneas `}` se excluyen (cierre de
+    // bloques trivial, presente en cualquier GLSL).
+    const shaderImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\/shaders\.js'/.exec(mainSrc);
+    assert.ok(shaderImport !== null, 'main.js importa de ./shaders.js');
+    for (const name of ['HASH_GLSL', 'STAR_GLSL', 'DISK_GLSL']) {
+      assert.ok(new RegExp(`\\b${name}\\b`).test(shaderImport[1]), `import de ${name}`);
+    }
     for (const [name, glsl] of [['HASH_GLSL', HASH_GLSL], ['STAR_GLSL', STAR_GLSL], ['DISK_GLSL', DISK_GLSL]]) {
       for (const line of glsl.split('\n')) {
         const t = line.trim();
-        if (t === '') continue;
-        assert.ok(mainSrc.includes(t), `${name}: línea derivada del espejo inline: "${t}"`);
+        if (t === '' || t === '}') continue;
+        assert.ok(!mainSrc.includes(t), `${name}: espejo inline prohibido en main.js (línea: "${t}")`);
       }
     }
-    // Uniform de densidad cableado en main.js.
-    assert.ok(mainSrc.includes('uStarDensity'), 'uniform uStarDensity en main.js');
+    // Render cableado: main.js usa SCENE_UNIFORMS/frameSize/drawFrame de render.js
+    // (la spec de uniforms y la escala de canvas viven ahí; uStarDensity via
+    // SCENE_UNIFORMS — spec completa verificada en render.test.mjs).
+    const renderImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\/render\.js'/.exec(mainSrc);
+    assert.ok(renderImport !== null, 'main.js importa de ./render.js');
+    for (const name of ['SCENE_UNIFORMS', 'frameSize', 'drawFrame']) {
+      assert.ok(new RegExp(`\\b${name}\\b`).test(renderImport[1]), `import de ${name}`);
+    }
     // T4.2: sin espejo CFG — main.js importa las constantes de config.js
     // (fuente única, resuelta en build time) y NO las redeclara localmente.
     const cfgImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\/config\.js'/.exec(mainSrc);
     assert.ok(cfgImport !== null, 'main.js importa de ./config.js');
-    for (const name of ['STAR_DENSITY', 'DISK_INNER_R', 'DISK_OUTER_R', 'BEAMING_STRENGTH']) {
+    for (const name of ['DT_SIM', 'MAX_TICKS_PER_FRAME', 'DEFAULT_SEED', 'RENDER_STEPS', 'RENDER_STEPS_CAP', 'CAM_POS']) {
       assert.ok(new RegExp(`\\b${name}\\b`).test(cfgImport[1]), `import de ${name}`);
       assert.ok(!new RegExp(`const\\s+${name}\\b`).test(mainSrc), `sin redeclaración local de ${name}`);
     }

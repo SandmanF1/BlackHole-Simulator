@@ -91,3 +91,15 @@
 - **Cambios asociados:** nuevo atributo `data-phase` (fase tras los ticks: `flying` con N>0, `boot` con N=0); el gate (`tools/browser-check.sh`, run 1) exige `data-phase="flying"` — exigencia explícita del CA de T4.2, no relajación.
 - **Por qué no es relajación:** `data-probe` sigue exigiendo exactamente N ticks simulados; las métricas de máscara son dependientes sólo de la cámara (estática), idénticas entre "N renders" y "1 render"; el check de fase es NUEVO (endurecimiento). `tests/main.test.mjs` adaptado: probe=3 → 1 draw + `data-phase="flying"`; probe=0 → `data-phase="boot"` + 1 draw.
 - **Estado:** implementado en `src/main.js` + `tools/browser-check.sh` + `tests/main.test.mjs`.
+
+## S14 — T4.3: bug latente — el loop rAF nunca salía de la fase `boot`
+- **Problema:** `stepSim` solo corre la física de la nave e incrementa tick/simTime en fase `flying` (contrato sim.js: en boot/captured los comandos se ignoran por diseño). El loop rAF de T4.2 pasaba `phaseCommand: null` en cada tick → la simulación quedaba congelada en `boot` para siempre (sin física, sin tiempo). No se detectó en T4.2 porque el gate solo verifica el modo sonda, que sí pasa `phaseCommand: 'start'` explícitamente en el primer tick.
+- **Detección (T4.3):** al cablear el loop DOM se releé el contrato de `stepSim` (física solo en flying) y se confirmó el congelamiento.
+- **Corrección (T4.3):** auto-arranque provisional: el primer tick del loop rAF pasa `phaseCommand: 'start'` (flag `started` en main.js). La pantalla boot con confirm es T4.4; pausa/reinicio T4.8.
+- **Verificación:** caso rAF de `main.test.mjs` (eventos sintéticos → frame → sigue dibujando sin errores); gate inalterado (el modo sonda ya arrancaba bien).
+- **Estado:** corregido en `src/main.js`.
+
+## S15 — T4.3: `data-glsl-log` lleva el envoltorio de gl.js (re-especificación, no relajación)
+- **Problema:** en fallo de compilación/link el atributo ahora contiene el mensaje de gl.js (`compileShader: compilación fallida — <log del driver>`) en vez del log crudo del driver, porque main.js delega en `createProgram`/`compileShader` de gl.js (fuente única, testeada).
+- **Por qué no es relajación:** el gate solo exige `data-glsl-log=""` en ÉXITO (inalterado y aún enforcedado); en fallo el log del driver sigue incrustado (el test pasó de `===` a `includes`, contenido preservado). El envoltorio lo aporta un módulo puro ya verificado, no una duplicación nueva.
+- **Estado:** implementado en `src/main.js` + `tests/main.test.mjs`.

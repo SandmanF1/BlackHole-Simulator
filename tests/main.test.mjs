@@ -1,4 +1,4 @@
-// Tests T3.2/T3.3a/T3.3b/T4.2 (smoke de runtime): src/main.js se ejecuta REAL en
+// Tests T3.2/T3.3a/T3.3b/T4.2/T4.3 (smoke de runtime): src/main.js se ejecuta REAL en
 // node:vm con DOM/WebGL stub. Desde T4.2 main.js usa imports ES reales: se
 // ejecuta vía el bundle de tools/bundle.mjs (mismo contrato IIFE que carga
 // index.html y que verifica el gate browser). CA: uniforms obligatorios
@@ -6,7 +6,9 @@
 // uCamPos/uCamBasis/uM/uSteps/...), atributos de sonda (data-probe/data-ready/
 // data-glsl-log/data-phase + máscara data-black-* + borde
 // data-shadow-left/right), modo rAF sin sonda, override &steps=N (con clamp al
-// cap), y rutas de fallo explícitas (compilación GLSL, sin WebGL).
+// cap), rutas de fallo explícitas (compilación GLSL, sin WebGL) y T4.3:
+// canvas escalable (DPR cap + mínimos 1 px vía frameSize), listener resize,
+// cableado de input DOM (listeners + eventos sintéticos).
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { readFileSync } from 'node:fs';
@@ -16,7 +18,9 @@ import { buildBundle } from '../tools/bundle.mjs';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
-// Stub GL grabador (mismo patrón que tests/gl.test.mjs, mínimo para main.js).
+// Stub GL grabador (mismo patrón que tests/gl.test.mjs, mínimo para main.js +
+// gl.js: pipeline de uniforms despacha uniform2fv/3fv/Matrix3fv, createQuad y
+// drawQuad usan buffer/attrib; deleteProgram en la ruta de link fallido).
 // fill: valor de relleno que devuelve readPixels (sondeo de la máscara).
 // pattern: (buf, w, h) => void — relleno personalizado (fila de referencia).
 function makeStubGL({ compileOk = true, linkOk = true, fill = 255, pattern = null } = {}) {
@@ -38,6 +42,7 @@ function makeStubGL({ compileOk = true, linkOk = true, fill = 255, pattern = nul
     linkProgram: (p) => { calls.push(['linkProgram', p.id]); },
     getProgramParameter: (p) => { calls.push(['getProgramParameter', p.id]); return linkOk; },
     getProgramInfoLog: () => { calls.push(['getProgramInfoLog']); return 'ERROR: link'; },
+    deleteProgram: (p) => { calls.push(['deleteProgram', p.id]); },
     createBuffer: () => { calls.push(['createBuffer']); return obj('buffer'); },
     bindBuffer: (t, b) => { calls.push(['bindBuffer', t, b.id]); },
     bufferData: (t, data, usage) => { calls.push(['bufferData', t, Array.from(data), usage]); },
@@ -49,7 +54,7 @@ function makeStubGL({ compileOk = true, linkOk = true, fill = 255, pattern = nul
     viewport: (x, y, w, h) => { calls.push(['viewport', x, y, w, h]); },
     uniform1f: (loc, v) => { calls.push(['uniform1f', loc.name, v]); },
     uniform1i: (loc, v) => { calls.push(['uniform1i', loc.name, v]); },
-    uniform2f: (loc, a, b) => { calls.push(['uniform2f', loc.name, a, b]); },
+    uniform2fv: (loc, v) => { calls.push(['uniform2fv', loc.name, Array.from(v)]); },
     uniform3fv: (loc, v) => { calls.push(['uniform3fv', loc.name, Array.from(v)]); },
     uniformMatrix3fv: (loc, t, v) => { calls.push(['uniformMatrix3fv', loc.name, t, Array.from(v)]); },
     readPixels: (x, y, w, h, fmt, type, buf) => {
@@ -63,25 +68,31 @@ function makeStubGL({ compileOk = true, linkOk = true, fill = 255, pattern = nul
 }
 
 // Ejecuta el bundle de src/main.js en un vm con stubs. Devuelve attrs del
-// canvas, llamadas GL grabadas, errores de consola y callbacks rAF pendientes.
-function runMain({ search = '', glOpts = {}, withGL = true } = {}) {
+// canvas, llamadas GL grabadas, errores de consola, callbacks rAF pendientes
+// y los listener registrados (window/canvas) para eventos sintéticos (T4.3).
+function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h = 720 } = {}) {
   const { stub, calls } = makeStubGL(glOpts);
   const attrs = {};
   const errors = [];
   const raf = [];
+  const winListeners = {};
+  const canvasListeners = {};
   const canvas = {
     width: 0,
     height: 0,
     getContext: (type, ctxAttrs) => { calls.push(['getContext', type]); return withGL ? stub : null; },
     setAttribute: (name, value) => { attrs[name] = String(value); calls.push(['setAttribute', name, String(value)]); },
+    addEventListener: (type, fn) => { (canvasListeners[type] ??= []).push(fn); },
     toDataURL: () => 'data:image/png;base64,STUBSHOT',
   };
   const document = { getElementById: (id) => (id === 'screen' ? canvas : null) };
   const windowStub = {
-    innerWidth: 1280,
-    innerHeight: 720,
+    innerWidth: w,
+    innerHeight: h,
+    devicePixelRatio: dpr,
     location: { search },
     requestAnimationFrame: (fn) => { raf.push(fn); return raf.length; },
+    addEventListener: (type, fn) => { (winListeners[type] ??= []).push(fn); },
   };
   const consoleStub = { error: (...args) => errors.push(args.join(' ')), log: () => {} };
   const context = vm.createContext({
@@ -93,7 +104,7 @@ function runMain({ search = '', glOpts = {}, withGL = true } = {}) {
   // Grafo real cableado vía bundler (T4.2): el mismo IIFE que carga index.html.
   const code = buildBundle({ entry: join(srcDir, 'main.js') });
   vm.runInContext(code, context, { filename: 'blackhole.bundle.js' });
-  return { attrs, calls, errors, raf, canvas };
+  return { attrs, calls, errors, raf, canvas, windowStub, winListeners, canvasListeners };
 }
 
 export default function () {
@@ -108,19 +119,19 @@ export default function () {
     assert.equal(raf.length, 0, 'modo sonda no usa rAF');
     assert.equal(canvas.width, 1280);
     assert.equal(canvas.height, 720);
-    // Uniform OBLIGATORIO: uResolution con las dims del canvas.
-    const uni = calls.filter((c) => c[0] === 'uniform2f');
+    // Uniform OBLIGATORIO: uResolution con las dims del canvas (v2 => uniform2fv).
+    const uni = calls.filter((c) => c[0] === 'uniform2fv');
     assert.equal(uni.length, 1, 'un render por sonda (N ticks + 1 frame)');
-    for (const u of uni) assert.deepEqual(u, ['uniform2f', 'uResolution', 1280, 720]);
+    for (const u of uni) assert.deepEqual(u, ['uniform2fv', 'uResolution', [1280, 720]]);
     const draws = calls.filter((c) => c[0] === 'drawArrays');
     assert.equal(draws.length, 1);
     assert.deepEqual(draws[0], ['drawArrays', 8, 0, 6], 'TRIANGLES 0..6');
-    // Order: context -> compile/link -> buffer -> uniforms -> draws.
+    // Order: context -> compile/link -> pipeline -> buffer -> uniforms -> draws.
     const names = calls.map((c) => c[0]);
     assert.ok(names.indexOf('getContext') < names.indexOf('createShader'));
     assert.ok(names.indexOf('linkProgram') < names.indexOf('getUniformLocation'));
-    assert.ok(names.indexOf('getUniformLocation') < names.indexOf('uniform2f'));
-    assert.ok(names.indexOf('uniform2f') < names.indexOf('drawArrays'));
+    assert.ok(names.indexOf('getUniformLocation') < names.indexOf('uniform2fv'));
+    assert.ok(names.indexOf('uniform2fv') < names.indexOf('drawArrays'));
     assert.deepEqual(calls.find((c) => c[0] === 'viewport').slice(1), [0, 0, 1280, 720]);
   }
 
@@ -240,7 +251,8 @@ export default function () {
   {
     const { attrs, errors, calls } = runMain({ search: '?probe=5', glOpts: { compileOk: false } });
     assert.equal(attrs['data-ready'], '0');
-    assert.equal(attrs['data-glsl-log'], 'ERROR: 0:5 bogus', 'el log del driver viaja en data-glsl-log');
+    // gl.js envuelve el log del driver: "compileShader: compilación fallida — <log>".
+    assert.ok(attrs['data-glsl-log'].includes('ERROR: 0:5 bogus'), 'el log del driver viaja en data-glsl-log');
     assert.ok(errors.length >= 1 && /compilación GLSL fallida/.test(errors[0]), 'console.error explícito');
     assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 0, 'no dibuja nada');
   }
@@ -249,7 +261,7 @@ export default function () {
   {
     const { attrs, errors } = runMain({ search: '?probe=5', glOpts: { linkOk: false } });
     assert.equal(attrs['data-ready'], '0');
-    assert.equal(attrs['data-glsl-log'], 'ERROR: link');
+    assert.ok(attrs['data-glsl-log'].includes('ERROR: link'));
     assert.ok(errors.length >= 1);
   }
 
@@ -258,6 +270,60 @@ export default function () {
     const { attrs, errors } = runMain({ search: '?probe=5', withGL: false });
     assert.equal(attrs['data-ready'], '0');
     assert.ok(errors.length >= 1 && /WebGL no disponible/.test(errors[0]));
+  }
+
+  // --- T4.3: canvas escalable — DPR cap + mínimos 1 px (frameSize cableado) ---
+  {
+    const hidpi = runMain({ search: '?probe=1', dpr: 3 });
+    assert.equal(hidpi.canvas.width, 2560, 'DPR 3 clampeado a RENDER_DPR_CAP=2');
+    assert.equal(hidpi.canvas.height, 1440);
+    assert.deepEqual(hidpi.calls.find((c) => c[0] === 'viewport').slice(1), [0, 0, 2560, 1440]);
+    assert.deepEqual(hidpi.calls.find((c) => c[0] === 'uniform2fv' && c[1] === 'uResolution')[2], [2560, 1440]);
+    const tiny = runMain({ search: '?probe=1', w: 1, h: 1, dpr: 0.5 });
+    assert.equal(tiny.canvas.width, 1, 'mínimo 1 px');
+    assert.equal(tiny.canvas.height, 1, 'mínimo 1 px');
+  }
+
+  // --- T4.3: listener resize recalcula canvas + viewport ---
+  {
+    const { canvas, windowStub, winListeners, calls } = runMain({ search: '' });
+    assert.ok(Array.isArray(winListeners.resize) && winListeners.resize.length === 1, 'listener resize registrado');
+    const viewports = () => calls.filter((c) => c[0] === 'viewport');
+    assert.equal(viewports().length, 1, 'viewport inicial');
+    windowStub.innerWidth = 800;
+    windowStub.innerHeight = 600;
+    windowStub.devicePixelRatio = 2;
+    winListeners.resize[0]();
+    assert.equal(canvas.width, 1600);
+    assert.equal(canvas.height, 1200);
+    assert.deepEqual(viewports().at(-1).slice(1), [0, 0, 1600, 1200], 'viewport actualizado al resize');
+  }
+
+  // --- T4.3: cableado de input DOM — listeners registrados + eventos sintéticos ---
+  // La integración eventos→comandos→física la cubre input.test.mjs (capa pura);
+  // aquí se verifica el cableado: listeners existen, eventos sintéticos no
+  // rompen el loop y este sigue dibujando (flancos/deltas son no-op hasta
+  // T4.4/T4.7/T4.8 pero buildFrame los consume sin error).
+  {
+    const { winListeners, canvasListeners, errors, raf, calls } = runMain({ search: '' });
+    for (const t of ['keydown', 'keyup', 'blur', 'resize']) {
+      assert.ok(Array.isArray(winListeners[t]) && winListeners[t].length >= 1, `listener window '${t}'`);
+    }
+    for (const t of ['mousemove', 'mousedown', 'mouseup']) {
+      assert.ok(Array.isArray(canvasListeners[t]) && canvasListeners[t].length === 1, `listener canvas '${t}'`);
+    }
+    winListeners.keydown[0]({ code: 'KeyW' }); // thruster sostenido
+    winListeners.keydown[0]({ code: 'KeyC' }); // flanco cameraToggle (no-op hasta T4.7)
+    canvasListeners.mousemove[0]({ movementX: 3, movementY: -2 });
+    canvasListeners.mousedown[0]({ button: 0 });
+    raf[0](16); // frame con elapsed 16 ms => ticks > 0 (auto-arranque + física)
+    assert.deepEqual(errors, []);
+    assert.ok(calls.filter((c) => c[0] === 'drawArrays').length >= 1, 'el loop dibuja tras eventos');
+    winListeners.keyup[0]({ code: 'KeyW' });
+    canvasListeners.mouseup[0]({ button: 0 });
+    winListeners.blur[0](); // pérdida de foco: libera teclas sin lanzar
+    raf[0](32);
+    assert.deepEqual(errors, [], 'segundo frame tras release/blur sin errores');
   }
 
   // --- T4.2: main.js cablea el grafo real — bundlea limpio y sin prohibidos ---

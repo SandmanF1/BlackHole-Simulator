@@ -134,6 +134,20 @@ test('render: frameSize — escala CSS por DPR con tope, mínimos 1 px', () => {
   assert.deepEqual(render.frameSize(0.2, 0.4, 1), { width: 1, height: 1 });
   assert.throws(() => render.frameSize(0, 600, 1), /cssWidth/);
   assert.throws(() => render.frameSize(800, 600, NaN), /dpr/);
+  // T4.3 (CA de lógica de escala): en cualquier ventana las dimensiones
+  // resultantes son enteras ≥ 1 y respetan el tope de DPR (+1 px de holgura
+  // por el redondeo). Barrido: ventanas mínimas/estándar/4K × DPR 0.5..4.
+  for (const [w, h, d] of [
+    [1, 1, 1], [1, 1, 4], [0.4, 0.6, 4], [320, 200, 1], [640, 480, 1.5],
+    [780, 443, 1], [1280, 720, 1], [1280, 720, 0.5], [1920, 1080, 1],
+    [1920, 1080, 1.25], [2560, 1440, 2], [3840, 2160, 2], [3840, 2160, 3],
+  ]) {
+    const s = render.frameSize(w, h, d);
+    assert.ok(Number.isInteger(s.width) && s.width >= 1, `${w}x${h}@${d}: width entero ≥ 1 (got ${s.width})`);
+    assert.ok(Number.isInteger(s.height) && s.height >= 1, `${w}x${h}@${d}: height entero ≥ 1 (got ${s.height})`);
+    assert.ok(s.width <= Math.ceil(w * RENDER_DPR_CAP) + 1, `${w}x${h}@${d}: width bajo el tope`);
+    assert.ok(s.height <= Math.ceil(h * RENDER_DPR_CAP) + 1, `${w}x${h}@${d}: height bajo el tope`);
+  }
 });
 
 test('render: integración con el pipeline real de gl.js — uniforms wire-level', () => {
