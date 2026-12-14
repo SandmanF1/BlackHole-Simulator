@@ -100,5 +100,10 @@ export default function () {
     assert.ok(!/export function v(Sub|Add|Scale|Cross|Dot|Len|Norm)\b/.test(grav),
       'gravity.js no debe re-declarar/exportar helpers vectoriales (B5/T6.2d1)');
     assert.ok(grav.includes("from './vec.js'"), 'gravity.js importa de vec.js');
+
+    const render = readFileSync(join(rootDir, 'src', 'render.js'), 'utf8');
+    assert.ok(!/const v(Sub|Cross|Norm)\b/.test(render),
+      'render.js no debe re-declarar helpers vectoriales (B5/T6.2d2)');
+    assert.ok(render.includes("from './vec.js'"), 'render.js importa de vec.js');
   }
 }

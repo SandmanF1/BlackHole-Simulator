@@ -1707,6 +1707,7 @@
       CAM_POS, CAM_WORLD_UP,
     } = __req('config.js');
     const { assertVec3 } = __req('checks.js');
+    const { vSub, vCross, vNormOrZero } = __req('vec.js');
     // uRedshift/uStretch llegan por view (nivel de captura, T5.3b); no viven en
     // config.js porque son estado de frame, no constantes de escena.
 
@@ -1735,25 +1736,14 @@
       uDiskView: 'f1',
     });
 
-    const vSub = (a, b) => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-    const vCross = (a, b) => [
-      a[1] * b[2] - a[2] * b[1],
-      a[2] * b[0] - a[0] * b[2],
-      a[0] * b[1] - a[1] * b[0],
-    ];
-    const vNorm = (a) => {
-      const l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
-      return [a[0] / l, a[1] / l, a[2] / l];
-    };
-
     // Base de cámara column-major (right | up | forward, direcciones mundo;
     // convención REP-103: forward = hacia el objetivo). Idéntica a main.js.
     // Aborta si la posición es degenerada (paralela al up: base no definida).
     function cameraBasis(camPos, worldUp = CAM_WORLD_UP) {
       assertVec3('cameraBasis: camPos', camPos);
       assertVec3('cameraBasis: worldUp', worldUp);
-      const fwd = vNorm(vSub([0, 0, 0], camPos)); // objetivo = origen
-      const right = vNorm(vCross(fwd, worldUp));
+      const fwd = vNormOrZero(vSub([0, 0, 0], camPos)); // objetivo = origen
+      const right = vNormOrZero(vCross(fwd, worldUp));
       if (!Number.isFinite(right[0]) || (right[0] === 0 && right[1] === 0 && right[2] === 0)) {
         throw new Error('cameraBasis: cámara paralela al worldUp (base degenerada)');
       }
