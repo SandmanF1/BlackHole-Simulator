@@ -187,3 +187,45 @@ test('hud: integración real — telemetry(createSim/stepSim) alimenta update', 
   assert.match(findField(hud.root, 'fuel').textContent,
     new RegExp(`^fuel     \\d+\\.\\d / ${FUEL_MAX_KG} kg$`));
 });
+
+test('hud: panel de física (T5.5) — oculto por defecto, guías desde config, fail-fast', () => {
+  const doc = makeStubDoc();
+  const hud = createHud(doc);
+  const findPhys = (root) => {
+    if (root.attrs && root.attrs['data-hud-phys'] === 'panel') return root;
+    for (const c of root.children) {
+      const hit = findPhys(c);
+      if (hit !== null) return hit;
+    }
+    return null;
+  };
+  const phys = findPhys(hud.root);
+  assert.ok(phys !== null, 'panel de física montado');
+  // Oculto por defecto (sin tercer argumento; compatibilidad hacia atrás).
+  hud.update(fakeTelemetry({ phase: 'flying' }));
+  assert.equal(phys.style.display, 'none');
+  // physics=true: visible con las guías de config.js (horizonte 1 rs,
+  // fotones 1.5 rs, ISCO 3 rs) + r actual + ratios + zona.
+  hud.update(fakeTelemetry({ phase: 'flying', r: 10 * RS }), null, true);
+  assert.equal(phys.style.display, 'block');
+  assert.match(phys.textContent, /horizonte\s+1\.000 rs/);
+  assert.match(phys.textContent, /fotones\s+1\.500 rs/);
+  assert.match(phys.textContent, /ISCO\s+3\.000 rs/);
+  assert.match(phys.textContent, /r actual\s+10\.000 rs/);
+  assert.match(phys.textContent, /×horizonte\s+×10\.00/);
+  assert.match(phys.textContent, /×fotones\s+×6\.67/);
+  assert.match(phys.textContent, /×ISCO\s+×3\.33/);
+  assert.match(phys.textContent, /zona\s+fuera del ISCO/);
+  // Regiones: dentro del horizonte (r < RS) y entre fotones e ISCO (3M ≤ r < 6M).
+  hud.update(fakeTelemetry({ phase: 'flying', r: RS / 2 }), null, true);
+  assert.match(phys.textContent, /zona\s+dentro del horizonte/);
+  hud.update(fakeTelemetry({ phase: 'flying', r: 2 * RS }), null, true);
+  assert.match(phys.textContent, /zona\s+fotones–ISCO/);
+  // Ocultar de nuevo (conmutación determinista).
+  hud.update(fakeTelemetry({ phase: 'flying' }), null, false);
+  assert.equal(phys.style.display, 'none');
+  // Fail-fast: tercer argumento no booleano (null incluido).
+  assert.throws(() => hud.update(fakeTelemetry(), null, 'x'), /booleano/);
+  assert.throws(() => hud.update(fakeTelemetry(), null, 1), /booleano/);
+  assert.throws(() => hud.update(fakeTelemetry(), null, null), /booleano/);
+});

@@ -356,6 +356,41 @@ export default function () {
     assert.deepEqual(errors, [], 'sin errores de consola (guard del audio activo)');
   }
 
+  // --- Panel de física (T5.5): flanco F conmuta; data-physics publicado; el
+  // panel se monta en el DOM con las guías de config.js; hook &phys=1 ---
+  {
+    const { raf, winListeners, attrs, body, errors } = runMain({ search: '' });
+    assert.equal(attrs['data-physics'], '0', 'panel cerrado al inicio');
+    for (let t = 0; t <= 16; t += 16) raf[0](t);
+    winListeners.keydown[0]({ code: 'KeyF' });
+    raf[0](32);
+    assert.equal(attrs['data-physics'], '1', 'F abre el panel');
+    const findPhys = (root) => {
+      if (root.attrs && root.attrs['data-hud-phys'] === 'panel') return root;
+      for (const c of root.children) {
+        const hit = findPhys(c);
+        if (hit !== null) return hit;
+      }
+      return null;
+    };
+    const phys = findPhys(body);
+    assert.ok(phys !== null, 'panel de física montado en el DOM');
+    assert.equal(phys.style.display, 'block', 'panel visible tras el flanco');
+    assert.match(phys.textContent, /horizonte\s+1\.000 rs/, 'guía del horizonte desde config');
+    assert.match(phys.textContent, /fotones\s+1\.500 rs/, 'guía de la esfera de fotones');
+    assert.match(phys.textContent, /ISCO\s+3\.000 rs/, 'guía del ISCO');
+    winListeners.keydown[0]({ code: 'KeyF' });
+    raf[0](48);
+    assert.equal(attrs['data-physics'], '0', 'F cierra el panel');
+    assert.equal(phys.style.display, 'none', 'panel oculto tras el segundo flanco');
+    assert.deepEqual(errors, [], 'sin errores de consola');
+    // Hook de sonda &phys=1: panel abierto en el update único del probe.
+    const hook = runMain({ search: '?probe=5&phys=1' });
+    const hookPhys = findPhys(hook.body);
+    assert.equal(hookPhys.style.display, 'block', '&phys=1 abre el panel en sonda');
+    assert.match(hookPhys.textContent, /r actual/, 'contenido del panel en sonda');
+  }
+
   // --- Compilación GLSL inválida: data-ready=0, log del driver publicado ---
   {
     const { attrs, errors, calls } = runMain({ search: '?probe=5', glOpts: { compileOk: false } });

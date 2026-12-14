@@ -1986,7 +1986,7 @@
     // (flanco confirm de input.js); la reiniciación en captured es T4.8.
     //
     // Estilo fail-fast homólogo al resto de src/: errores con mensaje explícito.
-    const { RS, FUEL_MAX_KG, HUD_Z_CLAMP } = __req('config.js');
+    const { RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO } = __req('config.js');
     const { geomToKm, geomToSeconds } = __req('units.js');
     const { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED } = __req('state.js');
 
@@ -2037,6 +2037,28 @@
       };
     }
 
+    // Contenido del panel de física (T5.5): radios de referencia desde config.js
+    // (horizonte RS, esfera de fotones PHOTON_SPHERE, ISCO) como guías en
+    // pantalla + el r actual contra cada uno y la región en la que se halla.
+    // Unidades: r en r_s (adimensional) y km vía units.js (M = 1 masa solar).
+    function formatPhysics(t) {
+      const ref = (label, x) => `${label}`.padEnd(12) + `${(x / RS).toFixed(3)} rs  (${geomToKm(x, 1).toFixed(2)} km)`;
+      const ratio = (label, x) => `${label}`.padEnd(12) + `×${(t.r / x).toFixed(2)}`;
+      const zone = t.r < RS ? 'dentro del horizonte'
+        : t.r < PHOTON_SPHERE ? 'horizonte–fotones'
+          : t.r < ISCO ? 'fotones–ISCO' : 'fuera del ISCO';
+      return [
+        ref('horizonte', RS),
+        ref('fotones', PHOTON_SPHERE),
+        ref('ISCO', ISCO),
+        ref('r actual', t.r),
+        ratio('×horizonte', RS),
+        ratio('×fotones', PHOTON_SPHERE),
+        ratio('×ISCO', ISCO),
+        'zona'.padEnd(12) + zone,
+      ].join('\n');
+    }
+
     function makeEl(doc, tag) {
       // Elemento real del DOM: style/children los aporta el navegador (son
       // getter-only en Element — asignarlos lanza TypeError en strict mode).
@@ -2070,6 +2092,15 @@
         fieldEls[name] = line;
       }
       root.appendChild(panel);
+
+      // Panel de física (T5.5, toggle F): arriba-derecha (sin solapar el panel de
+      // telemetría ni el overlay centrado); oculto por defecto.
+      const physPanel = makeEl(doc, 'div');
+      physPanel.setAttribute('data-hud-phys', 'panel');
+      Object.assign(physPanel.style, {
+        position: 'absolute', right: '12px', top: '10px', whiteSpace: 'pre', display: 'none',
+      });
+      root.appendChild(physPanel);
 
       // Overlay de pantallas: centrado, tamaño acotado (sin solapar el panel).
       const screen = makeEl(doc, 'div');
@@ -2105,11 +2136,16 @@
       // Actualización: SOLO desde el DTO de telemetry(sim) (fuente única).
       // label (opcional, T5.1b): nombre del preset de órbita activo; null/undefined
       // limpia el campo ('—'). Fail-fast ante cualquier otro valor no string.
-      function update(t, label = null) {
+      // physics (opcional, T5.5): booleano que conmuta el panel de física;
+      // undefined => false. Fail-fast ante cualquier valor no booleano.
+      function update(t, label = null, physics = false) {
         assertTelemetry(t);
         if (label !== null && label !== undefined
             && (typeof label !== 'string' || label.length === 0)) {
           throw new Error(`hud: label debe ser string no vacío o null, recibido: ${String(label)}`);
+        }
+        if (typeof physics !== 'boolean') {
+          throw new Error(`hud: physics debe ser booleano, recibido: ${String(physics)}`);
         }
         const fmt = formatFields(t);
         for (const name of FIELDS) {
@@ -2117,6 +2153,10 @@
           fieldEls[name].textContent = `${name}`.padEnd(9) + fmt[name];
         }
         fieldEls.preset.textContent = 'preset'.padEnd(9) + (label ?? '—');
+        // Panel de física (T5.5): visible solo con physics=true; contenido desde
+        // el DTO + constantes de config.js (formatPhysics).
+        physPanel.style.display = physics ? 'block' : 'none';
+        if (physics) physPanel.textContent = formatPhysics(t);
         if (t.phase === PHASE_FLYING) {
           screen.style.display = 'none';
           return;
@@ -2473,7 +2513,8 @@
     // consume en buildFrame): C = cámara, P = pausa, Enter = confirmar,
     // R = reinicio con la misma semilla (T4.8; solo activo en captured),
     // 1–4 = presets de órbita (T5.1b; frame.preset con el índice mayor),
-    // M = mute de audio (T5.4b; conmuta el mute propio de main.js).
+    // M = mute de audio (T5.4b; conmuta el mute propio de main.js),
+    // F = panel de física (T5.5; conmuta la visibilidad del panel en main.js).
     const EDGE_KEYS = Object.freeze({
       KeyC: 'cameraToggle',
       KeyP: 'pause',
@@ -2484,6 +2525,7 @@
       Digit3: 'preset3',
       Digit4: 'preset4',
       KeyM: 'muteToggle',
+      KeyF: 'physicsToggle',
     });
 
     // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress;
@@ -2557,8 +2599,8 @@
 
     // Construye el frame de comandos abstractos desde el estado actual:
     // { thrustForward, thrustLeft, thrustUp, brake } — niveles [0,1] opuestos
-    // cancelados; { cameraToggle, pause, confirm, restart, muteToggle } — flancos
-    // consumidos (una vez por pulsación); { preset } — índice 1–4 de preset de
+    // cancelados; { cameraToggle, pause, confirm, restart, muteToggle,
+    // physicsToggle } — flancos consumidos (una vez por pulsación); { preset } — índice 1–4 de preset de
     // órbita (0 = ninguno, mayor índice gana); { mouseDX, mouseDY } — deltas
     // consumidos y reiniciados; { mouseButtons } — botones oprimidos, ordenados.
     // Congelada.
@@ -2587,6 +2629,7 @@
         confirm: input.pendingEdges.has('confirm'),
         restart: input.pendingEdges.has('restart'),
         muteToggle: input.pendingEdges.has('muteToggle'),
+        physicsToggle: input.pendingEdges.has('physicsToggle'),
         // Preset de órbita (T5.1b): índice 1–4; 0 = ninguno. Si varias teclas
         // 1–4 caen en el mismo frame gana la de mayor índice (determinista).
         preset: input.pendingEdges.has('preset4') ? 4
@@ -2606,8 +2649,8 @@
     }
 
     // Proyección del frame a los comandos del buque (los únicos 4 que acepta
-    // stepShip; las claves UI cameraToggle/pause/confirm/restart/muteToggle se
-    // descartan).
+    // stepShip; las claves UI cameraToggle/pause/confirm/restart/muteToggle/
+    // physicsToggle se descartan).
     // Resultado listo para stepSim(sim, { commands: toShipCommands(buildFrame(input)) }).
     function toShipCommands(frame) {
       if (frame === null || typeof frame !== 'object') {
@@ -3010,6 +3053,10 @@
       // el loop cuenta captureFrames de forma natural).
       const flashMatch = /(?:^|[?&])flash=(\d+)(?:&|$)/.exec(query);
       const flashValue = flashMatch === null ? null : Number(flashMatch[1]);
+      // &phys=1 (solo sonda, T5.5): abre el panel de física en el render único de
+      // la sonda (evidencia visual de las guías de referencia sin interacción).
+      const physMatch = /(?:^|[?&])phys=(\d+)(?:&|$)/.exec(query);
+      const physValue = physMatch === null ? null : Number(physMatch[1]);
       // &preset=N (solo sonda, T5.1b): aplica el preset de órbita N (1–4) antes
       // de los ticks (evidencia visual del cableado sin interacción; el loop usa
       // las teclas 1–4).
@@ -3178,7 +3225,8 @@
         const probeFlash = flashValue === null ? 0 : captureFlashLevel(flashValue);
         renderFrame(cam, probeFlash);
         canvas.setAttribute('data-flash', probeFlash.toFixed(3));
-        hud.update(telemetry(sim), presetLabel); // un solo update en modo sonda (evidencia visual)
+        // Panel de física (T5.5): en sonda lo abre &phys=1 (evidencia visual).
+        hud.update(telemetry(sim), presetLabel, physValue !== null && physValue !== 0);
         publishMask();
         canvas.setAttribute('data-probe', String(simulated));
         canvas.setAttribute('data-phase', sim.state.phase);
@@ -3245,8 +3293,10 @@
       let started = false;
       let paused = false;
       let captureFrames = null; // frames renderizados desde la captura (T5.3b); null = sin captura
+      let physPanel = false; // panel de física (T5.5): visible con el flanco F
       canvas.setAttribute('data-seed', String(sim.state.seed));
       canvas.setAttribute('data-muted', '0');
+      canvas.setAttribute('data-physics', '0');
       const loop = (now) => {
         const frame = buildFrame(input);
         if (frame.pause && sim.state.phase === PHASE_FLYING) paused = !paused;
@@ -3254,6 +3304,13 @@
         if (frame.muteToggle) {
           muted = !muted;
           canvas.setAttribute('data-muted', muted ? '1' : '0');
+        }
+        // Panel de física (T5.5): flanco F conmuta; hudT = NaN fuerza el refresh
+        // del HUD en este frame (aunque el sim esté pausado o congelado en captured).
+        if (frame.physicsToggle) {
+          physPanel = !physPanel;
+          hudT = Number.NaN;
+          canvas.setAttribute('data-physics', physPanel ? '1' : '0');
         }
         if (sim.state.phase === PHASE_CAPTURED && (frame.confirm || frame.restart)) {
           const newSeed = frame.confirm ? deriveSeed(sim.state.seed, 'restart') : sim.state.seed;
@@ -3311,7 +3368,7 @@
         // frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.
         const missionT = sim.state.simTime;
         if (Number.isNaN(hudT) || Math.abs(missionT - hudT) >= HUD_INTERVAL) {
-          hud.update(telemetry(sim), presetLabel);
+          hud.update(telemetry(sim), presetLabel, physPanel);
           hudT = missionT;
         }
         window.requestAnimationFrame(loop);

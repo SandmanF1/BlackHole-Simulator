@@ -179,6 +179,10 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './sh
   // el loop cuenta captureFrames de forma natural).
   const flashMatch = /(?:^|[?&])flash=(\d+)(?:&|$)/.exec(query);
   const flashValue = flashMatch === null ? null : Number(flashMatch[1]);
+  // &phys=1 (solo sonda, T5.5): abre el panel de física en el render único de
+  // la sonda (evidencia visual de las guías de referencia sin interacción).
+  const physMatch = /(?:^|[?&])phys=(\d+)(?:&|$)/.exec(query);
+  const physValue = physMatch === null ? null : Number(physMatch[1]);
   // &preset=N (solo sonda, T5.1b): aplica el preset de órbita N (1–4) antes
   // de los ticks (evidencia visual del cableado sin interacción; el loop usa
   // las teclas 1–4).
@@ -347,7 +351,8 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './sh
     const probeFlash = flashValue === null ? 0 : captureFlashLevel(flashValue);
     renderFrame(cam, probeFlash);
     canvas.setAttribute('data-flash', probeFlash.toFixed(3));
-    hud.update(telemetry(sim), presetLabel); // un solo update en modo sonda (evidencia visual)
+    // Panel de física (T5.5): en sonda lo abre &phys=1 (evidencia visual).
+    hud.update(telemetry(sim), presetLabel, physValue !== null && physValue !== 0);
     publishMask();
     canvas.setAttribute('data-probe', String(simulated));
     canvas.setAttribute('data-phase', sim.state.phase);
@@ -414,8 +419,10 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './sh
   let started = false;
   let paused = false;
   let captureFrames = null; // frames renderizados desde la captura (T5.3b); null = sin captura
+  let physPanel = false; // panel de física (T5.5): visible con el flanco F
   canvas.setAttribute('data-seed', String(sim.state.seed));
   canvas.setAttribute('data-muted', '0');
+  canvas.setAttribute('data-physics', '0');
   const loop = (now) => {
     const frame = buildFrame(input);
     if (frame.pause && sim.state.phase === PHASE_FLYING) paused = !paused;
@@ -423,6 +430,13 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './sh
     if (frame.muteToggle) {
       muted = !muted;
       canvas.setAttribute('data-muted', muted ? '1' : '0');
+    }
+    // Panel de física (T5.5): flanco F conmuta; hudT = NaN fuerza el refresh
+    // del HUD en este frame (aunque el sim esté pausado o congelado en captured).
+    if (frame.physicsToggle) {
+      physPanel = !physPanel;
+      hudT = Number.NaN;
+      canvas.setAttribute('data-physics', physPanel ? '1' : '0');
     }
     if (sim.state.phase === PHASE_CAPTURED && (frame.confirm || frame.restart)) {
       const newSeed = frame.confirm ? deriveSeed(sim.state.seed, 'restart') : sim.state.seed;
@@ -480,7 +494,7 @@ import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './sh
     // frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.
     const missionT = sim.state.simTime;
     if (Number.isNaN(hudT) || Math.abs(missionT - hudT) >= HUD_INTERVAL) {
-      hud.update(telemetry(sim), presetLabel);
+      hud.update(telemetry(sim), presetLabel, physPanel);
       hudT = missionT;
     }
     window.requestAnimationFrame(loop);

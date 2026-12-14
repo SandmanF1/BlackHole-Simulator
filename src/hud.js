@@ -15,7 +15,7 @@
 // (flanco confirm de input.js); la reiniciación en captured es T4.8.
 //
 // Estilo fail-fast homólogo al resto de src/: errores con mensaje explícito.
-import { RS, FUEL_MAX_KG, HUD_Z_CLAMP } from './config.js';
+import { RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO } from './config.js';
 import { geomToKm, geomToSeconds } from './units.js';
 import { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED } from './state.js';
 
@@ -66,6 +66,28 @@ function formatFields(t) {
   };
 }
 
+// Contenido del panel de física (T5.5): radios de referencia desde config.js
+// (horizonte RS, esfera de fotones PHOTON_SPHERE, ISCO) como guías en
+// pantalla + el r actual contra cada uno y la región en la que se halla.
+// Unidades: r en r_s (adimensional) y km vía units.js (M = 1 masa solar).
+function formatPhysics(t) {
+  const ref = (label, x) => `${label}`.padEnd(12) + `${(x / RS).toFixed(3)} rs  (${geomToKm(x, 1).toFixed(2)} km)`;
+  const ratio = (label, x) => `${label}`.padEnd(12) + `×${(t.r / x).toFixed(2)}`;
+  const zone = t.r < RS ? 'dentro del horizonte'
+    : t.r < PHOTON_SPHERE ? 'horizonte–fotones'
+      : t.r < ISCO ? 'fotones–ISCO' : 'fuera del ISCO';
+  return [
+    ref('horizonte', RS),
+    ref('fotones', PHOTON_SPHERE),
+    ref('ISCO', ISCO),
+    ref('r actual', t.r),
+    ratio('×horizonte', RS),
+    ratio('×fotones', PHOTON_SPHERE),
+    ratio('×ISCO', ISCO),
+    'zona'.padEnd(12) + zone,
+  ].join('\n');
+}
+
 function makeEl(doc, tag) {
   // Elemento real del DOM: style/children los aporta el navegador (son
   // getter-only en Element — asignarlos lanza TypeError en strict mode).
@@ -99,6 +121,15 @@ export function createHud(doc) {
     fieldEls[name] = line;
   }
   root.appendChild(panel);
+
+  // Panel de física (T5.5, toggle F): arriba-derecha (sin solapar el panel de
+  // telemetría ni el overlay centrado); oculto por defecto.
+  const physPanel = makeEl(doc, 'div');
+  physPanel.setAttribute('data-hud-phys', 'panel');
+  Object.assign(physPanel.style, {
+    position: 'absolute', right: '12px', top: '10px', whiteSpace: 'pre', display: 'none',
+  });
+  root.appendChild(physPanel);
 
   // Overlay de pantallas: centrado, tamaño acotado (sin solapar el panel).
   const screen = makeEl(doc, 'div');
@@ -134,11 +165,16 @@ export function createHud(doc) {
   // Actualización: SOLO desde el DTO de telemetry(sim) (fuente única).
   // label (opcional, T5.1b): nombre del preset de órbita activo; null/undefined
   // limpia el campo ('—'). Fail-fast ante cualquier otro valor no string.
-  function update(t, label = null) {
+  // physics (opcional, T5.5): booleano que conmuta el panel de física;
+  // undefined => false. Fail-fast ante cualquier valor no booleano.
+  function update(t, label = null, physics = false) {
     assertTelemetry(t);
     if (label !== null && label !== undefined
         && (typeof label !== 'string' || label.length === 0)) {
       throw new Error(`hud: label debe ser string no vacío o null, recibido: ${String(label)}`);
+    }
+    if (typeof physics !== 'boolean') {
+      throw new Error(`hud: physics debe ser booleano, recibido: ${String(physics)}`);
     }
     const fmt = formatFields(t);
     for (const name of FIELDS) {
@@ -146,6 +182,10 @@ export function createHud(doc) {
       fieldEls[name].textContent = `${name}`.padEnd(9) + fmt[name];
     }
     fieldEls.preset.textContent = 'preset'.padEnd(9) + (label ?? '—');
+    // Panel de física (T5.5): visible solo con physics=true; contenido desde
+    // el DTO + constantes de config.js (formatPhysics).
+    physPanel.style.display = physics ? 'block' : 'none';
+    if (physics) physPanel.textContent = formatPhysics(t);
     if (t.phase === PHASE_FLYING) {
       screen.style.display = 'none';
       return;
