@@ -132,6 +132,9 @@ test('hud: pantallas conmutan con la fase', () => {
   assert.match(body.textContent, /1\.000 rs/);
   assert.match(body.textContent, /0\.9000 c/);
   assert.match(body.textContent, /combustible/);
+  // T5.3c: last message completo (1+z clampeado + tidal exponencial).
+  assert.match(body.textContent, /1\+z \d+\.\d{4}/);
+  assert.match(body.textContent, /tidal \d+\.\d{2}e[+-]\d+/);
 });
 
 test('hud: DTO inválido lanza (fail-fast)', () => {

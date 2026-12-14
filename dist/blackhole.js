@@ -2108,8 +2108,10 @@
         const cfg = screens[t.phase];
         screenTitle.textContent = cfg.title;
         if (t.phase === PHASE_CAPTURED) {
-          // Estadísticas finales de la vida (mismo formateo que el panel).
+          // Last message (T5.3c): estadísticas finales de la vida con el mismo
+          // formateo del panel (1+z clampeado, tidal exponencial).
           screenBody.textContent = `${cfg.body}\n\nr ${(t.r / RS).toFixed(3)} rs · v ${t.v.toFixed(4)} c\n`
+            + `1+z ${Math.min(t.z_grav, HUD_Z_CLAMP).toFixed(4)} · tidal ${t.tidal.toExponential(2)}\n`
             + `misión ${fmt.t_mission} · propio ${fmt.t_proper} · combustible ${fmt.fuel}`;
         } else {
           screenBody.textContent = cfg.body;

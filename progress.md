@@ -285,3 +285,9 @@
 - **Verificación:** `./verify.sh` exit 0 primera corrida; gate exit 0 baseline EXACTO (frac 0.3456, [195,584], disco 0.3022); evidencia visual `.browser-tmp/flash-off.png` (disco beige, flash 0) vs `flash-on.png` (`&flash=60`: disco rojo + sombra estirada; `data-flash="0.750"` en DOM real).
 - **Lección:** la semántica de `&flash=K` es "frames transcurridos desde la captura" (K=0 = flash COMPLETO) — la primera captura de "off" con `&flash=0` salió en rojo full; el vuelo normal es SIN parámetro. Documentar la semántica en el comentario del hook (hecho).
 - **Presupuesto:** 3 archivos src (shaders.js, render.js, main.js) ✓; 0 tests nuevos (3 suites extendidas) ✓; ~120 líneas netas ✓.
+
+## 2026-12-14 — T5.3c
+- **Cambió:** `hud.js` — el cuerpo de la pantalla captured (last message) añade la línea `1+z <clamp HUD_Z_CLAMP> · tidal <exponencial>` a las estadísticas finales existentes (r/v/misión/propio/combustible), mismo formateo que el panel. Tests: `hud.test.mjs` asserta `1+z` y `tidal` en el body captured. Bundle regenerado (16 módulos).
+- **Verificación:** `./verify.sh` exit 0 primera corrida; evidencia de captura REAL en browser (`?probe=34000&preset=4` → phase captured): DOM con `NAVE CAPTURADA` + `r 0.999 rs · v 0.9754 c · 1+z 10000.0000 · tidal 2.51e-1 · misión 1.377 ms · propio 1.377 ms` y captura `.browser-tmp/last-message.png`.
+- **Nota:** esto demuestra que captured SÍ es alcanzable E2E vía preset radial + probe (la limitación de T4.8 era solo para el input humano con los ejes actuales).
+- **Presupuesto:** 1 archivo src (hud.js) ✓; 0 tests nuevos (1 suite extendida) ✓; ~8 líneas netas ✓.
