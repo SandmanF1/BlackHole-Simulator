@@ -350,6 +350,64 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ---
 
+## Hito 11 — Presentación: controles de ratón/teclado + disco realista con movimiento (formalizado 2026-12-14, petición del usuario)
+
+> **Petición del usuario (2026-12-14):** (1) el ratón no se captura → limitado a los bordes de
+> pantalla; (2) el disco se ve mal ("textura con cuadrícula" — el `streak` de `diskEmit` usa
+> `floor()` → celdas bloques; ver facets de `.browser-tmp/shot.png`) y debe verse realista tipo
+> Interstellar; (3) flechas como redundancia de cámara por si el ratón falla; (4) ampliado:
+> "vistosa, bonita sin perder rigor y darle movimiento a las cosas".
+>
+> **Contratos que NO se tocan:** oráculo/verify (uTime derivado de `simTime` = determinista
+> sembrado), gate browser (borde ±3 px, frac ∈ [0.15,0.40], disco ∈ [0.01,0.50], bg-max ∈
+> [0.20,1.0]), anclas físicas (T ∝ r^-3/4, beaming, b_crit). El disco nuevo DEBE permanecer en
+> el rango del gate (rango holgado por diseño, T3.5).
+>
+> **Decisiones de diseño congeladas:**
+> - Ratón: `requestPointerLock()` al click en canvas (gesto de usuario); `movementX/Y` ilimitados
+>   mientras esté locked; `pointerlockchange` publica `data-mouse-lock` en canvas; Esc lo libera
+>   (nativo) y un click lo re-captura; sin lock el comportamiento actual (deltas) sigue vivo como
+>   fallback. HUD: línea de hint "clic para capturar el ratón" cuando no hay lock y hay vuelo.
+> - Flechas: se REUTILIZAN de thrusters → cámara (yaw/pitch en modo free, misma convención de
+>   signo que `rotateBasis`); WASD/Space siguen thrusters/traslación. `CAM_KEY_RATE` (px-equivalente/s)
+>   en config.js (A4). Se actualiza AGENTS.md + texto de boot del HUD.
+> - Disco: `diskEmit` reescrito con value-noise suave (fbm 3 octavas, smoothstep) en coordenadas
+>   cilíndricas (r, φ − Ω(r)·t) con Ω ∝ r^-3/2 (rotación kepleriana diferencial = MOVIMIENTO, rigor
+>   conservado); rampa de temperatura negro-cálida→blanca interior; beaming doppler con shift de
+>   color (lado aproximante más brillante/azulado); bordes radiales suaves; glow vertical sutil.
+>   `uTime` = `simTime` (determinista); en sonda = ticks·DT_SIM.
+> - Estrellas: scintillation sutil ∝ uTime (fase por celda hash13); sin cambiar la rejilla.
+>
+> **Tareas (subdivididas bajo el contrato anti-compaction; T11.2 excedía ≤3 src → a/b):**
+>
+> - [ ] **T11.1** Pointer lock del ratón: `main.js` (click→lock, listener `pointerlockchange`,
+>   `data-mouse-lock`, hint HUD) + stub `requestPointerLock`/`pointerlockchange` en `main.test.mjs`
+>   (assert: click llama lock; evento cambia atributo). src: main.js (1) ✓. **CA:** verify verde;
+>   gate exit 0 (DOM nuevo `data-mouse-lock="0"` en headless sin gesto); commit `T11.1`.
+> - [ ] **T11.2a** Input de cámara por flechas (parte pura): `input.js` saca las flechas de
+>   `THRUST_KEYS` y las mapea a `camYaw/camPitch` (−1..1) en `buildFrame`; `config.js` +=
+>   `CAM_KEY_RATE`; tests `input.test.mjs` (flechas no-thrust + niveles yaw/pitch + drenaje).
+>   src: input/config (2) ✓. **CA:** verify verde; commit `T11.2a`.
+> - [ ] **T11.2b** Cámara aplica las flechas: `camera.js` suma `camYaw/camPitch·CAM_KEY_RATE·dt` a
+>   los deltas de `rotateBasis` (validación finita de los nuevos campos del frame); `main.js`
+>   `CAMERA_NEUTRAL_FRAME` += claves; `camera.test.mjs` (flecha derecha rota fwd hacia +right;
+>   dt=0 no rota) + `main.test.mjs`. src: camera/main (2) ✓. **CA:** verify verde; commit `T11.2b`.
+> - [ ] **T11.3** Disco realista con movimiento: `shaders.js` DISK_GLSL reescrito (fbm suave +
+>   advección kepleriana + rampa T + doppler color); `render.js` SCENE_UNIFORMS 23→24 (`uTime`) +
+>   drawFrame; `main.js` pasa `time` al view (simTime / sonda). Tests: `render.test.mjs` (24, orden,
+>   wire-level) + `shaders.test.mjs` (rango [0,1] ymonotonía temp del nuevo diskEmit vía mirror JS
+>   si existe) + evidencia `.browser-tmp/shot.png` inspeccionada (disco suave, sin celdas).
+>   src: shaders/render/main (3) ✓. **CA:** verify verde; gate exit 0 (disco ∈ [0.01,0.50], sombra
+>   intacta); commit `T11.3`.
+> - [ ] **T11.4** Scintillation estelar + pulido visual: `shaders.js` STAR_GLSL (twinkle ∝ uTime,
+>   fase por celda) + ajuste fino de ganancias con evidencia shot.png (bg-max ∈ [0.20,1.0]).
+>   src: shaders.js (1) ✓. **CA:** verify verde; gate exit 0; commit `T11.4`.
+> - [ ] **T11.5** Cierre: docs (items de controles/disco en `docs/data-platform.js` o `data-core.js`
+>   + `changelog.js` Hito 11) + `AGENTS.md` (controles: flechas=cámara, ratón=pointer lock) +
+>   `EXPANSIONS.md` (marcar lo hecho). 0 src. Commit `T11.5`. **Hito 11 cerrado.**
+
+---
+
 ## Protocolo de sesión (para cada corrida con contexto limpio)
 
 1. Leer `PLAN.md` (raíz) y `progress.md` (lecciones de la vuelta anterior). **No asumir nada fuera de estos dos archivos + `AGENTS.md`.** No leer el repo completo.
@@ -364,7 +422,7 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 ## Estado actual
 
 - **Fase activa:** **Hito 8 — Cierre del proyecto**. Hitos 0–6 completos; Hito 7 OMITIDO (decisión del usuario 2026-12-14). T8.1 subdividida a–i.
-- **Siguiente tarea:** **T10.2** cierre de documentación del anillo (item docs + changelog) — OPZIONAL/pendiente por cierre del usuario 2026-12-14 ("necesito probar ya el resultado… cierras por ahora"); el anillo está implementado y gateado (T10.1). Tras eso, Hito 9 continúa: backlog C2 (nave visible/chase) y C3 (indicadores de peligro HUD). Ver `EXPANSIONS.md` para el backlog de fuera de alcance.
+- **Siguiente tarea:** **T11.1** pointer lock del ratón (Hito 11 formalizado 2026-12-14; detalle completo y contratos en la sección del Hito 11). Tras T11.5, Hito 9 backlog C2/C3. Ver `EXPANSIONS.md` para fuera de alcance.
 - **Bloqueos:** ninguno.
 - **Decisión de alcance resuelta (T2.3, 2026-12-13):** captura implementada en `ship.js` con bucle pelado en tests (opción minimal elegida por el usuario); fase `captured` + eventos en `src/sim.js` (T2.5).
 - **Decisión de diseño resuelta (T2.5, 2026-12-13, opción a elegida por el usuario):** `state.ship` sigue siendo el vector de 6 números (contrato T1.9/oráculo intacto); el objeto de nave completo vive en `sim.ship`; puente `[...pos, ...vel]` sincronizado en la compactación (verificado en cada tick del doble replay).
