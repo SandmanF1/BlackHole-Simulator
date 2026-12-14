@@ -11,11 +11,18 @@
 # Artefactos en .browser-tmp/ (gitignored): profile, DOM volcado, stderr.
 # El exit code propio del browser NO es la señal (SwiftShader puede advertir);
 # la señal son el DOM y el stderr capturados.
+# Uso: bash tools/browser-check.sh [probe=30] [budgetMs=4000] [shot=1] [windowSize=780,580]
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PROBE="${1:-30}"
 BUDGET="${2:-4000}"
+SHOT="${3:-1}"
+# Tamaño de ventana (T6.5): default 780,580 = baseline determinista documentada
+# (inner 780×443). Argumento opcional para correr el gate a otra resolución
+# (p. ej. 1920,1080); las métricas de sombra se derivan del canvas real
+# (tools/shadow-edge.mjs), los rangos de frac son estables en NDC (uFocal).
+WS="${4:-780,580}"
 TMP="$ROOT/.browser-tmp"
 PROFILE="$TMP/profile"
 DOM="$TMP/dom.html"
@@ -50,7 +57,7 @@ run_probe() { # $1 = query con '?' inicial, $2 = archivo DOM destino; eco: exit 
     --enable-unsafe-swiftshader \
     --enable-logging=stderr --virtual-time-budget="$BUDGET" \
     --user-data-dir="$PROFILE" \
-    --window-size=780,580 \
+    --window-size="$WS" \
     --dump-dom "$BASE$1" >"$2" 2>"$STDERR_LOG"
     # --window-size fijo: headless=new persiste el tamaño de ventana en el
     # perfil entre corridas; sin flag explícito el framebuffer (y las métricas
@@ -134,8 +141,6 @@ check_console
 FRAC1=$(attr "$DOM" black-frac)
 [ -n "$FRAC1" ] || fail "run steps=1 sin data-black-frac"
 awk -v f="$FRAC1" 'BEGIN { exit !(f < 0.01) }' || fail "steps=1 debería dar ~0 sombra, got $FRAC1"
-
-SHOT="${3:-1}"
 
 # --- Run 4 (T3.5, vista de solo-disco): cobertura del disco + evidencia ---
 # &disk=1 apaga fondo/estrellas: data-disk-frac = fracción de píxeles con

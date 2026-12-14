@@ -57,6 +57,10 @@
     ]);
 
     // --- Render ---
+    // BUDGET DE RENDER (T6.5): por píxel el raymarching cuesta ≤ RENDER_STEPS
+    // iteraciones (bound compile-time RENDER_STEPS_CAP; &steps acotado por
+    // hooks.js). Resolución: frameSize clampea el DPR a RENDER_DPR_CAP (mínimos
+    // 1 px). Costo por frame ∝ W·H·steps; el gate browser mide 780×443 @ 384.
     const RENDER_STEPS = 384;       // pasos de raymarching por píxel (budget; camino ~24: incluye el swing por encima del BH para la imagen superior del disco)
     const RENDER_STEPS_CAP = 512;   // tope del loop GLSL (bound compile-time)
     const PROBE_CAP = 100000;       // tope de ?probe=N (B9): drivea el loop de ticks; sin tope, ?probe=1e9 cuelga el gate hasta timeout

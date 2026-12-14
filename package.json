@@ -7,6 +7,7 @@
   "scripts": {
     "test": "node tests/run.mjs",
     "verify": "bash verify.sh",
-    "build": "node tools/bundle.mjs"
+    "build": "node tools/bundle.mjs",
+    "bench": "node tests/bench.mjs"
   }
 }
