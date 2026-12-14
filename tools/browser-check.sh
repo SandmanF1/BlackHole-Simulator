@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# Gate headless (T3.2/T3.3a): Brave/Chrome headless sobre file:// + ?probe=N.
-# Exit 0 solo si: sin errores de consola + data-ready="1" + log de compilación
-# GLSL vacío + data-probe="N" + máscara de sombra presente (data-black-frac en
-# [0.15, 0.40] y centroide en ±0.15) + run &steps=1 con fracción ≈ 0 (el
-# uniform de budget es efectivo).
+# Gate headless (T3.2/T3.3a/T3.3b/T3.4): Brave/Chrome headless sobre file:// +
+# ?probe=N. Exit 0 solo si: sin errores de consola + data-ready="1" + log de
+# compilación GLSL vacío + data-probe="N" + máscara de sombra presente
+# (data-black-frac en [0.15, 0.40], centroide en ±0.15, borde ≈ analítico ±3 px)
+# + fondo estelar presente (data-bg-max en [0.20, 1.0]) + run &steps=1 con
+# fracción ≈ 0 (el uniform de budget es efectivo) + evidencia visual
+# .browser-tmp/shot.png (run &shot=1; opt-out con arg3=0).
 # Artefactos en .browser-tmp/ (gitignored): profile, DOM volcado, stderr.
 # El exit code propio del browser NO es la señal (SwiftShader puede advertir);
 # la señal son el DOM y el stderr capturados.
@@ -92,6 +94,12 @@ CY=$(attr "$DOM" black-cy)
 [ -n "$CX" ] && [ -n "$CY" ] || fail "canvas sin data-black-cx/cy"
 awk -v c="$CX" 'BEGIN { exit !(c >= -0.15 && c <= 0.15) }' || fail "centroide sombra cx=$CX fuera de ±0.15"
 awk -v c="$CY" 'BEGIN { exit !(c >= -0.15 && c <= 0.15) }' || fail "centroide sombra cy=$CY fuera de ±0.15"
+# --- T3.4: fondo estelar (bg-max = canal RGB máx / 255). Sólo fondo plano
+# da ≤ 0.06; núcleos de estrellas alcanzan ~1. El rango prueba que el campo
+# estelar se muestrea (y no satura todo el framebuffer).
+BGMAX=$(attr "$DOM" bg-max)
+[ -n "$BGMAX" ] || fail "canvas sin data-bg-max"
+awk -v v="$BGMAX" 'BEGIN { exit !(v >= 0.20 && v <= 1.0) }' || fail "luminancia de fondo $BGMAX fuera de [0.20, 1.0] (estrellas ausentes o saturación)"
 # --- T3.3b: borde analítico de la sombra en la fila de referencia ---
 # tools/shadow-edge.mjs deriva el borde de src/config.js (fuente canónica);
 # esto caza deriva del espejo CFG de main.js Y de config.js por separado.
@@ -118,4 +126,19 @@ FRAC1=$(attr "$DOM" black-frac)
 [ -n "$FRAC1" ] || fail "run steps=1 sin data-black-frac"
 awk -v f="$FRAC1" 'BEGIN { exit !(f < 0.01) }' || fail "steps=1 debería dar ~0 sombra, got $FRAC1"
 
-echo "ok   browser-check: sombra frac=$FRAC centrada ($CX,$CY) borde [$SL,$SR] ≈ analítico [$EXP_L,$EXP_R] ±$TOL px, steps=1 => frac=$FRAC1 (browser exit=$RC)"
+# --- Run 3 (T3.4, opt-out con arg3=0): evidencia visual .browser-tmp/shot.png
+# El gate valida la ruta (atributo + magic PNG); la inspección visual del
+# contenido (anillo de Einstein, curvatura estelar) es humana/agente sobre el
+# PNG, documentada en progress.md.
+SHOT="${3:-1}"
+if [ "$SHOT" != "0" ]; then
+  SHOT_DOM="$TMP/dom-shot.html"
+  RC=$(run_probe "?probe=$PROBE&shot=1" "$SHOT_DOM")
+  [ -s "$SHOT_DOM" ] || fail "DOM vacío run shot (browser exit=$RC)"
+  SHOT_URL=$(attr "$SHOT_DOM" shot)
+  [ -n "$SHOT_URL" ] || fail "run shot sin data-shot"
+  printf '%s' "$SHOT_URL" | sed 's|^data:image/png;base64,||' | base64 -d >"$TMP/shot.png"
+  head -c 8 "$TMP/shot.png" | grep -q $'\x89PNG' || fail "shot.png sin magic PNG"
+fi
+
+echo "ok   browser-check: sombra frac=$FRAC centrada ($CX,$CY) borde [$SL,$SR] ≈ analítico [$EXP_L,$EXP_R] ±$TOL px, bg-max=$BGMAX, steps=1 => frac=$FRAC1 (browser exit=$RC)"

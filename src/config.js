@@ -34,6 +34,7 @@ export const RENDER_DPR_CAP = 2;       // tope de devicePixelRatio
 export const DISK_INNER_R = 3 * RS;    // disco de acreción: radio interior
 export const DISK_OUTER_R = 12 * RS;   // disco de acreción: radio exterior
 export const BEAMING_STRENGTH = 0.6;   // intensidad del beaming doppler (uniform)
+export const STAR_DENSITY = 14;        // rejilla del campo estelar por unidad de dirección (T3.4)
 
 // --- Cámara (T3.3a: estática, plano ecuatorial z=0 mirando al origen) ---
 export const CAM_POS = Object.freeze([10 * M, 0, 0]);

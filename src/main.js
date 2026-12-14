@@ -12,10 +12,17 @@
 // plano ecuatorial mirando al origen.
 //
 // Modo sonda `?probe=N`: renderiza N frames síncronos (sin rAF), mide con
-// readPixels la fracción y el centroide de píxeles negros y publica en el
+// readPixels la fracción y el centroide de píxeles negros, el borde de la
+// sombra en la fila central y la luminancia máxima de fondo; publica en el
 // canvas: data-probe, data-ready, data-glsl-log, data-black-frac,
-// data-black-cx, data-black-cy. Override `&steps=N` (solo sonda) fija el
-// budget de pasos para probar que el uniform es efectivo.
+// data-black-cx, data-black-cy, data-shadow-left/right, data-bg-max.
+// Override `&steps=N` (solo sonda) fija el budget de pasos para probar que el
+// uniform es efectivo.
+//
+// T3.4: las trayectorias no capturadas muestrean el campo estelar procedural
+// (hash13/starLayer, fuente canónica en src/shaders.js — espejo inline hasta
+// T4.5) por la dirección de escape normalize(vel): el rayo lenteado muestra
+// la estrella en su dirección asintótica → curvatura alrededor del BH.
 (function main() {
   'use strict';
 
@@ -31,6 +38,7 @@
     RENDER_ESCAPE_R: 12,
     CAM_POS: [10, 0, 0],
     CAM_WORLD_UP: [0, 0, 1],
+    STAR_DENSITY: 14,
   };
 
   // --- Vectores 3D mínimos (puros; la base de cámara se deriva aquí) ---
@@ -65,6 +73,8 @@
 
   // Raymarching null: el loop lleva bound compile-time (exigencia GLSL ES
   // 1.0); el budget efectivo lo marca el uniform uSteps con break.
+  // hash13/starLayer: espejo inline de src/shaders.js (T3.4); el bundler de
+  // T4.5 importará la fuente canónica y borrará esta duplicación.
   const FS_SOURCE = [
     'precision highp float;',
     'uniform vec3 uCamPos;',
@@ -76,6 +86,25 @@
     'uniform float uDt;',
     'uniform int uSteps;',
     'uniform vec2 uResolution;',
+    'uniform float uStarDensity;',
+    'float hash13(vec3 p) {',
+    '  p = fract(p * 0.1031);',
+    '  p += dot(p, p.zyx + 31.32);',
+    '  return fract((p.x + p.y) * p.z);',
+    '}',
+    'vec3 starLayer(vec3 dir, float density) {',
+    '  vec3 p = dir * density;',
+    '  vec3 cell = floor(p);',
+    '  vec3 f = p - cell;',
+    '  vec3 sp = vec3(hash13(cell + 11.0), hash13(cell + 27.0), hash13(cell + 43.0));',
+    '  float d = length(f - sp);',
+    '  float rad = 0.06 + 0.06 * hash13(cell + 7.0);',
+    '  float core = 1.0 - smoothstep(0.0, rad, d);',
+    '  float mag = hash13(cell + 3.0);',
+    '  float on = step(0.65, mag);',
+    '  vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.88, 0.72), hash13(cell + 5.0));',
+    '  return on * core * core * tint * (0.6 + 0.8 * mag);',
+    '}',
     'void main() {',
     '  vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;',
     '  ndc.x *= uResolution.x / uResolution.y;',
@@ -94,7 +123,10 @@
     '    vel += acc * uDt;',
     '    pos += vel * uDt;',
     '  }',
-    '  vec3 color = captured > 0.5 ? vec3(0.0) : vec3(0.02, 0.024, 0.06);',
+    '  vec3 color = vec3(0.0);', // captura: negro puro (máscara de sombra)
+    '  if (captured < 0.5) {',
+    '    color = vec3(0.02, 0.024, 0.06) + starLayer(normalize(vel), uStarDensity);',
+    '  }',
     '  gl_FragColor = vec4(color, 1.0);',
     '}',
   ].join('\n');
@@ -115,6 +147,9 @@
   if (stepsMatch !== null) {
     stepsValue = Math.min(Math.max(Number(stepsMatch[1]), 1), CFG.RENDER_STEPS_CAP);
   }
+  // &shot=1 (solo sonda): publica el framebuffer como PNG data-URL en
+  // data-shot (evidencia visual del gate; toDataURL sincrono tras el draw).
+  const shotMatch = /(?:^|[?&])shot=(\d+)(?:&|$)/.exec(query);
 
   canvas.width = window.innerWidth; // DPR/resize: T4.3
   canvas.height = window.innerHeight;
@@ -196,9 +231,10 @@
   const uDt = loc('uDt');
   const uSteps = loc('uSteps');
   const uResolution = loc('uResolution');
+  const uStarDensity = loc('uStarDensity');
   if (uCamPos === null || uCamBasis === null || uM === null || uHorizonR === null ||
       uFocal === null || uEscapeR === null || uDt === null || uSteps === null ||
-      uResolution === null) {
+      uResolution === null || uStarDensity === null) {
     return;
   }
   gl.viewport(0, 0, canvas.width, canvas.height);
@@ -214,6 +250,7 @@
     gl.uniform1f(uDt, CFG.RENDER_DT);
     gl.uniform1i(uSteps, stepsValue);
     gl.uniform2f(uResolution, canvas.width, canvas.height);
+    gl.uniform1f(uStarDensity, CFG.STAR_DENSITY);
     gl.drawArrays(gl.TRIANGLES, 0, 6);
   };
 
@@ -228,9 +265,12 @@
     let black = 0;
     let cx = 0;
     let cy = 0;
+    let bgMax = 0; // luminancia máxima (canal RGB máx / 255): proxy de "hay estrellas"
     for (let y = 0; y < h; y += 1) {
       for (let x = 0; x < w; x += 1) {
         const o = (y * w + x) * 4;
+        const m = Math.max(buf[o], buf[o + 1], buf[o + 2]);
+        if (m > bgMax) bgMax = m;
         if (buf[o] < 4 && buf[o + 1] < 4 && buf[o + 2] < 4) {
           black += 1;
           cx += x;
@@ -242,6 +282,7 @@
     canvas.setAttribute('data-black-frac', (black / n).toFixed(4));
     canvas.setAttribute('data-black-cx', black === 0 ? '0' : ((cx / black / w) * 2 - 1).toFixed(4));
     canvas.setAttribute('data-black-cy', black === 0 ? '0' : ((cy / black / h) * 2 - 1).toFixed(4));
+    canvas.setAttribute('data-bg-max', (bgMax / 255).toFixed(4));
     // Fila de referencia (T3.3b): fila central, primer/último píxel negro.
     // Convención: índice de píxel k cubre [k, k+1); el borde analítico se
     // compara en la misma convención (tools/shadow-edge.mjs).
@@ -264,6 +305,12 @@
     publishMask();
     canvas.setAttribute('data-probe', String(probe));
     canvas.setAttribute('data-ready', '1');
+    if (shotMatch !== null && Number(shotMatch[1]) !== 0) {
+      const url = canvas.toDataURL('image/png');
+      if (typeof url === 'string' && url.startsWith('data:image/png')) {
+        canvas.setAttribute('data-shot', url);
+      }
+    }
     return;
   }
   const loop = () => {

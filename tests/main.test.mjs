@@ -72,6 +72,7 @@ function runMain({ search = '', glOpts = {}, withGL = true } = {}) {
     height: 0,
     getContext: (type, ctxAttrs) => { calls.push(['getContext', type]); return withGL ? stub : null; },
     setAttribute: (name, value) => { attrs[name] = String(value); calls.push(['setAttribute', name, String(value)]); },
+    toDataURL: () => 'data:image/png;base64,STUBSHOT',
   };
   const document = { getElementById: (id) => (id === 'screen' ? canvas : null) };
   const windowStub = {
@@ -129,6 +130,7 @@ export default function () {
     assert.equal(find('uniform1f', 'uEscapeR')[2], 12);
     assert.equal(find('uniform1f', 'uDt')[2], 0.125);
     assert.equal(find('uniform1i', 'uSteps')[2], 96, 'budget por defecto = RENDER_STEPS');
+    assert.equal(find('uniform1f', 'uStarDensity')[2], 14, 'densidad estelar = STAR_DENSITY');
   }
 
   // --- T3.3a: override &steps=N (solo sonda) con clamp al cap ---
@@ -141,17 +143,19 @@ export default function () {
 
   // --- T3.3a: sonda de máscara (readPixels + data-black-frac/cx/cy) ---
   {
-    // Fill 255 (ningún píxel negro): fracción 0, centroide 0.
+    // Fill 255 (ningún píxel negro): fracción 0, centroide 0, bg-max 1.
     const bright = runMain({ search: '?probe=1' });
     assert.deepEqual(bright.calls.find((c) => c[0] === 'readPixels'), ['readPixels', 0, 0, 1280, 720, 6408, 5121]);
     assert.equal(bright.attrs['data-black-frac'], '0.0000');
     assert.equal(bright.attrs['data-black-cx'], '0');
     assert.equal(bright.attrs['data-black-cy'], '0');
-    // Fill 0 (todo negro): fracción 1, centroide ≈ (0,0).
+    assert.equal(bright.attrs['data-bg-max'], '1.0000');
+    // Fill 0 (todo negro): fracción 1, centroide ≈ (0,0), bg-max 0.
     const dark = runMain({ search: '?probe=1', glOpts: { fill: 0 } });
     assert.equal(dark.attrs['data-black-frac'], '1.0000');
     assert.ok(Math.abs(Number(dark.attrs['data-black-cx'])) < 0.01, 'centroide x ≈ 0');
     assert.ok(Math.abs(Number(dark.attrs['data-black-cy'])) < 0.01, 'centroide y ≈ 0');
+    assert.equal(dark.attrs['data-bg-max'], '0.0000');
   }
 
   // --- T3.3b: data-shadow-left/right (fila central h>>1, índice de píxel) ---
@@ -175,6 +179,14 @@ export default function () {
     const none = runMain({ search: '?probe=1' }); // fill 255 por defecto
     assert.equal(none.attrs['data-shadow-left'], '-1');
     assert.equal(none.attrs['data-shadow-right'], '-1');
+  }
+
+  // --- T3.4: &shot=1 (solo sonda) publica el framebuffer como PNG ---
+  {
+    const shot = runMain({ search: '?probe=1&shot=1' });
+    assert.equal(shot.attrs['data-shot'], 'data:image/png;base64,STUBSHOT');
+    const noShot = runMain({ search: '?probe=1' });
+    assert.equal(noShot.attrs['data-shot'], undefined, 'sin &shot no se publica data-shot');
   }
 
   // --- Frontera probe=0: cero frames, atributos publicados, sin errores ---
