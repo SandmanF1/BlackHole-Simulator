@@ -257,6 +257,36 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 - [ ] **T8.2** Cierre de `bugs.md`: los 10 problemas tienen fix o justificación documentada; `progress.md` con la lección final; AGENTS.md actualizado.
   - **CA:** `./verify.sh` verde; `browser-check.sh` exit 0; repo limpio; commit `T8.2`.
 
+## Hito 9 — Bucle de pulido iterativo (tarea reiterada; SOLO tras completar los Hitos 0–8)
+
+> **Añadido 2026-12-14 a petición del usuario** (autonomía ~7 h): cuando el plan original esté
+> completo —todas las tareas de los Hitos 0–8 en `[x]`, `./verify.sh` y `browser-check.sh` en
+> verde, repo limpio— se entra en un bucle de pulido con el tiempo restante. Cada iteración
+> sigue este protocolo exacto:
+>
+> 1. **Proponer:** un detalle no cubierto todavía —característica, bug o detalle visual/estético—
+>    con justificación (qué se observó / qué falta / por qué merece la pena). Se anota en el
+>    `Backlog` de esta sección antes de formalizar.
+> 2. **Formalizar:** crear un **nuevo hito al final del plan** (`Hito 10`, `Hito 11`, …) dedicado
+>    a ese detalle, dividido en tareas pequeñas atómicas bajo el contrato anti-compaction
+>    (≤3 archivos src, ≤1 test nuevo, ~250 líneas netas; subdividir antes de exceder). Cada
+>    tarea con su CA explícito. Commit de la formalización.
+> 3. **Implementar:** igual que el resto del plan —marcar `[~]` → implementar con tests →
+>    `./verify.sh` (+ `tools/browser-check.sh` si se toca DOM/render/shader) → `[x]` con
+>    evidencia → `bugs.md`/`progress.md` → commit `T<id> <resumen>`. Repo verde en cada commit.
+> 4. **Repetir:** la iteración siguiente propone otro detalle (del backlog o de una observación
+>    nueva). Un detalle que exceda una iteración queda como hito abierto y se continúa en la
+>    siguiente tarea; no se deja nada a medias sin nota en `progress.md`.
+>
+> **Reglas duras:** nunca relajar tests/oráculo para "pulisar" (anti reward-hacking); cambios
+> visuales se validan con el gate (métricas sombra/disco/shot) o evidencia visual documentada;
+> cada iteración es un commit independiente; el bucle termina solo cuando el usuario lo indique
+> o se agote el tiempo/los detalles defendsibles del backlog.
+
+### Backlog de candidatos (se alimenta con observaciones de cada iteración)
+
+- (vacío — se completa al entrar al bucle tras T8.2)
+
 ---
 
 ## Protocolo de sesión (para cada corrida con contexto limpio)
@@ -280,4 +310,5 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 - **Convención de tiempo cerrada (T2.6, bugs.md #S7):** `ship.time` = tiempo propio (el integrador parametriza por τ); `missionTime = simTime` = reloj de misión; idénticos bit a bit en vuelo, divergen 1·dt en el tick de muerte (misión congelada, convención del oráculo).
 - **Gate browser cerrado (T3.2, bugs.md #S9):** `bash tools/browser-check.sh [probe] [budgetMs]` — exit 0 solo si DOM con `data-ready="1"` + `data-probe` + `data-glsl-log=""` + stderr sin `"main:`/`Uncaught`/`FATAL:`. Flags obligatorios: `--enable-unsafe-swiftshader` (Chromium ≥137) + `timeout -k 5` duro (browser colgado tras fallo GLSL = FAIL determinista). Sabotaje verificado: glitch GLSL → exit 1.
 - **Última verificación:** 2026-12-14 T4.6 — `./verify.sh` exit 0 (16 suites + 5 casos) + `bash tools/browser-check.sh 30 4000` exit 0 con el bundle IIFE real.
+- **Bucle de pulido (Hito 9):** tarea reiterada añadida 2026-12-14 (petición del usuario). Se activa SOLO tras completar los Hitos 0–8 (T8.2 incluido); protocolo y backlog en la sección del Hito 9.
 - **Notas de diseño ya cerradas:** render = WebGL1 raymarching; se navega = nave con mecánica orbital; física = Schwarzschild (Kerr solo como extra T7.1). Unidades geométricas G=c=1, M default 1. Timestep fijo 1/120 s. Bundler propio para `file://` (patrón probado en el benchmark hermano `2.5DShooter`). **Tamaño de tarea regido por el contrato anti-compaction de la sección 0** (tareas ya subdivididas: geodésicas de fotón y de nave en 2 tareas cada una, shader en 3, bundler en 2, fixes de bugs en 2).
