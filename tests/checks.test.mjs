@@ -100,4 +100,14 @@ export default function () {
     assert.ok(!/function assertPositiveM/.test(grav), 'gravity.js no debe re-declarar assertPositiveM (B4/T6.2c3)');
     assert.ok(grav.includes("from './checks.js'"), 'gravity.js importa de checks.js');
   }
+  for (const f of ['camera.js', 'render.js']) {
+    const text = readFileSync(join(rootDir, 'src', f), 'utf8');
+    assert.ok(!/function assertVec3/.test(text), `${f} no debe re-declarar assertVec3 (B4/T6.2c4)`);
+    assert.ok(text.includes("from './checks.js'"), `${f} importa de checks.js`);
+  }
+  {
+    const units = readFileSync(join(rootDir, 'src', 'units.js'), 'utf8');
+    assert.ok(!/function assertFiniteNumber/.test(units), 'units.js no debe re-declarar assertFiniteNumber (B4/T6.2c4: 4ª copia detectada en barrido)');
+    assert.ok(units.includes("from './checks.js'"), 'units.js importa de checks.js');
+  }
 }

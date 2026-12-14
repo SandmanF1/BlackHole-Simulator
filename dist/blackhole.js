@@ -1670,6 +1670,7 @@
       STAR_BG_DENSITY, STAR_BG_GAIN, STAR_BG_DEPTH, NEBULA_STRENGTH,
       CAM_POS, CAM_WORLD_UP,
     } = __req('config.js');
+    const { assertVec3 } = __req('checks.js');
     // uRedshift/uStretch llegan por view (nivel de captura, T5.3b); no viven en
     // config.js porque son estado de frame, no constantes de escena.
 
@@ -1708,17 +1709,6 @@
       const l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
       return [a[0] / l, a[1] / l, a[2] / l];
     };
-
-    function assertVec3(name, v) {
-      if (!Array.isArray(v) || v.length !== 3) {
-        throw new Error(`${name}: se esperaba vec3, recibido: ${String(v)}`);
-      }
-      for (let i = 0; i < 3; i += 1) {
-        if (!(typeof v[i] === 'number' && Number.isFinite(v[i]))) {
-          throw new Error(`${name}: componente ${i} no finito: ${String(v[i])}`);
-        }
-      }
-    }
 
     // Base de cámara column-major (right | up | forward, direcciones mundo;
     // convención REP-103: forward = hacia el objetivo). Idéntica a main.js.
@@ -1865,6 +1855,7 @@
     // ÚNICA fuente de conversión del proyecto (regla de PLAN.md §especificación física).
     // Funciones puras con validación fail-fast; sin DOM (regla A1).
     const { GEO_KM_PER_SOLAR_MASS, GEO_S_PER_SOLAR_MASS } = __req('config.js');
+    const { assertFinite } = __req('checks.js');
 
     // Dimensiones soportadas y su unidad base geométrica.
     const DIMENSIONS = {
@@ -1874,14 +1865,8 @@
       s: 'time',
     };
 
-    function assertFiniteNumber(value, name) {
-      if (typeof value !== 'number' || !Number.isFinite(value)) {
-        throw new Error(`${name} debe ser un número finito, recibido: ${String(value)}`);
-      }
-    }
-
     function assertMass(massSun) {
-      assertFiniteNumber(massSun, 'massSun');
+      assertFinite(massSun, 'massSun');
       if (massSun <= 0) throw new Error(`massSun debe ser > 0, recibido: ${massSun}`);
     }
 
@@ -1898,28 +1883,28 @@
     }
 
     function geomToKm(r, massSun = 1) {
-      assertFiniteNumber(r, 'r');
+      assertFinite(r, 'r');
       return r * kmPerGeomUnit(massSun);
     }
 
     function kmToGeom(km, massSun = 1) {
-      assertFiniteNumber(km, 'km');
+      assertFinite(km, 'km');
       return km / kmPerGeomUnit(massSun);
     }
 
     function geomToSeconds(t, massSun = 1) {
-      assertFiniteNumber(t, 't');
+      assertFinite(t, 't');
       return t * secondsPerGeomUnit(massSun);
     }
 
     function secondsToGeom(s, massSun = 1) {
-      assertFiniteNumber(s, 's');
+      assertFinite(s, 's');
       return s / secondsPerGeomUnit(massSun);
     }
 
     // Conversión genérica por nombre de unidad. Fail-fast ante unidades o dimensiones desconocidas.
     function convert(value, from, to, massSun = 1) {
-      assertFiniteNumber(value, 'value');
+      assertFinite(value, 'value');
       const dimFrom = DIMENSIONS[from];
       const dimTo = DIMENSIONS[to];
       if (!dimFrom) throw new Error(`unidad de origen desconocida: ${String(from)}`);
@@ -1934,15 +1919,15 @@
 
     // Escala de pantalla: px por unidad geométrica. Devuelve conversores con validación.
     function makePixelScale(pxPerUnit) {
-      assertFiniteNumber(pxPerUnit, 'pxPerUnit');
+      assertFinite(pxPerUnit, 'pxPerUnit');
       if (pxPerUnit <= 0) throw new Error(`pxPerUnit debe ser > 0, recibido: ${pxPerUnit}`);
       return {
         toPx: (x) => {
-          assertFiniteNumber(x, 'x');
+          assertFinite(x, 'x');
           return x * pxPerUnit;
         },
         fromPx: (px) => {
-          assertFiniteNumber(px, 'px');
+          assertFinite(px, 'px');
           return px / pxPerUnit;
         },
       };
@@ -2299,6 +2284,7 @@
       CAM_POS, CAM_WORLD_UP, CAM_FOLLOW_DIST, CAM_DAMP, CAM_MOVE_SPEED, CAM_MOUSE_SENS,
     } = __req('config.js');
     const { PHASE_FLYING } = __req('state.js');
+    const { assertVec3 } = __req('checks.js');
 
     const MODES = new Set(['ship', 'free']);
 
@@ -2318,17 +2304,6 @@
     // Canonicalización -0 → 0 (convención del oráculo): los products/cross con
     // componentes nulos generan -0; el estado de cámara se despacha canónico.
     const nz = (x) => (x === 0 ? 0 : x);
-
-    function assertVec3(name, v) {
-      if (!Array.isArray(v) || v.length !== 3) {
-        throw new Error(`${name}: se esperaba vec3, recibido: ${String(v)}`);
-      }
-      for (let i = 0; i < 3; i += 1) {
-        if (!(typeof v[i] === 'number' && Number.isFinite(v[i]))) {
-          throw new Error(`${name}: componente ${i} no finito: ${String(v[i])}`);
-        }
-      }
-    }
 
     // Base lookAt column-major: mira de pos hacia target con mundo `up`.
     // Aborta si pos∥up (right degenerada). Exportada para tests y reutilización.

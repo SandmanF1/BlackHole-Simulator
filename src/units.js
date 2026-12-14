@@ -2,6 +2,7 @@
 // ÚNICA fuente de conversión del proyecto (regla de PLAN.md §especificación física).
 // Funciones puras con validación fail-fast; sin DOM (regla A1).
 import { GEO_KM_PER_SOLAR_MASS, GEO_S_PER_SOLAR_MASS } from './config.js';
+import { assertFinite } from './checks.js';
 
 // Dimensiones soportadas y su unidad base geométrica.
 const DIMENSIONS = {
@@ -11,14 +12,8 @@ const DIMENSIONS = {
   s: 'time',
 };
 
-function assertFiniteNumber(value, name) {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    throw new Error(`${name} debe ser un número finito, recibido: ${String(value)}`);
-  }
-}
-
 function assertMass(massSun) {
-  assertFiniteNumber(massSun, 'massSun');
+  assertFinite(massSun, 'massSun');
   if (massSun <= 0) throw new Error(`massSun debe ser > 0, recibido: ${massSun}`);
 }
 
@@ -35,28 +30,28 @@ export function secondsPerGeomUnit(massSun = 1) {
 }
 
 export function geomToKm(r, massSun = 1) {
-  assertFiniteNumber(r, 'r');
+  assertFinite(r, 'r');
   return r * kmPerGeomUnit(massSun);
 }
 
 export function kmToGeom(km, massSun = 1) {
-  assertFiniteNumber(km, 'km');
+  assertFinite(km, 'km');
   return km / kmPerGeomUnit(massSun);
 }
 
 export function geomToSeconds(t, massSun = 1) {
-  assertFiniteNumber(t, 't');
+  assertFinite(t, 't');
   return t * secondsPerGeomUnit(massSun);
 }
 
 export function secondsToGeom(s, massSun = 1) {
-  assertFiniteNumber(s, 's');
+  assertFinite(s, 's');
   return s / secondsPerGeomUnit(massSun);
 }
 
 // Conversión genérica por nombre de unidad. Fail-fast ante unidades o dimensiones desconocidas.
 export function convert(value, from, to, massSun = 1) {
-  assertFiniteNumber(value, 'value');
+  assertFinite(value, 'value');
   const dimFrom = DIMENSIONS[from];
   const dimTo = DIMENSIONS[to];
   if (!dimFrom) throw new Error(`unidad de origen desconocida: ${String(from)}`);
@@ -71,15 +66,15 @@ export function convert(value, from, to, massSun = 1) {
 
 // Escala de pantalla: px por unidad geométrica. Devuelve conversores con validación.
 export function makePixelScale(pxPerUnit) {
-  assertFiniteNumber(pxPerUnit, 'pxPerUnit');
+  assertFinite(pxPerUnit, 'pxPerUnit');
   if (pxPerUnit <= 0) throw new Error(`pxPerUnit debe ser > 0, recibido: ${pxPerUnit}`);
   return {
     toPx: (x) => {
-      assertFiniteNumber(x, 'x');
+      assertFinite(x, 'x');
       return x * pxPerUnit;
     },
     fromPx: (px) => {
-      assertFiniteNumber(px, 'px');
+      assertFinite(px, 'px');
       return px / pxPerUnit;
     },
   };

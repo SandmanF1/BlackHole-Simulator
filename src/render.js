@@ -11,6 +11,7 @@ import {
   STAR_BG_DENSITY, STAR_BG_GAIN, STAR_BG_DEPTH, NEBULA_STRENGTH,
   CAM_POS, CAM_WORLD_UP,
 } from './config.js';
+import { assertVec3 } from './checks.js';
 // uRedshift/uStretch llegan por view (nivel de captura, T5.3b); no viven en
 // config.js porque son estado de frame, no constantes de escena.
 
@@ -49,17 +50,6 @@ const vNorm = (a) => {
   const l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]);
   return [a[0] / l, a[1] / l, a[2] / l];
 };
-
-function assertVec3(name, v) {
-  if (!Array.isArray(v) || v.length !== 3) {
-    throw new Error(`${name}: se esperaba vec3, recibido: ${String(v)}`);
-  }
-  for (let i = 0; i < 3; i += 1) {
-    if (!(typeof v[i] === 'number' && Number.isFinite(v[i]))) {
-      throw new Error(`${name}: componente ${i} no finito: ${String(v[i])}`);
-    }
-  }
-}
 
 // Base de cámara column-major (right | up | forward, direcciones mundo;
 // convención REP-103: forward = hacia el objetivo). Idéntica a main.js.

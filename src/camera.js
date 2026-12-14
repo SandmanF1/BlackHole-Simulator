@@ -20,6 +20,7 @@ import {
   CAM_POS, CAM_WORLD_UP, CAM_FOLLOW_DIST, CAM_DAMP, CAM_MOVE_SPEED, CAM_MOUSE_SENS,
 } from './config.js';
 import { PHASE_FLYING } from './state.js';
+import { assertVec3 } from './checks.js';
 
 const MODES = new Set(['ship', 'free']);
 
@@ -39,17 +40,6 @@ const vNorm = (a) => {
 // Canonicalización -0 → 0 (convención del oráculo): los products/cross con
 // componentes nulos generan -0; el estado de cámara se despacha canónico.
 const nz = (x) => (x === 0 ? 0 : x);
-
-function assertVec3(name, v) {
-  if (!Array.isArray(v) || v.length !== 3) {
-    throw new Error(`${name}: se esperaba vec3, recibido: ${String(v)}`);
-  }
-  for (let i = 0; i < 3; i += 1) {
-    if (!(typeof v[i] === 'number' && Number.isFinite(v[i]))) {
-      throw new Error(`${name}: componente ${i} no finito: ${String(v[i])}`);
-    }
-  }
-}
 
 // Base lookAt column-major: mira de pos hacia target con mundo `up`.
 // Aborta si pos∥up (right degenerada). Exportada para tests y reutilización.
