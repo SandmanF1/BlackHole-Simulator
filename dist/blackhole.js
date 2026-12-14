@@ -14,17 +14,9 @@
   }
   __modules["config.js"] = function (__req, __exports) {
     "use strict";
-    // Configuración global: TODAS las constantes (física, balance, render, HUD). Regla A4.
-    // Unidades geométricas G = c = 1; masa del BH M (default 1 -> r_s = 2).
+    // Configuración global: TODAS las constantes (física, balance, render, HUD) — regla A4; unidades geométricas G=c=1, M default 1 → r_s = 2.
 
-    // --- Física (Schwarzschild estático) ---
-    // CONTRATO M=1 INAMOVIBLE (B6/T6.3a): toda la simulación, el display y el
-    // oráculo asumen M = 1. Las constantes de display se DERIVAN de M (no son
-    // literales), y los módulos puros son M-paramétricos (reciben M por
-    // argumento). Cambiar M exige: (1) re-derivar/ajustar estas constantes,
-    // (2) revisar las anclas físicas de AGENTS.md, (3) re-ejecutar el oráculo
-    // (tests/oracle.mjs) — los umbrales 2/3/6 están pineados en
-    // tests/config_units.test.mjs y romperán el build si divergen.
+    // --- Física (Schwarzschild estático): contrato M=1 INAMOVIBLE (B6/T6.3a) ---
     const M = 1;                    // masa del agujero negro (unidades geométricas) — INAMOVIBLE
     const RS = 2 * M;               // radio de Schwarzschild
     const PHOTON_SPHERE = 3 * M;    // esfera de fotones (1.5 r_s), inestable
@@ -45,10 +37,6 @@
     const HULL_DAMAGE_RATE = 1;     // daño estructural por segundo a warning = 1
 
     // --- Presets de órbita (T5.1): escenarios de teclas 1–4 ---
-    // {name, opts} — opts se pasan tal cual a createSim/createShip: r = periastro
-    // (unidades geométricas, M = 1), e = excentricidad; atRest = spawn en reposo
-    // (caída radial L=0; exige e = 0). Tabla congelada; los nombres los muestra
-    // el HUD al aplicar el preset.
     const ORBIT_PRESETS = Object.freeze([
       Object.freeze({ name: 'CIRCULAR 5rs', opts: Object.freeze({ r: 5 * RS, e: 0 }) }),
       Object.freeze({ name: 'ELÍPTICA e=0.5', opts: Object.freeze({ r: 10 * M, e: 0.5 }) }),
@@ -57,10 +45,6 @@
     ]);
 
     // --- Render ---
-    // BUDGET DE RENDER (T6.5): por píxel el raymarching cuesta ≤ RENDER_STEPS
-    // iteraciones (bound compile-time RENDER_STEPS_CAP; &steps acotado por
-    // hooks.js). Resolución: frameSize clampea el DPR a RENDER_DPR_CAP (mínimos
-    // 1 px). Costo por frame ∝ W·H·steps; el gate browser mide 780×443 @ 384.
     const RENDER_STEPS = 384;       // pasos de raymarching por píxel (budget; camino ~24: incluye el swing por encima del BH para la imagen superior del disco)
     const RENDER_STEPS_CAP = 512;   // tope del loop GLSL (bound compile-time)
     const PROBE_CAP = 100000;       // tope de ?probe=N (B9): drivea el loop de ticks; sin tope, ?probe=1e9 cuelga el gate hasta timeout
@@ -102,8 +86,7 @@
     const CAM_DAMP = 4;              // amortiguación exponencial del chase (1/s)
     const CAM_MOVE_SPEED = 2;        // traslación de la cámara libre (unidades/s)
     const CAM_MOUSE_SENS = 0.0025;   // rotación por delta de ratón (rad/px)
-    // Hook de verificación visual `&cam=ship` (solo modo sonda): dt grande para
-    // converger el chase (factor de amortiguación 1-exp(-CAM_DAMP·dt) ≈ 1).
+    // Hook &cam=ship (T4.7): dt grande para converger el chase.
     const CAM_PROBE_SETTLE_DT = 10;
 
     // --- HUD ---
@@ -726,18 +709,7 @@
   };
   __modules["observables.js"] = function (__req, __exports) {
     "use strict";
-    // Observables gravitacionales (T1.8): redshift, dilatación estática, mareas y dominios.
-    // FUNCIÓN PURA (A1), sin DOM. Unidades geométricas G = c = 1 (r en unidades de M).
-    // Anclas (PLAN §especificación física / AGENTS.md):
-    //   redshift emisora estática → observador en el infinito: 1 + z = 1/√(1 − r_s/r_emit)
-    //   dilatación estática: dτ/dt = √(1 − r_s/r)
-    //   marea de referencia (espaguetización): ~2M/r³  (límite newtoniano de la tensor Riemann)
-    // Nota de firma (bugs.md #S4): el PLAN escribía `gravRedshift(zEmitter)` / `timeDilation(state)`,
-    // no implementables antes de la forma de estado de T1.9; el CA ancla comportamiento estático
-    // como función de r, por lo que las cinco funciones toman (r, M) escalares. La capa T2.x
-    // extrae r del estado de la nave.
-    // r_s = 2M y la esfera de fotones 3M se calculan desde la M del llamador (misma convención
-    // que gravity.js); los clones de config.js (RS, PHOTON_SPHERE) reflejan la M por defecto.
+    // Observables gravitacionales (T1.8): redshift, dilatación estática, mareas y dominios — función pura (A1), G=c=1.
     const { HUD_Z_CLAMP, TIDAL_WARN_R, TIDAL_DESTROY_R } = __req('config.js');
     const { assertFinite, assertPositiveM } = __req('checks.js');
 
@@ -754,10 +726,7 @@
       if (r < 0) throw new Error(`${name} no puede ser negativa, recibido: ${String(r)}`);
     }
 
-    // Redshift gravitacional z de una emisora estática en radio r observada en el infinito:
-    //   z = 1/√(1 − r_s/r) − 1,  r_s = 2M.  Monótono decreciente en r; para r ≫ r_s vale z ≈ M/r.
-    // En r ≤ r_s no existen emisoras estáticas: el observable satura en HUD_Z_CLAMP
-    // (nunca Infinity/NaN — robustez del HUD, CA de T1.8). Fail-fast en r ≤ 0.
+    // Redshift gravitacional z de una emisora estática en r observada en el infinito: z = 1/√(1−r_s/r) − 1.
     function gravRedshift(r, M) {
       assertRadius(r, 'r');
       assertPositiveM(M);
@@ -767,10 +736,7 @@
       return Math.min(z, HUD_Z_CLAMP);
     }
 
-    // Dilatación temporal estática dτ/dt = √(1 − r_s/r) de una emisora estática en r (exacta).
-    // Dominio estático r ≥ r_s: en r = r_s vale 0 (frontera, fórmula finita) y crece hacia 1
-    // cuando r → ∞. Para 0 < r < r_s la coordenada t ya no es temporal: fail-fast (no se
-    // satura aquí porque el CA exige el valor exacto √(1−r_s/r), y r = 0 tampoco es admisible).
+    // Dilatación temporal estática dτ/dt = √(1−r_s/r) (exacta; dominio estático r ≥ r_s).
     function timeDilation(r, M) {
       assertRadius(r, 'r');
       assertPositiveM(M);
@@ -782,20 +748,13 @@
     }
 
     // Magnitud de referencia de la marea (gradient de espaguetización): 2M/r³.
-    // Escala exactamente ∝ 1/r³ (CA) y lineal en M. Alimenta el tidalWarning de T2.4.
     function tidalMagnitude(r, M) {
       assertRadius(r, 'r');
       assertPositiveM(M);
       return (2 * M) / (r * r * r);
     }
 
-    // Warning progresivo de marea (T2.4) ∈ [0,1]: 0 para r >= warnR, 1 para r <= destroyR,
-    // y entre ambos umbral lineal en la magnitud de marea:
-    //   w(r) = (T(r) − T(warnR)) / (T(destroyR) − T(warnR)),  T = 2M/r³.
-    // Monótono estrictamente creciente al acercarse (T ∝ 1/r³). La M se cancela en el
-    // cociente: w es independiente de M para umbrales fijos (w = ((warnR/r)³−1)/((warnR/destroyR)³−1)).
-    // Umbrales configurables por opts (CA T2.4); deben cumplir 0 < destroyR < warnR.
-    // Dominio r >= 0: r = 0 (frontera admisible de los predicados) satura en 1 sin evaluar T(0).
+    // Warning progresivo de marea (T2.4) ∈ [0,1]: lineal en la magnitud de marea entre destroyR y warnR.
     function tidalWarning(r, M, opts = {}) {
       assertNonNegativeRadius(r, 'r');
       assertPositiveM(M);
@@ -819,17 +778,13 @@
     }
 
     // Verdadero si r está estrictamente dentro del horizonte de sucesos (r < r_s = 2M).
-    // En r = r_s la partícula está SOBRE el horizonte (falso), no dentro.
-    // Dominio r ≥ 0: la frontera r = 0 es admisible y devuelve verdadero (CA de T1.8).
     function isInsideHorizon(r, M) {
       assertNonNegativeRadius(r, 'r');
       assertPositiveM(M);
       return r < 2 * M;
     }
 
-    // Verdadero si r está estrictamente dentro de la esfera de fotones (r < 3M),
-    // la órbita circular de fotones inestable. En r = 3M: sobre la esfera (falso).
-    // Dominio r ≥ 0 (frontera r = 0 admisible, verdadero).
+    // Verdadero si r está estrictamente dentro de la esfera de fotones (r < 3M).
     function isInsidePhotonSphere(r, M) {
       assertNonNegativeRadius(r, 'r');
       assertPositiveM(M);

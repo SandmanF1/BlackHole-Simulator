@@ -404,3 +404,97 @@ window.DOC_SITE.sections.push({
     },
   ],
 });
+
+// --- T8.1e: configuración global y observables (src/{config,observables}.js) ---
+window.DOC_SITE.sections.push({
+  id: 'sec-config',
+  group: 'physics',
+  navLabel: 'Config y observables',
+  icon: '⚖',
+  accent: '#38bdf8',
+  kicker: 'src/ puros · config.js · observables.js',
+  title: 'Configuración global y observables gravitacionales',
+  desc: 'Todas las constantes del proyecto (regla A4) con contrato M=1 inamovible, y observables estáticos (T1.8): redshift, dilatación, mareas y predicados de dominio.',
+  items: [
+    {
+      id: 'cfg-module',
+      title: 'config.js: todas las constantes (A4)',
+      tag: 'config',
+      status: 'vigente',
+      source: { file: 'src/config.js', lines: '1-11', symbols: ['M', 'RS', 'PHOTON_SPHERE', 'ISCO', 'B_CRIT', 'ORBIT_PRESETS', 'RENDER_STEPS'] },
+      bullets: [
+        'Configuración global: TODAS las constantes (física, balance, render, HUD) — regla A4 (magic numbers prohibidos en lógica). Unidades geométricas G = c = 1; masa del BH M (default 1 → r_s = 2).',
+        'CONTRATO M=1 INAMOVIBLE (B6/T6.3a): toda la simulación, el display y el oráculo asumen M = 1. Las constantes de display se DERIVAN de M (no son literales) y los módulos puros son M-paramétricos (reciben M por argumento).',
+        'Cambiar M exige: (1) re-derivar/ajustar estas constantes, (2) revisar las anclas físicas de AGENTS.md, (3) re-ejecutar el oráculo (tests/oracle.mjs) — los umbrales 2/3/6 están pineados en tests/config_units.test.mjs y romperán el build si divergen.',
+        'Derivadas: RS = 2M, PHOTON_SPHERE = 3M (1.5 r_s, inestable), ISCO = 6M (3 r_s), B_CRIT = √27·M.',
+        'Presets de órbita (T5.1, teclas 1–4): {name, opts} — opts se pasan tal cual a createSim/createShip: r = periastro (unidades geométricas, M = 1), e = excentricidad; atRest = spawn en reposo (caída radial L=0; exige e = 0). Tabla congelada; los nombres los muestra el HUD al aplicar el preset.',
+        'BUDGET DE RENDER (T6.5): por píxel el raymarching cuesta ≤ RENDER_STEPS iteraciones (bound compile-time RENDER_STEPS_CAP; &steps acotado por hooks.js). Resolución: frameSize clampea el DPR a RENDER_DPR_CAP (mínimos 1 px). Costo por frame ∝ W·H·steps; el gate browser mide 780×443 @ 384.',
+        'Hook de verificación visual &cam=ship (solo modo sonda): dt grande (CAM_PROBE_SETTLE_DT) para converger el chase — factor de amortiguación 1−exp(−CAM_DAMP·dt) ≈ 1.',
+      ],
+    },
+    {
+      id: 'obs-module',
+      title: 'observables.js: anclas y nota de firma (T1.8)',
+      tag: 'observables',
+      status: 'vigente',
+      source: { file: 'src/observables.js', lines: '1-12', symbols: ['gravRedshift', 'timeDilation', 'tidalMagnitude', 'tidalWarning', 'isInsideHorizon', 'isInsidePhotonSphere'] },
+      formula: '1 + z = 1/√(1 − r_s/r_emit)      dτ/dt = √(1 − r_s/r)      marea ~ 2M/r³',
+      bullets: [
+        'Observables gravitacionales (T1.8): redshift, dilatación estática, mareas y dominios. FUNCIÓN PURA (A1), sin DOM. Unidades geométricas G = c = 1 (r en unidades de M).',
+        'Anclas (PLAN §especificación física / AGENTS.md): redshift emisora estática → observador en el infinito 1+z = 1/√(1−r_s/r_emit); dilatación estática dτ/dt = √(1−r_s/r); marea de referencia (espaguetización) ~2M/r³ (límite newtoniano del tensor Riemann).',
+        'Nota de firma (bugs.md #S4): el PLAN escribía gravRedshift(zEmitter)/timeDilation(state), no implementables antes de la forma de estado de T1.9; el CA ancla comportamiento estático como función de r, por lo que las cinco funciones toman (r, M) escalares. La capa T2.x extrae r del estado de la nave.',
+        'r_s = 2M y la esfera de fotones 3M se calculan desde la M del llamador (misma convención que gravity.js); los clones de config.js (RS, PHOTON_SPHERE) reflejan la M por defecto.',
+      ],
+    },
+    {
+      id: 'obs-gravredshift',
+      title: 'gravRedshift: z de emisora estática',
+      tag: 'observables',
+      status: 'vigente',
+      source: { file: 'src/observables.js', lines: '29-33', symbols: ['gravRedshift'] },
+      formula: 'z = 1/√(1 − r_s/r) − 1      r_s = 2M',
+      bullets: [
+        'Monótono decreciente en r; para r ≫ r_s vale z ≈ M/r.',
+        'En r ≤ r_s no existen emisoras estáticas: el observable satura en HUD_Z_CLAMP (nunca Infinity/NaN — robustez del HUD, CA de T1.8). Fail-fast en r ≤ 0.',
+      ],
+    },
+    {
+      id: 'obs-timedilation',
+      title: 'timeDilation: dτ/dt estática',
+      tag: 'observables',
+      status: 'vigente',
+      source: { file: 'src/observables.js', lines: '42-46', symbols: ['timeDilation'] },
+      formula: 'dτ/dt = √(1 − r_s/r)',
+      bullets: [
+        'Exacta para una emisora estática en r. Dominio estático r ≥ r_s: en r = r_s vale 0 (frontera, fórmula finita) y crece hacia 1 cuando r → ∞.',
+        'Para 0 < r < r_s la coordenada t ya no es temporal: fail-fast (no se satura porque el CA exige el valor exacto √(1−r_s/r), y r = 0 tampoco es admisible).',
+      ],
+    },
+    {
+      id: 'obs-tidal',
+      title: 'tidalMagnitude y tidalWarning (T2.4)',
+      tag: 'observables',
+      status: 'vigente',
+      source: { file: 'src/observables.js', lines: '56-71', symbols: ['tidalMagnitude', 'tidalWarning'] },
+      formula: 'T(r) = 2M/r³      w(r) = (T(r) − T(warnR)) / (T(destroyR) − T(warnR))',
+      bullets: [
+        'Magnitud de referencia de la marea (gradient de espaguetización): 2M/r³. Escala exactamente ∝ 1/r³ (CA) y lineal en M. Alimenta el tidalWarning de T2.4.',
+        'Warning progresivo ∈ [0,1]: 0 para r ≥ warnR, 1 para r ≤ destroyR, y entre ambos umbral lineal en la magnitud de marea. Monótono estrictamente creciente al acercarse (T ∝ 1/r³).',
+        'La M se cancela en el cociente: w es independiente de M para umbrales fijos (w = ((warnR/r)³−1)/((warnR/destroyR)³−1)).',
+        'Umbrales configurables por opts (CA T2.4); deben cumplir 0 < destroyR < warnR. Dominio r ≥ 0: r = 0 (frontera admisible de los predicados) satura en 1 sin evaluar T(0).',
+      ],
+    },
+    {
+      id: 'obs-predicates',
+      title: 'Predicados de dominio: horizonte y esfera de fotones',
+      tag: 'observables',
+      status: 'vigente',
+      source: { file: 'src/observables.js', lines: '93-105', symbols: ['isInsideHorizon', 'isInsidePhotonSphere'] },
+      bullets: [
+        'isInsideHorizon: verdadero si r está estrictamente dentro del horizonte de sucesos (r < r_s = 2M). En r = r_s la partícula está SOBRE el horizonte (falso), no dentro. Dominio r ≥ 0: la frontera r = 0 es admisible y devuelve verdadero (CA de T1.8).',
+        'isInsidePhotonSphere: verdadero si r está estrictamente dentro de la esfera de fotones (r < 3M), la órbita circular de fotones inestable. En r = 3M: sobre la esfera (falso). Dominio r ≥ 0 (frontera r = 0 admisible, verdadero).',
+        'Predicados de dominio locales (fuera del alcance B4): message propio (finito y > 0 / no puede ser negativa) sobre el finite compartido. Dominio de los predicados: r ≥ 0 (r = 0 admisible: dentro de todo).',
+      ],
+    },
+  ],
+});

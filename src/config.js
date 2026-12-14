@@ -1,14 +1,6 @@
-// Configuración global: TODAS las constantes (física, balance, render, HUD). Regla A4.
-// Unidades geométricas G = c = 1; masa del BH M (default 1 -> r_s = 2).
+// Configuración global: TODAS las constantes (física, balance, render, HUD) — regla A4; unidades geométricas G=c=1, M default 1 → r_s = 2.
 
-// --- Física (Schwarzschild estático) ---
-// CONTRATO M=1 INAMOVIBLE (B6/T6.3a): toda la simulación, el display y el
-// oráculo asumen M = 1. Las constantes de display se DERIVAN de M (no son
-// literales), y los módulos puros son M-paramétricos (reciben M por
-// argumento). Cambiar M exige: (1) re-derivar/ajustar estas constantes,
-// (2) revisar las anclas físicas de AGENTS.md, (3) re-ejecutar el oráculo
-// (tests/oracle.mjs) — los umbrales 2/3/6 están pineados en
-// tests/config_units.test.mjs y romperán el build si divergen.
+// --- Física (Schwarzschild estático): contrato M=1 INAMOVIBLE (B6/T6.3a) ---
 export const M = 1;                    // masa del agujero negro (unidades geométricas) — INAMOVIBLE
 export const RS = 2 * M;               // radio de Schwarzschild
 export const PHOTON_SPHERE = 3 * M;    // esfera de fotones (1.5 r_s), inestable
@@ -29,10 +21,6 @@ export const TIDAL_DESTROY_R = 1.2 * RS; // radio de destrucción estructural
 export const HULL_DAMAGE_RATE = 1;     // daño estructural por segundo a warning = 1
 
 // --- Presets de órbita (T5.1): escenarios de teclas 1–4 ---
-// {name, opts} — opts se pasan tal cual a createSim/createShip: r = periastro
-// (unidades geométricas, M = 1), e = excentricidad; atRest = spawn en reposo
-// (caída radial L=0; exige e = 0). Tabla congelada; los nombres los muestra
-// el HUD al aplicar el preset.
 export const ORBIT_PRESETS = Object.freeze([
   Object.freeze({ name: 'CIRCULAR 5rs', opts: Object.freeze({ r: 5 * RS, e: 0 }) }),
   Object.freeze({ name: 'ELÍPTICA e=0.5', opts: Object.freeze({ r: 10 * M, e: 0.5 }) }),
@@ -41,10 +29,6 @@ export const ORBIT_PRESETS = Object.freeze([
 ]);
 
 // --- Render ---
-// BUDGET DE RENDER (T6.5): por píxel el raymarching cuesta ≤ RENDER_STEPS
-// iteraciones (bound compile-time RENDER_STEPS_CAP; &steps acotado por
-// hooks.js). Resolución: frameSize clampea el DPR a RENDER_DPR_CAP (mínimos
-// 1 px). Costo por frame ∝ W·H·steps; el gate browser mide 780×443 @ 384.
 export const RENDER_STEPS = 384;       // pasos de raymarching por píxel (budget; camino ~24: incluye el swing por encima del BH para la imagen superior del disco)
 export const RENDER_STEPS_CAP = 512;   // tope del loop GLSL (bound compile-time)
 export const PROBE_CAP = 100000;       // tope de ?probe=N (B9): drivea el loop de ticks; sin tope, ?probe=1e9 cuelga el gate hasta timeout
@@ -86,8 +70,7 @@ export const CAM_FOLLOW_DIST = 3 * M;   // chase: distancia radial detrás de la
 export const CAM_DAMP = 4;              // amortiguación exponencial del chase (1/s)
 export const CAM_MOVE_SPEED = 2;        // traslación de la cámara libre (unidades/s)
 export const CAM_MOUSE_SENS = 0.0025;   // rotación por delta de ratón (rad/px)
-// Hook de verificación visual `&cam=ship` (solo modo sonda): dt grande para
-// converger el chase (factor de amortiguación 1-exp(-CAM_DAMP·dt) ≈ 1).
+// Hook &cam=ship (T4.7): dt grande para converger el chase.
 export const CAM_PROBE_SETTLE_DT = 10;
 
 // --- HUD ---
