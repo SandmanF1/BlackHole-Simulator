@@ -4,6 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as rng from '../src/rng.js';
+import * as simMod from '../src/sim.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -69,6 +70,41 @@ export default function () {
   assert.notEqual(stars, base);
   assert.throws(() => rng.streamState(base, ''), /string/);
   assert.throws(() => rng.streamState(-1, 'x'), /uint32/);
+
+  // T4.8: deriveSeed determinista (A3) — misma (seed, purpose) => misma semilla.
+  {
+    const s = rng.deriveSeed(12345, 'restart');
+    assert.equal(s, rng.deriveSeed(12345, 'restart'), 'misma (seed, purpose) => misma semilla');
+    assert.ok(Number.isInteger(s) && s >= 0 && s <= 0xFFFFFFFF, 'uint32');
+    assert.notEqual(s, rng.deriveSeed(12346, 'restart'), 'seeds distintas => semillas distintas');
+    assert.notEqual(s, rng.deriveSeed(12345, 'restart2'), 'purpose distinto => semilla distinta');
+    assert.throws(() => rng.deriveSeed(-1, 'restart'), /uint32/);
+    assert.throws(() => rng.deriveSeed(1, ''), /string/);
+  }
+
+  // T4.8: reinicio con semilla derivada — snapshot limpio (sin entidades
+  // muertas residuales), semilla registrada y doble replay determinista.
+  {
+    const seed0 = 0x414C4F4E;
+    const seed1 = rng.deriveSeed(seed0, 'restart');
+    const snap = simMod.simSnapshot(simMod.createSim(seed1));
+    assert.equal(snap.seed, seed1, 'semilla nueva registrada en el snapshot');
+    assert.equal(snap.tick, 0);
+    assert.equal(snap.phase, 'boot');
+    assert.equal(snap.ship.alive, true, 'nave viva tras reinicio');
+    assert.equal(snap.events.length, 0, 'sin eventos residuales');
+    const run = () => {
+      let s = simMod.createSim(seed1);
+      s = simMod.stepSim(s, { commands: {}, phaseCommand: 'start' });
+      for (let i = 0; i < 50; i += 1) s = simMod.stepSim(s, { commands: {} });
+      return JSON.stringify(simMod.simSnapshot(s));
+    };
+    assert.equal(run(), run(), 'doble replay tras reinicio = idéntico');
+    let other = simMod.createSim(rng.deriveSeed(seed0 + 1, 'restart'));
+    other = simMod.stepSim(other, { commands: {}, phaseCommand: 'start' });
+    for (let i = 0; i < 50; i += 1) other = simMod.stepSim(other, { commands: {} });
+    assert.notEqual(JSON.stringify(simMod.simSnapshot(other)), run(), 'semilla distinta diverge');
+  }
 
   // Lint A3: Math.random prohibido en toda la capa src/.
   for (const f of readdirSync(srcDir)) {

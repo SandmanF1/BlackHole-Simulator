@@ -64,3 +64,11 @@ export function streamState(seed, name) {
   }
   return mix32((seed ^ h) >>> 0);
 }
+
+// Semilla derivada para reinicios (T4.8): un paso mulberry32 sobre el stream
+// nombrado de la semilla actual. Determinista (A3): misma (seed, purpose) =>
+// misma semilla nueva; seeds distintas => semillas distintas (prácticamente
+// seguro). purpose es el nombre del stream (p. ej. 'restart').
+export function deriveSeed(seed, purpose) {
+  return rngNext(streamState(seed, purpose)).state;
+}

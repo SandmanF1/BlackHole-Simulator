@@ -40,6 +40,8 @@ import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline }
 import { SCENE_UNIFORMS, frameSize, drawFrame } from './render.js';
 import { createHud } from './hud.js';
 import { createCamera, updateCamera } from './camera.js';
+import { deriveSeed } from './rng.js';
+import { PHASE_FLYING, PHASE_CAPTURED } from './state.js';
 import {
   createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands,
 } from './input.js';
@@ -335,22 +337,45 @@ import { HASH_GLSL, STAR_GLSL, DISK_GLSL } from './shaders.js';
   // El rAF inyecta elapsed real; el acumulador lo trocea en ticks de DT_SIM
   // (tope MAX_TICKS_PER_FRAME/frame — frames largos no acumulan backlog).
   // Auto-arranque provisional: el primer tick pasa phaseCommand 'start'.
+  // Pausa (T4.8): flanco P conmuta 'paused' solo en fase flying; en pausa el
+  // acumulador se drena (last = now) — sin backlog al reanudar — y el render
+  // y la cámara siguen (dt = 0: solo rotación de ratón). Reinicio (T4.8):
+  // en captured, Enter = semilla derivada (deriveSeed, A3) / R = misma
+  // semilla; createSim fresco + cámara y auto-arranque reseteados.
   let accState = createAccumulator();
   let last = performance.now();
   let started = false;
+  let paused = false;
+  canvas.setAttribute('data-seed', String(sim.state.seed));
   const loop = (now) => {
-    const adv = advanceAccumulator(accState, (now - last) / 1000);
-    accState = adv;
-    last = now;
     const frame = buildFrame(input);
-    const commands = toShipCommands(frame);
-    for (let i = 0; i < adv.ticks; i += 1) {
-      sim = stepSim(sim, started ? { commands } : { commands, phaseCommand: 'start' });
-      started = true;
+    if (frame.pause && sim.state.phase === PHASE_FLYING) paused = !paused;
+    if (sim.state.phase === PHASE_CAPTURED && (frame.confirm || frame.restart)) {
+      const newSeed = frame.confirm ? deriveSeed(sim.state.seed, 'restart') : sim.state.seed;
+      sim = createSim(newSeed);
+      cam = createCamera();
+      canvas.setAttribute('data-seed', String(newSeed));
+      paused = false;
+      started = false;
+      last = now; // drena el acumulador tras el reinicio
+    }
+    let ticks = 0;
+    if (paused) {
+      last = now;
+    } else {
+      const adv = advanceAccumulator(accState, (now - last) / 1000);
+      accState = adv;
+      last = now;
+      const commands = toShipCommands(frame);
+      for (let i = 0; i < adv.ticks; i += 1) {
+        sim = stepSim(sim, started ? { commands } : { commands, phaseCommand: 'start' });
+        started = true;
+      }
+      ticks = adv.ticks;
     }
     // Cámara (T4.7b): un solo paso por frame con los deltas de ratón ya
     // drenados por buildFrame; dt = segundos de simulación del frame.
-    cam = updateCamera(cam, frame, simSnapshot(sim), adv.ticks * DT_SIM);
+    cam = updateCamera(cam, frame, simSnapshot(sim), ticks * DT_SIM);
     renderFrame(cam);
     // HUD throttled a HUD_UPDATE_HZ (DOM text updates no por frame): primer
     // frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.

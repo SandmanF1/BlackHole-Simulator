@@ -120,7 +120,7 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
   // Grafo real cableado vía bundler (T4.2): el mismo IIFE que carga index.html.
   const code = buildBundle({ entry: join(srcDir, 'main.js') });
   vm.runInContext(code, context, { filename: 'blackhole.bundle.js' });
-  return { attrs, calls, errors, raf, canvas, windowStub, winListeners, canvasListeners };
+  return { attrs, calls, errors, raf, canvas, windowStub, winListeners, canvasListeners, body };
 }
 
 export default function () {
@@ -261,6 +261,38 @@ export default function () {
     raf[0](0); // primer frame del loop (timestamp explícito; elapsed 0 => 0 ticks)
     assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 1);
     assert.equal(raf.length, 2, 'el loop reencola rAF');
+  }
+
+  // --- Pausa/reinicio (T4.8): P congela el sim (t_mission del HUD), el
+  // render sigue; data-seed publicado; reanudar retoma el avance ---
+  {
+    const { raf, winListeners, calls, body, attrs } = runMain({ search: '' });
+    assert.equal(attrs['data-seed'], String(0x414C4F4E), 'semilla por defecto publicada');
+    // Busca el campo del HUD por data-hud-field (el stub no tiene layout).
+    const hudText = (field) => {
+      const walk = (el) => {
+        if (el.attrs && el.attrs['data-hud-field'] === field) return el.textContent;
+        for (const c of el.children) {
+          const r = walk(c);
+          if (r !== null) return r;
+        }
+        return null;
+      };
+      return walk(body);
+    };
+    for (let t = 0; t <= 256; t += 16) raf[0](t); // arranque + vuelo (~0.14 s de misión)
+    const running = hudText('t_mission');
+    assert.ok(running !== null && !running.endsWith('—'), 'HUD activo tras el arranque');
+    winListeners.keydown[0]({ code: 'KeyP' });
+    raf[0](272); // frame que conmuta la pausa (el sim NO avanza en este frame)
+    const frozen = hudText('t_mission');
+    const draws0 = calls.filter((c) => c[0] === 'drawArrays').length;
+    for (let t = 288; t <= 416; t += 16) raf[0](t);
+    assert.equal(hudText('t_mission'), frozen, 'pausa: t_mission congelada');
+    assert.ok(calls.filter((c) => c[0] === 'drawArrays').length > draws0, 'pausa: el render sigue');
+    winListeners.keydown[0]({ code: 'KeyP' });
+    for (let t = 432; t <= 640; t += 16) raf[0](t);
+    assert.notEqual(hudText('t_mission'), frozen, 'reanudar: t_mission avanza de nuevo');
   }
 
   // --- Compilación GLSL inválida: data-ready=0, log del driver publicado ---

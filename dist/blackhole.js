@@ -185,11 +185,20 @@
       return mix32((seed ^ h) >>> 0);
     }
 
+    // Semilla derivada para reinicios (T4.8): un paso mulberry32 sobre el stream
+    // nombrado de la semilla actual. Determinista (A3): misma (seed, purpose) =>
+    // misma semilla nueva; seeds distintas => semillas distintas (prácticamente
+    // seguro). purpose es el nombre del stream (p. ej. 'restart').
+    function deriveSeed(seed, purpose) {
+      return rngNext(streamState(seed, purpose)).state;
+    }
+
     __exports["rngNext"] = rngNext;
     __exports["randFloat"] = randFloat;
     __exports["randInt"] = randInt;
     __exports["pick"] = pick;
     __exports["streamState"] = streamState;
+    __exports["deriveSeed"] = deriveSeed;
   };
   __modules["state.js"] = function (__req, __exports) {
     "use strict";
@@ -2239,11 +2248,13 @@
     const BRAKE_KEYS = Object.freeze(['ShiftLeft', 'ShiftRight']);
 
     // Teclas de flanco (disparan UNA vez por pulsación física; el flanco se
-    // consume en buildFrame): C = cámara, P = pausa, Enter = confirmar.
+    // consume en buildFrame): C = cámara, P = pausa, Enter = confirmar,
+    // R = reinicio con la misma semilla (T4.8; solo activo en captured).
     const EDGE_KEYS = Object.freeze({
       KeyC: 'cameraToggle',
       KeyP: 'pause',
       Enter: 'confirm',
+      KeyR: 'restart',
     });
 
     // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress;
@@ -2317,9 +2328,9 @@
 
     // Construye el frame de comandos abstractos desde el estado actual:
     // { thrustForward, thrustLeft, thrustUp, brake } — niveles [0,1] opuestos
-    // cancelados; { cameraToggle, pause, confirm } — flancos consumidos (una vez
-    // por pulsación); { mouseDX, mouseDY } — deltas consumidos y reiniciados;
-    // { mouseButtons } — botones oprimidos, ordenados. Objeto congelado.
+    // cancelados; { cameraToggle, pause, confirm, restart } — flancos consumidos
+    // (una vez por pulsación); { mouseDX, mouseDY } — deltas consumidos y
+    // reiniciados; { mouseButtons } — botones oprimidos, ordenados. Congelada.
     function buildFrame(input) {
       if (input === null || typeof input !== 'object'
           || !(input.heldKeys instanceof Set) || !(input.pendingEdges instanceof Set)
@@ -2343,6 +2354,7 @@
         cameraToggle: input.pendingEdges.has('cameraToggle'),
         pause: input.pendingEdges.has('pause'),
         confirm: input.pendingEdges.has('confirm'),
+        restart: input.pendingEdges.has('restart'),
         mouseDX: input.mouseDX,
         mouseDY: input.mouseDY,
         mouseButtons: Object.freeze(Array.from(input.mouseButtons).sort((a, b) => a - b)),
@@ -2356,8 +2368,8 @@
     }
 
     // Proyección del frame a los comandos del buque (los únicos 4 que acepta
-    // stepShip; las claves UI cameraToggle/pause/confirm se descartan). Resultado
-    // listo para stepSim(sim, { commands: toShipCommands(buildFrame(input)) }).
+    // stepShip; las claves UI cameraToggle/pause/confirm/restart se descartan).
+    // Resultado listo para stepSim(sim, { commands: toShipCommands(buildFrame(input)) }).
     function toShipCommands(frame) {
       if (frame === null || typeof frame !== 'object') {
         throw new Error(`toShipCommands: frame inválido, recibido: ${String(frame)}`);
@@ -2514,6 +2526,8 @@
     const { SCENE_UNIFORMS, frameSize, drawFrame } = __req('render.js');
     const { createHud } = __req('hud.js');
     const { createCamera, updateCamera } = __req('camera.js');
+    const { deriveSeed } = __req('rng.js');
+    const { PHASE_FLYING, PHASE_CAPTURED } = __req('state.js');
     const {
       createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands,
     } = __req('input.js');
@@ -2809,22 +2823,45 @@
       // El rAF inyecta elapsed real; el acumulador lo trocea en ticks de DT_SIM
       // (tope MAX_TICKS_PER_FRAME/frame — frames largos no acumulan backlog).
       // Auto-arranque provisional: el primer tick pasa phaseCommand 'start'.
+      // Pausa (T4.8): flanco P conmuta 'paused' solo en fase flying; en pausa el
+      // acumulador se drena (last = now) — sin backlog al reanudar — y el render
+      // y la cámara siguen (dt = 0: solo rotación de ratón). Reinicio (T4.8):
+      // en captured, Enter = semilla derivada (deriveSeed, A3) / R = misma
+      // semilla; createSim fresco + cámara y auto-arranque reseteados.
       let accState = createAccumulator();
       let last = performance.now();
       let started = false;
+      let paused = false;
+      canvas.setAttribute('data-seed', String(sim.state.seed));
       const loop = (now) => {
-        const adv = advanceAccumulator(accState, (now - last) / 1000);
-        accState = adv;
-        last = now;
         const frame = buildFrame(input);
-        const commands = toShipCommands(frame);
-        for (let i = 0; i < adv.ticks; i += 1) {
-          sim = stepSim(sim, started ? { commands } : { commands, phaseCommand: 'start' });
-          started = true;
+        if (frame.pause && sim.state.phase === PHASE_FLYING) paused = !paused;
+        if (sim.state.phase === PHASE_CAPTURED && (frame.confirm || frame.restart)) {
+          const newSeed = frame.confirm ? deriveSeed(sim.state.seed, 'restart') : sim.state.seed;
+          sim = createSim(newSeed);
+          cam = createCamera();
+          canvas.setAttribute('data-seed', String(newSeed));
+          paused = false;
+          started = false;
+          last = now; // drena el acumulador tras el reinicio
+        }
+        let ticks = 0;
+        if (paused) {
+          last = now;
+        } else {
+          const adv = advanceAccumulator(accState, (now - last) / 1000);
+          accState = adv;
+          last = now;
+          const commands = toShipCommands(frame);
+          for (let i = 0; i < adv.ticks; i += 1) {
+            sim = stepSim(sim, started ? { commands } : { commands, phaseCommand: 'start' });
+            started = true;
+          }
+          ticks = adv.ticks;
         }
         // Cámara (T4.7b): un solo paso por frame con los deltas de ratón ya
         // drenados por buildFrame; dt = segundos de simulación del frame.
-        cam = updateCamera(cam, frame, simSnapshot(sim), adv.ticks * DT_SIM);
+        cam = updateCamera(cam, frame, simSnapshot(sim), ticks * DT_SIM);
         renderFrame(cam);
         // HUD throttled a HUD_UPDATE_HZ (DOM text updates no por frame): primer
         // frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.

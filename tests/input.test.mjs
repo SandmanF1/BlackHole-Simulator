@@ -19,6 +19,7 @@ test('input: tablas de mapeo congeladas', () => {
   assert.equal(input.EDGE_KEYS.KeyC, 'cameraToggle');
   assert.equal(input.EDGE_KEYS.KeyP, 'pause');
   assert.equal(input.EDGE_KEYS.Enter, 'confirm');
+  assert.equal(input.EDGE_KEYS.KeyR, 'restart');
   assert.deepEqual(input.BRAKE_KEYS, ['ShiftLeft', 'ShiftRight']);
   for (const binding of Object.values(input.THRUST_KEYS)) {
     assert.ok(Object.isFrozen(binding));
@@ -103,6 +104,11 @@ test('input: flancos de una pulsación — edge vs nivel', () => {
   assert.equal(f.confirm, true);
   assert.equal(f.cameraToggle, true);
   assert.equal(f.pause, false);
+  // T4.8: flanco restart (KeyR) — una vez por pulsación, independiente.
+  input.keyPress(st, 'KeyR');
+  const f2 = input.buildFrame(st);
+  assert.equal(f2.restart, true);
+  assert.equal(input.buildFrame(st).restart, false, 'restart consumido');
 });
 
 test('input: ratón — deltas acumulados y consumidos; botones ordenados', () => {

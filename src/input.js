@@ -25,11 +25,13 @@ export const THRUST_KEYS = Object.freeze({
 export const BRAKE_KEYS = Object.freeze(['ShiftLeft', 'ShiftRight']);
 
 // Teclas de flanco (disparan UNA vez por pulsación física; el flanco se
-// consume en buildFrame): C = cámara, P = pausa, Enter = confirmar.
+// consume en buildFrame): C = cámara, P = pausa, Enter = confirmar,
+// R = reinicio con la misma semilla (T4.8; solo activo en captured).
 export const EDGE_KEYS = Object.freeze({
   KeyC: 'cameraToggle',
   KeyP: 'pause',
   Enter: 'confirm',
+  KeyR: 'restart',
 });
 
 // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress;
@@ -103,9 +105,9 @@ const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 
 // Construye el frame de comandos abstractos desde el estado actual:
 // { thrustForward, thrustLeft, thrustUp, brake } — niveles [0,1] opuestos
-// cancelados; { cameraToggle, pause, confirm } — flancos consumidos (una vez
-// por pulsación); { mouseDX, mouseDY } — deltas consumidos y reiniciados;
-// { mouseButtons } — botones oprimidos, ordenados. Objeto congelado.
+// cancelados; { cameraToggle, pause, confirm, restart } — flancos consumidos
+// (una vez por pulsación); { mouseDX, mouseDY } — deltas consumidos y
+// reiniciados; { mouseButtons } — botones oprimidos, ordenados. Congelada.
 export function buildFrame(input) {
   if (input === null || typeof input !== 'object'
       || !(input.heldKeys instanceof Set) || !(input.pendingEdges instanceof Set)
@@ -129,6 +131,7 @@ export function buildFrame(input) {
     cameraToggle: input.pendingEdges.has('cameraToggle'),
     pause: input.pendingEdges.has('pause'),
     confirm: input.pendingEdges.has('confirm'),
+    restart: input.pendingEdges.has('restart'),
     mouseDX: input.mouseDX,
     mouseDY: input.mouseDY,
     mouseButtons: Object.freeze(Array.from(input.mouseButtons).sort((a, b) => a - b)),
@@ -142,8 +145,8 @@ export function buildFrame(input) {
 }
 
 // Proyección del frame a los comandos del buque (los únicos 4 que acepta
-// stepShip; las claves UI cameraToggle/pause/confirm se descartan). Resultado
-// listo para stepSim(sim, { commands: toShipCommands(buildFrame(input)) }).
+// stepShip; las claves UI cameraToggle/pause/confirm/restart se descartan).
+// Resultado listo para stepSim(sim, { commands: toShipCommands(buildFrame(input)) }).
 export function toShipCommands(frame) {
   if (frame === null || typeof frame !== 'object') {
     throw new Error(`toShipCommands: frame inválido, recibido: ${String(frame)}`);
