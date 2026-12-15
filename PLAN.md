@@ -407,11 +407,22 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 - [~] **T15.6** **Laboratorio pedagógico y comparativas.** **Subdividida 2026-12-15**
   (excede presupuesto anti-compaction: overlays + toggles + mapa + panel + export en un solo
   paso es >3 src / >250 líneas):
-  - [ ] **T15.6a** **Overlays geométricos + barra de escala.** Polilíneas de los círculos
-    mundo r_s=2M, esfera de fotones 3M, ISCO 6M y bordes del disco (in/out) proyectadas con
-    `projectToScreen` (puro, ya existe); barra de escala en pantalla con etiqueta física;
-    toggle único `KeyO` + ayuda HUD. **CA:** verify verde; gate exit 0 (default sin overlays:
-    métricas bit-idénticas). `src`: `hud.js`, `main.js`.
+  - [x] **T15.6a** (2026-12-15) **CERRADO.** **Overlays geométricos + barra de escala.**
+    `hud.js`: `OVERLAY_CIRCLES` (r_s, esfera de fotones 3M, ISCO 6M/disco interior, disco
+    exterior 24M — radios exactos de config.js); `projectCircle` puro (círculo ecuatorial →
+    polilíneas [0,1]², solo tramos `front`; la región visible es semiespacio ∩ círculo = arco
+    contiguo; el cortado cubre costura del muestreo) y `scaleBarData` (cuerda 2 r_s sobre x,
+    etiqueta `2 r_s = 4 M`, null si extremos detrás). Capa SVG en el HUD (createElementNS con
+    fallback para stubs; viewBox en px del backing store + CSS 100% ⇒ correcto a cualquier dpr)
+    + leyenda de colores abajo-derecha; `updateOverlays(data|null)` con fail-fast. `input.js`:
+    `KeyO` → flanco `overlayToggle`. `main.js`: estado `overlaysOn` + `data-overlay` en canvas;
+    `computeOverlays` (px de canvas, solo flying) refrescado por frame. Ayuda HUD: `O overlays`.
+    Pines: `input.test` (flanco KeyO), `hud.test` (ancla proyectada exacta (6,0,0)→(0.6125,0.5),
+    arco contiguo, círculo detrás = vacío, fail-fast r/samples, barra+etiqueta, SVG stub),
+    `main.test` (data-overlay 0→1→0, capa montada con 6 hijos, 0 errores consola).
+    **Evidencia:** verify 24 suites + oráculo 12/212; gates 780×580 y 1080p exit 0 métricas
+    bit-idénticas (default sin overlays). Confirmación visual del SVG diferida a T15.6c
+    (hook de sonda `&overlay=1` exigiría 4º src; presupuesto ≤3).
   - [ ] **T15.6b** **Toggles de comparación (render-only).** `uLens` (cielo lensado vs
     rectilíneo) y modo gravedad Newtoniano vs GR como ramas del shader en `main.js` (nunca en
     `gravity.js`/`sim.js` — oráculo intacto); defaults = comportamiento actual (métricas del
@@ -445,7 +456,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.6** laboratorio pedagógico (subdividir: excede presupuesto); T15.9 cerrada 2026-12-15 (grumos co-rotantes).
+- **Siguiente tarea:** **T15.6b** toggles de comparación (render-only); T15.6a cerrada 2026-12-15 (overlays geométricos + barra de escala, KeyO).
 - **Bloqueos:** ninguno.
 - **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406; 1080p: frac=0.0347, borde [819,1100]).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.

@@ -36,6 +36,7 @@ export const EDGE_KEYS = Object.freeze({
   Digit4: 'preset4',
   KeyM: 'muteToggle',
   KeyF: 'physicsToggle',
+  KeyO: 'overlayToggle',
 });
 
 // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress; buildFrame lo drena).
@@ -138,6 +139,7 @@ export function buildFrame(input) {
     restart: input.pendingEdges.has('restart'),
     muteToggle: input.pendingEdges.has('muteToggle'),
     physicsToggle: input.pendingEdges.has('physicsToggle'),
+    overlayToggle: input.pendingEdges.has('overlayToggle'),
     // Preset de órbita (T5.1b): índice 1–4; 0 = ninguno; si varias caen en el mismo frame gana la mayor (determinista).
     preset: input.pendingEdges.has('preset4') ? 4
       : input.pendingEdges.has('preset3') ? 3

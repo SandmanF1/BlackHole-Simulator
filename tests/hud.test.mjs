@@ -9,7 +9,7 @@
 // alimenta update sin error (contrato telemetry <-> hud).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createHud, dangerInfo } from '../src/hud.js';
+import { createHud, dangerInfo, projectCircle, scaleBarData, OVERLAY_CIRCLES } from '../src/hud.js';
 import { RS, FUEL_MAX_KG, HUD_Z_CLAMP, DEFAULT_SEED, PHOTON_SPHERE, ISCO } from '../src/config.js';
 import { createSim, stepSim, telemetry } from '../src/sim.js';
 
@@ -420,4 +420,90 @@ test('hud: selector de masa cicla y panel de física lleva unidades (T15.3)', ()
   const phys2 = findPhys(hud.root).textContent;
   assert.match(phys2, /r_s\s+1\.270e\+7 km/);
   assert.match(phys2, /sombra ∅\s+53\.27 µas/);
+});
+
+// T15.6a: overlays geométricos — proyección pura de círculos ecuatoriales,
+// barra de escala y capa SVG/leyenda sobre el stub DOM.
+test('overlays: projectCircle/scaleBarData/updateOverlays (T15.6a)', () => {
+  // Cámara en el eje z mirando al origen: right=x, up=y, fwd=-z (base ortonormal).
+  const camPos = [0, 0, 40];
+  const basis = [1, 0, 0, 0, 1, 0, 0, 0, -1];
+  const focal = 1.5;
+  const aspect = 1;
+
+  // Círculo r=6: el punto (6,0,0) → nx = 1.5*6/40 = 0.225 → u = 0.6125, v = 0.5.
+  const polys = projectCircle(camPos, basis, focal, aspect, 6);
+  assert.ok(polys.length >= 1, 'círculo delante proyecta polilínea');
+  const hasAnchor = polys.some((seg) => seg.some(([u, v]) =>
+    Math.abs(u - 0.6125) < 1e-9 && Math.abs(v - 0.5) < 1e-9));
+  assert.ok(hasAnchor, 'punto ancla (6,0,0) → (0.6125, 0.5)');
+  for (const seg of polys) {
+    for (const [u, v] of seg) assert.ok(Number.isFinite(u) && Number.isFinite(v));
+  }
+
+  // Círculo r=50 con la cámara dentro (dist 40): la región visible es la intersección
+  // de un semiespacio con el círculo => a lo sumo un arco contiguo; una sola
+  // polilínea y el arco detrás de la cámara excluido.
+  const inside = projectCircle([40, 0, 0], [0, -1, 0, 0, 0, 1, -1, 0, 0], focal, aspect, 50);
+  assert.equal(inside.length, 1, 'región visible = un arco contiguo');
+  assert.ok(inside[0].length >= 2, 'arco con puntos');
+
+  // Círculo enteramente detrás (cámara mirando hacia otro lado): sin polilíneas.
+  assert.equal(projectCircle(camPos, [1, 0, 0, 0, 1, 0, 0, 0, 1], focal, aspect, 6).length, 0,
+    'círculo detrás de la cámara: vacío');
+
+  // Fail-fast de parámetros inválidos.
+  assert.throws(() => projectCircle(camPos, basis, focal, aspect, 0), /r/);
+  assert.throws(() => projectCircle(camPos, basis, focal, aspect, 6, 3), /samples/);
+
+  // Barra de escala: cuerda 2 r_s sobre el eje x; etiqueta en M; mirando hacia
+  // otro lado (fwd=+z) los extremos quedan detrás => null.
+  const bar = scaleBarData(camPos, basis, focal, aspect);
+  assert.ok(bar !== null);
+  assert.equal(bar.label, '2 r_s = 4 M');
+  assert.ok(bar.u1 > bar.u2, '+x proyecta a la derecha de −x');
+  assert.equal(scaleBarData(camPos, [1, 0, 0, 0, 1, 0, 0, 0, 1], focal, aspect), null,
+    'cámara mirando hacia otro lado: sin barra');
+
+  // Capa SVG sobre el stub: oculta por defecto; datos válidos la dibujan; null la oculta.
+  const doc = makeStubDoc();
+  const hud = createHud(doc);
+  const findOverlay = (root, key) => {
+    if (root.attrs && root.attrs['data-hud-overlay'] === key) return root;
+    for (const c of root.children) {
+      const hit = findOverlay(c, key);
+      if (hit !== null) return hit;
+    }
+    return null;
+  };
+  const svg = findOverlay(doc.body, 'svg');
+  const legend = findOverlay(doc.body, 'legend');
+  assert.ok(svg !== null && legend !== null, 'capa SVG y leyenda montadas');
+  assert.equal(svg.style.display, 'none', 'oculta por defecto');
+  hud.updateOverlays(null);
+  assert.equal(svg.style.display, 'none');
+
+  const data = {
+    w: 800, h: 600,
+    circles: OVERLAY_CIRCLES.map((c, i) => [[[100 + i, 200 + i], [110 + i, 210 + i]]]),
+    bar: { x1: 300, y1: 500, x2: 500, y2: 500, label: '2 r_s = 4 M' },
+  };
+  hud.updateOverlays(data);
+  assert.equal(svg.style.display, 'block', 'visible con datos');
+  assert.equal(svg.attrs.width, '800');
+  assert.equal(svg.attrs.height, '600');
+  const paths = svg.children.slice(0, OVERLAY_CIRCLES.length); // 4 paths + línea + texto
+  assert.match(paths[0].attrs.d, /^M100\.00,200\.00L110\.00,210\.00$/);
+  const barLine = svg.children[OVERLAY_CIRCLES.length];
+  const barText = svg.children[OVERLAY_CIRCLES.length + 1];
+  assert.equal(barLine.attrs.x1, '300.00');
+  assert.equal(barLine.style.display, 'block');
+  assert.equal(barText.textContent, '2 r_s = 4 M');
+  assert.equal(barText.attrs.y, '492.00', 'etiqueta sobre la barra');
+  assert.equal(legend.style.display, 'block');
+  assert.throws(() => hud.updateOverlays({ w: -1 }), /overlay/);
+  hud.updateOverlays({ ...data, bar: null });
+  assert.equal(barLine.style.display, 'none', 'barra oculta con bar=null');
+  hud.updateOverlays(null);
+  assert.equal(svg.style.display, 'none', 'null vuelve a ocultar todo');
 });

@@ -26,6 +26,7 @@ test('input: tablas de mapeo congeladas', () => {
   assert.equal(input.EDGE_KEYS.Digit4, 'preset4');
   assert.equal(input.EDGE_KEYS.KeyM, 'muteToggle');
   assert.equal(input.EDGE_KEYS.KeyF, 'physicsToggle');
+  assert.equal(input.EDGE_KEYS.KeyO, 'overlayToggle');
   assert.deepEqual(input.BRAKE_KEYS, ['ShiftLeft', 'ShiftRight']);
   for (const binding of Object.values(input.THRUST_KEYS)) {
     assert.ok(Object.isFrozen(binding));
@@ -183,6 +184,12 @@ test('input: flancos de una pulsación — edge vs nivel', () => {
   assert.equal(f4.physicsToggle, true);
   assert.equal(f4.muteToggle, false, 'physicsToggle no pisa muteToggle');
   assert.equal(input.buildFrame(st).physicsToggle, false, 'physicsToggle consumido');
+  // T15.6a: flanco overlayToggle (KeyO) — independiente, se consume al build.
+  input.keyPress(st, 'KeyO');
+  const f5 = input.buildFrame(st);
+  assert.equal(f5.overlayToggle, true);
+  assert.equal(f5.physicsToggle, false, 'overlayToggle no pisa physicsToggle');
+  assert.equal(input.buildFrame(st).overlayToggle, false, 'overlayToggle consumido');
   // T5.1b: presets 1–4 — índice en frame.preset; 0 sin flancos; si varias
   // caen en el mismo frame gana la de mayor índice (determinista).
   assert.equal(input.buildFrame(st).preset, 0, 'sin flancos => preset 0');

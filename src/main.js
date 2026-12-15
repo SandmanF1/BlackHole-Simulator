@@ -12,7 +12,7 @@ import {
 import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } from './sim.js';
 import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer } from './gl.js';
 import { SCENE_UNIFORMS, frameSize, drawFrame } from './render.js';
-import { createHud } from './hud.js';
+import { createHud, OVERLAY_CIRCLES, projectCircle, scaleBarData } from './hud.js';
 import { createAudio } from './audio.js';
 import { createCamera, updateCamera, projectToScreen } from './camera.js';
 import { deriveSeed } from './rng.js';
@@ -435,6 +435,23 @@ vec3 nullAccel(vec3 p, float h2) {
     return Object.freeze({ u: p1.u, v: p1.v, angleRad: angle, thrust, front: true });
   };
 
+  // Overlays geométricos (T15.6a): círculos mundo → px de canvas + barra de escala
+  // 2 r_s; null salvo con toggle ON y fase flying (default del gate invariable).
+  const computeOverlays = (cam, phase) => {
+    if (!overlaysOn || phase !== PHASE_FLYING) return null;
+    const w = canvas.width;
+    const h = Math.max(1, canvas.height);
+    const aspect = w / h;
+    const circles = OVERLAY_CIRCLES.map((c) => projectCircle(
+      cam.pos, cam.basis, RENDER_FOCAL, aspect, c.r,
+    ).map((seg) => seg.map(([u, v]) => [u * w, v * h])));
+    const bar = scaleBarData(cam.pos, cam.basis, RENDER_FOCAL, aspect);
+    const barPx = bar === null ? null : Object.freeze({
+      x1: bar.u1 * w, y1: bar.v1 * h, x2: bar.u2 * w, y2: bar.v2 * h, label: bar.label,
+    });
+    return Object.freeze({ w, h, circles, bar: barPx });
+  };
+
   // Sonda de máscara (T3.3a/T3.3b; T15.1): la sombra se mide por la ALPHA del FBO
   // de escena (máscara exacta captured?0:1) — el fondo es negro puro y el color del
   // canvas ya no la distingue. bg-max/disk-lit salen del canvas post-compose.
@@ -597,9 +614,11 @@ vec3 nullAccel(vec3 p, float h2) {
   let paused = false;
   let captureFrames = null; // frames renderizados desde la captura (T5.3b); null = sin captura
   let physPanel = false; // panel de física (T5.5): visible con el flanco F
+  let overlaysOn = false; // overlays geométricos (T15.6a): conmuta el flanco O
   canvas.setAttribute('data-seed', String(sim.state.seed));
   canvas.setAttribute('data-muted', '0');
   canvas.setAttribute('data-physics', '0');
+  canvas.setAttribute('data-overlay', '0');
   const loop = (now) => {
     const frame = buildFrame(input);
     if (frame.pause && sim.state.phase === PHASE_FLYING) paused = !paused;
@@ -613,6 +632,11 @@ vec3 nullAccel(vec3 p, float h2) {
       physPanel = !physPanel;
       hudT = Number.NaN;
       canvas.setAttribute('data-physics', physPanel ? '1' : '0');
+    }
+    // Overlays geométricos (T15.6a): flanco O conmuta; estado publicado al canvas.
+    if (frame.overlayToggle) {
+      overlaysOn = !overlaysOn;
+      canvas.setAttribute('data-overlay', overlaysOn ? '1' : '0');
     }
     if (sim.state.phase === PHASE_CAPTURED && (frame.confirm || frame.restart)) {
       const newSeed = frame.confirm ? deriveSeed(sim.state.seed, 'restart') : sim.state.seed;
@@ -664,6 +688,9 @@ vec3 nullAccel(vec3 p, float h2) {
     const flashLevel = captureFrames === null ? 0 : captureFlashLevel(captureFrames);
     renderFrame(cam, flashLevel);
     canvas.setAttribute('data-flash', flashLevel.toFixed(3));
+    // Overlays (T15.6a): se refrescan por frame mientras estén activos (la cámara
+    // se mueve por frame); null cuando el toggle está apagado => capa oculta.
+    hud.updateOverlays(computeOverlays(cam, snapShip.phase));
     // Audio (T5.4b): el drone sigue la marea del DTO; pausa y mute silencian (gain 0).
     audio.update(telemetry(sim), { paused, muted });
     // HUD throttled a HUD_UPDATE_HZ: primer frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.

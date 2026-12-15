@@ -1911,556 +1911,6 @@
     __exports["frameSize"] = frameSize;
     __exports["drawFrame"] = drawFrame;
   };
-  __modules["units.js"] = function (__req, __exports) {
-    "use strict";
-    // Conversión de unidades geométricas (G=c=1) ↔ display: ÚNICA fuente de conversión del proyecto; contrato de superficie B7/T6.3b pineado por tests.
-    const {
-      GEO_KM_PER_SOLAR_MASS, GEO_S_PER_SOLAR_MASS,
-      UAS_PER_RAD, KPC_KM, DISK_T_PEAK, DISK_T_REF_MASS_SUN,
-    } = __req('config.js');
-    const { assertFinite } = __req('checks.js');
-
-    // Dimensiones soportadas y su unidad base geométrica.
-    const DIMENSIONS = {
-      geom: 'length',
-      km: 'length',
-      geot: 'time',
-      s: 'time',
-    };
-
-    function assertMass(massSun) {
-      assertFinite(massSun, 'massSun');
-      if (massSun <= 0) throw new Error(`massSun debe ser > 0, recibido: ${massSun}`);
-    }
-
-    // Factor geométrico -> km para una masa dada (en masas solares).
-    function kmPerGeomUnit(massSun = 1) {
-      assertMass(massSun);
-      return massSun * GEO_KM_PER_SOLAR_MASS;
-    }
-
-    // Factor geométrico -> segundos para una masa dada (en masas solares).
-    function secondsPerGeomUnit(massSun = 1) {
-      assertMass(massSun);
-      return massSun * GEO_S_PER_SOLAR_MASS;
-    }
-
-    function geomToKm(r, massSun = 1) {
-      assertFinite(r, 'r');
-      return r * kmPerGeomUnit(massSun);
-    }
-
-    function kmToGeom(km, massSun = 1) {
-      assertFinite(km, 'km');
-      return km / kmPerGeomUnit(massSun);
-    }
-
-    function geomToSeconds(t, massSun = 1) {
-      assertFinite(t, 't');
-      return t * secondsPerGeomUnit(massSun);
-    }
-
-    function secondsToGeom(s, massSun = 1) {
-      assertFinite(s, 's');
-      return s / secondsPerGeomUnit(massSun);
-    }
-
-    // Conversión genérica por nombre de unidad. Fail-fast ante unidades o dimensiones desconocidas.
-    function convert(value, from, to, massSun = 1) {
-      assertFinite(value, 'value');
-      const dimFrom = DIMENSIONS[from];
-      const dimTo = DIMENSIONS[to];
-      if (!dimFrom) throw new Error(`unidad de origen desconocida: ${String(from)}`);
-      if (!dimTo) throw new Error(`unidad de destino desconocida: ${String(to)}`);
-      if (dimFrom !== dimTo) {
-        throw new Error(`dimensiones incompatibles: ${from} (${dimFrom}) -> ${to} (${dimTo})`);
-      }
-      if (from === to) return value;
-      if (dimFrom === 'length') return from === 'geom' ? geomToKm(value, massSun) : kmToGeom(value, massSun);
-      return from === 'geot' ? geomToSeconds(value, massSun) : secondsToGeom(value, massSun);
-    }
-
-    // Escala de pantalla: px por unidad geométrica. Devuelve conversores con validación.
-    function makePixelScale(pxPerUnit) {
-      assertFinite(pxPerUnit, 'pxPerUnit');
-      if (pxPerUnit <= 0) throw new Error(`pxPerUnit debe ser > 0, recibido: ${pxPerUnit}`);
-      return {
-        toPx: (x) => {
-          assertFinite(x, 'x');
-          return x * pxPerUnit;
-        },
-        fromPx: (px) => {
-          assertFinite(px, 'px');
-          return px / pxPerUnit;
-        },
-      };
-    }
-
-    // Presets de masa SOLO de display (T15.3): el contrato interno M=1 no cambia; aquí
-    // sólo metadata física para unidades visibles. Distancias de literatura: Sgr A*
-    // 8.28 kpc (GRAVITY), M87* 16.8 Mpc (EHT), estelar de 10 M☉ ~2.4 kpc.
-    const MASS_PRESETS = Object.freeze([
-      Object.freeze({ id: 'stellar10', label: '10 M☉ estelar', mSolar: 10, distKpc: 2.4 }),
-      Object.freeze({ id: 'sgra', label: 'Sgr A* 4.3e6 M☉', mSolar: 4.3e6, distKpc: 8.28 }),
-      Object.freeze({ id: 'm87', label: 'M87* 6.5e9 M☉', mSolar: 6.5e9, distKpc: 1.68e4 }),
-    ]);
-
-    // Radio de Schwarzschild en km para la masa dada (r_s = 2·GM/c²).
-    function rsKm(massSun = 1) {
-      assertMass(massSun);
-      return 2 * kmPerGeomUnit(massSun);
-    }
-
-    // T efectiva del disco bajo T ∝ M^-1/4 (régimen Eddington) anclada al pico NT
-    // visual (DISK_T_PEAK) en DISK_T_REF_MASS_SUN.
-    function diskTempK(massSun) {
-      assertMass(massSun);
-      return DISK_T_PEAK * (DISK_T_REF_MASS_SUN / massSun) ** 0.25;
-    }
-
-    // Diámetro angular de la sombra en µas: ∅ = √27·r_s (Schwarzschild) a distKpc.
-    // Ancla física: Sgr A* ≈ 53 µas (EHT mide 48.7±7), M87* ≈ 40 µas.
-    function shadowDiamUas(massSun, distKpc) {
-      assertMass(massSun);
-      assertFinite(distKpc, 'distKpc');
-      if (distKpc <= 0) throw new Error(`distKpc debe ser > 0, recibido: ${distKpc}`);
-      const diamKm = Math.sqrt(27) * rsKm(massSun);
-      return (diamKm / (distKpc * KPC_KM)) * UAS_PER_RAD;
-    }
-
-    __exports["kmPerGeomUnit"] = kmPerGeomUnit;
-    __exports["secondsPerGeomUnit"] = secondsPerGeomUnit;
-    __exports["geomToKm"] = geomToKm;
-    __exports["kmToGeom"] = kmToGeom;
-    __exports["geomToSeconds"] = geomToSeconds;
-    __exports["secondsToGeom"] = secondsToGeom;
-    __exports["convert"] = convert;
-    __exports["makePixelScale"] = makePixelScale;
-    __exports["MASS_PRESETS"] = MASS_PRESETS;
-    __exports["rsKm"] = rsKm;
-    __exports["diskTempK"] = diskTempK;
-    __exports["shadowDiamUas"] = shadowDiamUas;
-  };
-  __modules["hud.js"] = function (__req, __exports) {
-    "use strict";
-    // HUD en pantalla (T4.4): capa de plataforma (DOM); se actualiza SOLO desde telemetry(sim), cero estado propio.
-    const { M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO } = __req('config.js');
-    const { escapeSpeedLocal, circAngMom, localSpeed } = __req('observables.js');
-    const { geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit } = __req('units.js');
-    const { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } = __req('state.js');
-
-    // Valida el DTO de telemetry(sim): números finitos + fase conocida; claves derivadas de FIELD_SPECS (B8/T6.3c).
-    function assertTelemetry(t) {
-      if (t === null || typeof t !== 'object') {
-        throw new Error(`hud: telemetry inválida, recibido: ${String(t)}`);
-      }
-      for (const key of FINITE_KEYS) {
-        if (!(typeof t[key] === 'number' && Number.isFinite(t[key]))) {
-          throw new Error(`hud: telemetry.${key} no finito: ${String(t[key])}`);
-        }
-      }
-      if (!isKnownPhase(t.phase)) {
-        throw new Error(`hud: telemetry.phase desconocida '${String(t.phase)}'`);
-      }
-    }
-
-    // Formateo de duraciones con unidad SI adaptativa: M = 1 masa solar => ms/µs (en segundos fijos colapsa a 0.000).
-    const DURATION_UNITS = Object.freeze([[1, 's'], [1e-3, 'ms'], [1e-6, 'µs'], [1e-9, 'ns']]);
-    function formatDuration(geomT) {
-      const s = geomToSeconds(geomT, 1);
-      if (s === 0) return '0.000 s'; // cero no cae en la notación exponencial
-      for (const [scale, suffix] of DURATION_UNITS) {
-        if (Math.abs(s) >= scale) return `${(s / scale).toFixed(3)} ${suffix}`;
-      }
-      return `${s.toExponential(2)} s`;
-    }
-
-    // Tabla ÚNICA campo→(clave DTO, formateador) (B8/T6.3c): deriva FIELDS y FINITE_KEYS; añadir un campo exige editar solo esta tabla.
-    const clampedZ = (t) => Math.min(t.z_grav, HUD_Z_CLAMP); // clamp único de 1+z
-    const FIELD_SPECS = Object.freeze({
-      phase: { dto: null, format: (t) => t.phase },
-      r: { dto: 'r', format: (t) => `${(t.r / RS).toFixed(3)} rs  (${geomToKm(t.r, 1).toFixed(2)} km)` },
-      v: { dto: 'v', format: (t) => `${t.v.toFixed(4)} c` },
-      '1+z': { dto: 'z_grav', format: (t) => clampedZ(t).toFixed(4) },
-      dilation: { dto: 'dilation', format: (t) => t.dilation.toFixed(4) },
-      tidal: { dto: 'tidal', format: (t) => t.tidal.toExponential(2) },
-      L: { dto: 'L', format: (t) => `${t.L.toFixed(3)} M` },
-      energy: { dto: 'energy', format: (t) => `${t.energy.toFixed(4)}` },
-      fuel: { dto: 'fuel', format: (t) => `${t.fuel.toFixed(1)} / ${FUEL_MAX_KG} kg` },
-      t_mission: { dto: 'missionTime', format: (t) => formatDuration(t.missionTime) },
-      t_proper: { dto: 'properTime', format: (t) => formatDuration(t.properTime) },
-      preset: { dto: null, format: null }, // se rellena aparte desde el label
-    });
-    const FIELDS = Object.freeze(Object.keys(FIELD_SPECS));
-    const FINITE_KEYS = Object.freeze(
-      Object.values(FIELD_SPECS).filter((s) => s.dto !== null).map((s) => s.dto),
-    );
-
-    // Formateo de cada campo (monospace, padEnd); derivado de la tabla única (preset fuera — lo pone el label).
-    function formatFields(t) {
-      const out = {};
-      for (const name of FIELDS) {
-        const spec = FIELD_SPECS[name];
-        if (spec.format !== null) out[name] = spec.format(t);
-      }
-      return out;
-    }
-
-    // Formateo adaptativo de longitudes (km) y duraciones de display (T15.3).
-    const fmtKm = (x) => (x >= 1e6 ? x.toExponential(3) : x.toFixed(3)) + ' km';
-    function fmtSeconds(s) {
-      if (s >= 1) return `${s.toFixed(3)} s`;
-      if (s >= 1e-3) return `${(s / 1e-3).toFixed(3)} ms`;
-      return `${(s / 1e-6).toFixed(3)} µs`;
-    }
-    const fmtUas = (x) => (x >= 0.01 ? x.toFixed(2) : x.toExponential(2)) + ' µas';
-
-    // Bloque de unidades físicas (T15.3, solo display): escala de masa, r_s, GM/c³,
-    // T del disco (∝ M^-1/4), diámetro angular de la sombra y marcos de referencia.
-    function formatUnitsBlock(m) {
-      return [
-        '-- unidades físicas (display; interno M=1) --',
-        'masa'.padEnd(12) + `${m.label} · d ${m.distKpc} kpc`,
-        'r_s'.padEnd(12) + fmtKm(rsKm(m.mSolar)),
-        'GM/c³'.padEnd(12) + fmtSeconds(secondsPerGeomUnit(m.mSolar)),
-        'T disco'.padEnd(12) + `${diskTempK(m.mSolar).toFixed(1)} K (∝ M^-1/4)`,
-        'sombra ∅'.padEnd(12) + fmtUas(shadowDiamUas(m.mSolar, m.distKpc)),
-        'marcos'.padEnd(12) + 'coordenado (r,t∞) · local (estático) · observado (g)',
-      ];
-    }
-
-    // Contenido del panel de física (T5.5): radios de referencia de config.js + r actual contra cada uno y su región.
-    function formatPhysics(t, mass) {
-      const ref = (label, x) => `${label}`.padEnd(12) + `${(x / RS).toFixed(3)} rs  (${geomToKm(x, 1).toFixed(2)} km)`;
-      const ratio = (label, x) => `${label}`.padEnd(12) + `×${(t.r / x).toFixed(2)}`;
-      const zone = t.r < RS ? 'dentro del horizonte'
-        : t.r < PHOTON_SPHERE ? 'horizonte–fotones'
-          : t.r < ISCO ? 'fotones–ISCO' : 'fuera del ISCO';
-      // Contexto orbital exacto (T12.3b): ligadura por Ẽ, escape local vs v_loc, L vs L_circ(r).
-      const BIND_EPS = 1e-12; // tolerancia numérica del caso marginal Ẽ = 1 (medida cero)
-      const bind = t.energy < 1 - BIND_EPS ? 'ligada (Ẽ<1)'
-        : t.energy > 1 + BIND_EPS ? 'NO ligada (Ẽ>1)' : 'marginal (Ẽ=1)';
-      let escLine;
-      if (t.r > RS) {
-        const f = 1 - RS / t.r;
-        const vloc = t.energy * t.energy > f ? localSpeed(t.energy, t.r, M) : null;
-        escLine = 'v_esc'.padEnd(12) + `${escapeSpeedLocal(t.r, M).toFixed(4)} c`
-          + (vloc === null ? '' : `  · v_loc ${vloc.toFixed(4)} c`);
-      } else {
-        escLine = 'v_esc'.padEnd(12) + '≥ 1 c (horizonte: sin escape)';
-      }
-      const lc = t.r > 3 * M ? circAngMom(t.r, M) : null;
-      const lcLine = 'L / L_circ'.padEnd(12) + `${t.L.toFixed(3)} M`
-        + (lc === null ? ' / — (r ≤ 3M: sin circulares)'
-          : ` / ${lc.toFixed(3)} M (×${(t.L / lc).toFixed(2)})`);
-      return [
-        ref('horizonte', RS),
-        ref('fotones', PHOTON_SPHERE),
-        ref('ISCO', ISCO),
-        ref('r actual', t.r),
-        ratio('×horizonte', RS),
-        ratio('×fotones', PHOTON_SPHERE),
-        ratio('×ISCO', ISCO),
-        'zona'.padEnd(12) + zone,
-        'Ẽ'.padEnd(12) + `${t.energy.toFixed(4)}  ${bind}`,
-        escLine,
-        lcLine,
-        ...(mass === null || mass === undefined ? [] : formatUnitsBlock(mass)),
-      ].join('\n');
-    }
-
-    // Estado de zona pedagógico (T12.1/C3): nivel 0 estable / 1 bajo ISCO / 2 esfera de fotones o
-    // dentro; homogéneo con las zonas de formatPhysics (fronteras exactas r = RS/3M/6M).
-    function dangerInfo(t) {
-      if (t.r < PHOTON_SPHERE) {
-        return Object.freeze({ level: 2, zone: 'dentro de la esfera de fotones', note: 'sin órbitas circulares — región de captura' });
-      }
-      if (t.r < ISCO) {
-        return Object.freeze({ level: 1, zone: 'entre fotones e ISCO', note: 'órbitas circulares inestables' });
-      }
-      return Object.freeze({ level: 0, zone: 'fuera del ISCO', note: 'órbitas circulares estables' });
-    }
-
-    const DANGER_COLORS = Object.freeze(['#79d98c', '#ffb454', '#ff5454']); // verde / ámbar / rojo por nivel
-
-    function makeEl(doc, tag) {
-      // Elemento real del DOM: style/children los aporta el navegador (getter-only en Element — asignarlos lanza TypeError).
-      return doc.createElement(tag);
-    }
-
-    // Crea el HUD y lo monta en document.body. Devuelve { root, update(t) }.
-    function createHud(doc) {
-      if (doc === null || typeof doc !== 'object' || typeof doc.createElement !== 'function'
-          || doc.body === null || typeof doc.body !== 'object') {
-        throw new Error('createHud: documento inválido (use document del navegador)');
-      }
-
-      const root = makeEl(doc, 'div');
-      root.setAttribute('id', 'hud');
-      Object.assign(root.style, {
-        position: 'fixed', left: '0', top: '0', width: '100%', height: '100%',
-        pointerEvents: 'none', zIndex: '10', fontFamily: 'monospace',
-        color: '#cfd8ff', fontSize: '14px', textShadow: '0 0 4px #000',
-      });
-
-      // Panel de telemetría: arriba-izquierda, una línea por campo.
-      const panel = makeEl(doc, 'div');
-      Object.assign(panel.style, { position: 'absolute', left: '12px', top: '10px', whiteSpace: 'pre' });
-      const fieldEls = {};
-      for (const name of FIELDS) {
-        const line = makeEl(doc, 'div');
-        line.setAttribute('data-hud-field', name);
-        line.textContent = `${name}`.padEnd(9) + '—';
-        panel.appendChild(line);
-        fieldEls[name] = line;
-      }
-      root.appendChild(panel);
-
-      // Panel de física (T5.5, toggle F): arriba-derecha (sin solapar); oculto por defecto.
-      const physPanel = makeEl(doc, 'div');
-      physPanel.setAttribute('data-hud-phys', 'panel');
-      Object.assign(physPanel.style, {
-        position: 'absolute', right: '12px', top: '10px', whiteSpace: 'pre', display: 'none',
-      });
-      root.appendChild(physPanel);
-
-      // Badge de zona pedagógico (T12.1/C3): centrado-arriba, color por nivel; solo en fase flying.
-      const dangerEl = makeEl(doc, 'div');
-      dangerEl.setAttribute('data-hud-danger', 'badge');
-      Object.assign(dangerEl.style, {
-        position: 'absolute', left: '50%', top: '10px', transform: 'translateX(-50%)',
-        whiteSpace: 'pre', textAlign: 'center', display: 'none',
-      });
-      root.appendChild(dangerEl);
-
-      // Marcador de nave (T12.2b/C2): silueta clip-path proyectada a pantalla; solo en
-      // flying y delante de la cámara (DOM puro: no entra en la captura canvas del gate).
-      const shipEl = makeEl(doc, 'div');
-      shipEl.setAttribute('data-hud-ship', 'marker');
-      Object.assign(shipEl.style, {
-        position: 'absolute', width: '22px', height: '14px', display: 'none',
-        clipPath: 'polygon(0% 20%, 55% 20%, 100% 50%, 55% 80%, 0% 80%, 15% 50%)',
-        background: '#9fb4d8',
-      });
-      root.appendChild(shipEl);
-
-      // Selector de masa (T15.3, solo display): click cicla presets; el estado
-      // físico no cambia (contrato interno M=1). pointerEvents auto sobre root none.
-      const massEl = makeEl(doc, 'div');
-      massEl.setAttribute('data-hud-mass', 'selector');
-      Object.assign(massEl.style, {
-        position: 'absolute', left: '12px', bottom: '10px', pointerEvents: 'auto',
-        cursor: 'pointer', padding: '4px 8px', border: '1px solid #3a4668',
-        background: 'rgba(0, 0, 0, 0.55)', whiteSpace: 'pre',
-      });
-      let massIdx = 0;
-      const renderMass = () => {
-        const p = MASS_PRESETS[massIdx];
-        massEl.textContent = `masa: ${p.label} · d ${p.distKpc} kpc — click cicla`;
-      };
-      massEl.onclick = () => {
-        massIdx = (massIdx + 1) % MASS_PRESETS.length;
-        renderMass();
-      };
-      renderMass();
-      root.appendChild(massEl);
-
-      // Overlay de pantallas: centrado, tamaño acotado (sin solapar el panel).
-      const screen = makeEl(doc, 'div');
-      Object.assign(screen.style, {
-        position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
-        maxWidth: '70vw', padding: '18px 26px', textAlign: 'center',
-        border: '1px solid #3a4668', background: 'rgba(0, 0, 0, 0.55)',
-        whiteSpace: 'pre', display: 'none',
-      });
-      const screenTitle = makeEl(doc, 'div');
-      screenTitle.setAttribute('data-hud-screen', 'title');
-      Object.assign(screenTitle.style, { fontSize: '22px', marginBottom: '10px' });
-      const screenBody = makeEl(doc, 'div');
-      screenBody.setAttribute('data-hud-screen', 'body');
-      screen.appendChild(screenTitle);
-      screen.appendChild(screenBody);
-      root.appendChild(screen);
-
-      doc.body.appendChild(root);
-
-      // Contenido estático por fase (boot/captured); flying oculta el overlay.
-      const screens = {
-        [PHASE_BOOT]: {
-          title: 'ALONE',
-          body: 'agujero negro Schwarzschild — simulación navegable\n\nPULSE ENTER — iniciar\nWASD/Space/X propulsores (firmados) · flechas/ratón rotación · Shift freno · C cámara · P pausa\nCLICK = capturar ratón · Esc = soltar',
-        },
-        [PHASE_CAPTURED]: {
-          title: 'NAVE CAPTURADA',
-          body: 'el horizonte no permite escapar',
-        },
-      };
-
-      // Actualización: SOLO desde el DTO de telemetry(sim); label de preset (T5.1b) y physics (T5.5) con fail-fast.
-      function update(t, label = null, physics = false, ship = null) {
-        assertTelemetry(t);
-        if (label !== null && label !== undefined
-            && (typeof label !== 'string' || label.length === 0)) {
-          throw new Error(`hud: label debe ser string no vacío o null, recibido: ${String(label)}`);
-        }
-        if (typeof physics !== 'boolean') {
-          throw new Error(`hud: physics debe ser booleano, recibido: ${String(physics)}`);
-        }
-        if (ship !== null && ship !== undefined) {
-          if (typeof ship !== 'object' || typeof ship.front !== 'boolean'
-              || !Number.isFinite(ship.u) || !Number.isFinite(ship.v)
-              || !Number.isFinite(ship.angleRad)
-              || !(typeof ship.thrust === 'number' && Number.isFinite(ship.thrust)
-                && ship.thrust >= 0 && ship.thrust <= 1)) {
-            throw new Error(`hud: ship inválido (use projectToScreen), recibido: ${String(ship)}`);
-          }
-        }
-        const fmt = formatFields(t);
-        for (const name of FIELDS) {
-          if (name === 'preset') continue; // se rellena aparte (no viene del DTO)
-          fieldEls[name].textContent = `${name}`.padEnd(9) + fmt[name];
-        }
-        fieldEls.preset.textContent = 'preset'.padEnd(9) + (label ?? '—');
-        // Panel de física (T5.5): visible solo con physics=true; contenido desde el DTO + config.js (formatPhysics).
-        physPanel.style.display = physics ? 'block' : 'none';
-        if (physics) physPanel.textContent = formatPhysics(t, MASS_PRESETS[massIdx]);
-        // Badge de zona (T12.1/C3): visible solo en flying; color + nota pedagógica por nivel.
-        const danger = dangerInfo(t);
-        if (t.phase === PHASE_FLYING) {
-          dangerEl.style.display = 'block';
-          dangerEl.style.color = DANGER_COLORS[danger.level];
-          dangerEl.textContent = `▲ ZONA: ${danger.zone} — ${danger.note}`;
-        } else {
-          dangerEl.style.display = 'none';
-        }
-        // Marcador de nave (T12.2b): posición/rotación proyectadas + brillo de motor por thrust.
-        const showShip = ship !== null && ship !== undefined && ship.front && t.phase === PHASE_FLYING;
-        if (showShip) {
-          shipEl.style.display = 'block';
-          shipEl.style.left = `${(ship.u * 100).toFixed(3)}%`;
-          shipEl.style.top = `${(ship.v * 100).toFixed(3)}%`;
-          shipEl.style.transform = `translate(-50%, -50%) rotate(${ship.angleRad.toFixed(4)}rad)`;
-          shipEl.style.background = ship.thrust > 0
-            ? 'linear-gradient(90deg, #ff8c42 0%, #9fb4d8 45%)'
-            : '#9fb4d8';
-        } else {
-          shipEl.style.display = 'none';
-        }
-        if (t.phase === PHASE_FLYING) {
-          screen.style.display = 'none';
-          return;
-        }
-        const cfg = screens[t.phase];
-        screenTitle.textContent = cfg.title;
-        if (t.phase === PHASE_CAPTURED) {
-          // Last message (T5.3c): estadísticas finales con el mismo formateo del panel (1+z clampeado vía clampedZ).
-          screenBody.textContent = `${cfg.body}\n\nr ${(t.r / RS).toFixed(3)} rs · v ${t.v.toFixed(4)} c\n`
-            + `1+z ${clampedZ(t).toFixed(4)} · tidal ${fmt.tidal}\n`
-            + `misión ${fmt.t_mission} · propio ${fmt.t_proper} · combustible ${fmt.fuel}`;
-        } else {
-          screenBody.textContent = cfg.body;
-        }
-        screen.style.display = 'block';
-      }
-
-      return Object.freeze({ root, update });
-    }
-    __exports["dangerInfo"] = dangerInfo;
-    __exports["createHud"] = createHud;
-  };
-  __modules["audio.js"] = function (__req, __exports) {
-    "use strict";
-    // Audio procedural WebAudio (T5.4): capa de plataforma con guard completo; sin acoplamiento con sim (A1).
-    const {
-      AUDIO_DRONE_FREQ, AUDIO_FILTER_HZ, AUDIO_DRONE_GAIN,
-      AUDIO_WARN_TIDAL, AUDIO_BEEP_HZ, AUDIO_BEEP_GAIN, AUDIO_BEEP_S,
-    } = __req('config.js');
-
-    const NOOP = Object.freeze({
-      ensureStarted() {},
-      update() {},
-    });
-
-    // Valida el DTO de telemetry (marea finita): fail-fast homólogo al resto de src/.
-    function assertTidal(t) {
-      if (t === null || typeof t !== 'object'
-          || !(typeof t.tidal === 'number' && Number.isFinite(t.tidal))) {
-        throw new Error(`audio: telemetry.tidal no finito, recibido: ${String(t === null || t === undefined ? t : t.tidal)}`);
-      }
-    }
-
-    function createAudio(factory) {
-      if (typeof factory !== 'function') return NOOP;
-      let ctx = null;
-      let droneGain = null; // null = drone no construido (guard activo)
-      let beepArmed = true;
-      let started = false;
-
-      // Beep de warning: oscilador + envelope corto; nodos por evento (A5 aplica al steady-state del drone).
-      const beep = () => {
-        const osc = ctx.createOscillator();
-        osc.type = 'square';
-        osc.frequency.value = AUDIO_BEEP_HZ;
-        const g = ctx.createGain();
-        const now = ctx.currentTime;
-        g.gain.setValueAtTime(0, now);
-        g.gain.linearRampToValueAtTime(AUDIO_BEEP_GAIN, now + 0.01);
-        g.gain.linearRampToValueAtTime(0, now + AUDIO_BEEP_S);
-        osc.connect(g);
-        g.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + AUDIO_BEEP_S + 0.02);
-        osc.onended = () => { g.disconnect(); };
-      };
-
-      const api = {
-        // Drone construido en el primer gesto de usuario (política de autoplay); sin contexto válido permanece no-op.
-        ensureStarted() {
-          if (started) return;
-          const c = factory();
-          if (c === null || typeof c !== 'object'
-              || typeof c.createOscillator !== 'function' || typeof c.createGain !== 'function') {
-            return;
-          }
-          started = true;
-          ctx = c;
-          const osc = ctx.createOscillator();
-          osc.type = 'sawtooth';
-          osc.frequency.value = AUDIO_DRONE_FREQ;
-          const filter = ctx.createBiquadFilter();
-          filter.type = 'lowpass';
-          filter.frequency.value = AUDIO_FILTER_HZ;
-          const gain = ctx.createGain();
-          gain.gain.value = 0;
-          osc.connect(filter);
-          filter.connect(gain);
-          gain.connect(ctx.destination);
-          osc.start();
-          droneGain = gain;
-        },
-        // update: gain sigue la marea del DTO (clamp [0,1]); 0 en pausa/mute; beep 1x por cruce al alza.
-        update(t, flags) {
-          assertTidal(t);
-          if (droneGain === null) return; // guard: sin contexto no hay nada que actualizar
-          const paused = flags !== undefined && flags.paused === true;
-          const muted = flags !== undefined && flags.muted === true;
-          const raw = t.tidal * AUDIO_DRONE_GAIN;
-          const target = paused || muted ? 0 : Math.min(1, Math.max(0, raw));
-          droneGain.gain.setTargetAtTime(target, ctx.currentTime, 0.05);
-          if (!paused && !muted && t.tidal > AUDIO_WARN_TIDAL) {
-            if (beepArmed) {
-              beepArmed = false;
-              beep();
-            }
-          } else if (t.tidal <= AUDIO_WARN_TIDAL) {
-            beepArmed = true;
-          }
-        },
-      };
-      return Object.freeze(api);
-    }
-    __exports["createAudio"] = createAudio;
-  };
   __modules["camera.js"] = function (__req, __exports) {
     "use strict";
     // Cámara dinámica pura (T4.7a): estado congelado {mode, pos, basis}; updateCamera -> estado nuevo. Capa pura (A1).
@@ -2665,6 +2115,727 @@
     __exports["createCamera"] = createCamera;
     __exports["updateCamera"] = updateCamera;
   };
+  __modules["units.js"] = function (__req, __exports) {
+    "use strict";
+    // Conversión de unidades geométricas (G=c=1) ↔ display: ÚNICA fuente de conversión del proyecto; contrato de superficie B7/T6.3b pineado por tests.
+    const {
+      GEO_KM_PER_SOLAR_MASS, GEO_S_PER_SOLAR_MASS,
+      UAS_PER_RAD, KPC_KM, DISK_T_PEAK, DISK_T_REF_MASS_SUN,
+    } = __req('config.js');
+    const { assertFinite } = __req('checks.js');
+
+    // Dimensiones soportadas y su unidad base geométrica.
+    const DIMENSIONS = {
+      geom: 'length',
+      km: 'length',
+      geot: 'time',
+      s: 'time',
+    };
+
+    function assertMass(massSun) {
+      assertFinite(massSun, 'massSun');
+      if (massSun <= 0) throw new Error(`massSun debe ser > 0, recibido: ${massSun}`);
+    }
+
+    // Factor geométrico -> km para una masa dada (en masas solares).
+    function kmPerGeomUnit(massSun = 1) {
+      assertMass(massSun);
+      return massSun * GEO_KM_PER_SOLAR_MASS;
+    }
+
+    // Factor geométrico -> segundos para una masa dada (en masas solares).
+    function secondsPerGeomUnit(massSun = 1) {
+      assertMass(massSun);
+      return massSun * GEO_S_PER_SOLAR_MASS;
+    }
+
+    function geomToKm(r, massSun = 1) {
+      assertFinite(r, 'r');
+      return r * kmPerGeomUnit(massSun);
+    }
+
+    function kmToGeom(km, massSun = 1) {
+      assertFinite(km, 'km');
+      return km / kmPerGeomUnit(massSun);
+    }
+
+    function geomToSeconds(t, massSun = 1) {
+      assertFinite(t, 't');
+      return t * secondsPerGeomUnit(massSun);
+    }
+
+    function secondsToGeom(s, massSun = 1) {
+      assertFinite(s, 's');
+      return s / secondsPerGeomUnit(massSun);
+    }
+
+    // Conversión genérica por nombre de unidad. Fail-fast ante unidades o dimensiones desconocidas.
+    function convert(value, from, to, massSun = 1) {
+      assertFinite(value, 'value');
+      const dimFrom = DIMENSIONS[from];
+      const dimTo = DIMENSIONS[to];
+      if (!dimFrom) throw new Error(`unidad de origen desconocida: ${String(from)}`);
+      if (!dimTo) throw new Error(`unidad de destino desconocida: ${String(to)}`);
+      if (dimFrom !== dimTo) {
+        throw new Error(`dimensiones incompatibles: ${from} (${dimFrom}) -> ${to} (${dimTo})`);
+      }
+      if (from === to) return value;
+      if (dimFrom === 'length') return from === 'geom' ? geomToKm(value, massSun) : kmToGeom(value, massSun);
+      return from === 'geot' ? geomToSeconds(value, massSun) : secondsToGeom(value, massSun);
+    }
+
+    // Escala de pantalla: px por unidad geométrica. Devuelve conversores con validación.
+    function makePixelScale(pxPerUnit) {
+      assertFinite(pxPerUnit, 'pxPerUnit');
+      if (pxPerUnit <= 0) throw new Error(`pxPerUnit debe ser > 0, recibido: ${pxPerUnit}`);
+      return {
+        toPx: (x) => {
+          assertFinite(x, 'x');
+          return x * pxPerUnit;
+        },
+        fromPx: (px) => {
+          assertFinite(px, 'px');
+          return px / pxPerUnit;
+        },
+      };
+    }
+
+    // Presets de masa SOLO de display (T15.3): el contrato interno M=1 no cambia; aquí
+    // sólo metadata física para unidades visibles. Distancias de literatura: Sgr A*
+    // 8.28 kpc (GRAVITY), M87* 16.8 Mpc (EHT), estelar de 10 M☉ ~2.4 kpc.
+    const MASS_PRESETS = Object.freeze([
+      Object.freeze({ id: 'stellar10', label: '10 M☉ estelar', mSolar: 10, distKpc: 2.4 }),
+      Object.freeze({ id: 'sgra', label: 'Sgr A* 4.3e6 M☉', mSolar: 4.3e6, distKpc: 8.28 }),
+      Object.freeze({ id: 'm87', label: 'M87* 6.5e9 M☉', mSolar: 6.5e9, distKpc: 1.68e4 }),
+    ]);
+
+    // Radio de Schwarzschild en km para la masa dada (r_s = 2·GM/c²).
+    function rsKm(massSun = 1) {
+      assertMass(massSun);
+      return 2 * kmPerGeomUnit(massSun);
+    }
+
+    // T efectiva del disco bajo T ∝ M^-1/4 (régimen Eddington) anclada al pico NT
+    // visual (DISK_T_PEAK) en DISK_T_REF_MASS_SUN.
+    function diskTempK(massSun) {
+      assertMass(massSun);
+      return DISK_T_PEAK * (DISK_T_REF_MASS_SUN / massSun) ** 0.25;
+    }
+
+    // Diámetro angular de la sombra en µas: ∅ = √27·r_s (Schwarzschild) a distKpc.
+    // Ancla física: Sgr A* ≈ 53 µas (EHT mide 48.7±7), M87* ≈ 40 µas.
+    function shadowDiamUas(massSun, distKpc) {
+      assertMass(massSun);
+      assertFinite(distKpc, 'distKpc');
+      if (distKpc <= 0) throw new Error(`distKpc debe ser > 0, recibido: ${distKpc}`);
+      const diamKm = Math.sqrt(27) * rsKm(massSun);
+      return (diamKm / (distKpc * KPC_KM)) * UAS_PER_RAD;
+    }
+
+    __exports["kmPerGeomUnit"] = kmPerGeomUnit;
+    __exports["secondsPerGeomUnit"] = secondsPerGeomUnit;
+    __exports["geomToKm"] = geomToKm;
+    __exports["kmToGeom"] = kmToGeom;
+    __exports["geomToSeconds"] = geomToSeconds;
+    __exports["secondsToGeom"] = secondsToGeom;
+    __exports["convert"] = convert;
+    __exports["makePixelScale"] = makePixelScale;
+    __exports["MASS_PRESETS"] = MASS_PRESETS;
+    __exports["rsKm"] = rsKm;
+    __exports["diskTempK"] = diskTempK;
+    __exports["shadowDiamUas"] = shadowDiamUas;
+  };
+  __modules["hud.js"] = function (__req, __exports) {
+    "use strict";
+    // HUD en pantalla (T4.4): capa de plataforma (DOM); se actualiza SOLO desde telemetry(sim), cero estado propio.
+    const { M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO, DISK_OUTER_R } = __req('config.js');
+    const { projectToScreen } = __req('camera.js');
+    const { escapeSpeedLocal, circAngMom, localSpeed } = __req('observables.js');
+    const { geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit } = __req('units.js');
+    const { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } = __req('state.js');
+
+    // Valida el DTO de telemetry(sim): números finitos + fase conocida; claves derivadas de FIELD_SPECS (B8/T6.3c).
+    function assertTelemetry(t) {
+      if (t === null || typeof t !== 'object') {
+        throw new Error(`hud: telemetry inválida, recibido: ${String(t)}`);
+      }
+      for (const key of FINITE_KEYS) {
+        if (!(typeof t[key] === 'number' && Number.isFinite(t[key]))) {
+          throw new Error(`hud: telemetry.${key} no finito: ${String(t[key])}`);
+        }
+      }
+      if (!isKnownPhase(t.phase)) {
+        throw new Error(`hud: telemetry.phase desconocida '${String(t.phase)}'`);
+      }
+    }
+
+    // Formateo de duraciones con unidad SI adaptativa: M = 1 masa solar => ms/µs (en segundos fijos colapsa a 0.000).
+    const DURATION_UNITS = Object.freeze([[1, 's'], [1e-3, 'ms'], [1e-6, 'µs'], [1e-9, 'ns']]);
+    function formatDuration(geomT) {
+      const s = geomToSeconds(geomT, 1);
+      if (s === 0) return '0.000 s'; // cero no cae en la notación exponencial
+      for (const [scale, suffix] of DURATION_UNITS) {
+        if (Math.abs(s) >= scale) return `${(s / scale).toFixed(3)} ${suffix}`;
+      }
+      return `${s.toExponential(2)} s`;
+    }
+
+    // Tabla ÚNICA campo→(clave DTO, formateador) (B8/T6.3c): deriva FIELDS y FINITE_KEYS; añadir un campo exige editar solo esta tabla.
+    const clampedZ = (t) => Math.min(t.z_grav, HUD_Z_CLAMP); // clamp único de 1+z
+    const FIELD_SPECS = Object.freeze({
+      phase: { dto: null, format: (t) => t.phase },
+      r: { dto: 'r', format: (t) => `${(t.r / RS).toFixed(3)} rs  (${geomToKm(t.r, 1).toFixed(2)} km)` },
+      v: { dto: 'v', format: (t) => `${t.v.toFixed(4)} c` },
+      '1+z': { dto: 'z_grav', format: (t) => clampedZ(t).toFixed(4) },
+      dilation: { dto: 'dilation', format: (t) => t.dilation.toFixed(4) },
+      tidal: { dto: 'tidal', format: (t) => t.tidal.toExponential(2) },
+      L: { dto: 'L', format: (t) => `${t.L.toFixed(3)} M` },
+      energy: { dto: 'energy', format: (t) => `${t.energy.toFixed(4)}` },
+      fuel: { dto: 'fuel', format: (t) => `${t.fuel.toFixed(1)} / ${FUEL_MAX_KG} kg` },
+      t_mission: { dto: 'missionTime', format: (t) => formatDuration(t.missionTime) },
+      t_proper: { dto: 'properTime', format: (t) => formatDuration(t.properTime) },
+      preset: { dto: null, format: null }, // se rellena aparte desde el label
+    });
+    const FIELDS = Object.freeze(Object.keys(FIELD_SPECS));
+    const FINITE_KEYS = Object.freeze(
+      Object.values(FIELD_SPECS).filter((s) => s.dto !== null).map((s) => s.dto),
+    );
+
+    // Formateo de cada campo (monospace, padEnd); derivado de la tabla única (preset fuera — lo pone el label).
+    function formatFields(t) {
+      const out = {};
+      for (const name of FIELDS) {
+        const spec = FIELD_SPECS[name];
+        if (spec.format !== null) out[name] = spec.format(t);
+      }
+      return out;
+    }
+
+    // Formateo adaptativo de longitudes (km) y duraciones de display (T15.3).
+    const fmtKm = (x) => (x >= 1e6 ? x.toExponential(3) : x.toFixed(3)) + ' km';
+    function fmtSeconds(s) {
+      if (s >= 1) return `${s.toFixed(3)} s`;
+      if (s >= 1e-3) return `${(s / 1e-3).toFixed(3)} ms`;
+      return `${(s / 1e-6).toFixed(3)} µs`;
+    }
+    const fmtUas = (x) => (x >= 0.01 ? x.toFixed(2) : x.toExponential(2)) + ' µas';
+
+    // Bloque de unidades físicas (T15.3, solo display): escala de masa, r_s, GM/c³,
+    // T del disco (∝ M^-1/4), diámetro angular de la sombra y marcos de referencia.
+    function formatUnitsBlock(m) {
+      return [
+        '-- unidades físicas (display; interno M=1) --',
+        'masa'.padEnd(12) + `${m.label} · d ${m.distKpc} kpc`,
+        'r_s'.padEnd(12) + fmtKm(rsKm(m.mSolar)),
+        'GM/c³'.padEnd(12) + fmtSeconds(secondsPerGeomUnit(m.mSolar)),
+        'T disco'.padEnd(12) + `${diskTempK(m.mSolar).toFixed(1)} K (∝ M^-1/4)`,
+        'sombra ∅'.padEnd(12) + fmtUas(shadowDiamUas(m.mSolar, m.distKpc)),
+        'marcos'.padEnd(12) + 'coordenado (r,t∞) · local (estático) · observado (g)',
+      ];
+    }
+
+    // Contenido del panel de física (T5.5): radios de referencia de config.js + r actual contra cada uno y su región.
+    function formatPhysics(t, mass) {
+      const ref = (label, x) => `${label}`.padEnd(12) + `${(x / RS).toFixed(3)} rs  (${geomToKm(x, 1).toFixed(2)} km)`;
+      const ratio = (label, x) => `${label}`.padEnd(12) + `×${(t.r / x).toFixed(2)}`;
+      const zone = t.r < RS ? 'dentro del horizonte'
+        : t.r < PHOTON_SPHERE ? 'horizonte–fotones'
+          : t.r < ISCO ? 'fotones–ISCO' : 'fuera del ISCO';
+      // Contexto orbital exacto (T12.3b): ligadura por Ẽ, escape local vs v_loc, L vs L_circ(r).
+      const BIND_EPS = 1e-12; // tolerancia numérica del caso marginal Ẽ = 1 (medida cero)
+      const bind = t.energy < 1 - BIND_EPS ? 'ligada (Ẽ<1)'
+        : t.energy > 1 + BIND_EPS ? 'NO ligada (Ẽ>1)' : 'marginal (Ẽ=1)';
+      let escLine;
+      if (t.r > RS) {
+        const f = 1 - RS / t.r;
+        const vloc = t.energy * t.energy > f ? localSpeed(t.energy, t.r, M) : null;
+        escLine = 'v_esc'.padEnd(12) + `${escapeSpeedLocal(t.r, M).toFixed(4)} c`
+          + (vloc === null ? '' : `  · v_loc ${vloc.toFixed(4)} c`);
+      } else {
+        escLine = 'v_esc'.padEnd(12) + '≥ 1 c (horizonte: sin escape)';
+      }
+      const lc = t.r > 3 * M ? circAngMom(t.r, M) : null;
+      const lcLine = 'L / L_circ'.padEnd(12) + `${t.L.toFixed(3)} M`
+        + (lc === null ? ' / — (r ≤ 3M: sin circulares)'
+          : ` / ${lc.toFixed(3)} M (×${(t.L / lc).toFixed(2)})`);
+      return [
+        ref('horizonte', RS),
+        ref('fotones', PHOTON_SPHERE),
+        ref('ISCO', ISCO),
+        ref('r actual', t.r),
+        ratio('×horizonte', RS),
+        ratio('×fotones', PHOTON_SPHERE),
+        ratio('×ISCO', ISCO),
+        'zona'.padEnd(12) + zone,
+        'Ẽ'.padEnd(12) + `${t.energy.toFixed(4)}  ${bind}`,
+        escLine,
+        lcLine,
+        ...(mass === null || mass === undefined ? [] : formatUnitsBlock(mass)),
+      ].join('\n');
+    }
+
+    // Estado de zona pedagógico (T12.1/C3): nivel 0 estable / 1 bajo ISCO / 2 esfera de fotones o
+    // dentro; homogéneo con las zonas de formatPhysics (fronteras exactas r = RS/3M/6M).
+    function dangerInfo(t) {
+      if (t.r < PHOTON_SPHERE) {
+        return Object.freeze({ level: 2, zone: 'dentro de la esfera de fotones', note: 'sin órbitas circulares — región de captura' });
+      }
+      if (t.r < ISCO) {
+        return Object.freeze({ level: 1, zone: 'entre fotones e ISCO', note: 'órbitas circulares inestables' });
+      }
+      return Object.freeze({ level: 0, zone: 'fuera del ISCO', note: 'órbitas circulares estables' });
+    }
+
+    const DANGER_COLORS = Object.freeze(['#79d98c', '#ffb454', '#ff5454']); // verde / ámbar / rojo por nivel
+
+    // Círculos de referencia del laboratorio (T15.6a): radios exactos de Schwarzschild
+    // desde config.js; el disco share el borde ISCO (rIn) — se etiqueta una sola vez.
+    const OVERLAY_CIRCLES = Object.freeze([
+      Object.freeze({ name: 'r_s', r: RS, color: '#ff6666' }),
+      Object.freeze({ name: 'esfera de fotones 3M', r: PHOTON_SPHERE, color: '#ffcc66' }),
+      Object.freeze({ name: 'ISCO 6M / disco interior', r: ISCO, color: '#66ccff' }),
+      Object.freeze({ name: 'disco exterior 24M', r: DISK_OUTER_R, color: '#4488aa' }),
+    ]);
+
+    // Proyección de un círculo ecuatorial mundo (radio r, plano z=0) a polilíneas de
+    // pantalla en [0,1]²: solo tramos delante de la cámara. La región visible es la
+    // intersección de un semiespacio con el círculo (a lo sumo un arco contiguo); el
+    // cortado del bucle maneja la costura del muestreo y bordes numéricos (T15.6a).
+    // Puro: sin DOM.
+    function projectCircle(camPos, basis, focal, aspect, r, samples = 128) {
+      if (!(typeof r === 'number' && Number.isFinite(r) && r > 0)) {
+        throw new Error(`hud: projectCircle r debe finito > 0, recibido: ${String(r)}`);
+      }
+      if (!Number.isInteger(samples) || samples < 8) {
+        throw new Error(`hud: projectCircle samples debe entero >= 8, recibido: ${String(samples)}`);
+      }
+      const polylines = [];
+      let current = [];
+      for (let i = 0; i <= samples; i += 1) {
+        const th = (i / samples) * 2 * Math.PI;
+        const p = projectToScreen(
+          [r * Math.cos(th), r * Math.sin(th), 0], camPos, basis, focal, aspect,
+        );
+        if (p.front) current.push([p.u, p.v]);
+        else if (current.length > 1) { polylines.push(current); current = []; }
+        else current = [];
+      }
+      if (current.length > 1) polylines.push(current);
+      return polylines;
+    }
+
+    // Barra de escala (T15.6a): cuerda mundo 2·r_s a lo largo de x a través del centro
+    // del BH; null si algún extremo queda detrás de la cámara. Etiqueta en unidades M.
+    function scaleBarData(camPos, basis, focal, aspect) {
+      const p1 = projectToScreen([RS, 0, 0], camPos, basis, focal, aspect);
+      const p2 = projectToScreen([-RS, 0, 0], camPos, basis, focal, aspect);
+      if (!p1.front || !p2.front) return null;
+      return Object.freeze({
+        u1: p1.u, v1: p1.v, u2: p2.u, v2: p2.v,
+        label: `2 r_s = ${(2 * RS / M).toFixed(0)} M`,
+      });
+    }
+
+    function makeEl(doc, tag) {
+      // Elemento real del DOM: style/children los aporta el navegador (getter-only en Element — asignarlos lanza TypeError).
+      return doc.createElement(tag);
+    }
+
+    // Namespace SVG (T15.6a): los hijos de <svg> exigen createElementNS en el DOM real;
+    // el fallback a createElement cubre stubs mínimos de test (no renderizan, solo attrs).
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+    function makeSvgEl(doc, tag) {
+      return typeof doc.createElementNS === 'function' ? doc.createElementNS(SVG_NS, tag) : doc.createElement(tag);
+    }
+
+    // Crea el HUD y lo monta en document.body. Devuelve { root, update(t) }.
+    function createHud(doc) {
+      if (doc === null || typeof doc !== 'object' || typeof doc.createElement !== 'function'
+          || doc.body === null || typeof doc.body !== 'object') {
+        throw new Error('createHud: documento inválido (use document del navegador)');
+      }
+
+      const root = makeEl(doc, 'div');
+      root.setAttribute('id', 'hud');
+      Object.assign(root.style, {
+        position: 'fixed', left: '0', top: '0', width: '100%', height: '100%',
+        pointerEvents: 'none', zIndex: '10', fontFamily: 'monospace',
+        color: '#cfd8ff', fontSize: '14px', textShadow: '0 0 4px #000',
+      });
+
+      // Panel de telemetría: arriba-izquierda, una línea por campo.
+      const panel = makeEl(doc, 'div');
+      Object.assign(panel.style, { position: 'absolute', left: '12px', top: '10px', whiteSpace: 'pre' });
+      const fieldEls = {};
+      for (const name of FIELDS) {
+        const line = makeEl(doc, 'div');
+        line.setAttribute('data-hud-field', name);
+        line.textContent = `${name}`.padEnd(9) + '—';
+        panel.appendChild(line);
+        fieldEls[name] = line;
+      }
+      root.appendChild(panel);
+
+      // Panel de física (T5.5, toggle F): arriba-derecha (sin solapar); oculto por defecto.
+      const physPanel = makeEl(doc, 'div');
+      physPanel.setAttribute('data-hud-phys', 'panel');
+      Object.assign(physPanel.style, {
+        position: 'absolute', right: '12px', top: '10px', whiteSpace: 'pre', display: 'none',
+      });
+      root.appendChild(physPanel);
+
+      // Badge de zona pedagógico (T12.1/C3): centrado-arriba, color por nivel; solo en fase flying.
+      const dangerEl = makeEl(doc, 'div');
+      dangerEl.setAttribute('data-hud-danger', 'badge');
+      Object.assign(dangerEl.style, {
+        position: 'absolute', left: '50%', top: '10px', transform: 'translateX(-50%)',
+        whiteSpace: 'pre', textAlign: 'center', display: 'none',
+      });
+      root.appendChild(dangerEl);
+
+      // Marcador de nave (T12.2b/C2): silueta clip-path proyectada a pantalla; solo en
+      // flying y delante de la cámara (DOM puro: no entra en la captura canvas del gate).
+      const shipEl = makeEl(doc, 'div');
+      shipEl.setAttribute('data-hud-ship', 'marker');
+      Object.assign(shipEl.style, {
+        position: 'absolute', width: '22px', height: '14px', display: 'none',
+        clipPath: 'polygon(0% 20%, 55% 20%, 100% 50%, 55% 80%, 0% 80%, 15% 50%)',
+        background: '#9fb4d8',
+      });
+      root.appendChild(shipEl);
+
+      // Selector de masa (T15.3, solo display): click cicla presets; el estado
+      // físico no cambia (contrato interno M=1). pointerEvents auto sobre root none.
+      const massEl = makeEl(doc, 'div');
+      massEl.setAttribute('data-hud-mass', 'selector');
+      Object.assign(massEl.style, {
+        position: 'absolute', left: '12px', bottom: '10px', pointerEvents: 'auto',
+        cursor: 'pointer', padding: '4px 8px', border: '1px solid #3a4668',
+        background: 'rgba(0, 0, 0, 0.55)', whiteSpace: 'pre',
+      });
+      let massIdx = 0;
+      const renderMass = () => {
+        const p = MASS_PRESETS[massIdx];
+        massEl.textContent = `masa: ${p.label} · d ${p.distKpc} kpc — click cicla`;
+      };
+      massEl.onclick = () => {
+        massIdx = (massIdx + 1) % MASS_PRESETS.length;
+        renderMass();
+      };
+      renderMass();
+      root.appendChild(massEl);
+
+      // Capa de overlays geométricos (T15.6a): SVG con los círculos proyectados + barra
+      // de escala; leyenda de colores abajo-derecha. Datos ya en px desde main.js;
+      // updateOverlays(null) oculta. Elementos fijos: se actualizan atributos, no se recrean.
+      const overlaySvg = makeSvgEl(doc, 'svg');
+      overlaySvg.setAttribute('data-hud-overlay', 'svg');
+      Object.assign(overlaySvg.style, {
+        position: 'absolute', left: '0', top: '0', width: '100%', height: '100%',
+        pointerEvents: 'none', display: 'none',
+      });
+      const circlePaths = OVERLAY_CIRCLES.map((c) => {
+        const path = makeSvgEl(doc, 'path');
+        path.setAttribute('stroke', c.color);
+        path.setAttribute('fill', 'none');
+        path.setAttribute('stroke-width', '1.5');
+        path.setAttribute('opacity', '0.9');
+        overlaySvg.appendChild(path);
+        return path;
+      });
+      const barLine = makeSvgEl(doc, 'line');
+      barLine.setAttribute('stroke', '#cfd8ff');
+      barLine.setAttribute('stroke-width', '2');
+      overlaySvg.appendChild(barLine);
+      const barLabel = makeSvgEl(doc, 'text');
+      barLabel.setAttribute('fill', '#cfd8ff');
+      barLabel.setAttribute('font-size', '13');
+      barLabel.setAttribute('text-anchor', 'middle');
+      overlaySvg.appendChild(barLabel);
+      root.appendChild(overlaySvg);
+
+      const legend = makeEl(doc, 'div');
+      legend.setAttribute('data-hud-overlay', 'legend');
+      Object.assign(legend.style, {
+        position: 'absolute', right: '12px', bottom: '10px', whiteSpace: 'pre',
+        textAlign: 'right', display: 'none',
+      });
+      for (const c of OVERLAY_CIRCLES) {
+        const line = makeEl(doc, 'div');
+        const dash = makeEl(doc, 'span');
+        dash.textContent = '━━ ';
+        Object.assign(dash.style, { color: c.color });
+        const name = makeEl(doc, 'span');
+        name.textContent = c.name;
+        line.appendChild(dash);
+        line.appendChild(name);
+        legend.appendChild(line);
+      }
+      root.appendChild(legend);
+
+      // Overlay de pantallas: centrado, tamaño acotado (sin solapar el panel).
+      const screen = makeEl(doc, 'div');
+      Object.assign(screen.style, {
+        position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%, -50%)',
+        maxWidth: '70vw', padding: '18px 26px', textAlign: 'center',
+        border: '1px solid #3a4668', background: 'rgba(0, 0, 0, 0.55)',
+        whiteSpace: 'pre', display: 'none',
+      });
+      const screenTitle = makeEl(doc, 'div');
+      screenTitle.setAttribute('data-hud-screen', 'title');
+      Object.assign(screenTitle.style, { fontSize: '22px', marginBottom: '10px' });
+      const screenBody = makeEl(doc, 'div');
+      screenBody.setAttribute('data-hud-screen', 'body');
+      screen.appendChild(screenTitle);
+      screen.appendChild(screenBody);
+      root.appendChild(screen);
+
+      doc.body.appendChild(root);
+
+      // Contenido estático por fase (boot/captured); flying oculta el overlay.
+      const screens = {
+        [PHASE_BOOT]: {
+          title: 'ALONE',
+          body: 'agujero negro Schwarzschild — simulación navegable\n\nPULSE ENTER — iniciar\nWASD/Space/X propulsores (firmados) · flechas/ratón rotación · Shift freno · C cámara · O overlays · P pausa\nCLICK = capturar ratón · Esc = soltar',
+        },
+        [PHASE_CAPTURED]: {
+          title: 'NAVE CAPTURADA',
+          body: 'el horizonte no permite escapar',
+        },
+      };
+
+      // Actualización: SOLO desde el DTO de telemetry(sim); label de preset (T5.1b) y physics (T5.5) con fail-fast.
+      function update(t, label = null, physics = false, ship = null) {
+        assertTelemetry(t);
+        if (label !== null && label !== undefined
+            && (typeof label !== 'string' || label.length === 0)) {
+          throw new Error(`hud: label debe ser string no vacío o null, recibido: ${String(label)}`);
+        }
+        if (typeof physics !== 'boolean') {
+          throw new Error(`hud: physics debe ser booleano, recibido: ${String(physics)}`);
+        }
+        if (ship !== null && ship !== undefined) {
+          if (typeof ship !== 'object' || typeof ship.front !== 'boolean'
+              || !Number.isFinite(ship.u) || !Number.isFinite(ship.v)
+              || !Number.isFinite(ship.angleRad)
+              || !(typeof ship.thrust === 'number' && Number.isFinite(ship.thrust)
+                && ship.thrust >= 0 && ship.thrust <= 1)) {
+            throw new Error(`hud: ship inválido (use projectToScreen), recibido: ${String(ship)}`);
+          }
+        }
+        const fmt = formatFields(t);
+        for (const name of FIELDS) {
+          if (name === 'preset') continue; // se rellena aparte (no viene del DTO)
+          fieldEls[name].textContent = `${name}`.padEnd(9) + fmt[name];
+        }
+        fieldEls.preset.textContent = 'preset'.padEnd(9) + (label ?? '—');
+        // Panel de física (T5.5): visible solo con physics=true; contenido desde el DTO + config.js (formatPhysics).
+        physPanel.style.display = physics ? 'block' : 'none';
+        if (physics) physPanel.textContent = formatPhysics(t, MASS_PRESETS[massIdx]);
+        // Badge de zona (T12.1/C3): visible solo en flying; color + nota pedagógica por nivel.
+        const danger = dangerInfo(t);
+        if (t.phase === PHASE_FLYING) {
+          dangerEl.style.display = 'block';
+          dangerEl.style.color = DANGER_COLORS[danger.level];
+          dangerEl.textContent = `▲ ZONA: ${danger.zone} — ${danger.note}`;
+        } else {
+          dangerEl.style.display = 'none';
+        }
+        // Marcador de nave (T12.2b): posición/rotación proyectadas + brillo de motor por thrust.
+        const showShip = ship !== null && ship !== undefined && ship.front && t.phase === PHASE_FLYING;
+        if (showShip) {
+          shipEl.style.display = 'block';
+          shipEl.style.left = `${(ship.u * 100).toFixed(3)}%`;
+          shipEl.style.top = `${(ship.v * 100).toFixed(3)}%`;
+          shipEl.style.transform = `translate(-50%, -50%) rotate(${ship.angleRad.toFixed(4)}rad)`;
+          shipEl.style.background = ship.thrust > 0
+            ? 'linear-gradient(90deg, #ff8c42 0%, #9fb4d8 45%)'
+            : '#9fb4d8';
+        } else {
+          shipEl.style.display = 'none';
+        }
+        if (t.phase === PHASE_FLYING) {
+          screen.style.display = 'none';
+          return;
+        }
+        const cfg = screens[t.phase];
+        screenTitle.textContent = cfg.title;
+        if (t.phase === PHASE_CAPTURED) {
+          // Last message (T5.3c): estadísticas finales con el mismo formateo del panel (1+z clampeado vía clampedZ).
+          screenBody.textContent = `${cfg.body}\n\nr ${(t.r / RS).toFixed(3)} rs · v ${t.v.toFixed(4)} c\n`
+            + `1+z ${clampedZ(t).toFixed(4)} · tidal ${fmt.tidal}\n`
+            + `misión ${fmt.t_mission} · propio ${fmt.t_proper} · combustible ${fmt.fuel}`;
+        } else {
+          screenBody.textContent = cfg.body;
+        }
+        screen.style.display = 'block';
+      }
+
+      // Dibuja los overlays (T15.6a): data = { w, h, circles: [ [ [x,y], ... ], ... ],
+      // bar: { x1, y1, x2, y2, label } | null }, todo en px de canvas; null oculta.
+      function updateOverlays(data) {
+        if (data === null || data === undefined) {
+          overlaySvg.style.display = 'none';
+          legend.style.display = 'none';
+          return;
+        }
+        if (data === null || typeof data !== 'object'
+            || !(Number.isFinite(data.w) && data.w > 0)
+            || !(Number.isFinite(data.h) && data.h > 0)
+            || !Array.isArray(data.circles) || data.circles.length !== OVERLAY_CIRCLES.length) {
+          throw new Error(`hud: overlays inválidos, recibido: ${String(data)}`);
+        }
+        overlaySvg.setAttribute('width', String(data.w));
+        overlaySvg.setAttribute('height', String(data.h));
+        // viewBox en px del backing store + CSS 100%: las unidades de usuario coinciden
+        // con los px del canvas a cualquier dpr; 'none' estira si el aspect difiere.
+        overlaySvg.setAttribute('viewBox', `0 0 ${data.w} ${data.h}`);
+        overlaySvg.setAttribute('preserveAspectRatio', 'none');
+        for (let i = 0; i < OVERLAY_CIRCLES.length; i += 1) {
+          const segs = data.circles[i];
+          if (!Array.isArray(segs)) {
+            throw new Error(`hud: overlays.circles[${i}] debe ser lista de polilíneas`);
+          }
+          let d = '';
+          for (const seg of segs) {
+            if (!Array.isArray(seg) || seg.length < 2) {
+              throw new Error(`hud: polilínea inválida en circles[${i}]: ${String(seg)}`);
+            }
+            for (let j = 0; j < seg.length; j += 1) {
+              const pt = seg[j];
+              if (!Array.isArray(pt) || pt.length !== 2
+                  || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) {
+                throw new Error(`hud: punto inválido en circles[${i}]: ${String(pt)}`);
+              }
+              d += `${j === 0 ? 'M' : 'L'}${pt[0].toFixed(2)},${pt[1].toFixed(2)}`;
+            }
+          }
+          circlePaths[i].setAttribute('d', d);
+        }
+        const bar = data.bar;
+        if (bar !== null && bar !== undefined) {
+          if (typeof bar !== 'object' || typeof bar.label !== 'string'
+              || ![bar.x1, bar.y1, bar.x2, bar.y2].every((n) => Number.isFinite(n))) {
+            throw new Error(`hud: barra de escala inválida: ${String(bar)}`);
+          }
+          barLine.setAttribute('x1', bar.x1.toFixed(2));
+          barLine.setAttribute('y1', bar.y1.toFixed(2));
+          barLine.setAttribute('x2', bar.x2.toFixed(2));
+          barLine.setAttribute('y2', bar.y2.toFixed(2));
+          barLabel.setAttribute('x', ((bar.x1 + bar.x2) / 2).toFixed(2));
+          barLabel.setAttribute('y', (Math.min(bar.y1, bar.y2) - 8).toFixed(2));
+          barLabel.textContent = bar.label;
+          barLine.style.display = 'block';
+          barLabel.style.display = 'block';
+        } else {
+          barLine.style.display = 'none';
+          barLabel.style.display = 'none';
+        }
+        overlaySvg.style.display = 'block';
+        legend.style.display = 'block';
+      }
+
+      return Object.freeze({ root, update, updateOverlays });
+    }
+    __exports["dangerInfo"] = dangerInfo;
+    __exports["OVERLAY_CIRCLES"] = OVERLAY_CIRCLES;
+    __exports["projectCircle"] = projectCircle;
+    __exports["scaleBarData"] = scaleBarData;
+    __exports["createHud"] = createHud;
+  };
+  __modules["audio.js"] = function (__req, __exports) {
+    "use strict";
+    // Audio procedural WebAudio (T5.4): capa de plataforma con guard completo; sin acoplamiento con sim (A1).
+    const {
+      AUDIO_DRONE_FREQ, AUDIO_FILTER_HZ, AUDIO_DRONE_GAIN,
+      AUDIO_WARN_TIDAL, AUDIO_BEEP_HZ, AUDIO_BEEP_GAIN, AUDIO_BEEP_S,
+    } = __req('config.js');
+
+    const NOOP = Object.freeze({
+      ensureStarted() {},
+      update() {},
+    });
+
+    // Valida el DTO de telemetry (marea finita): fail-fast homólogo al resto de src/.
+    function assertTidal(t) {
+      if (t === null || typeof t !== 'object'
+          || !(typeof t.tidal === 'number' && Number.isFinite(t.tidal))) {
+        throw new Error(`audio: telemetry.tidal no finito, recibido: ${String(t === null || t === undefined ? t : t.tidal)}`);
+      }
+    }
+
+    function createAudio(factory) {
+      if (typeof factory !== 'function') return NOOP;
+      let ctx = null;
+      let droneGain = null; // null = drone no construido (guard activo)
+      let beepArmed = true;
+      let started = false;
+
+      // Beep de warning: oscilador + envelope corto; nodos por evento (A5 aplica al steady-state del drone).
+      const beep = () => {
+        const osc = ctx.createOscillator();
+        osc.type = 'square';
+        osc.frequency.value = AUDIO_BEEP_HZ;
+        const g = ctx.createGain();
+        const now = ctx.currentTime;
+        g.gain.setValueAtTime(0, now);
+        g.gain.linearRampToValueAtTime(AUDIO_BEEP_GAIN, now + 0.01);
+        g.gain.linearRampToValueAtTime(0, now + AUDIO_BEEP_S);
+        osc.connect(g);
+        g.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + AUDIO_BEEP_S + 0.02);
+        osc.onended = () => { g.disconnect(); };
+      };
+
+      const api = {
+        // Drone construido en el primer gesto de usuario (política de autoplay); sin contexto válido permanece no-op.
+        ensureStarted() {
+          if (started) return;
+          const c = factory();
+          if (c === null || typeof c !== 'object'
+              || typeof c.createOscillator !== 'function' || typeof c.createGain !== 'function') {
+            return;
+          }
+          started = true;
+          ctx = c;
+          const osc = ctx.createOscillator();
+          osc.type = 'sawtooth';
+          osc.frequency.value = AUDIO_DRONE_FREQ;
+          const filter = ctx.createBiquadFilter();
+          filter.type = 'lowpass';
+          filter.frequency.value = AUDIO_FILTER_HZ;
+          const gain = ctx.createGain();
+          gain.gain.value = 0;
+          osc.connect(filter);
+          filter.connect(gain);
+          gain.connect(ctx.destination);
+          osc.start();
+          droneGain = gain;
+        },
+        // update: gain sigue la marea del DTO (clamp [0,1]); 0 en pausa/mute; beep 1x por cruce al alza.
+        update(t, flags) {
+          assertTidal(t);
+          if (droneGain === null) return; // guard: sin contexto no hay nada que actualizar
+          const paused = flags !== undefined && flags.paused === true;
+          const muted = flags !== undefined && flags.muted === true;
+          const raw = t.tidal * AUDIO_DRONE_GAIN;
+          const target = paused || muted ? 0 : Math.min(1, Math.max(0, raw));
+          droneGain.gain.setTargetAtTime(target, ctx.currentTime, 0.05);
+          if (!paused && !muted && t.tidal > AUDIO_WARN_TIDAL) {
+            if (beepArmed) {
+              beepArmed = false;
+              beep();
+            }
+          } else if (t.tidal <= AUDIO_WARN_TIDAL) {
+            beepArmed = true;
+          }
+        },
+      };
+      return Object.freeze(api);
+    }
+    __exports["createAudio"] = createAudio;
+  };
   __modules["input.js"] = function (__req, __exports) {
     "use strict";
     // Capa de input (T4.1): capa PURA sin DOM — traduce teclas/ratón a comandos abstractos; sin estado de juego.
@@ -2705,6 +2876,7 @@
       Digit4: 'preset4',
       KeyM: 'muteToggle',
       KeyF: 'physicsToggle',
+      KeyO: 'overlayToggle',
     });
 
     // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress; buildFrame lo drena).
@@ -2807,6 +2979,7 @@
         restart: input.pendingEdges.has('restart'),
         muteToggle: input.pendingEdges.has('muteToggle'),
         physicsToggle: input.pendingEdges.has('physicsToggle'),
+        overlayToggle: input.pendingEdges.has('overlayToggle'),
         // Preset de órbita (T5.1b): índice 1–4; 0 = ninguno; si varias caen en el mismo frame gana la mayor (determinista).
         preset: input.pendingEdges.has('preset4') ? 4
           : input.pendingEdges.has('preset3') ? 3
@@ -3175,7 +3348,7 @@
     const { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } = __req('sim.js');
     const { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer } = __req('gl.js');
     const { SCENE_UNIFORMS, frameSize, drawFrame } = __req('render.js');
-    const { createHud } = __req('hud.js');
+    const { createHud, OVERLAY_CIRCLES, projectCircle, scaleBarData } = __req('hud.js');
     const { createAudio } = __req('audio.js');
     const { createCamera, updateCamera, projectToScreen } = __req('camera.js');
     const { deriveSeed } = __req('rng.js');
@@ -3598,6 +3771,23 @@
         return Object.freeze({ u: p1.u, v: p1.v, angleRad: angle, thrust, front: true });
       };
 
+      // Overlays geométricos (T15.6a): círculos mundo → px de canvas + barra de escala
+      // 2 r_s; null salvo con toggle ON y fase flying (default del gate invariable).
+      const computeOverlays = (cam, phase) => {
+        if (!overlaysOn || phase !== PHASE_FLYING) return null;
+        const w = canvas.width;
+        const h = Math.max(1, canvas.height);
+        const aspect = w / h;
+        const circles = OVERLAY_CIRCLES.map((c) => projectCircle(
+          cam.pos, cam.basis, RENDER_FOCAL, aspect, c.r,
+        ).map((seg) => seg.map(([u, v]) => [u * w, v * h])));
+        const bar = scaleBarData(cam.pos, cam.basis, RENDER_FOCAL, aspect);
+        const barPx = bar === null ? null : Object.freeze({
+          x1: bar.u1 * w, y1: bar.v1 * h, x2: bar.u2 * w, y2: bar.v2 * h, label: bar.label,
+        });
+        return Object.freeze({ w, h, circles, bar: barPx });
+      };
+
       // Sonda de máscara (T3.3a/T3.3b; T15.1): la sombra se mide por la ALPHA del FBO
       // de escena (máscara exacta captured?0:1) — el fondo es negro puro y el color del
       // canvas ya no la distingue. bg-max/disk-lit salen del canvas post-compose.
@@ -3760,9 +3950,11 @@
       let paused = false;
       let captureFrames = null; // frames renderizados desde la captura (T5.3b); null = sin captura
       let physPanel = false; // panel de física (T5.5): visible con el flanco F
+      let overlaysOn = false; // overlays geométricos (T15.6a): conmuta el flanco O
       canvas.setAttribute('data-seed', String(sim.state.seed));
       canvas.setAttribute('data-muted', '0');
       canvas.setAttribute('data-physics', '0');
+      canvas.setAttribute('data-overlay', '0');
       const loop = (now) => {
         const frame = buildFrame(input);
         if (frame.pause && sim.state.phase === PHASE_FLYING) paused = !paused;
@@ -3776,6 +3968,11 @@
           physPanel = !physPanel;
           hudT = Number.NaN;
           canvas.setAttribute('data-physics', physPanel ? '1' : '0');
+        }
+        // Overlays geométricos (T15.6a): flanco O conmuta; estado publicado al canvas.
+        if (frame.overlayToggle) {
+          overlaysOn = !overlaysOn;
+          canvas.setAttribute('data-overlay', overlaysOn ? '1' : '0');
         }
         if (sim.state.phase === PHASE_CAPTURED && (frame.confirm || frame.restart)) {
           const newSeed = frame.confirm ? deriveSeed(sim.state.seed, 'restart') : sim.state.seed;
@@ -3827,6 +4024,9 @@
         const flashLevel = captureFrames === null ? 0 : captureFlashLevel(captureFrames);
         renderFrame(cam, flashLevel);
         canvas.setAttribute('data-flash', flashLevel.toFixed(3));
+        // Overlays (T15.6a): se refrescan por frame mientras estén activos (la cámara
+        // se mueve por frame); null cuando el toggle está apagado => capa oculta.
+        hud.updateOverlays(computeOverlays(cam, snapShip.phase));
         // Audio (T5.4b): el drone sigue la marea del DTO; pausa y mute silencian (gain 0).
         audio.update(telemetry(sim), { paused, muted });
         // HUD throttled a HUD_UPDATE_HZ: primer frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.

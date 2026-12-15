@@ -428,6 +428,34 @@ export default function () {
     assert.match(hookPhys.textContent, /r actual/, 'contenido del panel en sonda');
   }
 
+  // --- Overlays geométricos (T15.6a): flanco O conmuta; data-overlay publicado;
+  // la capa SVG del HUD se muestra en flying y se oculta al segundo flanco ---
+  {
+    const { raf, winListeners, attrs, body, errors } = runMain({ search: '' });
+    assert.equal(attrs['data-overlay'], '0', 'overlays apagados al inicio');
+    for (let t = 0; t <= 16; t += 16) raf[0](t);
+    winListeners.keydown[0]({ code: 'KeyO' });
+    raf[0](32);
+    assert.equal(attrs['data-overlay'], '1', 'O enciende overlays');
+    const findOverlay = (root, key) => {
+      if (root.attrs && root.attrs['data-hud-overlay'] === key) return root;
+      for (const c of root.children) {
+        const hit = findOverlay(c, key);
+        if (hit !== null) return hit;
+      }
+      return null;
+    };
+    const svg = findOverlay(body, 'svg');
+    assert.ok(svg !== null, 'capa SVG montada en el DOM');
+    assert.equal(svg.style.display, 'block', 'capa visible en flying');
+    assert.equal(svg.children.length, 6, '4 paths de círculos + línea y etiqueta de barra');
+    winListeners.keydown[0]({ code: 'KeyO' });
+    raf[0](48);
+    assert.equal(attrs['data-overlay'], '0', 'O apaga overlays');
+    assert.equal(svg.style.display, 'none', 'capa oculta tras el segundo flanco');
+    assert.deepEqual(errors, [], 'sin errores de consola');
+  }
+
   // --- Compilación GLSL inválida: data-ready=0, log del driver publicado ---
   {
     const { attrs, errors, calls } = runMain({ search: '?probe=5', glOpts: { compileOk: false } });

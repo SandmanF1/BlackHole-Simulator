@@ -1,5 +1,6 @@
 // HUD en pantalla (T4.4): capa de plataforma (DOM); se actualiza SOLO desde telemetry(sim), cero estado propio.
-import { M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO } from './config.js';
+import { M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO, DISK_OUTER_R } from './config.js';
+import { projectToScreen } from './camera.js';
 import { escapeSpeedLocal, circAngMom, localSpeed } from './observables.js';
 import { geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit } from './units.js';
 import { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } from './state.js';
@@ -138,9 +139,64 @@ export function dangerInfo(t) {
 
 const DANGER_COLORS = Object.freeze(['#79d98c', '#ffb454', '#ff5454']); // verde / ámbar / rojo por nivel
 
+// Círculos de referencia del laboratorio (T15.6a): radios exactos de Schwarzschild
+// desde config.js; el disco share el borde ISCO (rIn) — se etiqueta una sola vez.
+export const OVERLAY_CIRCLES = Object.freeze([
+  Object.freeze({ name: 'r_s', r: RS, color: '#ff6666' }),
+  Object.freeze({ name: 'esfera de fotones 3M', r: PHOTON_SPHERE, color: '#ffcc66' }),
+  Object.freeze({ name: 'ISCO 6M / disco interior', r: ISCO, color: '#66ccff' }),
+  Object.freeze({ name: 'disco exterior 24M', r: DISK_OUTER_R, color: '#4488aa' }),
+]);
+
+// Proyección de un círculo ecuatorial mundo (radio r, plano z=0) a polilíneas de
+// pantalla en [0,1]²: solo tramos delante de la cámara. La región visible es la
+// intersección de un semiespacio con el círculo (a lo sumo un arco contiguo); el
+// cortado del bucle maneja la costura del muestreo y bordes numéricos (T15.6a).
+// Puro: sin DOM.
+export function projectCircle(camPos, basis, focal, aspect, r, samples = 128) {
+  if (!(typeof r === 'number' && Number.isFinite(r) && r > 0)) {
+    throw new Error(`hud: projectCircle r debe finito > 0, recibido: ${String(r)}`);
+  }
+  if (!Number.isInteger(samples) || samples < 8) {
+    throw new Error(`hud: projectCircle samples debe entero >= 8, recibido: ${String(samples)}`);
+  }
+  const polylines = [];
+  let current = [];
+  for (let i = 0; i <= samples; i += 1) {
+    const th = (i / samples) * 2 * Math.PI;
+    const p = projectToScreen(
+      [r * Math.cos(th), r * Math.sin(th), 0], camPos, basis, focal, aspect,
+    );
+    if (p.front) current.push([p.u, p.v]);
+    else if (current.length > 1) { polylines.push(current); current = []; }
+    else current = [];
+  }
+  if (current.length > 1) polylines.push(current);
+  return polylines;
+}
+
+// Barra de escala (T15.6a): cuerda mundo 2·r_s a lo largo de x a través del centro
+// del BH; null si algún extremo queda detrás de la cámara. Etiqueta en unidades M.
+export function scaleBarData(camPos, basis, focal, aspect) {
+  const p1 = projectToScreen([RS, 0, 0], camPos, basis, focal, aspect);
+  const p2 = projectToScreen([-RS, 0, 0], camPos, basis, focal, aspect);
+  if (!p1.front || !p2.front) return null;
+  return Object.freeze({
+    u1: p1.u, v1: p1.v, u2: p2.u, v2: p2.v,
+    label: `2 r_s = ${(2 * RS / M).toFixed(0)} M`,
+  });
+}
+
 function makeEl(doc, tag) {
   // Elemento real del DOM: style/children los aporta el navegador (getter-only en Element — asignarlos lanza TypeError).
   return doc.createElement(tag);
+}
+
+// Namespace SVG (T15.6a): los hijos de <svg> exigen createElementNS en el DOM real;
+// el fallback a createElement cubre stubs mínimos de test (no renderizan, solo attrs).
+const SVG_NS = 'http://www.w3.org/2000/svg';
+function makeSvgEl(doc, tag) {
+  return typeof doc.createElementNS === 'function' ? doc.createElementNS(SVG_NS, tag) : doc.createElement(tag);
 }
 
 // Crea el HUD y lo monta en document.body. Devuelve { root, update(t) }.
@@ -220,6 +276,54 @@ export function createHud(doc) {
   renderMass();
   root.appendChild(massEl);
 
+  // Capa de overlays geométricos (T15.6a): SVG con los círculos proyectados + barra
+  // de escala; leyenda de colores abajo-derecha. Datos ya en px desde main.js;
+  // updateOverlays(null) oculta. Elementos fijos: se actualizan atributos, no se recrean.
+  const overlaySvg = makeSvgEl(doc, 'svg');
+  overlaySvg.setAttribute('data-hud-overlay', 'svg');
+  Object.assign(overlaySvg.style, {
+    position: 'absolute', left: '0', top: '0', width: '100%', height: '100%',
+    pointerEvents: 'none', display: 'none',
+  });
+  const circlePaths = OVERLAY_CIRCLES.map((c) => {
+    const path = makeSvgEl(doc, 'path');
+    path.setAttribute('stroke', c.color);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke-width', '1.5');
+    path.setAttribute('opacity', '0.9');
+    overlaySvg.appendChild(path);
+    return path;
+  });
+  const barLine = makeSvgEl(doc, 'line');
+  barLine.setAttribute('stroke', '#cfd8ff');
+  barLine.setAttribute('stroke-width', '2');
+  overlaySvg.appendChild(barLine);
+  const barLabel = makeSvgEl(doc, 'text');
+  barLabel.setAttribute('fill', '#cfd8ff');
+  barLabel.setAttribute('font-size', '13');
+  barLabel.setAttribute('text-anchor', 'middle');
+  overlaySvg.appendChild(barLabel);
+  root.appendChild(overlaySvg);
+
+  const legend = makeEl(doc, 'div');
+  legend.setAttribute('data-hud-overlay', 'legend');
+  Object.assign(legend.style, {
+    position: 'absolute', right: '12px', bottom: '10px', whiteSpace: 'pre',
+    textAlign: 'right', display: 'none',
+  });
+  for (const c of OVERLAY_CIRCLES) {
+    const line = makeEl(doc, 'div');
+    const dash = makeEl(doc, 'span');
+    dash.textContent = '━━ ';
+    Object.assign(dash.style, { color: c.color });
+    const name = makeEl(doc, 'span');
+    name.textContent = c.name;
+    line.appendChild(dash);
+    line.appendChild(name);
+    legend.appendChild(line);
+  }
+  root.appendChild(legend);
+
   // Overlay de pantallas: centrado, tamaño acotado (sin solapar el panel).
   const screen = makeEl(doc, 'div');
   Object.assign(screen.style, {
@@ -243,7 +347,7 @@ export function createHud(doc) {
   const screens = {
     [PHASE_BOOT]: {
       title: 'ALONE',
-      body: 'agujero negro Schwarzschild — simulación navegable\n\nPULSE ENTER — iniciar\nWASD/Space/X propulsores (firmados) · flechas/ratón rotación · Shift freno · C cámara · P pausa\nCLICK = capturar ratón · Esc = soltar',
+      body: 'agujero negro Schwarzschild — simulación navegable\n\nPULSE ENTER — iniciar\nWASD/Space/X propulsores (firmados) · flechas/ratón rotación · Shift freno · C cámara · O overlays · P pausa\nCLICK = capturar ratón · Esc = soltar',
     },
     [PHASE_CAPTURED]: {
       title: 'NAVE CAPTURADA',
@@ -318,5 +422,69 @@ export function createHud(doc) {
     screen.style.display = 'block';
   }
 
-  return Object.freeze({ root, update });
+  // Dibuja los overlays (T15.6a): data = { w, h, circles: [ [ [x,y], ... ], ... ],
+  // bar: { x1, y1, x2, y2, label } | null }, todo en px de canvas; null oculta.
+  function updateOverlays(data) {
+    if (data === null || data === undefined) {
+      overlaySvg.style.display = 'none';
+      legend.style.display = 'none';
+      return;
+    }
+    if (data === null || typeof data !== 'object'
+        || !(Number.isFinite(data.w) && data.w > 0)
+        || !(Number.isFinite(data.h) && data.h > 0)
+        || !Array.isArray(data.circles) || data.circles.length !== OVERLAY_CIRCLES.length) {
+      throw new Error(`hud: overlays inválidos, recibido: ${String(data)}`);
+    }
+    overlaySvg.setAttribute('width', String(data.w));
+    overlaySvg.setAttribute('height', String(data.h));
+    // viewBox en px del backing store + CSS 100%: las unidades de usuario coinciden
+    // con los px del canvas a cualquier dpr; 'none' estira si el aspect difiere.
+    overlaySvg.setAttribute('viewBox', `0 0 ${data.w} ${data.h}`);
+    overlaySvg.setAttribute('preserveAspectRatio', 'none');
+    for (let i = 0; i < OVERLAY_CIRCLES.length; i += 1) {
+      const segs = data.circles[i];
+      if (!Array.isArray(segs)) {
+        throw new Error(`hud: overlays.circles[${i}] debe ser lista de polilíneas`);
+      }
+      let d = '';
+      for (const seg of segs) {
+        if (!Array.isArray(seg) || seg.length < 2) {
+          throw new Error(`hud: polilínea inválida en circles[${i}]: ${String(seg)}`);
+        }
+        for (let j = 0; j < seg.length; j += 1) {
+          const pt = seg[j];
+          if (!Array.isArray(pt) || pt.length !== 2
+              || !Number.isFinite(pt[0]) || !Number.isFinite(pt[1])) {
+            throw new Error(`hud: punto inválido en circles[${i}]: ${String(pt)}`);
+          }
+          d += `${j === 0 ? 'M' : 'L'}${pt[0].toFixed(2)},${pt[1].toFixed(2)}`;
+        }
+      }
+      circlePaths[i].setAttribute('d', d);
+    }
+    const bar = data.bar;
+    if (bar !== null && bar !== undefined) {
+      if (typeof bar !== 'object' || typeof bar.label !== 'string'
+          || ![bar.x1, bar.y1, bar.x2, bar.y2].every((n) => Number.isFinite(n))) {
+        throw new Error(`hud: barra de escala inválida: ${String(bar)}`);
+      }
+      barLine.setAttribute('x1', bar.x1.toFixed(2));
+      barLine.setAttribute('y1', bar.y1.toFixed(2));
+      barLine.setAttribute('x2', bar.x2.toFixed(2));
+      barLine.setAttribute('y2', bar.y2.toFixed(2));
+      barLabel.setAttribute('x', ((bar.x1 + bar.x2) / 2).toFixed(2));
+      barLabel.setAttribute('y', (Math.min(bar.y1, bar.y2) - 8).toFixed(2));
+      barLabel.textContent = bar.label;
+      barLine.style.display = 'block';
+      barLabel.style.display = 'block';
+    } else {
+      barLine.style.display = 'none';
+      barLabel.style.display = 'none';
+    }
+    overlaySvg.style.display = 'block';
+    legend.style.display = 'block';
+  }
+
+  return Object.freeze({ root, update, updateOverlays });
 }
