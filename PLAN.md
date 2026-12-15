@@ -694,6 +694,30 @@ El plan GRMHD (EXPANSIONS §8) queda **renumerado a Hito 18**.
 
 ---
 
+## Hito 19 — Variabilidad temporal del disco
+
+**Siguiente de la cola `EXPANSIONS.md` §7 (ítem 2, P1; formalizado 2026-12-15).** Plan
+atómico: `docs/plans/2026-12-15-hito19-variabilidad.md`. Núcleo: hotspots orbitantes
+(co-rotantes con la fase acotada del Hito 17), retardo de tiempo de vuelo de la luz
+(aproximación geométrica etiquetada), ensanchamiento Doppler sobre la integral de Planck
+del Hito 16. Jet OMITIDO (condicionado a Kerr, §7.4 posterior). GRMHD sigue siendo Hito 18
+(EXPANSIONS §8, al final).
+
+- [ ] **T19.1 — Hotspots orbitantes** (campo + mirror + tests; sin acople de render):
+  `hotspotField` GLSL+JS, `HOTSPOT_*` en config, determinista hash13. Anclas:
+  determinismo, periodicidad 2π/Ω, acotación, 0 fuera del anillo. **CA:** verify verde;
+  commit `T19.1`.
+- [ ] **T19.2 — Retardo de tiempo de vuelo:** `t_ret = uTime − s/c` con s acumulado del
+  rayo; variabilidad consumida en `t_ret`. Anclas s=0/monotonía + pin del loop.
+  **CA:** verify+gates verdes (sombra bit-idéntica); commit `T19.2`.
+- [ ] **T19.3 — Ensanchamiento Doppler:** anchura espectral local en la integral de
+  Planck (mecanismo por coste de gate). Anclas σ=0 ⇒ T16.3 exacto, monotonía.
+  **CA:** verify+gates verdes; commit `T19.3`. Riesgo: presupuesto SwiftShader.
+- [ ] **T19.4 — Cierre visual + docs** (delegable a `general`): capturas de variabilidad,
+  DOC_VERIFY 0 duplicados/refs; commit `T19.4`.
+
+---
+
 ## Protocolo de sesión
 
 1. Leer `PLAN.md`, `progress.md` y `AGENTS.md`; no asumir nada fuera de ellos y `docs/REFERENCIA.md`. No leer el repo completo.
@@ -710,7 +734,7 @@ El plan GRMHD (EXPANSIONS §8) queda **renumerado a Hito 18**.
 ## Estado actual
 
 - **Fase activa:** **HITO 17 — NUBES DE GAS NÍTIDAS (CERRADO 2026-12-15, T17.1–T17.6)**. Hitos 0–6, 8, 10–17 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
-- **Siguiente tarea:** formalizar el siguiente hito de la cola `EXPANSIONS.md` §7 (borrador de plan ya en `docs/plans/2026-12-15-hito19-variabilidad.md`: variabilidad temporal del disco, ítem 2/P1). T17.6 cerrada 2026-12-15.
+- **Siguiente tarea:** **T19.1** (hotspots orbitantes: `hotspotField` GLSL+JS + `HOTSPOT_*` + tests; sin acople de render). Hito 19 formalizado 2026-12-15 (plan: `docs/plans/2026-12-15-hito19-variabilidad.md`). Tras Hito 19, cola §7: Kerr (§7.4/P1), tiempo de vuelo (§7.5), anillos n≥2 (§7.6), convergencia (§7.7), catálogo estelar (§7.8), calidad adaptativa (§7.9); GRMHD Hito 18 al final.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T17.6 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5380/0.5152, contraste=0.5765 ≥ piso 0.40). Docs: DOC_VERIFY node independiente 83 items/20 changelogs, 0 duplicados/0 refs rotas; Brave `file://` `#sec-physics`/`#changelog` rc=0, 0 errores de consola.
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 83 items y 20 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 17: 6 items nuevos + `chg-hito17`).

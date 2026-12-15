@@ -181,10 +181,13 @@ el usuario eligió **radiación espectral/polarización** como dirección del hi
    `r_p<0.5`) + vecindario 3×3 + offset aleatorio por celda; `PARTICLE_RADIUS=0.42` reemplaza
    a `PARTICLE_SIGMA`, `PARTICLE_AMP=0.8`. Capturas sin cuadrados (disco 3D suave con motas
    redondeadas). Ver `PLAN.md` T15.9b y `docs/plans/2026-12-15-fix-particulas-disco.md`.
-2. **[P1 — imagen/rigor] Variabilidad temporal del disco:** hotspots orbitantes
+2. **[FORMALIZADO 2026-12-15 — Hito 19, T19.1–T19.4; plan
+`docs/plans/2026-12-15-hito19-variabilidad.md`] [P1 — imagen/rigor] Variabilidad temporal del disco:** hotspots orbitantes
    (manchas locales co-rotantes con `Ω(r)`), flares con retardo de tiempo de vuelo de la luz
    y ensanchamiento Doppler; opcional chorro/jet tenue si se activa Kerr. Evidencia visual
-   tipo EHT/Gargantua y tests de conservación/periodicidad.
+   tipo EHT/Gargantua y tests de conservación/periodicidad. *(Jet OMITIDO en Hito 19:
+   condicionado a Kerr activo, hito posterior §7.4; retardo en aproximación geométrica
+   euclidiana etiquetada en docs.)*
 3. **[ESPECTRAL CONSUMIDO 2026-12-15 — polarización/path tracer siguen en cola] Radiación
    espectral y referencia CPU** *(elegido por el usuario 2026-12-15 como dirección del hito
    siguiente; **alcance confirmado 2026-12-15: ESPECTRAL primero**, formalizado en `PLAN.md`
