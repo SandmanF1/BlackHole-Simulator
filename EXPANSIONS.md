@@ -4,7 +4,7 @@
 > (Hitos 0–8 + Hitos 10–15), clasificado por tipo. Nada de esto es un bug (salvo donde se
 > indique): son expansiones defendibles para una versión futura. Lo que SÍ está planificado
 > pero pendiente vive en `PLAN.md` — Hito 15 CERRADO (2026-12-15, T15.1–T15.7 + T15.8/T15.9);
-> tarea abierta: **T15.9b** (fix partículas cuadradas del disco, P0, §7.1). Dirección del
+> sin tareas abiertas (T15.9b, fix de motas cuadradas, cerrada 2026-12-15). Dirección del
 > hito siguiente elegida por el usuario (2026-12-15): **radiación espectral/polarización**.
 >
 > Estado del repo al escribir esto: `./verify.sh` verde (24 suites + oráculo 12 casos/212
@@ -172,16 +172,15 @@ el usuario eligió **radiación espectral/polarización** como dirección del hi
 ## 7. Cola pendiente priorizada (2026-12-15, post-Hito 15)
 
 > Hito 15 (T15.1–T15.6, T15.8, T15.9) ya cubrió fondo negro/lensado, disco volumétrico 3D,
-> escala/unidades, estrellas, antialiasing, controles y laboratorio. Cola tras cerrar
-> T15.7 (orden fijado 2026-12-15): primero **T15.9b (P0)** y después el hito nuevo — el
-> usuario eligió **radiación espectral/polarización** (ítem 3):
+> escala/unidades, estrellas, antialiasing, controles y laboratorio. **T15.9b (fix de motas
+> cuadradas) cerrada 2026-12-15**; la cola queda para el hito nuevo — el usuario eligió
+> **radiación espectral/polarización** (ítem 3):
 
-1. **[P0 — bug visible] T15.9b: arreglar partículas cuadradas del disco.** El kernel de
-   `src/shaders.js:171-192` (`PARTICLE_SCALE=1.1`, `PARTICLE_AMP=3.0`, `step(hash,...)` sin
-   celdas vecinas y gaussiana que no se anula en el borde de celda) dibuja tiles rectos.
-   Detalle y corrección propuesta (3×3×3 vecinos con kernel compacto, rejilla más densa,
-   amplitud menor, co-rotación kepleriana): `docs/plans/2026-12-15-fix-particulas-disco.md`.
-   **CA:** verify verde, gate exit 0, captura sin cuadrados; commit `T15.9b`.
+1. **[CERRADO 2026-12-15] T15.9b: arreglar partículas cuadradas del disco.** Resuelto con
+   kernel 2D en el marco co-rotante `q` de soporte compacto (`smoothstep(r_p,0,dist)`,
+   `r_p<0.5`) + vecindario 3×3 + offset aleatorio por celda; `PARTICLE_RADIUS=0.42` reemplaza
+   a `PARTICLE_SIGMA`, `PARTICLE_AMP=0.8`. Capturas sin cuadrados (disco 3D suave con motas
+   redondeadas). Ver `PLAN.md` T15.9b y `docs/plans/2026-12-15-fix-particulas-disco.md`.
 2. **[P1 — imagen/rigor] Variabilidad temporal del disco:** hotspots orbitantes
    (manchas locales co-rotantes con `Ω(r)`), flares con retardo de tiempo de vuelo de la luz
    y ensanchamiento Doppler; opcional chorro/jet tenue si se activa Kerr. Evidencia visual

@@ -144,12 +144,15 @@ export default function shadersTests() {
     assert.ok(mainSrc.includes('if (uGrav > 0.5)'), 'rama GR/newtoniana en nullAccel (T15.6b)');
     assert.ok(mainSrc.includes('uLens > 0.5 ? normalize(vel) : normalize(vel0)'),
       'rama cielo lensado/rectilíneo (T15.6b)');
-    // T15.9: grumos discretos — rejilla hash escasa en el marco co-rotante q (cizalla
-    // kepleriana sin costura en φ); constantes inyectadas compile-time desde config.
-    assert.ok(DISK_GLSL.includes('vec3 cp = vec3(q, p.z) * 1.10'), 'rejilla en marco co-rotante (T15.9)');
-    assert.ok(DISK_GLSL.includes('step(hash13(cell + 11.3), 0.070)'), 'ocupación escasa vía hash (T15.9)');
-    assert.ok(DISK_GLSL.includes('exp(-dot(d, d) * 2.20)'), 'gaussiana alrededor del centro (T15.9)');
-    assert.ok(DISK_GLSL.includes('(turb + 3.00 * pk)'), 'intensidad aditiva de grumos (T15.9)');
+    // T15.9b: motas redondeadas — rejilla 2D co-rotante con kernel de soporte compacto
+    // (smoothstep que se anula en dist >= r_p) y vecindario 3×3; sin gaussiana sin
+    // soporte (dibujaba tiles cuadrados) y sin capa en z. Constantes compile-time.
+    assert.ok(DISK_GLSL.includes('vec2 pq = q * 2.50'), 'rejilla 2D en marco co-rotante (T15.9b)');
+    assert.ok(DISK_GLSL.includes('step(hash13(vec3(c, 11.3)), 0.060)'), 'ocupación escasa vía hash (T15.9b)');
+    assert.ok(DISK_GLSL.includes('smoothstep(0.42, 0.0, length(pq - (c + off)))'), 'kernel de soporte compacto (T15.9b)');
+    assert.ok(DISK_GLSL.includes('for (int k = 0; k < 9; k++)'), 'vecindario 3×3 de celdas (T15.9b)');
+    assert.ok(DISK_GLSL.includes('(turb + 0.80 * pk)'), 'intensidad aditiva de motas (T15.9b)');
+    assert.ok(!DISK_GLSL.includes('vec3 cp = vec3(q, p.z)'), 'sin rejilla 3D con capa en z (T15.9b)');
     assert.ok(DISK_GLSL.includes('exp(-2.0 * x * x)'), 'densidad vertical gaussiana (T15.2a)');
     assert.ok(DISK_GLSL.includes('sqrt(max(r / rIn, 1.0))'), 'flaring H(r) = hScale·sqrt(r/rIn) (T15.2a)');
   }

@@ -1,5 +1,5 @@
 // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
-import { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_SIGMA, PARTICLE_AMP } from './config.js';
+import { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP } from './config.js';
 
 export const HASH_GLSL = `
 float hash13(vec3 p) {
@@ -168,14 +168,20 @@ vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float 
   float ca = cos(ang);
   float sa = sin(ang);
   vec2 q = vec2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
-  // Grumos discretos (T15.9): rejilla hash escasa en el marco co-rotante q — cada
-  // radio gira con su propia Ω (cizalla kepleriana, sin costura en φ); emisión
-  // gaussiana alrededor del centro de celda, ópticamente delgada (no absorbe).
-  vec3 cp = vec3(q, p.z) * ${PARTICLE_SCALE.toFixed(2)};
-  vec3 cell = floor(cp);
-  vec3 d = cp - (cell + 0.5);
-  float pk = step(hash13(cell + 11.3), ${PARTICLE_OCC.toFixed(3)})
-    * exp(-dot(d, d) * ${PARTICLE_SIGMA.toFixed(2)});
+  // Motas redondeadas (T15.9b): rejilla 2D en el marco co-rotante q (sin capa en z — el
+  // espesor lo da el slab); cada celda ocupada alberga una mota con offset aleatorio y
+  // radio r_p < 0.5 celdas. Kernel smoothstep de soporte compacto (se anula en
+  // dist >= r_p ⇒ sin tiles cuadrados); se suman las 9 celdas del vecindario 3×3 porque
+  // el soporte cruza los bordes de celda. Ópticamente delgada (no absorbe).
+  vec2 pq = q * ${PARTICLE_SCALE.toFixed(2)};
+  vec2 cell = floor(pq);
+  float pk = 0.0;
+  for (int k = 0; k < 9; k++) {
+    vec2 c = cell + vec2(float(k % 3) - 1.0, float(k / 3) - 1.0);
+    float occ = step(hash13(vec3(c, 11.3)), ${PARTICLE_OCC.toFixed(3)});
+    vec2 off = vec2(hash13(vec3(c, 47.13)), hash13(vec3(c, 83.77)));
+    pk += occ * smoothstep(${PARTICLE_RADIUS.toFixed(2)}, 0.0, length(pq - (c + off)));
+  }
   // Ruido cartesiano co-rotante (sin costura en φ): el remolino grande varía a lo
   // largo de z (estructura vertical del slab); el detalle fino se cizalla en z.
   float swirl = swirl3(vec3(q * 0.35, p.z * 0.45));

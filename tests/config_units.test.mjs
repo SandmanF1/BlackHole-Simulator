@@ -72,10 +72,10 @@ export default function () {
   assert.equal(cfg.AA_SUPERSAMPLE_DEFAULT, 1);
   assert.equal(cfg.AA_SUPERSAMPLE_MAX, 2);
 
-  // T15.9: grumos discretos del disco — constantes en dominio válido.
+  // T15.9b: motas del disco — constantes en dominio válido (radio < 0.5 ⇒ soporte compacto).
   assert.ok(cfg.PARTICLE_SCALE > 0 && cfg.PARTICLE_SCALE < 10, 'PARTICLE_SCALE en (0,10)');
   assert.ok(cfg.PARTICLE_OCC > 0 && cfg.PARTICLE_OCC < 1, 'PARTICLE_OCC en (0,1)');
-  assert.ok(cfg.PARTICLE_SIGMA > 0, 'PARTICLE_SIGMA > 0');
+  assert.ok(cfg.PARTICLE_RADIUS > 0 && cfg.PARTICLE_RADIUS < 0.5, 'PARTICLE_RADIUS en (0,0.5)');
   assert.ok(cfg.PARTICLE_AMP > 0, 'PARTICLE_AMP > 0');
 
   // T15.3: unidades físicas de display — anclas validadas con sympy (CODATA 2018)

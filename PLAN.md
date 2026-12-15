@@ -502,15 +502,23 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
   12/212); Brave `file://` 0 CONSOLE y contenido renderizado (`#changelog`: chg-hito15;
   `#sec-physics`: ítems nuevos visibles). **Hito 15 CERRADO.**
 
-- [ ] **T15.9b** **Fix de partículas cuadradas del disco (P0, registrado 2026-12-15).**
-  El kernel de grumos de `diskEmit` (rejilla hash sin celdas vecinas, `step` por celda con
-  gaussiana que no se anula en el borde, `PARTICLE_AMP=3.0`) dibuja tiles rectos — detectado
-  en captura tras `ebd4050`; cola EXPANSIONS §7.1. Plan de corrección completo:
-  `docs/plans/2026-12-15-fix-particulas-disco.md` (vecinos 3×3×3 u offsets aleatorios por
-  celda, escala/amp menores, co-rotación kepleriana conservada). **CA:** verify verde; gate
-  exit 0; captura sin cuadrados; 1–2 `src/`; retoque mínimo de `docs/data-*.js` (ítem
-  `phys-disk-particles`); commit `T15.9b`. Se ejecuta después de T15.7 (orden de cola del
-  usuario, EXPANSIONS §7).
+- [x] **T15.9b** (2026-12-15) **CERRADO.** **Fix de partículas cuadradas del disco (P0).**
+  Kernel de motas reescrito en `src/shaders.js` (`diskEmit`): rejilla **2D** en el marco
+  co-rotante `q` (fuera la capa `z` que creaba planos rectos), offset aleatorio por celda
+  ocupada (`hash13` slices 47.13/83.77) y radio `r_p < 0.5` celdas; kernel **smoothstep de
+  soporte compacto** `smoothstep(r_p, 0, dist)` que se anula en `dist >= r_p` (⇒ sin tiles
+  cuadrados); vecindario **3×3** (loop `k=0..8`) porque el soporte cruza bordes; `AMP=0.8`
+  (motas, no placas); ópticamente delgada; co-rotación kepleriana conservada vía `q`.
+  `src/config.js`: `PARTICLE_SCALE=2.5`, `PARTICLE_OCC=0.06`, `PARTICLE_RADIUS=0.42`
+  (reemplaza a `PARTICLE_SIGMA`), `PARTICLE_AMP=0.8`. Tests pinean el nuevo contrato
+  (`shaders.test`: rejilla 2D/soporte compacto/3×3/AMP + negativo "sin rejilla 3D";
+  `config_units.test`: `PARTICLE_RADIUS ∈ (0,0.5)`). **CA cumplido:** verify verde (24
+  suites + oráculo 12/212); gates 780×580 y 1080p exit 0 con sombra bit-idéntica
+  (frac=0.0401/0.0347, borde [324,455]/[819,1100]) y disco=0.5321/0.5052 (redistribuido por
+  el kernel, dentro de [0.30,0.85]); capturas `shot.png`/`shot-disk.png` sin cuadrados —
+  disco 3D suave con textura de motas redondeadas, Doppler y arco lensados intactos;
+  2 `src/` (shaders+config) + 2 tests; retoque mínimo de docs (`phys-disk-particles`)
+  delegado a subagente `general`. Commit `T15.9b`.
 
 ---
 
@@ -530,7 +538,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 CERRADO** (2026-12-15, T15.1–T15.7 + T15.8/T15.9; formalizado por petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–15 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.9b** (fix partículas cuadradas del disco, P0; plan: `docs/plans/2026-12-15-fix-particulas-disco.md`) → luego **Hito 16: radiación espectral/polarización** (dirección acordada con el usuario 2026-12-15; formalizar en PLAN.md + subdivisión atómica antes de implementar).
+- **Siguiente tarea:** **Hito 16: radiación espectral/polarización** (dirección acordada con el usuario 2026-12-15; EXPANSIONS §7.3; formalizar en PLAN.md + subdivisión atómica antes de implementar). T15.9b (fix motas cuadradas) cerrada 2026-12-15.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T15.6c3 (verify 24 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0 bit-idénticos: sombra frac=0.0401/0.0347, borde ≈ analítico ±3 px, disco=0.5500/0.5228, `data-glsl-log=""`).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 74 items y 18 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas).
