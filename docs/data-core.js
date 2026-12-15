@@ -44,7 +44,7 @@ window.DOC_SITE = {
         title: 'Núcleo físico',
         sub: 'src/ puros · gravity, ship, integrator, state, sim, rng',
         desc: 'Geodésicas nulas y temporales, integrador RK4, estado de la nave, tick canónico del simulador, PRNG determinista y emisión del disco (NT, factor g, Planck).',
-        badge: 'data-physics.js (T8.1b–c · T14.9 · T15.7)',
+        badge: 'data-physics.js (T8.1b–c · T14.9 · T15.7 · T16.4)',
         accent: '#38bdf8',
       },
       {

@@ -236,4 +236,17 @@ window.DOC_CHANGELOG = [
     why: 'Petición del usuario (2026-12-15): acercar el resultado a Example.webp (composición Gargantua) con simulación científica rigurosa para alumnos de astrofísica; el laboratorio hace comparativas GR/newtoniano y lensado/rectilíneo con evidencia medible.',
     items: ['phys-disk-volume', 'phys-disk-particles', 'phys-units-scale', 'phys-pointer-probe', 'phys-ship-aim-frame', 'plat-black-bg', 'plat-stars-spectral', 'plat-aa-quality', 'plat-overlays', 'plat-compare-toggles', 'plat-export', 'plat-main-bootstrap', 'plat-main-loop', 'plat-input-module', 'plat-hud-module', 'render-module', 'shaders-module', 'hooks-module', 'cam-module', 'tst-gates'],
   },
+  {
+    id: 'chg-hito16',
+    version: 'Hito 16 (T16.1–T16.4)',
+    date: '2026-12-15',
+    commit: '0ef98fb … 365062b (+ T16.4)',
+    type: 'feat',
+    category: 'Física + Render',
+    impact: 'Radiación espectral del disco: color de cuerpo negro integrado sobre la banda visible (Planck × cmf CIE → XYZ → sRGB D65) en lugar de 3 muestras discretas, con multi-temperatura radial del elemento resuelto; sombra bit-idéntica en gates',
+    title: 'Hito 16: radiación espectral del disco (Planck por banda + multi-temperatura)',
+    what: 'T16.1 src/spectrum.js: B_λ(T) con constantes CODATA, cmf CIE aprox. Wyman 2013, Simpson N=400 sobre 380–780 nm → XYZ → sRGB lineal D65 (SRGB_MATRIX_D65 exportada), planckBandRGB normalizado por máximo; anclas independientes numpy/Simpson 200k en spectrum.test.mjs (3000/5800/10000 K). T16.2 planckBand GLSL reemplaza planckRGB: Simpson N=32 horneado compile-time (C2L[33], KL[99] aplanado por GLSL ES 3.00), matriz D65 inline, guards max(T,200)/min(x,80)/piso de normalización; mirror planckBandJS float64 (maxErr 5.6e-3 vs referencia N=400 en T∈[500,30000] K). T16.3 diskEmit integra el elemento radial clippeado al anillo con Gauss–Legendre 3 (nodos ±√(3/5), pesos Σ=1 en config), hue ponderado por T⁴, g/Doppler/textura/óptica puntuales; main.js pasa ds del sub-paso; ancla vs Simpson N=400 + idempotencia ds→0. T16.4 cierre docs. Límites: cuadratura GLSL calibrada en 500–30000 K (sin clamp de x para T≥468 K), NT sigue siendo aproximación de disco delgado.',
+    why: 'El disco ya tenía T(r) Novikov-Thorne y factor relativista g, pero el color era una aproximación de 3 longitudes de onda discretas sin integración de banda ni cromaticidad física; alcance ESPECTRAL primero confirmado por el usuario (polarización/sincretón y path tracer CPU quedan para hito posterior, EXPANSIONS §7.3).',
+    items: ['phys-planck-band-ref', 'phys-planck-band-glsl', 'phys-disk-multitemp', 'phys-disk-nt', 'shaders-module'],
+  },
 ];

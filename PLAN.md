@@ -583,9 +583,18 @@ es una aproximación de 3 muestras.
   sombra bit-idéntica (frac=0.0401/0.0347, borde ≈ analítico ±3 px), disco=0.5320/0.5052
   (idéntico a T16.2), `data-glsl-log=""`; coste gate cabe en budget (6.3 s/25.7 s real).
 
-- [ ] **T16.4** **Cierre docs Hito 16** (0 src): `data-physics.js` (ítem espectro/Planck),
+- [x] **T16.4** **Cierre docs Hito 16** (0 src): `data-physics.js` (ítem espectro/Planck),
   `changelog.js` (`chg-hito16`), `EXPANSIONS.md §7.3` consumido (espectral). Delegable a
   subagente `general`. **CA:** DOC_VERIFY 0 duplicados/refs; commit `T16.4`.
+  **Evidencia:** subagente `general` entregó solo `docs/`: ítems nuevos `phys-planck-band-ref`
+  (T16.1), `phys-planck-band-glsl` (T16.2), `phys-disk-multitemp` (T16.3) + refresh de
+  `phys-disk-nt` y `shaders-module` + badge `sec-physics`; `chg-hito16` en `changelog.js`
+  (Física+Render). Límites registrados: cuadratura GLSL calibrada 500–30000 K, sin clamp x
+  para T≥468 K, monotonía solo 3000→10000 K, NT como aproximación. Gates: `node --check`
+  OK; DOC_VERIFY node independiente 9 secciones/77 items/19 changelog, 0 duplicados/0 refs
+  rotas; Brave `file://` `#sec-physics` y `#changelog` rc=0, 0 errores de consola.
+  `EXPANSIONS.md §7.3` sincronizado por el orquestador (espectral consumido;
+  polarización/path tracer siguen en cola).
 
 ---
 
@@ -604,9 +613,9 @@ es una aproximación de 3 muestras.
 
 ## Estado actual
 
-- **Fase activa:** **HITO 15 CERRADO** (2026-12-15, T15.1–T15.7 + T15.8/T15.9; formalizado por petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–15 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T16.4** (cierre docs Hito 16, 0 src, delegable a subagente `general`; Hito 16 alcance ESPECTRAL confirmado por el usuario 2026-12-15; polarización/path tracer CPU para hito posterior, EXPANSIONS §7.3; propuesta §7.10 nubes nítidas en cola). T16.3 cerrada 2026-12-15.
+- **Fase activa:** **HITO 16 CERRADO** (2026-12-15, T16.1–T16.4; alcance ESPECTRAL confirmado por el usuario; disco NT+g con Planck por banda + multi-temperatura del elemento resuelto). Hitos 0–6, 8, 10–16 completos; Hito 7 OMITIDO. Hito 15 cerrado el mismo día (propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`).
+- **Siguiente tarea:** **elegir hito con el usuario** — cola `EXPANSIONS.md` §7: (2) variabilidad temporal del disco (hotspots/flares Doppler, P1), §7.10 nubes de gas nítidas (propuesta del usuario), polarización/sincretón + path tracer CPU offline (resto de §7.3). No arrancar hito nuevo sin confirmación.
 - **Bloqueos:** ninguno.
-- **Última verificación:** T16.3 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos). Gates T16.3: 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, borde ≈ analítico ±3 px, disco=0.5320/0.5052, `data-glsl-log=""`.
-- **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 74 items y 18 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas).
+- **Última verificación:** T16.4 docs (DOC_VERIFY node independiente: 9 secciones/77 items/19 changelog, 0 duplicados/0 refs rotas; Brave `file://` 0 errores de consola). Última verificación de código: T16.3 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5320/0.5052).
+- **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 77 items y 19 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas).
 - **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

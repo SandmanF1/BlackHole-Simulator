@@ -185,13 +185,15 @@ el usuario eligió **radiación espectral/polarización** como dirección del hi
    (manchas locales co-rotantes con `Ω(r)`), flares con retardo de tiempo de vuelo de la luz
    y ensanchamiento Doppler; opcional chorro/jet tenue si se activa Kerr. Evidencia visual
    tipo EHT/Gargantua y tests de conservación/periodicidad.
-3. **[P1 — rigor] Radiación espectral y referencia CPU** *(elegido por el usuario 2026-12-15
-   como dirección del hito siguiente; **alcance confirmado 2026-12-15: ESPECTRAL primero**,
-   formalizado en `PLAN.md` Hito 16 T16.1–T16.4; polarización y path tracer CPU quedan para
-   hito posterior)*: integral de Planck por banda
-   visible en lugar de `planckRGB` aproximado; opcional polarización/sincretón; path tracer
-   CPU offline que genere imágenes/golden tests de sombra, disco y anillo para comparar con
-   el raymarcher (D2/D6 de la auditoría).
+3. **[ESPECTRAL CONSUMIDO 2026-12-15 — polarización/path tracer siguen en cola] Radiación
+   espectral y referencia CPU** *(elegido por el usuario 2026-12-15 como dirección del hito
+   siguiente; **alcance confirmado 2026-12-15: ESPECTRAL primero**, formalizado en `PLAN.md`
+   Hito 16 T16.1–T16.4)*: integral de Planck por banda visible en lugar de `planckRGB`
+   aproximado (T16.2: Simpson N=32 horneado en GLSL, anclado a la referencia `src/spectrum.js`
+   de T16.1) + multi-temperatura por elemento resuelto (T16.3: Gauss–Legendre 3 clippeado al
+   anillo, ponderado T⁴); cierre de docs T16.4. **Quedan para hito posterior:** polarización/
+   sincrotrón y path tracer CPU offline que genere imágenes/golden tests de sombra, disco y
+   anillo para comparar con el raymarcher (D2/D6 de la auditoría).
 4. **[P1 — física] Kerr parametrizado:** `a*` como parámetro (0 = Schwarzschild exacto),
    arrastre de marcos, ergosfera, sombra asimétrica, ISCO y esfera de fotones dependientes
    de spin, disco asimétrico; anclas analíticas y etiquetar aproximaciones (D1).
