@@ -749,8 +749,18 @@ del Hito 16. Jet OMITIDO (condicionado a Kerr, §7.4 posterior). GRMHD sigue sie
   (gauss3/Simpson/point con la misma mezcla; TOL 0.01 sin relajar). verify 25 suites +
   oráculo 12/212 exit 0; gates: 780×580 frac=0.0401 borde [324,455] disco=0.5382;
   1080p frac=0.0347 borde [819,1100] disco=0.5154; sombra bit-idéntica, contraste ≥ piso.
-- [ ] **T19.4 — Cierre visual + docs** (delegable a `general`): capturas de variabilidad,
+- [x] **T19.4 — Cierre visual + docs** (delegable a `general`): capturas de variabilidad,
   DOC_VERIFY 0 duplicados/refs; commit `T19.4`.
+  **Evidencia:** cierre visual — gates 780×580 con probe=30 (t=0.25 s) y probe=150
+  (t=1.25 s): sombra bit-idéntica (frac=0.0401, borde [324,455]) en ambos, disco
+  0.5382/0.5380, capturas `.browser-tmp/hito19-t030.png`/`hito19-t150.png` distintas
+  (variabilidad temporal de hotspots visible). Docs Hito 19 por subagente `@general`
+  (solo `docs/`): 5 items nuevos (`phys-hotspot-field`, `phys-time-delay`,
+  `phys-doppler-broad`, `tst-hito19-anchors`, `tst-hito19-visual`) + 13 actualizados +
+  `chg-hito19` (16 refs) — 88 items/21 changelogs. Verificación independiente:
+  `node --check docs/*.js` OK; DOC_VERIFY node 0 duplicados/0 refs rotas, items nuevos
+  con `source` completo; Brave `file://` `#sec-physics` (97.6 KB DOM, items presentes)
+  y `#changelog` (66.6 KB, `chg-hito19`) rc=0, 0 errores de consola.
 
 ---
 
@@ -769,9 +779,9 @@ del Hito 16. Jet OMITIDO (condicionado a Kerr, §7.4 posterior). GRMHD sigue sie
 
 ## Estado actual
 
-- **Fase activa:** **HITO 19 — VARIABILIDAD TEMPORAL DEL DISCO** (formalizado 2026-12-15; plan: `docs/plans/2026-12-15-hito19-variabilidad.md`). Hitos 0–6, 8, 10–17 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
-- **Siguiente tarea:** **T19.4** (cierre visual + docs Hito 19: capturas de variabilidad, docs por subagente `@general`, DOC_VERIFY 0 duplicados/refs). T19.3 cerrada 2026-12-15.
+- **Fase activa:** **HITO 19 — VARIABILIDAD TEMPORAL DEL DISCO (CERRADO 2026-12-15, T19.1–T19.4)**. Hitos 0–6, 8, 10–17, 19 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
+- **Siguiente tarea:** formalizar el siguiente hito de la cola `EXPANSIONS.md` §7 (siguiente P1: §7.4 Kerr — agujero negro rotante; habilita el jet omitido en Hito 19). T19.4 cerrada 2026-12-15.
 - **Bloqueos:** ninguno.
-- **Última verificación:** T17.6 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5380/0.5152, contraste=0.5765 ≥ piso 0.40). Docs: DOC_VERIFY node independiente 83 items/20 changelogs, 0 duplicados/0 refs rotas; Brave `file://` `#sec-physics`/`#changelog` rc=0, 0 errores de consola.
-- **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 83 items y 20 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 17: 6 items nuevos + `chg-hito17`).
+- **Última verificación:** T19.4 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 probe=30/150 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5382/0.5380/0.5154, contraste ≥ piso 0.40). Docs: DOC_VERIFY node independiente 88 items/21 changelogs, 0 duplicados/0 refs rotas; Brave `file://` `#sec-physics`/`#changelog` rc=0, 0 errores de consola.
+- **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 88 items y 21 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 19: 5 items nuevos + `chg-hito19`).
 - **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

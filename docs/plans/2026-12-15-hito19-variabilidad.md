@@ -64,9 +64,11 @@ final de la cola sin reordenar).
   varianza σ², σ=0 bit-idéntico); `DOPPLER_SIGMA=0.06`; coste 2× planckBand medido
   dentro de budget; mirror `dopplerMixJS` + anclas completas.)*
 
-- [ ] **T19.4 — Cierre visual + docs.** Capturas finales (variabilidad visible en el
+- [x] **T19.4 — Cierre visual + docs.** Capturas finales (variabilidad visible en el
   tiempo: probes con uTime distintos), docs delegadas a `@general`, marcadores.
-  **CA:** DOC_VERIFY 0 duplicados/refs; commit `T19.4`.
+  **CA:** DOC_VERIFY 0 duplicados/refs; commit `T19.4`. *(Cerrada 2026-12-15: capturas
+  probe=30/150 distintas con sombra bit-idéntica; docs 5 items nuevos + 13 actualizados
+  + `chg-hito19` — 88/21; DOC_VERIFY + consola `file://` verdes.)*
 
 ## Contratos (no negociables)
 
