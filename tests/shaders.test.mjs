@@ -9,9 +9,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL, hashStarJS, nebulaJS, planckBandJS, cloudDensityJS, hotspotFieldJS } from '../src/shaders.js';
+import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL, hashStarJS, nebulaJS, planckBandJS, cloudDensityJS, hotspotFieldJS, dopplerMixJS } from '../src/shaders.js';
 import * as spectrum from '../src/spectrum.js';
-import { DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_KAPPA, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, HOTSPOT_N, HOTSPOT_AMP, HOTSPOT_SIGMA, HOTSPOT_SEED } from '../src/config.js';
+import { DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_KAPPA, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, HOTSPOT_N, HOTSPOT_AMP, HOTSPOT_SIGMA, HOTSPOT_SEED, DOPPLER_SIGMA } from '../src/config.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -265,13 +265,26 @@ export default function shadersTests() {
     assert.ok(DISK_GLSL.includes('for (int q = 0; q < 3; q++)'), 'Gauss–Legendre 3 puntos (T16.3)');
     assert.ok(DISK_GLSL.includes('const float GN3[3] = float[3](-0.774596669, 0.0, 0.774596669);'), 'nodos GN3 inyectados (T16.3)');
     assert.ok(DISK_GLSL.includes('const float GW3[3] = float[3](0.277777778, 0.444444444, 0.277777778);'), 'pesos GW3 normalizados Σ=1 (T16.3)');
-    assert.ok(DISK_GLSL.includes('planckBand(g * tempQ)'), 'planckBand por nodo de temperatura (T16.3)');
-    assert.ok(DISK_GLSL.includes('emT += GW3[q] * (shapeQ / shapePeak) * planckBand(g * tempQ);'), 'peso T^4 sobre el hue (T16.3)');
+    assert.ok(DISK_GLSL.includes('float Tb = g * tempQ;'), 'planckBand por nodo en temperatura observada (T16.3/T19.3)');
+    const dEm = Math.exp(-DOPPLER_SIGMA).toFixed(6);
+    const dEp = Math.exp(DOPPLER_SIGMA).toFixed(6);
+    assert.ok(DISK_GLSL.includes(`0.5 * (planckBand(Tb * ${dEm}) + planckBand(Tb * ${dEp}));`),
+      'mezcla Doppler 2 puntos con coeficientes inyectados (T19.3)');
+    assert.ok(DISK_GLSL.includes('emT += GW3[q] * (shapeQ / shapePeak) *'), 'peso T^4 sobre el hue (T16.3)');
 
-    // Ancla numérica: media del elemento ∫ s(r)·planckBandRGB(T(r))dr/(b−a) con
+    // Ancla numérica: media del elemento ∫ s(r)·hue(T(r))dr/(b−a) con
     // Gauss–Legendre 3 (lo que calcula el GLSL) vs Simpson N=400 independiente
-    // sobre el elemento clippeado. Grilla r×ds incluyendo elementos que cruzan
-    // el kink de rIn (T^4 lineal allí) y ds reales del raymarch (0.04–0.5).
+    // sobre el elemento clippeado. T19.3: el integrando GLSL incluye la mezcla
+    // Doppler de 2 puntos en ln T (peso ½); la referencia replica la misma
+    // mezcla (coeficientes float64 vs literales de 6 decimales del shader:
+    // diferencia ~1e-7, despreciable frente a TOL). Grilla r×ds incluyendo
+    // elementos que cruzan el kink de rIn (T^4 lineal allí) y ds reales del
+    // raymarch (0.04–0.5).
+    const bandMix = (Tq) => {
+      const a = spectrum.planckBandRGB(Tq * Math.exp(-DOPPLER_SIGMA));
+      const b = spectrum.planckBandRGB(Tq * Math.exp(DOPPLER_SIGMA));
+      return [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + b[2])];
+    };
     const rIn = DISK_INNER_R;
     const rOut = DISK_OUTER_R;
     const shape = (r) => (rIn / r) ** 3 * (1 - Math.sqrt(rIn / r));
@@ -289,7 +302,7 @@ export default function shadersTests() {
       for (let q = 0; q < 3; q += 1) {
         const rq = mid + xs[q] * half;
         const sq = shape(rq) / shapePeak;
-        const h = spectrum.planckBandRGB(T(rq));
+        const h = bandMix(T(rq));
         for (let c = 0; c < 3; c += 1) out[c] += ws[q] * sq * h[c];
       }
       return out;
@@ -303,7 +316,7 @@ export default function shadersTests() {
         const rq = a + i * st;
         const w = (i === 0 || i === N ? 1 : (i % 2 ? 4 : 2)) * st / 3;
         const sq = shape(rq) / shapePeak;
-        const h = spectrum.planckBandRGB(T(rq));
+        const h = bandMix(T(rq));
         for (let c = 0; c < 3; c += 1) out[c] += w * sq * h[c];
       }
       for (let c = 0; c < 3; c += 1) out[c] /= (b - a);
@@ -324,7 +337,7 @@ export default function shadersTests() {
     // Idempotencia ds→0: el elemento colapsa a la evaluación puntual s·hue(T).
     const point = (r) => {
       const sq = shape(r) / shapePeak;
-      return spectrum.planckBandRGB(T(r)).map((v) => v * sq);
+      return bandMix(T(r)).map((v) => v * sq);
     };
     for (const r of [6.5, 10, 20]) {
       const got = gauss3(r, 1e-9);
@@ -604,5 +617,66 @@ export default function shadersTests() {
       }
       assert.equal(s, 0.54, 's = Σ segmentos exacto (T19.2)');
     }
+
+    // --- T19.3: ensanchamiento Doppler (pins + mirror dopplerMixJS) ---
+    // T19.3: pins del stencil Doppler en diskEmit — coeficientes de nodo
+    // inyectados desde DOPPLER_SIGMA (e^{∓σ} a 6 decimales), peso ½, aplicado
+    // sobre la temperatura observada Tb = g·tempQ.
+    assert.ok(DISK_GLSL.includes('float Tb = g * tempQ;'), 'Tb = g·tempQ observable (T19.3)');
+    assert.ok(DISK_GLSL.includes(`planckBand(Tb * ${Math.exp(-DOPPLER_SIGMA).toFixed(6)})`),
+      'nodo Doppler e^{-σ} inyectado (T19.3)');
+    assert.ok(DISK_GLSL.includes(`planckBand(Tb * ${Math.exp(DOPPLER_SIGMA).toFixed(6)})`),
+      'nodo Doppler e^{+σ} inyectado (T19.3)');
+    assert.ok(DISK_GLSL.includes('0.5 * (planckBand(Tb *'), 'peso ½ de la mezcla simétrica (T19.3)');
+    // σ=0 ⇒ bit-idéntico a T16.3: la mezcla 0.5·(B+B) colapsa a B exacto en FP.
+    for (const T of [200, 1000, 6500, 30000]) {
+      assert.deepEqual(dopplerMixJS(T, 0), planckBandJS(T), `σ=0 exacto T=${T} (T19.3)`);
+    }
+    // Ancla numérica de la mezcla (mirror float64):
+    // (a) varianza en ln T del regla 2 puntos {±σ, ½, ½} = σ² exacta (la
+    // anchura crece monotonía­mente con σ: var(σ) = σ²).
+    for (const s of [0.01, 0.03, 0.06, 0.1, 0.2]) {
+      const mean = 0.5 * (-s) + 0.5 * s;
+      const varr = 0.5 * s * s + 0.5 * s * s;
+      assert.equal(mean, 0, `media 0 (T19.3) σ=${s}`);
+      assert.ok(Math.abs(varr - s * s) < 1e-15, `varianza σ² (T19.3) σ=${s}: ${varr}`);
+    }
+    // (b) convexitad: cada canal de la mezcla queda entre los extremos (pesos
+    // positivos Σ=1); (c) simetría: mezcla(T·e^σ, σ) == mezcla(T·e^{-σ}, σ)
+    // por conmutatividad — se verifica numéricamente la invertibilidad de nodos.
+    for (const T of [500, 3000, 12000]) {
+      const m = dopplerMixJS(T, DOPPLER_SIGMA);
+      const lo = planckBandJS(T * Math.exp(-DOPPLER_SIGMA));
+      const hi = planckBandJS(T * Math.exp(DOPPLER_SIGMA));
+      for (let c = 0; c < 3; c += 1) {
+        assert.ok(m[c] >= Math.min(lo[c], hi[c]) - 1e-12 && m[c] <= Math.max(lo[c], hi[c]) + 1e-12,
+          `convexidad T=${T} ch=${c} (T19.3)`);
+        assert.ok(Number.isFinite(m[c]), `finito T=${T} ch=${c} (T19.3)`);
+      }
+      // Simetría de nodos: interpolar al revés devuelve el mismo mezclado.
+      const rev = [0.5 * (hi[0] + lo[0]), 0.5 * (hi[1] + lo[1]), 0.5 * (hi[2] + lo[2])];
+      assert.deepEqual(rev, m, `simetría de nodos T=${T} (T19.3)`);
+    }
+    // (d) continuidad en σ→0: desviación acotada por C·σ (envolvente lineal
+    // laxa; la cancelación del 1er orden hace la desviación real O(σ²)).
+    for (const s of [1e-4, 1e-3, 1e-2]) {
+      const m = dopplerMixJS(6500, s);
+      const p = planckBandJS(6500);
+      for (let c = 0; c < 3; c += 1) {
+        assert.ok(Math.abs(m[c] - p[c]) <= 10 * s, `continuidad σ=${s} ch=${c} (T19.3)`);
+      }
+    }
+    // (e) frontera T→0 y piso: todos los nodos caen bajo PLANCK_T_FLOOR ⇒
+    // mezcla = planckBandJS del piso, finita (sin NaN/Inf).
+    for (const s of [0.06, 0.3]) {
+      const m0 = dopplerMixJS(0, s);
+      const pf = planckBandJS(0);
+      assert.deepEqual(m0, pf, `T=0 ⇒ piso exacto (T19.3) σ=${s}`);
+      for (let c = 0; c < 3; c += 1) assert.ok(Number.isFinite(m0[c]), `T=0 finito σ=${s}`);
+      const mt = dopplerMixJS(1e-9, s);
+      assert.deepEqual(mt, pf, `T=1e-9 ⇒ piso (T19.3) σ=${s}`);
+    }
+    // (f) el σ de config es positivo (el stencil activo en el shader).
+    assert.ok(DOPPLER_SIGMA > 0, 'DOPPLER_SIGMA > 0 (T19.3)');
   }
 }

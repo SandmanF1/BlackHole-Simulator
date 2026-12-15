@@ -1,5 +1,5 @@
 // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
-import { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, CLOUD_FREQ, CLOUD_WARP, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, HOTSPOT_N, HOTSPOT_AMP, HOTSPOT_SIGMA, HOTSPOT_SEED, H_PLANCK, C_LIGHT, K_BOLTZ } from './config.js';
+import { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, CLOUD_FREQ, CLOUD_WARP, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, HOTSPOT_N, HOTSPOT_AMP, HOTSPOT_SIGMA, HOTSPOT_SEED, DOPPLER_SIGMA, H_PLANCK, C_LIGHT, K_BOLTZ } from './config.js';
 import { cieX, cieY, cieZ, SRGB_MATRIX_D65 } from './spectrum.js';
 
 export const HASH_GLSL = `
@@ -113,6 +113,12 @@ const PLANCK_QUAD = (() => {
 // Literal GLSL en notación exponencial (float64 completo → float32 más próximo).
 const glslNum = (v) => v.toExponential(9);
 
+// Coeficientes de nodo Doppler en ln T (compile-time, T19.3): e^{∓DOPPLER_SIGMA}.
+// La mezcla de 2 puntos {±σ, ½, ½} tiene varianza σ² y σ=0 ⇒ bit-idéntico a
+// T16.3 (0.5·(B+B) = B exacto en FP).
+const DOPPLER_EM = Math.exp(-DOPPLER_SIGMA).toFixed(6);
+const DOPPLER_EP = Math.exp(DOPPLER_SIGMA).toFixed(6);
+
 // Fuente GLSL de planckBand: arrays de coeficientes compile-time + bucle fijo
 // (sin allocations). Guards: piso de T_obs y clamp de exp (float32-safe); el
 // dominio sin clamp es T ≥ 468 K (x(380 nm, 468 K) = 80).
@@ -177,6 +183,17 @@ export function planckBandJS(T) {
   ];
   const mx = Math.max(rgb[0], rgb[1], rgb[2], PLANCK_NORM_FLOOR);
   return [rgb[0] / mx, rgb[1] / mx, rgb[2] / mx];
+}
+
+// Mirror JS del stencil Doppler (T19.3): mezcla simétrica de 2 puntos en ln T
+// (nodos T·e^{±σ}, peso ½) sobre planckBandJS. Ancla de tests; NO bit-exacto
+// con float32. σ=0 ⇒ devuelve planckBandJS(T) bit-idéntico (0.5·(a+a) = a).
+export function dopplerMixJS(T, sigma) {
+  const em = Math.exp(-sigma);
+  const ep = Math.exp(sigma);
+  const a = planckBandJS(T * em);
+  const b = planckBandJS(T * ep);
+  return [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + b[2])];
 }
 
 // Mirror JS de vnoise3 (T17.1): ruido valor 3D trilineal en float64; NO bit-exacto.
@@ -417,6 +434,8 @@ const float GW3[3] = float[3](${DISK_TEMP_W_EDGE.toFixed(9)}, ${DISK_TEMP_W_MID.
 // turbulencia con la misma opacidad que absorbe en el loop (auto-oclusión).
 // T19.2: hs = campo de hotspots evaluado en el tiempo retardado del sub-paso
 // (variabilidad con retardo de tiempo de vuelo; brillo aditivo, no toca opacidad).
+// T19.3: cada nodo de Planck se evalúa con ensanchamiento Doppler (mezcla de 2
+// puntos en ln T, coeficientes compile-time DOPPLER_EM/EP).
 vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds, float rho, float hs) {
   float r = length(p.xy);
   if (r < rIn || r > rOut) return vec3(0.0);
@@ -440,7 +459,12 @@ vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float 
     float rq = emid + GN3[q] * ehalf;
     float shapeQ = pow(rIn / rq, 3.0) * (1.0 - sqrt(rIn / rq));
     float tempQ = tPeak * pow(shapeQ / shapePeak, 0.25);
-    emT += GW3[q] * (shapeQ / shapePeak) * planckBand(g * tempQ);
+    // T19.3: ensanchamiento Doppler — mezcla simétrica de 2 puntos en ln T sobre
+    // la temperatura observada Tb = g·tempQ (nodos Tb·e^{±σ}, peso ½): varianza
+    // σ² en ln T; σ=0 ⇒ bit-idéntico a T16.3 (0.5·(B+B) = B exacto en FP).
+    float Tb = g * tempQ;
+    emT += GW3[q] * (shapeQ / shapePeak) *
+      0.5 * (planckBand(Tb * ${DOPPLER_EM}) + planckBand(Tb * ${DOPPLER_EP}));
   }
   float ang = diskAdvPhase(r, rIn, time); // advección co-rotante con cota (T17.3)
   float ca = cos(ang);

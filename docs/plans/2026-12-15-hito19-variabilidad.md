@@ -55,11 +55,14 @@ final de la cola sin reordenar).
   longitud RK4 por paso; `tRet = uTime − (sPrev + frac·segLen)`; `hs` aditivo en
   `diskEmit`; gates sombra bit-idéntica, disco 0.5383/0.5154, contraste ≥ piso.)*
 
-- [ ] **T19.3 — Ensanchamiento Doppler.** `src/shaders.js` (+`config.js` si hay
+- [x] **T19.3 — Ensanchamiento Doppler.** `src/shaders.js` (+`config.js` si hay
   constante): anchura espectral local en la integral de Planck; decidir mecanismo por
   coste de gate. Tests: σ=0 ⇒ T16.3 exacto; monotonicidad en σ; fronteras T→0.
   **CA:** verify+gates verdes; commit `T19.3`. Riesgo: coste SwiftShader (3× planckBand
   ya caro) — si excede budget, subdividir (solo ancha térmica, sin cizalla).
+  *(Cerrada 2026-12-15: mecanismo = mezcla 2 puntos en ln T sobre `g·tempQ` (peso ½,
+  varianza σ², σ=0 bit-idéntico); `DOPPLER_SIGMA=0.06`; coste 2× planckBand medido
+  dentro de budget; mirror `dopplerMixJS` + anclas completas.)*
 
 - [ ] **T19.4 — Cierre visual + docs.** Capturas finales (variabilidad visible en el
   tiempo: probes con uTime distintos), docs delegadas a `@general`, marcadores.

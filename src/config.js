@@ -62,6 +62,7 @@ export const HOTSPOT_N = 5;                       // número de hotspots orbitan
 export const HOTSPOT_AMP = 0.85;                  // amplitud aditiva recortada del campo (T19.1)
 export const HOTSPOT_SIGMA = 1.1;                 // radio gaussiano base de una mancha (unidades mundo), T19.1
 export const HOTSPOT_SEED = 17.3;                 // semilla de parámetros por mancha (hash13), T19.1
+export const DOPPLER_SIGMA = 0.06;                // desviación estándar Doppler en ln T (anchura espectral local, T19.3)
 export const DISK_ZMAX = DISK_H_SCALE * Math.sqrt(DISK_OUTER_R / DISK_INNER_R) * 3.5; // cota |z| del slab: dens(3.5·H(rOut)) ~ 2e-11, T15.2a
 // T15.9: grumos discretos en rejilla hash co-rotante del disco (emisión delgada).
 export const PARTICLE_SCALE = 2.5;    // densidad de rejilla en el marco co-rotante q (celdas/M); T15.9b rejilla fina

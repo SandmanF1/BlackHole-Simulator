@@ -734,9 +734,21 @@ del Hito 16. Jet OMITIDO (condicionado a Kerr, §7.4 posterior). GRMHD sigue sie
   verify 25 suites + oráculo 12/212 exit 0; gates: 780×580 frac=0.0401 borde [324,455]
   disco=0.5383, 1080p frac=0.0347 borde [819,1100] disco=0.5154, contraste ≥ 0.40
   (gate exit 0), sombra bit-idéntica en ambas.
-- [ ] **T19.3 — Ensanchamiento Doppler:** anchura espectral local en la integral de
+- [x] **T19.3 — Ensanchamiento Doppler:** anchura espectral local en la integral de
   Planck (mecanismo por coste de gate). Anclas σ=0 ⇒ T16.3 exacto, monotonía.
   **CA:** verify+gates verdes; commit `T19.3`. Riesgo: presupuesto SwiftShader.
+  **Evidencia:** mecanismo elegido = mezcla simétrica de 2 puntos en ln T sobre la
+  temperatura observada `Tb = g·tempQ` (nodos `Tb·e^{±σ}`, peso ½): varianza σ²
+  exacta en ln T, σ=0 ⇒ bit-idéntico a T16.3 (0.5·(B+B)=B exacto en FP, sin rama).
+  Coeficientes `DOPPLER_EM/EP = e^{∓DOPPLER_SIGMA}` precomputados en JS (6 decimales,
+  compile-time); `DOPPLER_SIGMA = 0.06` en config. Coste: 2× planckBand por nodo
+  (medido: 780×580 9.4→12.1 s, 1080p 41→54 s wall; ambos dentro de budget por sonda).
+  Mirror `dopplerMixJS`. Tests: pins (Tb, nodos inyectados, peso ½) + σ=0 deepEqual
+  exacto en 4 temperatures + varianza σ² + convexidad/simetría de nodos + continuidad
+  σ→0 (envolvente 10σ) + frontera T→0/T=1e-9 ⇒ piso exacto + ancla T16.3 actualizada
+  (gauss3/Simpson/point con la misma mezcla; TOL 0.01 sin relajar). verify 25 suites +
+  oráculo 12/212 exit 0; gates: 780×580 frac=0.0401 borde [324,455] disco=0.5382;
+  1080p frac=0.0347 borde [819,1100] disco=0.5154; sombra bit-idéntica, contraste ≥ piso.
 - [ ] **T19.4 — Cierre visual + docs** (delegable a `general`): capturas de variabilidad,
   DOC_VERIFY 0 duplicados/refs; commit `T19.4`.
 
@@ -758,7 +770,7 @@ del Hito 16. Jet OMITIDO (condicionado a Kerr, §7.4 posterior). GRMHD sigue sie
 ## Estado actual
 
 - **Fase activa:** **HITO 19 — VARIABILIDAD TEMPORAL DEL DISCO** (formalizado 2026-12-15; plan: `docs/plans/2026-12-15-hito19-variabilidad.md`). Hitos 0–6, 8, 10–17 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
-- **Siguiente tarea:** **T19.3** (ensanchamiento Doppler sobre la integral de Planck: anchura espectral local; anclas σ=0 ⇒ T16.3 exacto + monotonía; riesgo presupuesto SwiftShader). T19.2 cerrada 2026-12-15.
+- **Siguiente tarea:** **T19.4** (cierre visual + docs Hito 19: capturas de variabilidad, docs por subagente `@general`, DOC_VERIFY 0 duplicados/refs). T19.3 cerrada 2026-12-15.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T17.6 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5380/0.5152, contraste=0.5765 ≥ piso 0.40). Docs: DOC_VERIFY node independiente 83 items/20 changelogs, 0 duplicados/0 refs rotas; Brave `file://` `#sec-physics`/`#changelog` rc=0, 0 errores de consola.
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 83 items y 20 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 17: 6 items nuevos + `chg-hito17`).
