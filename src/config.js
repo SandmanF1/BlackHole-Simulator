@@ -50,6 +50,10 @@ export const DISK_VOL_SAMPLES = 6;    // sub-muestras del segmento dentro del sl
 export const DISK_TEMP_NODE = Math.sqrt(3 / 5);   // nodos Gauss–Legendre 3 puntos (±) del elemento radial, T16.3
 export const DISK_TEMP_W_EDGE = 5 / 18;           // pesos Gauss–Legendre 3 normalizados (Σ=1), T16.3
 export const DISK_TEMP_W_MID = 4 / 9;             // (idéntico límite puntual que el disco previo)
+export const CLOUD_FREQ = 0.7;                    // frecuencia base del campo de nubes (celdas/unidad), T17.1
+export const CLOUD_WARP = 0.7;                    // amplitud del domain-warp, T17.1
+export const CLOUD_LO = 0.35;                     // umbral inferior del smoothstep de contraste, T17.1
+export const CLOUD_HI = 0.7;                      // umbral superior del smoothstep de contraste, T17.1
 export const DISK_ZMAX = DISK_H_SCALE * Math.sqrt(DISK_OUTER_R / DISK_INNER_R) * 3.5; // cota |z| del slab: dens(3.5·H(rOut)) ~ 2e-11, T15.2a
 // T15.9: grumos discretos en rejilla hash co-rotante del disco (emisión delgada).
 export const PARTICLE_SCALE = 2.5;    // densidad de rejilla en el marco co-rotante q (celdas/M); T15.9b rejilla fina

@@ -607,12 +607,22 @@ absorción (`κ·ρ·ds`) ⇒ grumos/voids/filamentos con auto-oclusión y lanes
 enrollado de la cizalla; jitter anti-banding; bloom por picos. Motas T15.9b conservadas.
 El plan GRMHD (EXPANSIONS §8) queda **renumerado a Hito 18**.
 
-- [ ] **T17.1 — Campo de densidad de nubes** (solo campo + mirror + tests; sin cambio de
-  render): `cloudDensity(vec3 q, float z)` en `DISK_GLSL` (ridged fbm 3 octavas + warp +
+- [x] **T17.1 — Campo de densidad de nubes** (solo campo + mirror + tests; sin cambio de
+  render): `cloudDensity(vec3 qz)` en `DISK_GLSL` (ridged fbm 3 octavas + warp +
   smoothstep de contraste, salida [0,1], determinista hash13) + constantes `CLOUD_*` en
   `config.js` + mirror `cloudDensityJS`. Test: pins + rango [0,1] en grilla + determinismo +
   fronteras + media/contraste (p99−p50 ≥ umbral, ancla de nitidez). **CA:** verify verde;
   commit `T17.1`.
+  **Evidencia:** `cloudDensity` en `DISK_GLSL` (domain-warp 3 canales de `vnoise3` +
+  ridged fbm 3 octavas, ridge², ganancia 0.5, lacunaridad 2.07 + `smoothstep` de umbral);
+  constantes `CLOUD_FREQ=0.7`, `CLOUD_WARP=0.7`, `CLOUD_LO=0.35`, `CLOUD_HI=0.7` en
+  `config.js` (calibradas en el anillo: media 0.458, contraste p99−p50 0.603, voids 0.297,
+  grumos 0.367). Mirror `cloudDensityJS`+`vnoise3JS` (float64). Test bloque (7): pins GLSL
+  (firma, warp/umbral inyectados, ridged, 3 octavas) + rango [0,1] grilla 41×41 +
+  fronteras (0, ±1e4, 1e-9) + determinismo + ancla estadística LCG fijo (media ∈[0.35,0.58],
+  contraste ≥0.45, voids ≥20%, grumos ≥28%). verify 25 suites + oráculo 12/212 exit 0.
+  Gate 780×580 exit 0 con métricas bit-idénticas a T16.3 (frac=0.0401, disco=0.5320):
+  el campo compila y aún no se consume (acople en T17.2).
 
 - [ ] **T17.2 — Acople emisión/absorción a la nube:** `main.js` usa `w = κ·dens·ρc·ds` y la
   emisión modulada por la misma `ρ_cloud` (piso `ρ_floor` en config; `pk`/espirales intactos).
@@ -652,7 +662,7 @@ El plan GRMHD (EXPANSIONS §8) queda **renumerado a Hito 18**.
 ## Estado actual
 
 - **Fase activa:** **HITO 17 — NUBES DE GAS NÍTIDAS** (elegido por el usuario 2026-12-15; plan: `docs/plans/2026-12-15-hito17-nubes.md`; diagnóstico/propuesta: `EXPANSIONS.md` §7.10). Hitos 0–6, 8, 10–16 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8).
-- **Siguiente tarea:** **T17.1** (campo de densidad de nubes: `cloudDensity` GLSL + mirror + tests, sin cambio de render). Variabilidad temporal del disco (EXPANSIONS §7.2) y polarización/path tracer (§7.3) siguen en cola.
+- **Siguiente tarea:** **T17.2** (acople emisión/absorción a la nube: `w=κ·dens·ρc·ds` + emisión modulada por ρ_cloud, piso ρ_floor; anclas ρ≡1/trans/monotonía; gates con sombra bit-idéntica y disco ∈[0.30,0.85]). T17.1 cerrada 2026-12-15. Variabilidad temporal del disco (EXPANSIONS §7.2) y polarización/path tracer (§7.3) siguen en cola.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T16.4 docs (DOC_VERIFY node independiente: 9 secciones/77 items/19 changelog, 0 duplicados/0 refs rotas; Brave `file://` 0 errores de consola). Última verificación de código: T16.3 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5320/0.5052).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 77 items y 19 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas).

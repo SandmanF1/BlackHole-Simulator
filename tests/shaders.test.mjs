@@ -9,9 +9,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL, hashStarJS, nebulaJS, planckBandJS } from '../src/shaders.js';
+import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL, hashStarJS, nebulaJS, planckBandJS, cloudDensityJS } from '../src/shaders.js';
 import * as spectrum from '../src/spectrum.js';
-import { DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK } from '../src/config.js';
+import { DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, CLOUD_LO, CLOUD_HI } from '../src/config.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -334,5 +334,50 @@ export default function shadersTests() {
     }
     // Determinismo estricto.
     assert.deepEqual(gauss3(8, 0.08), gauss3(8, 0.08), 'determinismo estricto (T16.3)');
+  }
+
+  // --- (7) T17.1: campo de densidad de nubes (cloudDensity) ---
+  {
+    // Pins GLSL: firma, warp/frecuencia/umbral inyectados de config, ridged fbm.
+    assert.ok(DISK_GLSL.includes('float cloudDensity(vec3 qz)'), 'cloudDensity firma (T17.1)');
+    assert.ok(DISK_GLSL.includes('wq + 0.70 * warp'), 'warp inyectado (T17.1)');
+    assert.ok(DISK_GLSL.includes('1.0 - abs(2.0 * n - 1.0)'), 'forma ridged (T17.1)');
+    assert.ok(DISK_GLSL.includes('for (int o = 0; o < 3; o++)'), '3 octavas (T17.1)');
+    assert.ok(DISK_GLSL.includes(
+      `smoothstep(${CLOUD_LO.toFixed(2)}, ${CLOUD_HI.toFixed(2)}, sum / norm)`),
+      'smoothstep de umbral inyectado (T17.1)');
+
+    // Rango [0,1] y finitud en grilla + fronteras.
+    for (let i = -20; i <= 20; i += 1) {
+      for (let j = -20; j <= 20; j += 1) {
+        const v = cloudDensityJS(i * 1.3, j * 0.9, 0.3 * ((i + j) % 3));
+        assert.ok(Number.isFinite(v) && v >= 0 && v <= 1, `rango T17.1 (${i},${j}): ${v}`);
+      }
+    }
+    for (const [x, y, z] of [[0, 0, 0], [1e4, -1e4, 0], [-1e4, 1e4, 1e3], [1e-9, 0, 0]]) {
+      const v = cloudDensityJS(x, y, z);
+      assert.ok(Number.isFinite(v) && v >= 0 && v <= 1, `frontera T17.1 (${x},${y},${z}): ${v}`);
+    }
+    // Determinismo estricto.
+    assert.deepEqual(cloudDensityJS(3.7, -2.1, 0.4), cloudDensityJS(3.7, -2.1, 0.4),
+      'determinismo estricto (T17.1)');
+
+    // Ancla estadística en el anillo (LCG fijo): media calibrada ≈ 0.46,
+    // contraste p99−p50 ≈ 0.60, voids ≈ 0.30, grumos ≈ 0.37 (calib T17.1).
+    let s = 12345;
+    const rnd = () => { s = (s * 1103515245 + 12345) & 0x7fffffff; return s / 0x7fffffff; };
+    const vals = [];
+    for (let i = 0; i < 2000; i += 1) {
+      const r = DISK_INNER_R + (DISK_OUTER_R - DISK_INNER_R) * rnd();
+      const phi = 2 * Math.PI * rnd();
+      vals.push(cloudDensityJS(r * Math.cos(phi), r * Math.sin(phi), 0.6 * (rnd() - 0.5)));
+    }
+    const sorted = [...vals].sort((a, b) => a - b);
+    const pq = (q) => sorted[Math.floor(q * (sorted.length - 1))];
+    const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+    assert.ok(mean >= 0.35 && mean <= 0.58, `media T17.1: ${mean.toFixed(3)} ∈ [0.35, 0.58]`);
+    assert.ok(pq(0.99) - pq(0.5) >= 0.45, `nitidez p99−p50 T17.1: ${(pq(0.99) - pq(0.5)).toFixed(3)} ≥ 0.45`);
+    assert.ok(vals.filter((v) => v < 0.05).length / vals.length >= 0.2, 'voids ≥ 20% (T17.1)');
+    assert.ok(vals.filter((v) => v > 0.7).length / vals.length >= 0.28, 'grumos ≥ 28% (T17.1)');
   }
 }

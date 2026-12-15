@@ -66,6 +66,10 @@
     const DISK_TEMP_NODE = Math.sqrt(3 / 5);   // nodos Gauss–Legendre 3 puntos (±) del elemento radial, T16.3
     const DISK_TEMP_W_EDGE = 5 / 18;           // pesos Gauss–Legendre 3 normalizados (Σ=1), T16.3
     const DISK_TEMP_W_MID = 4 / 9;             // (idéntico límite puntual que el disco previo)
+    const CLOUD_FREQ = 0.7;                    // frecuencia base del campo de nubes (celdas/unidad), T17.1
+    const CLOUD_WARP = 0.7;                    // amplitud del domain-warp, T17.1
+    const CLOUD_LO = 0.35;                     // umbral inferior del smoothstep de contraste, T17.1
+    const CLOUD_HI = 0.7;                      // umbral superior del smoothstep de contraste, T17.1
     const DISK_ZMAX = DISK_H_SCALE * Math.sqrt(DISK_OUTER_R / DISK_INNER_R) * 3.5; // cota |z| del slab: dens(3.5·H(rOut)) ~ 2e-11, T15.2a
     // T15.9: grumos discretos en rejilla hash co-rotante del disco (emisión delgada).
     const PARTICLE_SCALE = 2.5;    // densidad de rejilla en el marco co-rotante q (celdas/M); T15.9b rejilla fina
@@ -183,6 +187,10 @@
     __exports["DISK_TEMP_NODE"] = DISK_TEMP_NODE;
     __exports["DISK_TEMP_W_EDGE"] = DISK_TEMP_W_EDGE;
     __exports["DISK_TEMP_W_MID"] = DISK_TEMP_W_MID;
+    __exports["CLOUD_FREQ"] = CLOUD_FREQ;
+    __exports["CLOUD_WARP"] = CLOUD_WARP;
+    __exports["CLOUD_LO"] = CLOUD_LO;
+    __exports["CLOUD_HI"] = CLOUD_HI;
     __exports["DISK_ZMAX"] = DISK_ZMAX;
     __exports["PARTICLE_SCALE"] = PARTICLE_SCALE;
     __exports["PARTICLE_OCC"] = PARTICLE_OCC;
@@ -3277,7 +3285,7 @@
   __modules["shaders.js"] = function (__req, __exports) {
     "use strict";
     // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
-    const { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, H_PLANCK, C_LIGHT, K_BOLTZ } = __req('config.js');
+    const { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, CLOUD_FREQ, CLOUD_WARP, CLOUD_LO, CLOUD_HI, H_PLANCK, C_LIGHT, K_BOLTZ } = __req('config.js');
     const { cieX, cieY, cieZ, SRGB_MATRIX_D65 } = __req('spectrum.js');
 
     const HASH_GLSL = `
@@ -3457,6 +3465,54 @@
       return [rgb[0] / mx, rgb[1] / mx, rgb[2] / mx];
     }
 
+    // Mirror JS de vnoise3 (T17.1): ruido valor 3D trilineal en float64; NO bit-exacto.
+    function vnoise3JS(x, y, z) {
+      const cx = Math.floor(x);
+      const cy = Math.floor(y);
+      const cz = Math.floor(z);
+      let fx = x - cx;
+      let fy = y - cy;
+      let fz = z - cz;
+      fx = fx * fx * (3 - 2 * fx);
+      fy = fy * fy * (3 - 2 * fy);
+      fz = fz * fz * (3 - 2 * fz);
+      const mix = (a, b, t) => a + (b - a) * t;
+      const n0 = mix(mix(hashStarJS(cx, cy, cz), hashStarJS(cx + 1, cy, cz), fx),
+        mix(hashStarJS(cx, cy + 1, cz), hashStarJS(cx + 1, cy + 1, cz), fx), fy);
+      const n1 = mix(mix(hashStarJS(cx, cy, cz + 1), hashStarJS(cx + 1, cy, cz + 1), fx),
+        mix(hashStarJS(cx, cy + 1, cz + 1), hashStarJS(cx + 1, cy + 1, cz + 1), fx), fy);
+      return mix(n0, n1, fz);
+    }
+
+    // Mirror JS de cloudDensity (T17.1): domain-warp + ridged fbm 3 octavas +
+    // smoothstep de umbral, en float64; NO bit-exacto con float32. Devuelve [0,1].
+    function cloudDensityJS(x, y, z) {
+      const wx = x * CLOUD_FREQ;
+      const wy = y * CLOUD_FREQ;
+      const wz = z * CLOUD_FREQ;
+      const px0 = wx + CLOUD_WARP * (vnoise3JS(wx + 31.7, wy + 31.7, wz + 31.7) - 0.5);
+      const py0 = wy + CLOUD_WARP * (vnoise3JS(wx + 57.3, wy + 57.3, wz + 57.3) - 0.5);
+      const pz0 = wz + CLOUD_WARP * (vnoise3JS(wz * 1.31 + 91.1, wy * 1.31 + 91.1, wx * 1.31 + 91.1) - 0.5);
+      let px = px0;
+      let py = py0;
+      let pz = pz0;
+      let sum = 0;
+      let amp = 1;
+      let norm = 0;
+      for (let o = 0; o < 3; o += 1) {
+        const n = vnoise3JS(px, py, pz);
+        const ridge = 1 - Math.abs(2 * n - 1);
+        sum += amp * ridge * ridge;
+        norm += amp;
+        px = px * 2.07 + 13.5;
+        py = py * 2.07 + 13.5;
+        pz = pz * 2.07 + 13.5;
+        amp *= 0.5;
+      }
+      const t = Math.min(1, Math.max(0, (sum / norm - CLOUD_LO) / (CLOUD_HI - CLOUD_LO)));
+      return t * t * (3 - 2 * t);
+    }
+
     // Emisión del disco (T11.3): ruido valor suave + fbm + diskEmit con advección kepleriana.
     // T15.9: grumos discretos en rejilla hash co-rotante (constantes inyectadas de config).
     // T16.2: color por integración de banda Planck (planckBand) en vez de 3 muestras.
@@ -3503,6 +3559,32 @@
     // swirl3: fbm 2 octavas en 3D (remolino grande con estructura vertical, T15.2c).
     float swirl3(vec3 p) {
       return (vnoise3(p) + 0.5 * vnoise3(p * 2.03 + 17.1)) / 1.5;
+    }
+
+    // Campo de densidad de nubes de gas (T17.1): domain-warp + ridged fbm 3 octavas
+    // (ridge al cuadrado, ganancia 0.5, lacunaridad 2.07) + smoothstep de umbral
+    // ⇒ grumos/voids/filamentos en [0,1]. Determinista (hash13, A3). Entrada:
+    // coords del marco co-rotante (q, z) — la advección la aplica el llamador.
+    // Calibrado T17.1 en el anillo: media ≈ 0.46, contraste p99−p50 ≈ 0.60.
+    float cloudDensity(vec3 qz) {
+      vec3 wq = qz * ${CLOUD_FREQ.toFixed(2)};
+      vec3 warp = vec3(
+        vnoise3(wq + 31.7) - 0.5,
+        vnoise3(wq + 57.3) - 0.5,
+        vnoise3(wq.zyx * 1.31 + 91.1) - 0.5);
+      vec3 pw = wq + ${CLOUD_WARP.toFixed(2)} * warp;
+      float sum = 0.0;
+      float amp = 1.0;
+      float norm = 0.0;
+      for (int o = 0; o < 3; o++) {
+        float n = vnoise3(pw);
+        float ridge = 1.0 - abs(2.0 * n - 1.0);
+        sum += amp * ridge * ridge;
+        norm += amp;
+        pw = pw * 2.07 + 13.5;
+        amp *= 0.5;
+      }
+      return smoothstep(${CLOUD_LO.toFixed(2)}, ${CLOUD_HI.toFixed(2)}, sum / norm);
     }
 
     // Integración de banda Planck→RGB (T16.2): coeficientes generados de config.js
@@ -3657,6 +3739,7 @@
     __exports["NEBULA_GLSL"] = NEBULA_GLSL;
     __exports["CAPTURE_GLSL"] = CAPTURE_GLSL;
     __exports["planckBandJS"] = planckBandJS;
+    __exports["cloudDensityJS"] = cloudDensityJS;
     __exports["DISK_GLSL"] = DISK_GLSL;
     __exports["hashStarJS"] = hashStarJS;
     __exports["nebulaJS"] = nebulaJS;
