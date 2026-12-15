@@ -201,7 +201,7 @@ window.DOC_CHANGELOG = [
     id: 'chg-hito13',
     version: 'Hito 13 (T13.1–T13.2)',
     date: '2026-12-14',
-    commit: '1a916e5 … 078c1ce',
+    commit: '1a916e5 … 60e9530',
     type: 'refactor',
     category: 'Plataforma + GPU',
     impact: 'Contexto webgl2 (GLSL ES 3.00) con fail-fast explícito y sin fallback WebGL1; algoritmo de render idéntico (métricas del gate bit a bit); desbloquea multi-pase/MRT, bucles dinámicos y textureLod para expansiones futuras',
