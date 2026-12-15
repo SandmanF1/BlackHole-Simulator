@@ -395,6 +395,25 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ---
 
+## Hito 12 — Visualizador interactivo educativo: más visible, más pedagógico (formalizado 2026-12-14, petición del usuario)
+
+> **Petición del usuario (2026-12-14):** "no es un juego, es un visualizador interactivo. Más
+> pedagógico que otra cosa y entre más verás mejor".
+> Dirección: priorizar (a) lo **visible** en pantalla (nave visible, overlays ricos, anotaciones)
+> y (b) la **pedagogía** (zonas, cantidades físicas, notas de una línea). Deriva del backlog
+> Hito 9 (C2/C3) formalizado como hito propio (precedente: Hito 10 = C1).
+
+> **Tareas:**
+>
+> - [x] **T12.1** (2026-12-14) **CERRADO (C3).** `hud.js`: `dangerInfo(t)` pura (0/1/2 con fronteras exactas r = RS/3M/6M, homogénea con formatPhysics) + badge `data-hud-danger` centrado-arriba (color verde/ámbar/rojo + zona + nota pedagógica), visible solo en flying; `DANGER_COLORS` congelado. Tests `hud.test.mjs`: fronteras exactas + badge (display/color/texto por nivel, oculto en boot/captured) + integración real con `stepSim(phaseCommand:'start')`. Bug propio corregido en test (4·RS=8 ≠ 4). **Evidencia:** verify verde (24 suites + oráculo); gate exit 0 baseline intacto (borde [195,584], frac=0.3456, disco=0.2857, bg-max=1.0000). src: hud.js (1) ✓. Commit `T12.1`.
+> - [ ] **T12.2** (C2) Nave visible: subdividir antes de implementar (offset de chase en `camera.js`
+>   + marcador/sprite proyectado NDC en `render.js`/`main.js` + gate). Presupuesto lo exige:
+>   subdividir en T12.2a/b en PLAN.md primero.
+> - [ ] **T12.3** Observables pedagógicos extra en el HUD (b vs b_crit, precesión de pericentro,
+>   velocidad de escape) derivados de `observables.js` — subdividir al implementar.
+
+---
+
 ## Protocolo de sesión (para cada corrida con contexto limpio)
 
 1. Leer `PLAN.md` (raíz) y `progress.md` (lecciones de la vuelta anterior). **No asumir nada fuera de estos dos archivos + `AGENTS.md`.** No leer el repo completo.
@@ -408,8 +427,8 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Estado actual
 
-- **Fase activa:** **Hito 11 CERRADO** (T11.1–T11.5, 2026-12-14). Hitos 0–6 + 8 + 10 completos; Hito 7 OMITIDO (decisión del usuario 2026-12-14).
-- **Siguiente tarea:** Hito 9 backlog C2/C3 (nave visible/chase + indicadores de peligro HUD). Ver `EXPANSIONS.md` para fuera de alcance.
+- **Fase activa:** **Hito 12 — Visualizador interactivo educativo** (formalizado 2026-12-14; petición del usuario: no es un juego, más pedagógico, entre más se vea mejor). Hitos 0–6 + 8 + 10 + 11 completos; Hito 7 OMITIDO.
+- **Siguiente tarea:** **T12.1** badge de zona pedagógico en el HUD (C3). Tras T12.1: T12.2 (nave visible, subdividir) y T12.3 (observables pedagógicos). Ver `EXPANSIONS.md` para fuera de alcance.
 - **Bloqueos:** ninguno.
 - **Decisión de alcance resuelta (T2.3, 2026-12-13):** captura implementada en `ship.js` con bucle pelado en tests (opción minimal elegida por el usuario); fase `captured` + eventos en `src/sim.js` (T2.5).
 - **Decisión de diseño resuelta (T2.5, 2026-12-13, opción a elegida por el usuario):** `state.ship` sigue siendo el vector de 6 números (contrato T1.9/oráculo intacto); el objeto de nave completo vive en `sim.ship`; puente `[...pos, ...vel]` sincronizado en la compactación (verificado en cada tick del doble replay).

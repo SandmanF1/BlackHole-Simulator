@@ -1824,6 +1824,20 @@
       ].join('\n');
     }
 
+    // Estado de zona pedagógico (T12.1/C3): nivel 0 estable / 1 bajo ISCO / 2 esfera de fotones o
+    // dentro; homogéneo con las zonas de formatPhysics (fronteras exactas r = RS/3M/6M).
+    function dangerInfo(t) {
+      if (t.r < PHOTON_SPHERE) {
+        return Object.freeze({ level: 2, zone: 'dentro de la esfera de fotones', note: 'sin órbitas circulares — región de captura' });
+      }
+      if (t.r < ISCO) {
+        return Object.freeze({ level: 1, zone: 'entre fotones e ISCO', note: 'órbitas circulares inestables' });
+      }
+      return Object.freeze({ level: 0, zone: 'fuera del ISCO', note: 'órbitas circulares estables' });
+    }
+
+    const DANGER_COLORS = Object.freeze(['#79d98c', '#ffb454', '#ff5454']); // verde / ámbar / rojo por nivel
+
     function makeEl(doc, tag) {
       // Elemento real del DOM: style/children los aporta el navegador (getter-only en Element — asignarlos lanza TypeError).
       return doc.createElement(tag);
@@ -1864,6 +1878,15 @@
         position: 'absolute', right: '12px', top: '10px', whiteSpace: 'pre', display: 'none',
       });
       root.appendChild(physPanel);
+
+      // Badge de zona pedagógico (T12.1/C3): centrado-arriba, color por nivel; solo en fase flying.
+      const dangerEl = makeEl(doc, 'div');
+      dangerEl.setAttribute('data-hud-danger', 'badge');
+      Object.assign(dangerEl.style, {
+        position: 'absolute', left: '50%', top: '10px', transform: 'translateX(-50%)',
+        whiteSpace: 'pre', textAlign: 'center', display: 'none',
+      });
+      root.appendChild(dangerEl);
 
       // Overlay de pantallas: centrado, tamaño acotado (sin solapar el panel).
       const screen = makeEl(doc, 'div');
@@ -1915,10 +1938,16 @@
         // Panel de física (T5.5): visible solo con physics=true; contenido desde el DTO + config.js (formatPhysics).
         physPanel.style.display = physics ? 'block' : 'none';
         if (physics) physPanel.textContent = formatPhysics(t);
+        // Badge de zona (T12.1/C3): visible solo en flying; color + nota pedagógica por nivel.
+        const danger = dangerInfo(t);
         if (t.phase === PHASE_FLYING) {
+          dangerEl.style.display = 'block';
+          dangerEl.style.color = DANGER_COLORS[danger.level];
+          dangerEl.textContent = `▲ ZONA: ${danger.zone} — ${danger.note}`;
           screen.style.display = 'none';
           return;
         }
+        dangerEl.style.display = 'none';
         const cfg = screens[t.phase];
         screenTitle.textContent = cfg.title;
         if (t.phase === PHASE_CAPTURED) {
@@ -1934,6 +1963,7 @@
 
       return Object.freeze({ root, update });
     }
+    __exports["dangerInfo"] = dangerInfo;
     __exports["createHud"] = createHud;
   };
   __modules["audio.js"] = function (__req, __exports) {

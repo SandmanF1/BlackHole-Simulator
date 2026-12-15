@@ -493,3 +493,8 @@
 - **Cambió:** docs HTML: bullets de 6 módulos actualizados (pointer lock, flechas=cámara, 24 uniforms/uTime, DISK reescrito, scintillation, hint boot); changelog `chg-hito11`; EXPANSIONS header + bullets refrescados; PLAN Estado actual → Hito 11 cerrado. 0 src.
 - **Lección:** `docs/app.js` necesita stub de `document` para cargarse en Node (top-level `document.addEventListener`); con stub no-op de addEventListener, DOC_VERIFY corre sin DOM.
 - **Verificación:** node --check 5 docs OK; DOC_VERIFY 9 secciones/56 items/13 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE.
+
+## 2026-12-14 — T12.1 (badge de zona pedagógico C3 — CERRADO)
+- **Cambió:** `hud.js`: `dangerInfo` pura + badge `data-hud-danger` (color por nivel + nota física), solo en flying; docs `plat-hud-module` actualizado. Reencuadre del usuario: el proyecto es visualizador interactivo educativo, no juego (Hito 12).
+- **Lección:** en tests con unidades geométricas, `4 * RS` = 8 (≥ ISCO) no 4 — usar el valor en M directo para fronteras; el propio test de fronteras lo catchó.
+- **Verificación:** verify verde; gate exit 0 baseline intacto.

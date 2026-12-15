@@ -9,8 +9,8 @@
 // alimenta update sin error (contrato telemetry <-> hud).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createHud } from '../src/hud.js';
-import { RS, FUEL_MAX_KG, HUD_Z_CLAMP, DEFAULT_SEED } from '../src/config.js';
+import { createHud, dangerInfo } from '../src/hud.js';
+import { RS, FUEL_MAX_KG, HUD_Z_CLAMP, DEFAULT_SEED, PHOTON_SPHERE, ISCO } from '../src/config.js';
 import { createSim, stepSim, telemetry } from '../src/sim.js';
 
 // Stub DOM mínimo homólogo al de main.test.mjs: elementos con attrs/style/
@@ -245,4 +245,62 @@ test('hud: panel de física (T5.5) — oculto por defecto, guías desde config, 
   assert.throws(() => hud.update(fakeTelemetry(), null, 'x'), /booleano/);
   assert.throws(() => hud.update(fakeTelemetry(), null, 1), /booleano/);
   assert.throws(() => hud.update(fakeTelemetry(), null, null), /booleano/);
+});
+
+// T12.1 (C3): badge de zona pedagógico — dangerInfo puro + DOM data-hud-danger.
+function findDanger(root) {
+  if (root.attrs && root.attrs['data-hud-danger'] === 'badge') return root;
+  for (const c of root.children) {
+    const hit = findDanger(c);
+    if (hit !== null) return hit;
+  }
+  return null;
+}
+
+test('hud: dangerInfo — niveles y fronteras exactas (C3/T12.1)', () => {
+  assert.equal(dangerInfo(fakeTelemetry({ r: 10 * RS })).level, 0);
+  assert.equal(dangerInfo(fakeTelemetry({ r: ISCO })).level, 0, 'r = ISCO exacto: estable');
+  assert.equal(dangerInfo(fakeTelemetry({ r: ISCO - 1e-9 })).level, 1, 'bajo ISCO: inestable');
+  assert.equal(dangerInfo(fakeTelemetry({ r: PHOTON_SPHERE })).level, 1, 'r = 3M exacto: zona fotones–ISCO');
+  assert.equal(dangerInfo(fakeTelemetry({ r: PHOTON_SPHERE - 1e-9 })).level, 2);
+  assert.equal(dangerInfo(fakeTelemetry({ r: RS + 1e-9 })).level, 2);
+  assert.equal(dangerInfo(fakeTelemetry({ r: 4 })).level, 1, 'r = 4 (fotones–ISCO)');
+});
+
+test('hud: badge de zona visible solo en flying, color y nota por nivel', () => {
+  const doc = makeStubDoc();
+  const hud = createHud(doc);
+  const badge = findDanger(hud.root);
+  assert.ok(badge !== null, 'badge data-hud-danger presente');
+  // boot: oculto.
+  hud.update(fakeTelemetry({ phase: 'boot' }));
+  assert.equal(badge.style.display, 'none');
+  // flying nivel 0: verde + nota estable.
+  hud.update(fakeTelemetry({ r: 10 * RS }));
+  assert.equal(badge.style.display, 'block');
+  assert.equal(badge.style.color, '#79d98c');
+  assert.match(badge.textContent, /fuera del ISCO/);
+  assert.match(badge.textContent, /estables/);
+  // flying nivel 1: ámbar.
+  hud.update(fakeTelemetry({ r: 4 }));
+  assert.equal(badge.style.color, '#ffb454');
+  assert.match(badge.textContent, /entre fotones e ISCO/);
+  // flying nivel 2: rojo + región de captura.
+  hud.update(fakeTelemetry({ r: 2.5 }));
+  assert.equal(badge.style.color, '#ff5454');
+  assert.match(badge.textContent, /esfera de fotones/);
+  assert.match(badge.textContent, /captura/);
+  // captured: oculto de nuevo.
+  hud.update(fakeTelemetry({ phase: 'captured' }));
+  assert.equal(badge.style.display, 'none');
+});
+
+test('hud: integración real — badge nivel 0 en vuelo (telemetry createSim/stepSim)', () => {
+  let sim = createSim(DEFAULT_SEED);
+  sim = stepSim(sim, { commands: {}, phaseCommand: 'start' });
+  const hud = createHud(makeStubDoc());
+  const badge = findDanger(hud.root);
+  hud.update(telemetry(sim));
+  assert.equal(badge.style.display, 'block');
+  assert.equal(badge.style.color, '#79d98c', 'órbita inicial fuera del ISCO');
 });
