@@ -62,6 +62,21 @@ window.DOC_SITE.sections.push({
       ],
     },
     {
+      id: 'phys-photon-ring',
+      title: 'Anillo de fotones (firma visual de b → b_crit⁺)',
+      tag: 'fotones',
+      status: 'vigente',
+      source: { file: 'src/main.js', lines: '75-77', symbols: ['fsMain'] },
+      formula: 'ring = uRingGain · exp(−max(0, r_periastron − 3M) / uRingWidth)',
+      related: ['phys-photon-trace'],
+      bullets: [
+        'Ancla física (T10.1/Hito 10): los fotones con b → b_crit⁺ (= √27·M) orbitan cerca de la esfera de fotones r = 3M antes de escapar; el periastron mínimo del rayo tiende a 3M cuando b → b_crit⁺. El anillo brillante aparece justo fuera del borde de sombra analítico que mide el gate.',
+        'fsMain: para rayos ESCAPADOS (no capturados), emisión aditiva blanca ring ∝ exp(−(minR − uPhotonR)/uRingWidth) con clampeo max(0,·) — los rayos con periastron lejos de 3M no aportan anillo; rama else (fondo) de la composición.',
+        'Uniforms estáticos desde config.js: uRingGain = RING_GAIN = 0.5 (pico ≤ 1: contrato bg-max ∈ [0.20, 1.0] del gate), uRingWidth = RING_WIDTH_M = 0.3 (unidades de M), uPhotonR = PHOTON_SPHERE = 3M; despachados en render.js drawFrame (T10.1: +3 uniforms).',
+        'Exclusiones de contrato: en uDiskView > 0.5 (sonda de disco) el anillo no se aplica (la sonda mide solo emisión del disco); la máscara de sombra del gate solo cuenta rayos capturados — el anillo no altera el borde medido.',
+      ],
+    },
+    {
       id: 'phys-ship-geodesic',
       title: 'Geodésica temporal de la nave',
       tag: 'nave',

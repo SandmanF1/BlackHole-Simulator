@@ -335,7 +335,7 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ---
 
-## Hito 10 — Anillo de fotones (C1 del backlog; formalizado 2026-12-14, elección del usuario)
+## Hito 10 — Anillo de fotones (C1 del backlog; formalizado 2026-12-14, elección del usuario) — **CERRADO 2026-12-14 (T10.1–T10.2)**
 
 > **Objetivo:** firma visual clave de Schwarzschild — anillo brillante pegado al borde exterior de la sombra, producido por fotones con `b → b_crit⁺` cuyo periastron queda junto a la esfera de fotones `r = 3M`. Física ya implementada y testeada (`gravity.js`: `b_crit = √27·M`, esfera inestable en `3M`); aquí solo se renderiza.
 >
@@ -346,7 +346,7 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 > **Tareas:**
 >
 > - [x] **T10.1** (2026-12-14) **Núcleo del anillo CERRADO.** `config.js` += `RING_GAIN = 0.5` (∈ (0,1], protege bg-max) y `RING_WIDTH_M = 0.3`; `fsMain` rastrea `minR` (periastron) e incrementa emisión `uRingGain·exp(−max(0, minR−uPhotonR)/uRingWidth)` solo en la rama de fondo (rayos escapados; NO en `uDiskView` → `disk-frac` intacto; `steps=1` → minR grande → anillo ≈ 0). `SCENE_UNIFORMS` (render.js) 20→23: `uRingGain/uRingWidth/uPhotonR` despachados estáticamente desde config (`uPhotonR = PHOTON_SPHERE`). Tests: pines de dominio en `config_units.test.mjs`; `render.test.mjs` actualizado con justificación escrita (deriva reconocida del contrato de superficie, precedente T5.4a): spec 23 uniforms, orden exacto +3 al final, wire-level 24 llamadas, `uDiskView` buscado por nombre (ya no es el último set). **Evidencia:** `./verify.sh` verde (24 suites + 12 casos/212 semillados); `browser-check.sh` exit 0 SIN tocar el script — borde [195,584] = analítico ±3 px (idéntico al baseline pre-anillo), frac=0.3456, disco=0.3022, bg-max=1.0000; anillo visible en `.browser-tmp/shot.png` (anillo delgado brillante pegado al borde de la sombra); sabotaje `RING_GAIN=0` → métricas idénticas al baseline (el término es la única diferencia). src: config/main/render (3) ✓. Commit `T10.1`.
-> - [ ] **T10.2** Cierre de documentación: item nuevo en `docs/data-physics.js` (o `sec-render`) "Anillo de fotones" con `source: { file: src/main.js, lines, symbols: fsMain }` + ancla física (periastron → 3M cuando b → b_crit⁺) y entrada `changelog.js` (Hito 10). `node --check docs/*.js` + DOC_VERIFY-equivalente 0 refs rotas + Brave `file://` 0 errores de consola. 0 src. Commit `T10.2`. **Hito 10 cerrado.**
+> - [x] **T10.2** (2026-12-14) **CERRADO.** `docs/data-physics.js`: item nuevo `phys-photon-ring` (sec-physics, tag fotones) con `source: { file: src/main.js, lines: '75-77', symbols: ['fsMain'] }`, fórmula del anillo y ancla física (periastron → 3M cuando b → b_crit⁺ = √27·M; exclusiones uDiskView/máscara de sombra); `docs/changelog.js`: hito `chg-hito10` (feat, commit 1d7b42b, items: phys-photon-ring). **Verificación:** `node --check` los 5 docs OK; DOC_VERIFY 9 secciones/57 items/14 changelog con 0 duplicateIds/0 brokenChangelogRefs/0 brokenRelatedRefs; Brave `file://Documentación.html` 0 CONSOLE. 0 src. Commit `T10.2`. **Hito 10 cerrado.**
 
 ---
 
@@ -409,7 +409,7 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 ## Estado actual
 
 - **Fase activa:** **Hito 11 CERRADO** (T11.1–T11.5, 2026-12-14). Hitos 0–6 + 8 + 10 completos; Hito 7 OMITIDO (decisión del usuario 2026-12-14).
-- **Siguiente tarea:** Hito 9 backlog C2/C3 (nave visible/chase + indicadores de peligro HUD) y T10.2 (cierre de docs del anillo de fotones, pendiente). Ver `EXPANSIONS.md` para fuera de alcance.
+- **Siguiente tarea:** Hito 9 backlog C2/C3 (nave visible/chase + indicadores de peligro HUD). Ver `EXPANSIONS.md` para fuera de alcance.
 - **Bloqueos:** ninguno.
 - **Decisión de alcance resuelta (T2.3, 2026-12-13):** captura implementada en `ship.js` con bucle pelado en tests (opción minimal elegida por el usuario); fase `captured` + eventos en `src/sim.js` (T2.5).
 - **Decisión de diseño resuelta (T2.5, 2026-12-13, opción a elegida por el usuario):** `state.ship` sigue siendo el vector de 6 números (contrato T1.9/oráculo intacto); el objeto de nave completo vive en `sim.ship`; puente `[...pos, ...vel]` sincronizado en la compactación (verificado en cada tick del doble replay).
