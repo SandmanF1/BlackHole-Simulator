@@ -522,6 +522,45 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 
 ---
 
+## Hito 16 — Radiación espectral del disco
+
+**Alcance confirmado por el usuario (2026-12-15): ESPECTRAL primero.** Núcleo: integral de
+Planck por banda visible (sustituir/mejorar `planckRGB` aproximado de 3 puntos) +
+multi-temperatura. **Quedan para hito posterior** (EXPANSIONS §7.3): polarización/sincretón
+y path tracer CPU de referencia (golden tests).
+
+Motivación: `planckRGB(T)` (`src/shaders.js:131`) muestrea B_λ(T) en 3 longitudes discretas
+(0.65/0.55/0.47 µm) y normaliza por el máximo ⇒ sólo *hue*, sin integración de banda ni
+cromaticidad física. El disco ya tiene T(r) NT y el factor g (Doppler+grav.), pero el color
+es una aproximación de 3 muestras.
+
+- [ ] **T16.1** **Referencia JS de Planck por banda + anclas (sin GLSL).** Módulo nuevo
+  `src/spectrum.js`: `planckBandXYZ(T)` integra B_λ(T) = (2hc²/λ⁵)/(exp(hc/λkT)−1) sobre las
+  bandas visibles (cuadratura Gauss-Legendre por banda R/G/B o suma sobre λ con pesos CIE
+  x̄,ȳ,z̄ tabulados) → XYZ → sRGB lineal. Constantes CODATA (h,c,k) en `src/config.js`.
+  Anclas sympy (validar antes de codificar): para T ∈ {3000, 5800, 10000} K el XYZ y el sRGB
+  coinciden con la integral numérica independiente; hue monotónico con T (rojo→blanco→azul).
+  Test nuevo `tests/spectrum.test.mjs`: anclas + monotonicidad + rango [0,1]. **CA:** verify
+  verde; 1–2 `src/`; commit `T16.1`.
+
+- [ ] **T16.2** **GLSL band-integrado reemplaza `planckRGB`.** `src/shaders.js`: nueva
+  integración de banda (misma cuadratura que la referencia, coeficientes compile-time)
+  conservando el contrato de color (hue+intensidad fuera) o migrando a cromaticidad·Y;
+  `diskEmit` consume el nuevo color con el factor g ya presente. Test: `shaders.test` pinea
+  la nueva forma; gates con sombra bit-idéntica (geometría intacta) y disco en rango.
+  **CA:** verify+gates verdes; captura con color físico; commit `T16.2`.
+
+- [ ] **T16.3** **Multi-temperatura por radio/volumen.** Refinar T(r): distribución de T
+  dentro del elemento resuelto (sub-muestreo de T o perfil NT más fiel) integrada con el
+  Planck de banda; conservar g/Doppler y la óptica del slab. Test + ancla analítica.
+  **CA:** verify+gates verdes; commit `T16.3`.
+
+- [ ] **T16.4** **Cierre docs Hito 16** (0 src): `data-physics.js` (ítem espectro/Planck),
+  `changelog.js` (`chg-hito16`), `EXPANSIONS.md §7.3` consumido (espectral). Delegable a
+  subagente `general`. **CA:** DOC_VERIFY 0 duplicados/refs; commit `T16.4`.
+
+---
+
 ## Protocolo de sesión
 
 1. Leer `PLAN.md`, `progress.md` y `AGENTS.md`; no asumir nada fuera de ellos y `docs/REFERENCIA.md`. No leer el repo completo.
@@ -538,7 +577,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 CERRADO** (2026-12-15, T15.1–T15.7 + T15.8/T15.9; formalizado por petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–15 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **Hito 16: radiación espectral/polarización** (dirección acordada con el usuario 2026-12-15; EXPANSIONS §7.3; formalizar en PLAN.md + subdivisión atómica antes de implementar). T15.9b (fix motas cuadradas) cerrada 2026-12-15.
+- **Siguiente tarea:** **T16.1** (referencia JS de Planck por banda + anclas; Hito 16 formalizado 2026-12-15 con alcance ESPECTRAL primero confirmado por el usuario; polarización/path tracer CPU quedan para hito posterior, EXPANSIONS §7.3). T15.9b (fix motas cuadradas) cerrada 2026-12-15.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T15.6c3 (verify 24 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0 bit-idénticos: sombra frac=0.0401/0.0347, borde ≈ analítico ±3 px, disco=0.5500/0.5228, `data-glsl-log=""`).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 74 items y 18 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas).
