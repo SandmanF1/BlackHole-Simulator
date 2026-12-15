@@ -159,12 +159,14 @@ export default function () {
     assert.equal(canvas.height, 720);
     // Uniform OBLIGATORIO: uResolution con las dims del canvas (v2 => uniform2fv).
     // T14.8: pipeline de 5 pasadas => 3 uniform2fv por frame (uResolution + uStep
-    // del blur H y V a resolución media 640×360).
+    // del blur H y V a resolución media 640×360). T15.5b: +uSceneTexel (v2, init)
+    // del compose para el downsample SS 2×2 => 4 uniform2fv en total.
     const uni = calls.filter((c) => c[0] === 'uniform2fv');
-    assert.equal(uni.length, 3, 'uResolution + 2 uStep (blur H/V)');
-    assert.deepEqual(uni[0], ['uniform2fv', 'uResolution', [1280, 720]]);
-    assert.deepEqual(uni[1], ['uniform2fv', 'uStep', [1 / 640, 0]]);
-    assert.deepEqual(uni[2], ['uniform2fv', 'uStep', [0, 1 / 360]]);
+    assert.equal(uni.length, 4, 'uSceneTexel (init) + uResolution + 2 uStep (blur H/V)');
+    assert.deepEqual(uni[0], ['uniform2fv', 'uSceneTexel', [1 / 1280, 1 / 720]]);
+    assert.deepEqual(uni[1], ['uniform2fv', 'uResolution', [1280, 720]]);
+    assert.deepEqual(uni[2], ['uniform2fv', 'uStep', [1 / 640, 0]]);
+    assert.deepEqual(uni[3], ['uniform2fv', 'uStep', [0, 1 / 360]]);
     const draws = calls.filter((c) => c[0] === 'drawArrays');
     assert.equal(draws.length, 5, '5 pasadas por frame: escena + bright + blurH + blurV + compose (T14.8)');
     assert.deepEqual(draws[0], ['drawArrays', 8, 0, 6], 'TRIANGLES 0..6');

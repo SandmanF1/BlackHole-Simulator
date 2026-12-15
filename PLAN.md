@@ -337,9 +337,8 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
   captura `.browser-tmp/shot.png`: campo negro con estrellas escasas y color sutil
   (punto anaranjado M a la izquierda, azulado B a la derecha). Commit `T15.4`.
 
-- [~] **T15.5** **Antialiasing y calidad de imagen.** **Subdividida 2026-12-15** (presupuesto
-  anti-compaction: supersampling 2×2 exige medir coste + posible recalibración del gate; el
-  dither de banding es independiente y seguro):
+- [x] **T15.5** (2026-12-15) **CERRADO (a+b).** **Antialiasing y calidad de imagen.**
+  Subdividida en T15.5a (dither IGN) y T15.5b (supersampling 2×2 opt-in + preset).
   - [x] **T15.5a** (2026-12-15) **CERRADO.** Dither determinista contra banding en
     `COMPOSITE_FS`: ruido interleaved-gradient `fract(52.9829189·fract(0.06711056x +
     0.00583715y))` centrado ±0.5/255 aplicado tras ACES y antes de la cuantización 8 bits;
@@ -348,12 +347,19 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
     780×580 y 1080p exit 0 con métricas bit-idénticas (frac=0.0401/0.0347, bordes
     [324,455]/[819,1100]); captura 1080p `.browser-tmp/shot.png` sin contornos de banding
     en el halo ni en el fallo del disco. Commit `T15.5a`.
-  - [ ] **T15.5b** **Supersampling 2×2 con preset de calidad** en `main.js`/`render.js`
-    (jitter determinista del rayo por sub-muestra o FBO 2× con downsample en compose; medir
-    coste de frame y preset si el costo es alto; preservar bordes de sombra/disco sin
-    difuminar la física; recalibrar gate documentando antes/después si las métricas se
-    mueven). **CA:** verify verde; gate exit 0; coste medido y documentado. `src`:
-    `main.js`, `render.js`, `config.js`.
+  - [x] **T15.5b** (2026-12-15) **CERRADO.** Supersampling 2×2 con preset de calidad:
+    `&aa=2` (clamp a `AA_SUPERSAMPLE_MAX`) escala el FBO de escena 2×; el compose promedia el
+    bloque 4-texel (rgb + alpha de sombra → bordes fraccionarios, bloom suprimido con
+    suavidad en el borde); default `AA_SUPERSAMPLE_DEFAULT=1` gate-safe. `uSceneTexel`/`uAA`
+    en el pipeline de compose (no tocan `SCENE_UNIFORMS`); sonda de máscara lee la resolución
+    del FBO y normaliza `data-shadow-left/right` a píxeles de canvas; telemetría
+    `data-frame-ms` (lado de sumisión). Pines: `main.test` (4× uniform2fv con orden),
+    `shaders.test` (rama `uAA > 1.5`), `config_units` (defaults).
+    **Coste medido (SwiftShader, 780×580, probe=30, wall):** aa=1 955 ms vs aa=2 2760 ms
+    (~2.9×) → el preset 2× queda opt-in; en GPU real el raymarch es fillrate-bound y el
+    default 1 evita pagar 4× en hardware modesto. **Evidencia:** verify 24 suites + oráculo
+    12/212; gates 780×580/1080p exit 0 métricas bit-idénticas; run manual `&aa=2` sin
+    errores de consola, frac=0.0401 y bordes 2× coherentes. Commit `T15.5b`.
 
 - [ ] **T15.6** **Laboratorio pedagógico y comparativas.** Overlays sobre canvas: `r_s`,
   esfera de fotones 3M, ISCO 6M, bordes del disco, sombra y barra de escala (toggle on/off);
@@ -384,7 +390,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.5b** supersampling 2×2 con preset de calidad + medición de coste; T15.5a cerrada 2026-12-15 (dither IGN).
+- **Siguiente tarea:** **T15.8** controles de vuelo completos (petición de usuario 2026-12-15: WASD en todas las direcciones + rotación); T15.5 cerrada 2026-12-15 (dither + SS 2×2 opt-in).
 - **Bloqueos:** ninguno.
 - **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406; 1080p: frac=0.0347, borde [819,1100]).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.

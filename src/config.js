@@ -53,6 +53,8 @@ export const STAR_VIS_MIN = 0.62;      // umbral de visibilidad: 38% de celdas c
 export const STAR_SIZE_MIN = 0.022;    // radio angular mínimo en unidades de celda (T15.4)
 export const STAR_SIZE_MAX = 0.09;     // radio angular máximo en unidades de celda (T15.4)
 export const STAR_AMP_MIN = 0.3;       // piso de amplitud para estrellas tenues (T15.4)
+export const AA_SUPERSAMPLE_DEFAULT = 1; // factor SS del FBO de escena por defecto: gate-safe (T15.5b)
+export const AA_SUPERSAMPLE_MAX = 2;     // tope del preset de calidad 2×2 (T15.5b)
 
 // --- Fondo estelar + nebula (T5.2 → T15.1: negro real, sin parallax) ---
 export const STAR_BG_DENSITY = 7;      // rejilla de la segunda capa estelar (más espaciada que STAR_DENSITY)

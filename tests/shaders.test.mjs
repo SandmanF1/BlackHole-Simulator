@@ -137,6 +137,8 @@ export default function shadersTests() {
     // T15.5a: dither determinista contra banding en el compose (IGN ±0.5/255, sin tiempo).
     assert.ok(mainSrc.includes('52.9829189'), 'dither IGN en compose (T15.5a)');
     assert.ok(mainSrc.includes('(0.5 / 255.0)'), 'amplitud de dither ±0.5 LSB (T15.5a)');
+    // T15.5b: supersampling 2×2 opt-in (&aa=2): rama de promediado 4-texel en compose.
+    assert.ok(mainSrc.includes('if (uAA > 1.5)'), 'rama SS 2×2 en compose (T15.5b)');
     assert.ok(DISK_GLSL.includes('exp(-2.0 * x * x)'), 'densidad vertical gaussiana (T15.2a)');
     assert.ok(DISK_GLSL.includes('sqrt(max(r / rIn, 1.0))'), 'flaring H(r) = hScale·sqrt(r/rIn) (T15.2a)');
   }

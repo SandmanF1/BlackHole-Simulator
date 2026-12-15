@@ -69,6 +69,8 @@
     const STAR_SIZE_MIN = 0.022;    // radio angular mínimo en unidades de celda (T15.4)
     const STAR_SIZE_MAX = 0.09;     // radio angular máximo en unidades de celda (T15.4)
     const STAR_AMP_MIN = 0.3;       // piso de amplitud para estrellas tenues (T15.4)
+    const AA_SUPERSAMPLE_DEFAULT = 1; // factor SS del FBO de escena por defecto: gate-safe (T15.5b)
+    const AA_SUPERSAMPLE_MAX = 2;     // tope del preset de calidad 2×2 (T15.5b)
 
     // --- Fondo estelar + nebula (T5.2 → T15.1: negro real, sin parallax) ---
     const STAR_BG_DENSITY = 7;      // rejilla de la segunda capa estelar (más espaciada que STAR_DENSITY)
@@ -162,6 +164,8 @@
     __exports["STAR_SIZE_MIN"] = STAR_SIZE_MIN;
     __exports["STAR_SIZE_MAX"] = STAR_SIZE_MAX;
     __exports["STAR_AMP_MIN"] = STAR_AMP_MIN;
+    __exports["AA_SUPERSAMPLE_DEFAULT"] = AA_SUPERSAMPLE_DEFAULT;
+    __exports["AA_SUPERSAMPLE_MAX"] = AA_SUPERSAMPLE_MAX;
     __exports["STAR_BG_DENSITY"] = STAR_BG_DENSITY;
     __exports["STAR_BG_GAIN"] = STAR_BG_GAIN;
     __exports["NEBULA_STRENGTH"] = NEBULA_STRENGTH;
@@ -3113,6 +3117,7 @@
       DISK_H_SCALE, DISK_KAPPA, DISK_VOL_SAMPLES, DISK_ZMAX,
       HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH,
       HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE,
+      AA_SUPERSAMPLE_DEFAULT, AA_SUPERSAMPLE_MAX,
     } = __req('config.js');
     const { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } = __req('sim.js');
     const { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer } = __req('gl.js');
@@ -3270,6 +3275,10 @@
       const flashValue = hooks.flash;       // &flash=K (nivel de flash; tope FLASH_CAP)
       const physValue = hooks.phys;         // &phys: panel de física (!== null && !== 0)
       const presetValue = hooks.preset;     // &preset=N (1–4)
+      // Preset de calidad SS (T15.5b): &aa=2 activa el FBO de escena 2×2; default 1 (gate-safe).
+      const aaMatch = /(?:^|[?&])aa=(\d+)(?:&|$)/.exec(query);
+      const aaScale = aaMatch === null ? AA_SUPERSAMPLE_DEFAULT
+        : Math.min(AA_SUPERSAMPLE_MAX, Math.max(1, parseInt(aaMatch[1], 10)));
       // Frame neutral para el hook de sonda: ceros en todos los ejes (updateCamera exige la forma completa).
       const CAMERA_NEUTRAL_FRAME = Object.freeze({
         thrustForward: 0, thrustLeft: 0, thrustUp: 0, brake: 0,
@@ -3381,6 +3390,8 @@
         'uniform sampler2D uBloom;',
         'uniform float uStrength;',
         'uniform float uExposure;',
+        'uniform vec2 uSceneTexel;',
+        'uniform float uAA;',
         'out vec4 outColor;',
         'vec3 aces(vec3 x) {',
         '  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);',
@@ -3388,7 +3399,21 @@
         'void main() {',
         '  vec4 scene = texture(uScene, vUv);',
         '  vec3 bloom = texture(uBloom, vUv).rgb;',
-        '  vec3 hdr = scene.rgb + uStrength * bloom * scene.a;', // alpha = máscara de sombra: sin bloom dentro
+        // SS 2×2 (T15.5b): promedia el bloque de 4 texels de escena que cubren el píxel
+        // del canvas (offsets ±0.5 texel); la alpha de sombra sale fraccionaria en bordes.
+        '  vec3 sc = scene.rgb;',
+        '  float sa = scene.a;',
+        '  if (uAA > 1.5) {',
+        '    sc = 0.25 * (texture(uScene, vUv + vec2(-0.5, -0.5) * uSceneTexel).rgb',
+        '      + texture(uScene, vUv + vec2(0.5, -0.5) * uSceneTexel).rgb',
+        '      + texture(uScene, vUv + vec2(-0.5, 0.5) * uSceneTexel).rgb',
+        '      + texture(uScene, vUv + vec2(0.5, 0.5) * uSceneTexel).rgb);',
+        '    sa = 0.25 * (texture(uScene, vUv + vec2(-0.5, -0.5) * uSceneTexel).a',
+        '      + texture(uScene, vUv + vec2(0.5, -0.5) * uSceneTexel).a',
+        '      + texture(uScene, vUv + vec2(-0.5, 0.5) * uSceneTexel).a',
+        '      + texture(uScene, vUv + vec2(0.5, 0.5) * uSceneTexel).a);',
+        '  }',
+        '  vec3 hdr = sc + uStrength * bloom * sa;', // alpha = máscara de sombra: sin bloom dentro
         '  vec3 c = aces(hdr * uExposure);',
         // Dither determinista (T15.5a): ruido interleaved-gradient ±0.5/255 tras ACES,
         // antes de la cuantización 8 bits; sin tiempo → capturas reproducibles.
@@ -3409,7 +3434,7 @@
       let blurProgram;
       let composeProgram;
       try {
-        fboScene = createFramebuffer(gl, canvas.width, canvas.height);
+        fboScene = createFramebuffer(gl, canvas.width * aaScale, canvas.height * aaScale);
         const hs = halfSize(canvas.width, canvas.height);
         fboBright = createFramebuffer(gl, hs.width, hs.height);
         fboBlur = createFramebuffer(gl, hs.width, hs.height);
@@ -3425,7 +3450,7 @@
 
       const brightPipeline = uniformPipeline(gl, brightProgram, Object.freeze({ uScene: 'i1', uThreshold: 'f1', uKnee: 'f1' }));
       const blurPipeline = uniformPipeline(gl, blurProgram, Object.freeze({ uScene: 'i1', uStep: 'v2' }));
-      const composePipeline = uniformPipeline(gl, composeProgram, Object.freeze({ uScene: 'i1', uBloom: 'i1', uStrength: 'f1', uExposure: 'f1' }));
+      const composePipeline = uniformPipeline(gl, composeProgram, Object.freeze({ uScene: 'i1', uBloom: 'i1', uStrength: 'f1', uExposure: 'f1', uSceneTexel: 'v2', uAA: 'f1' }));
       // Constantes una sola vez (unidades de sampler + tuning); uStep varía por pasada y frame.
       brightPipeline.use();
       brightPipeline.set('uScene', 0);
@@ -3438,17 +3463,20 @@
       composePipeline.set('uBloom', 1);
       composePipeline.set('uStrength', HDR_BLOOM_STRENGTH);
       composePipeline.set('uExposure', HDR_EXPOSURE);
+      composePipeline.set('uSceneTexel', [1 / fboScene.width, 1 / fboScene.height]);
+      composePipeline.set('uAA', aaScale);
 
       // Un frame completo (T14.8): escena -> HDR FBO -> bright -> blur H -> blur V -> compose ACES -> canvas.
       // flash = nivel de captura [0,1] (T5.3b); la alpha de la escena es la máscara de sombra del bloom.
       const renderFrame = (cam, flash = 0) => {
+        const t0 = typeof performance !== 'undefined' ? performance.now() : 0; // coste de frame (T15.5b)
         gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene.fb);
         gl.viewport(0, 0, fboScene.width, fboScene.height);
         drawFrame(pipeline, {
           camPos: cam.pos,
           basis: cam.basis,
-          width: canvas.width,
-          height: canvas.height,
+          width: fboScene.width,
+          height: fboScene.height,
           steps: stepsValue,
           diskView: diskViewValue,
           redshift: flash,
@@ -3485,6 +3513,9 @@
         gl.viewport(0, 0, canvas.width, canvas.height);
         composePipeline.use();
         drawQuad(gl, composeProgram, quad);
+        if (typeof performance !== 'undefined') {
+          canvas.setAttribute('data-frame-ms', (performance.now() - t0).toFixed(2));
+        }
       };
 
       // Marcador de nave (T12.2b): proyección pura ship.pos → pantalla; ángulo por la
@@ -3526,40 +3557,46 @@
         if (diskViewValue !== 0) {
           canvas.setAttribute('data-disk-frac', (lit / n).toFixed(4));
         }
-        // Máscara de sombra: alpha del FBO de escena (FLOAT si RGBA16F; UNSIGNED_BYTE en fallback).
+        // Máscara de sombra: alpha del FBO de escena (FLOAT si RGBA16F; UNSIGNED_BYTE en
+        // fallback). En SS 2× (T15.5b) el FBO es 2× el canvas: la sonda lee su resolución.
         const hdr = fboScene.hdr;
+        const mw = fboScene.width;
+        const mh = fboScene.height;
+        const mn = mw * mh;
         gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene.fb);
-        const mask = hdr ? new Float32Array(n * 4) : new Uint8Array(n * 4);
-        gl.readPixels(0, 0, w, h, gl.RGBA, hdr ? gl.FLOAT : gl.UNSIGNED_BYTE, mask);
+        const mask = hdr ? new Float32Array(mn * 4) : new Uint8Array(mn * 4);
+        gl.readPixels(0, 0, mw, mh, gl.RGBA, hdr ? gl.FLOAT : gl.UNSIGNED_BYTE, mask);
         gl.bindFramebuffer(gl.FRAMEBUFFER, null);
         const isShadow = (o) => (hdr ? mask[o + 3] < 0.5 : mask[o + 3] < 128);
         let shadow = 0;
         let cx = 0;
         let cy = 0;
-        for (let y = 0; y < h; y += 1) {
-          for (let x = 0; x < w; x += 1) {
-            if (isShadow((y * w + x) * 4)) {
+        for (let y = 0; y < mh; y += 1) {
+          for (let x = 0; x < mw; x += 1) {
+            if (isShadow((y * mw + x) * 4)) {
               shadow += 1;
               cx += x;
               cy += y;
             }
           }
         }
-        canvas.setAttribute('data-black-frac', (shadow / n).toFixed(4));
-        canvas.setAttribute('data-black-cx', shadow === 0 ? '0' : ((cx / shadow / w) * 2 - 1).toFixed(4));
-        canvas.setAttribute('data-black-cy', shadow === 0 ? '0' : ((cy / shadow / h) * 2 - 1).toFixed(4));
+        canvas.setAttribute('data-black-frac', (shadow / mn).toFixed(4));
+        canvas.setAttribute('data-black-cx', shadow === 0 ? '0' : ((cx / shadow / mw) * 2 - 1).toFixed(4));
+        canvas.setAttribute('data-black-cy', shadow === 0 ? '0' : ((cy / shadow / mh) * 2 - 1).toFixed(4));
         // Fila de referencia (T3.3b): fila central, primer/último píxel de sombra; convención de índice [k, k+1).
-        const py = h >> 1;
+        const py = mh >> 1;
         let shadowLeft = -1;
         let shadowRight = -1;
-        for (let x = 0; x < w; x += 1) {
-          if (isShadow((py * w + x) * 4)) {
+        for (let x = 0; x < mw; x += 1) {
+          if (isShadow((py * mw + x) * 4)) {
             if (shadowLeft === -1) shadowLeft = x;
             shadowRight = x;
           }
         }
-        canvas.setAttribute('data-shadow-left', String(shadowLeft));
-        canvas.setAttribute('data-shadow-right', String(shadowRight));
+        // Bordes en píxeles de canvas (la máscara vive en el FBO 2× cuando aa=2).
+        const toCanvas = (k) => (k === -1 ? '-1' : String(Math.floor(k / aaScale)));
+        canvas.setAttribute('data-shadow-left', toCanvas(shadowLeft));
+        canvas.setAttribute('data-shadow-right', toCanvas(shadowRight));
       };
 
       // --- Simulación ---

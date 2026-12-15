@@ -68,6 +68,10 @@ export default function () {
   const scale = units.makePixelScale(64);
   assert.equal(scale.toPx(scale.fromPx(123.5)), 123.5);
 
+  // T15.5b: preset de supersampling — default 1 (gate-safe), tope 2.
+  assert.equal(cfg.AA_SUPERSAMPLE_DEFAULT, 1);
+  assert.equal(cfg.AA_SUPERSAMPLE_MAX, 2);
+
   // T15.3: unidades físicas de display — anclas validadas con sympy (CODATA 2018)
   // antes de codificar: r_s(Sun) = 2.953250077 km; sombra Sgr A* ≈ 53 µas
   // (EHT 48.7±7), M87* ≈ 40 µas; T ∝ M^-1/4 anclada al pico NT en 10 M☉.
