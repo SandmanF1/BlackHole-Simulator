@@ -488,3 +488,8 @@
 - **Cambió:** STAR_GLSL twinkle ±18% por celda (fase/frecuencia hash13, moduladas por `uTime` global; sin tocar firmas ni main.js). Ganancias intactas.
 - **Lección:** los uniforms globales del fragment shader son visibles desde cualquier bloque GLSL concatenado (STAR_GLSL usa `uTime` sin paréntesis nuevo) — una funcionalidad animada puede vivir en un solo archivo si el uniform ya está en SCENE_UNIFORMS.
 - **Verificación:** verify verde; gate exit 0 baseline intacto; determinismo de render probado con hashes: misma semilla/tiempo → PNG idéntico, distinto tiempo → distinto (movimiento = simTime).
+
+## 2026-12-14 — T11.5 (cierre docs Hito 11 — CERRADO)
+- **Cambió:** docs HTML: bullets de 6 módulos actualizados (pointer lock, flechas=cámara, 24 uniforms/uTime, DISK reescrito, scintillation, hint boot); changelog `chg-hito11`; EXPANSIONS header + bullets refrescados; PLAN Estado actual → Hito 11 cerrado. 0 src.
+- **Lección:** `docs/app.js` necesita stub de `document` para cargarse en Node (top-level `document.addEventListener`); con stub no-op de addEventListener, DOC_VERIFY corre sin DOM.
+- **Verificación:** node --check 5 docs OK; DOC_VERIFY 9 secciones/56 items/13 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE.

@@ -1,7 +1,7 @@
 # EXPANSIONS.md — Características fuera del alcance del proyecto ALONE
 
 > Registro de todo lo que quedó **deliberadamente fuera** del alcance de la simulación
-> (Hitos 0–8 + Hito 10), clasificado por tipo. Nada de esto es un bug: son expansiones
+> (Hitos 0–8 + Hitos 10–11), clasificado por tipo. Nada de esto es un bug: son expansiones
 > defendibles para una versión futura. Lo que SÍ está planificado pero pendiente vive en
 > `PLAN.md` (Hito 9 backlog: C2 nave visible/chase, C3 indicadores de peligro HUD; y T10.2
 > cierre de docs del anillo de fotones).
@@ -24,9 +24,11 @@
   chorro; la mecánica de marea ya existe (`tidalMagnitude ~ 2M/r³`, daño opt-in en `ship.js`)
   — faltaría el objeto "estrella" como partícula de prueba con su propia destrucción.
 - **Viscosidad del disco / arrastre Poynting–Robertson:** evolución temporal del disco de
-  acreción (acreción real, no estático); hoy `diskEmit` es emisión estacionaria T ∝ r^-3/4.
+  acreción (acreción real, no estático); hoy `diskEmit` es emisión estacionaria T ∝ r^-3/4
+  (la advección visual de T11.3 es cinemática, no evolución de acreción).
 - **Hotspots turbulentos del disco:** manchas de emisión variable que orbitan (imágenes tipo
-  EHT de M87*); hoy el disco es liso.
+  EHT de M87*); T11.3 añadió turbulencia fbm co-rotante con advección kepleriana, pero las
+  manchas nombradas/orbitantes siguen pendientes.
 - **Ondas gravitacionales de binaries (chirp):** inspiral de dos compactos con retroceso de
   la métrica; fuera de toda aproximación de una métrica estática.
 - **Redshift de Shapiro en telemetría:** retardo de trayecto ya implícito en la geodésica;
@@ -50,15 +52,15 @@
   (WebGL1: dos pasadas con texturas).
 - **Aberración cromática + viñeta + grano de película:** post-proceso barato en el mismo
   fragment shader (offsets por canal radiales); look cinematográfico.
-- **Estrellas con temperatura de color:** hoy blancas (hash13); muestrear color negro de
-  cuerpo (azul→rojo) y escintilación dependiente de la masa/evolución.
+- **Estrellas con temperatura de color:** hoy tinte frío/cálido por hash13 + scintillation
+  ∝ uTime (T11.4); falta muestrear color de cuerpo negro dependiente de masa/evolución.
 - **Nebulosa fractal:** hoy `nebula()` es ruido hash; fbm/curl-noise daría filamentos.
 - **Anillos de fotones de orden superior (n=2, n=3):** ecos del anillo principal en
   `b_crit·(1 − c·e^{−πn})`; hoy solo se renderiza el n=1 (T10.1).
 - **Lensing de la propia nave:** la nave (cuando sea visible, C2) debería deformarse/redshift-
   earse según su posición; hoy no se renderiza.
-- **Lens flare / glare del disco:** hoy el beaming doppler (`uBeaming`) cambia intensidad, no
-  color; shifts azul/rojo del disco serían más realistas.
+- **Lens flare / glare del disco:** T11.3 añadió shift de color del doppler (lado aproximante
+  más frío/blanco); falta el lens flare/glare volumétrico del anillo.
 - **Anillos de Einstein de fuentes de fondo:** fuentes puntuales detrás del BH que se
   estiran en arcos; hoy el fondo es campo estadístico, no fuentes nombradas.
 - **Glow volumétrico del anillo:** ensanchar visualmente el anillo con occlusions suaves sin

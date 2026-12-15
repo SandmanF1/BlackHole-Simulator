@@ -158,4 +158,17 @@ window.DOC_CHANGELOG = [
     why: 'Convención global: documentación técnica en HTML estructurado offline (file://), código con comentarios mínimos y trazabilidad source: {file, lines, symbols}.',
     items: ['cfg-module', 'obs-module', 'sim-state-module', 'sup-vec-module', 'sup-checks-module', 'sup-units-module', 'plat-main-bootstrap', 'plat-input-module', 'plat-hud-module', 'gl-module', 'render-module', 'shaders-module', 'cam-module', 'audio-module', 'hooks-module'],
   },
+  {
+    id: 'chg-hito11',
+    version: 'Hito 11 (T11.1–T11.5)',
+    date: '2026-12-14',
+    commit: '06bd1a2 … e47f467',
+    type: 'feat',
+    category: 'Plataforma + Render',
+    impact: 'Ratón con pointer lock (sin límite de bordes de pantalla), flechas como cámara redundante, disco de acreción realista con advección kepleriana y scintillation estelar; oráculo y gate intactos',
+    title: 'Controles de ratón/teclado y disco de acreción con movimiento',
+    what: 'T11.1 pointer lock (click→requestPointerLock, data-mouse-lock, fallback sin lock). T11.2a/b flechas→camYaw/camPitch (capa pura + cámara integra ∝ CAM_KEY_RATE·dt). T11.3 DISK_GLSL reescrito: fbm co-rotante con Ω ∝ r^-3/2, rampa T crema→ámbar→cobre, doppler + shift de color, uTime (24º uniform) = simTime determinista; movimiento probado por hashes de shot (misma semilla/tiempo → PNG idéntico; distinto tiempo → distinto). T11.4 scintillation ±18% por celda. T11.5 docs.',
+    why: 'Pedido del usuario: vistoso sin perder rigor + movimiento determinista (A3); referencia visual Example.webp (Gargantua).',
+    items: ['plat-main-wiring', 'plat-input-module', 'plat-hud-module', 'cam-module', 'render-module', 'shaders-module'],
+  },
 ];
