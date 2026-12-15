@@ -283,7 +283,11 @@ vec3 nullAccel(vec3 p, float h2) {
     '  vec4 scene = texture(uScene, vUv);',
     '  vec3 bloom = texture(uBloom, vUv).rgb;',
     '  vec3 hdr = scene.rgb + uStrength * bloom * scene.a;', // alpha = máscara de sombra: sin bloom dentro
-    '  outColor = vec4(aces(hdr * uExposure), 1.0);',
+    '  vec3 c = aces(hdr * uExposure);',
+    // Dither determinista (T15.5a): ruido interleaved-gradient ±0.5/255 tras ACES,
+    // antes de la cuantización 8 bits; sin tiempo → capturas reproducibles.
+    '  float d = fract(52.9829189 * fract(0.06711056 * gl_FragCoord.x + 0.00583715 * gl_FragCoord.y));',
+    '  outColor = vec4(c + (d - 0.5) * (0.5 / 255.0), 1.0);',
     '}',
   ].join('\n');
 

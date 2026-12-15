@@ -134,6 +134,9 @@ export default function shadersTests() {
     assert.ok(STAR_GLSL.includes('vec3(0.72, 0.82, 1.00)'), 'clase espectral B azul (T15.4)');
     assert.ok(STAR_GLSL.includes('(0.0900 - 0.0220) * u'), 'radio por brillo (T15.4)');
     assert.ok(!STAR_GLSL.includes('sin(uTime'), 'sin centelleo arbitrario (T15.4)');
+    // T15.5a: dither determinista contra banding en el compose (IGN ±0.5/255, sin tiempo).
+    assert.ok(mainSrc.includes('52.9829189'), 'dither IGN en compose (T15.5a)');
+    assert.ok(mainSrc.includes('(0.5 / 255.0)'), 'amplitud de dither ±0.5 LSB (T15.5a)');
     assert.ok(DISK_GLSL.includes('exp(-2.0 * x * x)'), 'densidad vertical gaussiana (T15.2a)');
     assert.ok(DISK_GLSL.includes('sqrt(max(r / rIn, 1.0))'), 'flaring H(r) = hScale·sqrt(r/rIn) (T15.2a)');
   }

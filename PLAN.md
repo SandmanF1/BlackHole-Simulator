@@ -340,10 +340,14 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 - [~] **T15.5** **Antialiasing y calidad de imagen.** **Subdividida 2026-12-15** (presupuesto
   anti-compaction: supersampling 2×2 exige medir coste + posible recalibración del gate; el
   dither de banding es independiente y seguro):
-  - [~] **T15.5a** **Dither determinista contra banding** en `COMPOSITE_FS` (ruido
-    interleaved-gradient ±0.5/255 tras ACES, antes de la cuantización 8 bits; sin tiempo →
-    capturas reproducibles). **CA:** verify verde; gate exit 0; captura 1080p sin banding en
-    gradientes suaves (halo del disco). `src`: `main.js`.
+  - [x] **T15.5a** (2026-12-15) **CERRADO.** Dither determinista contra banding en
+    `COMPOSITE_FS`: ruido interleaved-gradient `fract(52.9829189·fract(0.06711056x +
+    0.00583715y))` centrado ±0.5/255 aplicado tras ACES y antes de la cuantización 8 bits;
+    sin término temporal → capturas reproducibles. Pines `shaders.test`: constante IGN y
+    amplitud `(0.5 / 255.0)`. **Evidencia:** verify 24 suites + oráculo 12/212; gates
+    780×580 y 1080p exit 0 con métricas bit-idénticas (frac=0.0401/0.0347, bordes
+    [324,455]/[819,1100]); captura 1080p `.browser-tmp/shot.png` sin contornos de banding
+    en el halo ni en el fallo del disco. Commit `T15.5a`.
   - [ ] **T15.5b** **Supersampling 2×2 con preset de calidad** en `main.js`/`render.js`
     (jitter determinista del rayo por sub-muestra o FBO 2× con downsample en compose; medir
     coste de frame y preset si el costo es alto; preservar bordes de sombra/disco sin
@@ -380,7 +384,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.5** antialiasing/jitter determinista; T15.4 cerrado 2026-12-15 (estrellas espectrales M→B sin centelleo).
+- **Siguiente tarea:** **T15.5b** supersampling 2×2 con preset de calidad + medición de coste; T15.5a cerrada 2026-12-15 (dither IGN).
 - **Bloqueos:** ninguno.
 - **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406; 1080p: frac=0.0347, borde [819,1100]).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.
