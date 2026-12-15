@@ -422,8 +422,22 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 >     intacto (borde [195,584], frac=0.3456, disco=0.2857, bg-max=1.0000 — DOM puro no toca canvas);
 >     captura `.browser-tmp/shot-t122b.png` (probe=180, modo free): marcador visible a la derecha de
 >     la sombra con badge verde de zona, 0 CONSOLE. src: hud.js + main.js (2) ✓. Commit `T12.2b`.
-> - [ ] **T12.3** Observables pedagógicos extra en el HUD (b vs b_crit, precesión de pericentro,
->   velocidad de escape) derivados de `observables.js` — subdividir al implementar.
+> - [~] **T12.3** Observables pedagógicos exactos — **subdividida 2026-12-14** (rigor: solo
+>   cantidades exactas de Schwarzschild validadas con sympy/MCP; las aproximaciones debiles-campo
+>   — elementos osculantes newtonianos, precesión 1er orden — quedan en `EXPANSIONS.md`, no aquí):
+>   - [~] **T12.3a** Funciones puras en `observables.js` (G=c=1, convención Ẽ²=ṙ²+f(1+L²/r²) de
+>     `gravity.js`): `escapeSpeedLocal(r,M)=√(2M/r)`; `circAngMom(r,M)=√(M r²/(r−3M))` y
+>     `circEnergy(r,M)=(r−2M)/√(r(r−3M))`, dominio r>3M (aborta dentro de la esfera de fotones:
+>     allí NO existen órbitas circulares); `localSpeed(E,r,M)=√(1−f/E²)` (velocidad estática local,
+>     exacta; dominio r>2M, E²>f). Anclas sympy ya verificadas: Ẽ(4M)=1 (circular marginalmente
+>     ligada), Ẽ(6M)=2√2/3=√(8/9) (ISCO), v_loc(circ,6M)=1/2, L_circ(6M)=2√3 M, L_circ→∞ al
+>     3M⁺, v_loc²(circ)=M/(r−2M), E=1 solo en r=4M. Tests en `observables.test.mjs` (anclas +
+>     dominios + consistencia v_loc vs v_esc en 3M<r<4M = circulares no ligadas). src: observables.js (1) ✓.
+>     **CA:** verify verde; commit `T12.3a`.
+>   - [ ] **T12.3b** DTO + HUD: `telemetry` += `L` y `energy` (recalculados con shipAngMom/shipEnergy);
+>     `FIELD_SPECS` += filas v_esc / estado de ligadura (Ẽ vs 1) / L vs L_circ(r) con nota pedagógica;
+>     tests hud+sim. DOM → gate. src: sim.js + hud.js (2) ✓. **CA:** verify verde; gate exit 0; commit `T12.3b`.
+>   - [ ] **T12.3c** Cierre docs (items physics + changelog Hito 12). 0 src. Commit `T12.3c`.
 
 ---
 

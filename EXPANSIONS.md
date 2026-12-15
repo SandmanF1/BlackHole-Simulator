@@ -1,10 +1,10 @@
 # EXPANSIONS.md — Características fuera del alcance del proyecto ALONE
 
 > Registro de todo lo que quedó **deliberadamente fuera** del alcance de la simulación
-> (Hitos 0–8 + Hitos 10–11), clasificado por tipo. Nada de esto es un bug: son expansiones
+> (Hitos 0–8 + Hitos 10–12 parcial), clasificado por tipo. Nada de esto es un bug: son expansiones
 > defendibles para una versión futura. Lo que SÍ está planificado pero pendiente vive en
-> `PLAN.md` (Hito 9 backlog: C2 nave visible/chase, C3 indicadores de peligro HUD; y T10.2
-> cierre de docs del anillo de fotones).
+> `PLAN.md` (Hito 12: T12.3 observables pedagógicos exactos, subdividido; T12.2 nave visible
+> CERRADA T12.2a/b).
 >
 > Estado del repo al escribir esto: `./verify.sh` verde (24 suites + oráculo 12 casos/212
 > semillas), `tools/browser-check.sh` exit 0, anillo de fotones gateado (T10.1).
@@ -18,6 +18,11 @@
   validez (aproximación, no solución exacta de Kerr).
 - **Ergosphere y proceso Penrose:** solo con Kerr; extracción de energía de agujeros negros
   rotantes.
+- **Elementos osculantes newtonianos (a, e) y precesión de pericentro Δφ ≈ 6πM/(a(1−e²)):**
+  aproximaciones de campo débil/newtonianas sobre geodésicas Schwarzschild. Diferidas de T12.3
+  (2026-12-14) por el criterio de rigor del usuario ("simulación rigurosa, científica"): T12.3
+  muestra SOLO cantidades exactas (Ẽ, L, v_esc local, L_circ, Ẽ_circ). Si se añaden, cada una
+  debe etiquetarse en pantalla como aproximación de 1er orden con su radio de validez.
 - **Chorros relativistas (jets Blandford–Znaje):** conos polares de plasma a lo largo del eje
   de rotación; estéticos y físicos, requieren Kerr o al menos eje preferente.
 - **Disrupción de mareas estelar (TDE):** una estrella que pasa a ~1 r_t se rompe en un
