@@ -21,7 +21,10 @@ vec3 starLayer(vec3 dir, float density) {
   float mag = hash13(cell + 3.0);
   float on = step(0.65, mag);
   vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.88, 0.72), hash13(cell + 5.0));
-  return on * core * core * tint * (0.6 + 0.8 * mag);
+  // Scintillation sutil (T11.4): fase y frecuencia por celda, modulación ±18% sobre uTime.
+  float phase = 6.2831 * hash13(cell + 91.0);
+  float tw = 0.82 + 0.18 * sin(uTime * (1.2 + 2.4 * hash13(cell + 53.0)) + phase);
+  return on * core * core * tint * (0.6 + 0.8 * mag) * tw;
 }
 
 // Variante con parallax (T5.2): la rejilla de celdas se desplaza por
