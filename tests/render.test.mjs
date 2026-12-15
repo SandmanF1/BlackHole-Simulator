@@ -56,19 +56,20 @@ const BASIS_EXPECTED = [0, 1, 0, -0.6, 0, 0.8, -0.8, 0, -0.6];
 // T10.1 (Hito 10): +3 uniforms del anillo de fotones (uRingGain/uRingWidth/uPhotonR) —
 // deriva reconocida del contrato de superficie (precedente T5.4a); el orden exacto
 // se extiende al final, los 20 anteriores intactos.
-test('render: spec de uniforms completa (23, espejo de main.js)', () => {
+// T11.3: +1 uniform uTime (advección del disco) al final; los 23 anteriores intactos.
+test('render: spec de uniforms completa (24, espejo de main.js)', () => {
   const names = Object.keys(render.SCENE_UNIFORMS);
-  assert.equal(names.length, 23);
+  assert.equal(names.length, 24);
   for (const required of ['uCamPos', 'uCamBasis', 'uM', 'uHorizonR', 'uFocal', 'uEscapeR',
     'uDt', 'uSteps', 'uResolution', 'uStarDensity', 'uStarBgDensity', 'uStarBgGain',
     'uStarBgDepth', 'uNebula', 'uRedshift', 'uStretch', 'uDiskIn', 'uDiskOut', 'uBeaming', 'uDiskView',
-    'uRingGain', 'uRingWidth', 'uPhotonR']) {
+    'uRingGain', 'uRingWidth', 'uPhotonR', 'uTime']) {
     assert.ok(names.includes(required), `falta ${required}`);
   }
   assert.ok(Object.isFrozen(render.SCENE_UNIFORMS));
 });
 
-test('render: drawFrame despacha use + 23 uniforms en orden exacto', () => {
+test('render: drawFrame despacha use + 24 uniforms en orden exacto', () => {
   const { pipeline, calls } = makeRecordingPipeline();
   render.drawFrame(pipeline, { camPos: CAM_POS, width: 780, height: 443 });
   assert.deepEqual(calls, [
@@ -96,12 +97,13 @@ test('render: drawFrame despacha use + 23 uniforms en orden exacto', () => {
     ['set', 'uRingGain', RING_GAIN],
     ['set', 'uRingWidth', RING_WIDTH_M],
     ['set', 'uPhotonR', PHOTON_SPHERE],
+    ['set', 'uTime', 0],
   ]);
 });
 
 test('render: steps se clampea al bound compile-time; disco y resolución parametrizables', () => {
   const { pipeline, calls } = makeRecordingPipeline();
-  render.drawFrame(pipeline, { camPos: CAM_POS, width: 64, height: 64, steps: 99999, diskView: 1, redshift: 0.5, stretch: 0.25 });
+  render.drawFrame(pipeline, { camPos: CAM_POS, width: 64, height: 64, steps: 99999, diskView: 1, redshift: 0.5, stretch: 0.25, time: 2.5 });
   const byName = Object.fromEntries(calls.filter(([k]) => k === 'set').map(([, n, v]) => [n, v]));
   assert.equal(byName.uSteps, RENDER_STEPS_CAP, 'steps clampeado al cap');
   assert.equal(byName.uDiskView, 1);
@@ -112,6 +114,8 @@ test('render: steps se clampea al bound compile-time; disco y resolución parame
   assert.equal(byName.uRingGain, RING_GAIN);
   assert.equal(byName.uRingWidth, RING_WIDTH_M);
   assert.equal(byName.uPhotonR, PHOTON_SPHERE);
+  // T11.3: tiempo de vista despachado (advección del disco).
+  assert.equal(byName.uTime, 2.5);
 
   const low = makeRecordingPipeline();
   render.drawFrame(low.pipeline, { camPos: CAM_POS, width: 8, height: 8, steps: 1 });
@@ -190,7 +194,7 @@ test('render: integración con el pipeline real de gl.js — uniforms wire-level
   assert.deepEqual(get('uniform1i', 'uSteps'), ['uniform1i', 'uSteps', RENDER_STEPS]);
   assert.deepEqual(get('uniform2fv', 'uResolution'), ['uniform2fv', 'uResolution', [780, 443]]);
   assert.deepEqual(get('uniform1f', 'uDiskView'), ['uniform1f', 'uDiskView', 1]);
-  assert.equal(calls.length, 24, '1 useProgram + 23 uniforms (T10.1: +3 del anillo de fotones), sin llamadas extra');
+  assert.equal(calls.length, 25, '1 useProgram + 24 uniforms (T11.3: +1 uTime), sin llamadas extra');
 });
 
 test('render: cero mutación del sim — snapshot idéntico byte a byte tras drawFrame', () => {

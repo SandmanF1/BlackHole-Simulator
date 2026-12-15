@@ -1513,6 +1513,7 @@
       uRingGain: 'f1',
       uRingWidth: 'f1',
       uPhotonR: 'f1',
+      uTime: 'f1',
     });
 
     // Base de cámara column-major (right | up | forward; REP-103: forward hacia el objetivo).
@@ -1565,7 +1566,7 @@
       return Object.freeze({ width, height });
     }
 
-    // Dibuja un frame de la escena: arma los 23 uniforms vía pipeline; steps clampeado a [1, RENDER_STEPS_CAP].
+    // Dibuja un frame de la escena: arma los 24 uniforms vía pipeline; steps clampeado a [1, RENDER_STEPS_CAP].
     function drawFrame(pipeline, view) {
       if (pipeline === null || typeof pipeline !== 'object'
           || typeof pipeline.use !== 'function' || typeof pipeline.set !== 'function') {
@@ -1609,6 +1610,11 @@
       if (!(typeof stretch === 'number' && Number.isFinite(stretch) && stretch >= 0 && stretch <= 1)) {
         throw new Error(`drawFrame: stretch debe ser número en [0,1], recibido: ${String(stretch)}`);
       }
+      // Tiempo de escena (T11.3): finito ≥ 0; default 0 (patrón de disco estático).
+      const time = view.time === undefined ? 0 : view.time;
+      if (!(typeof time === 'number' && Number.isFinite(time) && time >= 0)) {
+        throw new Error(`drawFrame: time debe ser finito ≥ 0, recibido: ${String(time)}`);
+      }
 
       pipeline.use();
       pipeline.set('uCamPos', camPos);
@@ -1636,6 +1642,8 @@
       pipeline.set('uRingGain', RING_GAIN);
       pipeline.set('uRingWidth', RING_WIDTH_M);
       pipeline.set('uPhotonR', PHOTON_SPHERE);
+      // Tiempo de escena (T11.3): advección del disco; 0 = patrón estático.
+      pipeline.set('uTime', time);
     }
 
     __exports["SCENE_UNIFORMS"] = SCENE_UNIFORMS;
@@ -2438,23 +2446,67 @@
     }
     `;
 
-    // Emisión del disco en el cruce del plano ecuatorial: annulus, T ~ r^-3/4, rachas hash13, beaming doppler.
+    // Emisión del disco (T11.3): ruido valor suave + fbm + diskEmit con advección kepleriana.
     const DISK_GLSL = `
-    vec3 diskEmit(vec3 p, vec3 rayDir, float M, float rIn, float rOut, float beamK) {
+    // Ruido valor 2D suave (interp. smoothstep bilineal): base de filamentos sin celdas (T11.3).
+    float vnoise2(vec2 p) {
+      vec2 c = floor(p);
+      vec2 f = p - c;
+      f = f * f * (3.0 - 2.0 * f);
+      float a = hash13(vec3(c, 3.0));
+      float b = hash13(vec3(c + vec2(1.0, 0.0), 3.0));
+      float d = hash13(vec3(c + vec2(0.0, 1.0), 3.0));
+      float e = hash13(vec3(c + vec2(1.0, 1.0), 3.0));
+      return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+    }
+
+    // fbm 3 octavas: filamentos turbulentos suaves (T11.3).
+    float fbm2(vec2 p) {
+      float amp = 0.5;
+      float sum = 0.0;
+      float norm = 0.0;
+      for (int i = 0; i < 3; i++) {
+        sum += amp * vnoise2(p);
+        norm += amp;
+        p = p * 2.03 + 17.1;
+        amp *= 0.5;
+      }
+      return sum / norm;
+    }
+
+    // Emisión del disco en el cruce del plano ecuatorial (T11.3): annulus suave con
+    // advección kepleriana diferencial (marco co-rotante q = rot(-Ω·t)·p.xy, Ω ∝ r^-3/2),
+    // estiramiento anisotrópico local (tangencial/radial) => filamentos; rampa
+    // crema→ámbar→cobre; beaming doppler con shift de color (lado aproximante más
+    // frío/blanco). Ancla física conservada: T ∝ r^-3/4 y beaming sobre phiHat·rayDir.
+    vec3 diskEmit(vec3 p, vec3 rayDir, float M, float rIn, float rOut, float beamK, float time) {
       float r = length(p.xy);
       if (r < rIn || r > rOut) return vec3(0.0);
       float t = (r - rIn) / (rOut - rIn);
       float temp = pow(rIn / r, 0.75);
-      float phi = atan(p.y, p.x) + 2.0 * log(r);
-      float streak = 0.70 + 0.50 * hash13(vec3(floor(r * 1.5), floor(phi * 4.0), 7.0));
-      float edge = smoothstep(0.0, 0.06, t) * (1.0 - smoothstep(0.88, 1.0, t));
-      vec3 hot = vec3(1.0, 0.92, 0.80);
-      vec3 mid = vec3(1.0, 0.52, 0.14);
-      vec3 cool = vec3(0.45, 0.10, 0.04);
-      vec3 col = t < 0.5 ? mix(hot, mid, t * 2.0) : mix(mid, cool, (t - 0.5) * 2.0);
+      float ang = 6.0 * pow(r, -1.5) * time; // Ω kepleriana × escala visual de advección
+      float ca = cos(ang);
+      float sa = sin(ang);
+      vec2 q = vec2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
+      // Ruido cartesiano co-rotante (sin costura en φ): remolino grande + detalle fino;
+      // bandas concéntricas suaves ligadas al remolino (nada de estrías regulares).
+      float swirl = fbm2(q * 0.35);
+      float fine = fbm2(q * 1.6 + 4.7);
+      float fil = smoothstep(0.25, 0.75, 0.6 * swirl + 0.4 * fine);
+      float bands = 0.85 + 0.15 * sin(3.0 * log(r) + 2.5 * swirl);
+      float turb = (0.35 + 1.15 * fil) * bands;
+      float edge = smoothstep(0.0, 0.10, t) * (1.0 - smoothstep(0.72, 1.0, t));
+      vec3 hot = vec3(1.00, 0.95, 0.86);
+      vec3 mid = vec3(0.95, 0.60, 0.26);
+      vec3 cool = vec3(0.40, 0.15, 0.07);
+      vec3 col = mix(mix(hot, mid, smoothstep(0.0, 0.5, t)), cool, smoothstep(0.5, 1.0, t));
       vec3 phiHat = vec3(-p.y, p.x, 0.0) / r;
       float beam = 1.0 - beamK * dot(phiHat, rayDir);
-      return col * (temp * temp) * streak * edge * beam * 0.8;
+      float shift = clamp((beam - 1.0) * 1.5 + 0.5, 0.0, 1.0);
+      vec3 beamTint = mix(vec3(1.00, 0.78, 0.60), vec3(0.92, 0.96, 1.05), shift);
+      float inner = 1.0 + 0.5 * (1.0 - smoothstep(0.0, 0.30, t)); // núcleo crema brillante
+      vec3 em = col * (temp * temp) * turb * edge * beam * beamTint * 0.80 * inner;
+      return min(em, vec3(0.96));
     }
     `;
 
@@ -2630,11 +2682,12 @@
         '    pos += vel * uDt;',
         '    if (pz * pos.z < 0.0 && diskSeen < 0.999) {', // cruce del plano ecuatorial
         '      vec3 hit = pPrev + (pos - pPrev) * (pz / (pz - pos.z));',
-        '      vec3 em = diskEmit(hit, normalize(vel), uM, uDiskIn, uDiskOut, uBeaming);',
+        '      vec3 em = diskEmit(hit, normalize(vel), uM, uDiskIn, uDiskOut, uBeaming, uTime);',
         '      diskAcc += em * max(0.0, 1.0 - diskSeen);',
         '      diskSeen = min(1.0, diskSeen + 0.6);',
         '    }',
         '  }',
+        '  diskAcc = min(diskAcc, vec3(0.96)); // tope anti-saturación (acumulación de cruces; gate bg-max)',
         '  vec3 color;',
         '  if (uDiskView > 0.5) {', // sonda: solo emision del disco (fondo negro)
         '    color = captured > 0.5 ? vec3(0.0) : diskAcc;',
@@ -2759,6 +2812,7 @@
           diskView: diskViewValue,
           redshift: flash,
           stretch: flash * STRETCH_GAIN,
+          time: sim.state.simTime, // advección del disco (T11.3); determinista por ticks
         });
         drawQuad(gl, program, quad);
       };

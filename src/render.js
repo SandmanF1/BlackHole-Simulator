@@ -36,6 +36,7 @@ export const SCENE_UNIFORMS = Object.freeze({
   uRingGain: 'f1',
   uRingWidth: 'f1',
   uPhotonR: 'f1',
+  uTime: 'f1',
 });
 
 // Base de cámara column-major (right | up | forward; REP-103: forward hacia el objetivo).
@@ -88,7 +89,7 @@ export function frameSize(cssWidth, cssHeight, dpr) {
   return Object.freeze({ width, height });
 }
 
-// Dibuja un frame de la escena: arma los 23 uniforms vía pipeline; steps clampeado a [1, RENDER_STEPS_CAP].
+// Dibuja un frame de la escena: arma los 24 uniforms vía pipeline; steps clampeado a [1, RENDER_STEPS_CAP].
 export function drawFrame(pipeline, view) {
   if (pipeline === null || typeof pipeline !== 'object'
       || typeof pipeline.use !== 'function' || typeof pipeline.set !== 'function') {
@@ -132,6 +133,11 @@ export function drawFrame(pipeline, view) {
   if (!(typeof stretch === 'number' && Number.isFinite(stretch) && stretch >= 0 && stretch <= 1)) {
     throw new Error(`drawFrame: stretch debe ser número en [0,1], recibido: ${String(stretch)}`);
   }
+  // Tiempo de escena (T11.3): finito ≥ 0; default 0 (patrón de disco estático).
+  const time = view.time === undefined ? 0 : view.time;
+  if (!(typeof time === 'number' && Number.isFinite(time) && time >= 0)) {
+    throw new Error(`drawFrame: time debe ser finito ≥ 0, recibido: ${String(time)}`);
+  }
 
   pipeline.use();
   pipeline.set('uCamPos', camPos);
@@ -159,4 +165,6 @@ export function drawFrame(pipeline, view) {
   pipeline.set('uRingGain', RING_GAIN);
   pipeline.set('uRingWidth', RING_WIDTH_M);
   pipeline.set('uPhotonR', PHOTON_SPHERE);
+  // Tiempo de escena (T11.3): advección del disco; 0 = patrón estático.
+  pipeline.set('uTime', time);
 }

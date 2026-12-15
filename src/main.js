@@ -56,11 +56,12 @@ import { parseProbeQuery } from './hooks.js';
     '    pos += vel * uDt;',
     '    if (pz * pos.z < 0.0 && diskSeen < 0.999) {', // cruce del plano ecuatorial
     '      vec3 hit = pPrev + (pos - pPrev) * (pz / (pz - pos.z));',
-    '      vec3 em = diskEmit(hit, normalize(vel), uM, uDiskIn, uDiskOut, uBeaming);',
+    '      vec3 em = diskEmit(hit, normalize(vel), uM, uDiskIn, uDiskOut, uBeaming, uTime);',
     '      diskAcc += em * max(0.0, 1.0 - diskSeen);',
     '      diskSeen = min(1.0, diskSeen + 0.6);',
     '    }',
     '  }',
+    '  diskAcc = min(diskAcc, vec3(0.96)); // tope anti-saturación (acumulación de cruces; gate bg-max)',
     '  vec3 color;',
     '  if (uDiskView > 0.5) {', // sonda: solo emision del disco (fondo negro)
     '    color = captured > 0.5 ? vec3(0.0) : diskAcc;',
@@ -185,6 +186,7 @@ import { parseProbeQuery } from './hooks.js';
       diskView: diskViewValue,
       redshift: flash,
       stretch: flash * STRETCH_GAIN,
+      time: sim.state.simTime, // advección del disco (T11.3); determinista por ticks
     });
     drawQuad(gl, program, quad);
   };
