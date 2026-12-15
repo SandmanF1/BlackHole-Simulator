@@ -47,6 +47,9 @@ export const DISK_GAIN = 0.85;        // escala de intensidad del disco (I_obs =
 export const DISK_H_SCALE = 0.3;      // semi-grosor del slab en rIn (M); flaring H ∝ sqrt(r/rIn), T15.2a
 export const DISK_KAPPA = 3.0;        // opacidad por unidad de longitud del volumen (α = κ·ρ·ds), T15.2a
 export const DISK_VOL_SAMPLES = 6;    // sub-muestras del segmento dentro del slab, T15.2a
+export const DISK_TEMP_NODE = Math.sqrt(3 / 5);   // nodos Gauss–Legendre 3 puntos (±) del elemento radial, T16.3
+export const DISK_TEMP_W_EDGE = 5 / 18;           // pesos Gauss–Legendre 3 normalizados (Σ=1), T16.3
+export const DISK_TEMP_W_MID = 4 / 9;             // (idéntico límite puntual que el disco previo)
 export const DISK_ZMAX = DISK_H_SCALE * Math.sqrt(DISK_OUTER_R / DISK_INNER_R) * 3.5; // cota |z| del slab: dens(3.5·H(rOut)) ~ 2e-11, T15.2a
 // T15.9: grumos discretos en rejilla hash co-rotante del disco (emisión delgada).
 export const PARTICLE_SCALE = 2.5;    // densidad de rejilla en el marco co-rotante q (celdas/M); T15.9b rejilla fina

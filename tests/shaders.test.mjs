@@ -11,6 +11,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL, hashStarJS, nebulaJS, planckBandJS } from '../src/shaders.js';
 import * as spectrum from '../src/spectrum.js';
+import { DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK } from '../src/config.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -210,7 +211,7 @@ export default function shadersTests() {
     // y guards float32 (piso de T_obs, clamp de exp).
     assert.ok(!DISK_GLSL.includes('planckRGB'), 'planckRGB retirado (T16.2)');
     assert.ok(DISK_GLSL.includes('vec3 planckBand(float T)'), 'planckBand en DISK_GLSL (T16.2)');
-    assert.ok(DISK_GLSL.includes('planckBand(g * temp)'), 'diskEmit consume planckBand(g·T) (T16.2)');
+    assert.ok(DISK_GLSL.includes('vec3 em = emT * I;'), 'diskEmit consume el color band-integrado (T16.2; por nodo T16.3)');
     assert.ok(DISK_GLSL.includes('for (int i = 0; i <= 32; i++)'), 'cuadratura Simpson N=32 (T16.2)');
     assert.ok(DISK_GLSL.includes('const float C2L[33] = float[33]('), 'array de nodos C2L (T16.2)');
     assert.ok(DISK_GLSL.includes('const float KL[99] = float[99]('), 'array aplaneado de coeficientes plegados KL (T16.2; ES 3.00 sin arrays de arrays)');
@@ -249,5 +250,89 @@ export default function shadersTests() {
     }
     // Determinismo estricto.
     assert.deepEqual(planckBandJS(5800), planckBandJS(5800), 'determinismo estricto');
+  }
+
+  // --- (6) T16.3: multi-temperatura del elemento resuelto (Gauss–Legendre 3) ---
+  {
+    // Fuente GLSL: firma con ds, elemento radial clippeado al anillo, 3 nodos
+    // Gauss–Legendre inyectados de config, planckBand por nodo ponderado T^4.
+    assert.ok(DISK_GLSL.includes(
+      'vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds)'),
+      'diskEmit acepta ds (T16.3)');
+    assert.ok(DISK_GLSL.includes('max(r - 0.5 * ds, rIn)'), 'clip interior del elemento al anillo (T16.3)');
+    assert.ok(DISK_GLSL.includes('min(r + 0.5 * ds, rOut)'), 'clip exterior del elemento al anillo (T16.3)');
+    assert.ok(DISK_GLSL.includes('for (int q = 0; q < 3; q++)'), 'Gauss–Legendre 3 puntos (T16.3)');
+    assert.ok(DISK_GLSL.includes('const float GN3[3] = float[3](-0.774596669, 0.0, 0.774596669);'), 'nodos GN3 inyectados (T16.3)');
+    assert.ok(DISK_GLSL.includes('const float GW3[3] = float[3](0.277777778, 0.444444444, 0.277777778);'), 'pesos GW3 normalizados Σ=1 (T16.3)');
+    assert.ok(DISK_GLSL.includes('planckBand(g * tempQ)'), 'planckBand por nodo de temperatura (T16.3)');
+    assert.ok(DISK_GLSL.includes('emT += GW3[q] * (shapeQ / shapePeak) * planckBand(g * tempQ);'), 'peso T^4 sobre el hue (T16.3)');
+
+    // Ancla numérica: media del elemento ∫ s(r)·planckBandRGB(T(r))dr/(b−a) con
+    // Gauss–Legendre 3 (lo que calcula el GLSL) vs Simpson N=400 independiente
+    // sobre el elemento clippeado. Grilla r×ds incluyendo elementos que cruzan
+    // el kink de rIn (T^4 lineal allí) y ds reales del raymarch (0.04–0.5).
+    const rIn = DISK_INNER_R;
+    const rOut = DISK_OUTER_R;
+    const shape = (r) => (rIn / r) ** 3 * (1 - Math.sqrt(rIn / r));
+    const shapePeak = (36 / 49) ** 3 * (1 / 7);
+    const T = (r) => DISK_T_PEAK * (shape(r) / shapePeak) ** 0.25;
+    const node = Math.sqrt(3 / 5);
+    const gauss3 = (r, ds) => {
+      const a = Math.max(r - ds / 2, rIn);
+      const b = Math.min(r + ds / 2, rOut);
+      const mid = (a + b) / 2;
+      const half = (b - a) / 2;
+      const xs = [-node, 0, node];
+      const ws = [5 / 18, 4 / 9, 5 / 18];
+      const out = [0, 0, 0];
+      for (let q = 0; q < 3; q += 1) {
+        const rq = mid + xs[q] * half;
+        const sq = shape(rq) / shapePeak;
+        const h = spectrum.planckBandRGB(T(rq));
+        for (let c = 0; c < 3; c += 1) out[c] += ws[q] * sq * h[c];
+      }
+      return out;
+    };
+    const simpsonRef = (r, ds, N = 400) => {
+      const a = Math.max(r - ds / 2, rIn);
+      const b = Math.min(r + ds / 2, rOut);
+      const st = (b - a) / N;
+      const out = [0, 0, 0];
+      for (let i = 0; i <= N; i += 1) {
+        const rq = a + i * st;
+        const w = (i === 0 || i === N ? 1 : (i % 2 ? 4 : 2)) * st / 3;
+        const sq = shape(rq) / shapePeak;
+        const h = spectrum.planckBandRGB(T(rq));
+        for (let c = 0; c < 3; c += 1) out[c] += w * sq * h[c];
+      }
+      for (let c = 0; c < 3; c += 1) out[c] /= (b - a);
+      return out;
+    };
+    const TOL = 0.01;
+    for (const r of [rIn, rIn + 0.02, rIn + 0.1, 7, 8, 10, 12, 16, 20, rOut]) {
+      for (const ds of [0.04, 0.08, 0.16, 0.5]) {
+        const got = gauss3(r, ds);
+        const ref = simpsonRef(r, ds);
+        for (let c = 0; c < 3; c += 1) {
+          assert.ok(Math.abs(got[c] - ref[c]) <= TOL,
+            `elemento T16.3 r=${r} ds=${ds} ch=${'rgb'[c]}: ${got[c].toFixed(4)} ≈ ref ${ref[c].toFixed(4)} ±${TOL}`);
+          assert.ok(Number.isFinite(got[c]), `elemento T16.3 r=${r} ds=${ds} finito`);
+        }
+      }
+    }
+    // Idempotencia ds→0: el elemento colapsa a la evaluación puntual s·hue(T).
+    const point = (r) => {
+      const sq = shape(r) / shapePeak;
+      return spectrum.planckBandRGB(T(r)).map((v) => v * sq);
+    };
+    for (const r of [6.5, 10, 20]) {
+      const got = gauss3(r, 1e-9);
+      const ref = point(r);
+      for (let c = 0; c < 3; c += 1) {
+        assert.ok(Math.abs(got[c] - ref[c]) <= 1e-8, `idempotencia ds→0 r=${r} ch=${'rgb'[c]}`);
+      }
+    }
+    // Determinismo estricto.
+    assert.deepEqual(gauss3(8, 0.08), gauss3(8, 0.08), 'determinismo estricto (T16.3)');
   }
 }

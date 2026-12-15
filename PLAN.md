@@ -568,10 +568,20 @@ es una aproximación de 3 muestras.
   `data-glsl-log=""`. Captura `.browser-tmp/shot-disk.png`: disco interior blanco
   (T_obs alta) → exterior ámbar (T baja), color físico plausible.
 
-- [ ] **T16.3** **Multi-temperatura por radio/volumen.** Refinar T(r): distribución de T
+- [x] **T16.3** **Multi-temperatura por radio/volumen.** Refinar T(r): distribución de T
   dentro del elemento resuelto (sub-muestreo de T o perfil NT más fiel) integrada con el
   Planck de banda; conservar g/Doppler y la óptica del slab. Test + ancla analítica.
   **CA:** verify+gates verdes; commit `T16.3`.
+  **Evidencia:** `diskEmit` integra el elemento radial [r−ds/2, r+ds/2] clippeado al anillo
+  con Gauss–Legendre 3 puntos (nodos ±√(3/5), pesos normalizados Σ=1 en `config.js`:
+  `DISK_TEMP_NODE/W_EDGE/W_MID`), hue ponderado por T⁴ (`emT = Σ w·(shape_q/shapePeak)·
+  planckBand(g·T_q)`); g, textura y óptica del slab sin cambios (puntuales). `main.js` pasa
+  `ds` del sub-paso. Ancla `shaders.test`: Gauss-3 vs Simpson N=400 independiente ≤0.01 en
+  grilla r×ds (incluye kink de rIn y ds reales 0.04–0.5; calibrado: err ≤7e-4, gauss-2
+  insuficiente 2.3e-2) + idempotencia ds→0 ≤1e-8 (límite = fórmula puntual previa) +
+  determinismo. verify 25 suites + oráculo 12/212 exit 0. Gates: 780×580 y 1080p exit 0,
+  sombra bit-idéntica (frac=0.0401/0.0347, borde ≈ analítico ±3 px), disco=0.5320/0.5052
+  (idéntico a T16.2), `data-glsl-log=""`; coste gate cabe en budget (6.3 s/25.7 s real).
 
 - [ ] **T16.4** **Cierre docs Hito 16** (0 src): `data-physics.js` (ítem espectro/Planck),
   `changelog.js` (`chg-hito16`), `EXPANSIONS.md §7.3` consumido (espectral). Delegable a
@@ -595,8 +605,8 @@ es una aproximación de 3 muestras.
 ## Estado actual
 
 - **Fase activa:** **HITO 15 CERRADO** (2026-12-15, T15.1–T15.7 + T15.8/T15.9; formalizado por petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–15 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T16.3** (multi-temperatura por radio/volumen, ancla analítica; Hito 16 alcance ESPECTRAL confirmado por el usuario 2026-12-15; polarización/path tracer CPU para hito posterior, EXPANSIONS §7.3; propuesta §7.10 nubes nítidas en cola). T16.2 cerrada 2026-12-15.
+- **Siguiente tarea:** **T16.4** (cierre docs Hito 16, 0 src, delegable a subagente `general`; Hito 16 alcance ESPECTRAL confirmado por el usuario 2026-12-15; polarización/path tracer CPU para hito posterior, EXPANSIONS §7.3; propuesta §7.10 nubes nítidas en cola). T16.3 cerrada 2026-12-15.
 - **Bloqueos:** ninguno.
-- **Última verificación:** T16.2 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos). Gates T16.2: 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, borde ≈ analítico ±3 px, disco=0.5320/0.5052, `data-glsl-log=""`.
+- **Última verificación:** T16.3 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos). Gates T16.3: 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, borde ≈ analítico ±3 px, disco=0.5320/0.5052, `data-glsl-log=""`.
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 74 items y 18 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas).
 - **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

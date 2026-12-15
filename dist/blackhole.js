@@ -63,6 +63,9 @@
     const DISK_H_SCALE = 0.3;      // semi-grosor del slab en rIn (M); flaring H ∝ sqrt(r/rIn), T15.2a
     const DISK_KAPPA = 3.0;        // opacidad por unidad de longitud del volumen (α = κ·ρ·ds), T15.2a
     const DISK_VOL_SAMPLES = 6;    // sub-muestras del segmento dentro del slab, T15.2a
+    const DISK_TEMP_NODE = Math.sqrt(3 / 5);   // nodos Gauss–Legendre 3 puntos (±) del elemento radial, T16.3
+    const DISK_TEMP_W_EDGE = 5 / 18;           // pesos Gauss–Legendre 3 normalizados (Σ=1), T16.3
+    const DISK_TEMP_W_MID = 4 / 9;             // (idéntico límite puntual que el disco previo)
     const DISK_ZMAX = DISK_H_SCALE * Math.sqrt(DISK_OUTER_R / DISK_INNER_R) * 3.5; // cota |z| del slab: dens(3.5·H(rOut)) ~ 2e-11, T15.2a
     // T15.9: grumos discretos en rejilla hash co-rotante del disco (emisión delgada).
     const PARTICLE_SCALE = 2.5;    // densidad de rejilla en el marco co-rotante q (celdas/M); T15.9b rejilla fina
@@ -177,6 +180,9 @@
     __exports["DISK_H_SCALE"] = DISK_H_SCALE;
     __exports["DISK_KAPPA"] = DISK_KAPPA;
     __exports["DISK_VOL_SAMPLES"] = DISK_VOL_SAMPLES;
+    __exports["DISK_TEMP_NODE"] = DISK_TEMP_NODE;
+    __exports["DISK_TEMP_W_EDGE"] = DISK_TEMP_W_EDGE;
+    __exports["DISK_TEMP_W_MID"] = DISK_TEMP_W_MID;
     __exports["DISK_ZMAX"] = DISK_ZMAX;
     __exports["PARTICLE_SCALE"] = PARTICLE_SCALE;
     __exports["PARTICLE_OCC"] = PARTICLE_OCC;
@@ -3271,7 +3277,7 @@
   __modules["shaders.js"] = function (__req, __exports) {
     "use strict";
     // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
-    const { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, H_PLANCK, C_LIGHT, K_BOLTZ } = __req('config.js');
+    const { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, H_PLANCK, C_LIGHT, K_BOLTZ } = __req('config.js');
     const { cieX, cieY, cieZ, SRGB_MATRIX_D65 } = __req('spectrum.js');
 
     const HASH_GLSL = `
@@ -3510,13 +3516,20 @@
       return exp(-2.0 * x * x);
     }
 
-    // Emisión del disco en el cruce del plano ecuatorial (T14.4): perfil Novikov-Thorne
-    // T^4 ∝ r^-3 (1 - sqrt(rIn/r)) — cero en ISCO, pico en (49/36)·rIn; factor
-    // relativista completo g = sqrt(1-3M/r)/(1-Om·b) con b = h_z/E el parámetro de
-    // impacto firmado (b>0 lado aproximante) desde la condición nula E^2 = v_r^2 + f (h_z/r)^2;
-    // I_obs = g^4 I_em con I_em ∝ T(r)^4 y T_obs = g·T(r) (el espectro Planck se conserva).
-    // Textura de flujo (advección kepleriana + estiramiento anisotrópico) se conserva como modulación.
-    vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain) {
+    // Nodos/pesos Gauss–Legendre 3 puntos del elemento radial (T16.3, config.js).
+    const float GN3[3] = float[3](${(-DISK_TEMP_NODE).toFixed(9)}, 0.0, ${DISK_TEMP_NODE.toFixed(9)});
+    const float GW3[3] = float[3](${DISK_TEMP_W_EDGE.toFixed(9)}, ${DISK_TEMP_W_MID.toFixed(9)}, ${DISK_TEMP_W_EDGE.toFixed(9)});
+
+    // Emisión del disco (T14.4) con multi-temperatura del elemento resuelto (T16.3):
+    // perfil Novikov-Thorne T^4 ∝ r^-3 (1 - sqrt(rIn/r)) — cero en ISCO, pico en
+    // (49/36)·rIn; el elemento radial [r−ds/2, r+ds/2] clippeado al anillo integra la
+    // emisión con Gauss–Legendre 3 puntos (hue ponderado por T^4); factor relativista
+    // completo g = sqrt(1-3M/r)/(1-Om·b) con b = h_z/E el parámetro de impacto firmado
+    // (b>0 lado aproximante) desde la condición nula E^2 = v_r^2 + f (h_z/r)^2;
+    // I_obs = g^4 I_em y T_obs = g·T(r) (el espectro Planck se conserva); g y la
+    // textura de flujo (advección kepleriana + estiramiento anisotrópico) se conservan
+    // puntuales. Calibrado T16.3: err ≤ 7e-4 vs Simpson N=400 (ds ∈ [0.04, 0.5]).
+    vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds) {
       float r = length(p.xy);
       if (r < rIn || r > rOut) return vec3(0.0);
       float f = 1.0 - 2.0 * M / r;
@@ -3528,9 +3541,19 @@
       float b = -hz / sqrt(E2);
       float Om = sqrt(M / (r * r * r)); // Ω kepleriana exacta (Schwarzschild)
       float g = sqrt(max(1.0 - 3.0 * M / r, 0.0)) / max(1.0 - Om * b, 0.2);
-      float shape = pow(rIn / r, 3.0) * (1.0 - sqrt(rIn / r));
       float shapePeak = pow(36.0 / 49.0, 3.0) * (1.0 / 7.0); // valor de shape en r = (49/36) rIn
-      float temp = tPeak * pow(shape / shapePeak, 0.25);     // T(r) efectiva
+      // T16.3: elemento radial clippeado al anillo + Gauss–Legendre 3 puntos.
+      float ea = max(r - 0.5 * ds, rIn);
+      float eb = min(r + 0.5 * ds, rOut);
+      float emid = 0.5 * (ea + eb);
+      float ehalf = 0.5 * (eb - ea);
+      vec3 emT = vec3(0.0);
+      for (int q = 0; q < 3; q++) {
+        float rq = emid + GN3[q] * ehalf;
+        float shapeQ = pow(rIn / rq, 3.0) * (1.0 - sqrt(rIn / rq));
+        float tempQ = tPeak * pow(shapeQ / shapePeak, 0.25);
+        emT += GW3[q] * (shapeQ / shapePeak) * planckBand(g * tempQ);
+      }
       float ang = 6.0 * pow(r, -1.5) * time; // Ω kepleriana × escala visual de advección
       float ca = cos(ang);
       float sa = sin(ang);
@@ -3562,8 +3585,8 @@
       float turb = (0.35 + 1.15 * fil) * bands * (0.72 + 0.56 * spir);
       float t = (r - rIn) / (rOut - rIn);
       float outer = 1.0 - smoothstep(0.72, 1.0, t); // cutoff suave del borde exterior
-      float I = g * g * g * g * (shape / shapePeak) * (turb + ${PARTICLE_AMP.toFixed(2)} * pk) * outer * gain; // I_obs = g^4 I_em
-      vec3 em = planckBand(g * temp) * I; // T_obs = g·T(r); color por banda visible (T16.2)
+      float I = g * g * g * g * (turb + ${PARTICLE_AMP.toFixed(2)} * pk) * outer * gain; // I_obs = g^4 I_em
+      vec3 em = emT * I; // hue ponderado por T^4 sobre el elemento (T16.2/T16.3)
       return em; // sin recorte duro: el tone mapping ACES del compose comprime (T15.2c)
     }
     `;
@@ -3777,7 +3800,7 @@
         '        if (hr < uDiskIn || hr > uDiskOut) continue;', // el anillo acota la emisión (diskEmit lo reitera)
         '        float dens = slabDensity(sp.z, hr, uDiskIn, ' + DISK_H_SCALE.toFixed(2) + ');',
         '        if (dens < 0.02) continue;', // densidad despreciable: salto de coste
-        '        vec3 em = diskEmit(sp, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain);',
+        '        vec3 em = diskEmit(sp, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain, ds);',
         '        float w = ' + DISK_KAPPA.toFixed(1) + ' * dens * ds;', // profundidad óptica del sub-paso
         '        diskAcc += em * w * trans;', // transferencia: I += S·dτ·e^-τ (T15.2b)
         '        trans *= exp(-w);',          // absorbancia del sub-paso: el disco frontal oculta el trasero
