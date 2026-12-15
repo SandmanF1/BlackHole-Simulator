@@ -9,6 +9,7 @@ export const THRUST_KEYS = Object.freeze({
   KeyA: Object.freeze({ axis: 'thrustLeft', sign: 1 }),
   KeyD: Object.freeze({ axis: 'thrustLeft', sign: -1 }),
   Space: Object.freeze({ axis: 'thrustUp', sign: 1 }),
+  KeyX: Object.freeze({ axis: 'thrustUp', sign: -1 }), // T15.8a: abajo
 });
 
 // Flechas = cámara libre (mismo espacio de deltas que el ratón: +camYaw mira a
@@ -101,7 +102,6 @@ export function mousePress(input, button, pressed) {
   else input.mouseButtons.delete(button);
 }
 
-const clamp01 = (x) => (x < 0 ? 0 : x > 1 ? 1 : x);
 const clamp11 = (x) => (x < -1 ? -1 : x > 1 ? 1 : x);
 
 // Construye el frame de comandos abstractos (congelado): niveles [0,1], flancos consumidos, deltas reiniciados.
@@ -123,9 +123,10 @@ export function buildFrame(input) {
     if (input.heldKeys.has(code)) { brake = 1; break; }
   }
   const frame = Object.freeze({
-    thrustForward: clamp01(levels.thrustForward),
-    thrustLeft: clamp01(levels.thrustLeft),
-    thrustUp: clamp01(levels.thrustUp),
+    // T15.8a: ejes de empuje firmados [-1,1] (retro-empuje S/D/X reales).
+    thrustForward: clamp11(levels.thrustForward),
+    thrustLeft: clamp11(levels.thrustLeft),
+    thrustUp: clamp11(levels.thrustUp),
     // T11.2a: cámara por flechas — niveles [-1,1] en el espacio de deltas del
     // ratón (+camYaw => mira a +right; +camPitch => mira abajo).
     camYaw: clamp11(levels.camYaw),

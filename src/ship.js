@@ -87,8 +87,10 @@ function assertCommands(commands) {
       throw new Error(`comando desconocido: ${key} (válidos: ${THRUST_AXES.join(', ')})`);
     }
     const lv = commands[key];
-    if (typeof lv !== 'number' || !Number.isFinite(lv) || lv < 0 || lv > 1) {
-      throw new Error(`${key} debe ser un nivel finito en [0,1], recibido: ${String(lv)}`);
+    // T15.8a: ejes de empuje firmados [-1,1] (retro-empuje); brake sigue [0,1].
+    const lo = key === 'brake' ? 0 : -1;
+    if (typeof lv !== 'number' || !Number.isFinite(lv) || lv < lo || lv > 1) {
+      throw new Error(`${key} debe ser un nivel finito en [${lo},1], recibido: ${String(lv)}`);
     }
   }
 }

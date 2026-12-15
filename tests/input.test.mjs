@@ -116,19 +116,23 @@ test('input: flechas -> camYaw/camPitch (T11.2a)', () => {
   assert.deepEqual(Object.keys(cmds).sort(), ['brake', 'thrustForward', 'thrustLeft', 'thrustUp']);
 });
 
-test('input: cancelación de opuestos — W+S y A+D se cancelan; S/D solos inertes', () => {
+test('input: cancelación de opuestos y ejes firmados (T15.8a)', () => {
   const st = input.createInput();
   input.keyPress(st, 'KeyW');
   input.keyPress(st, 'KeyS');
   assert.equal(input.buildFrame(st).thrustForward, 0, 'opuestos del mismo eje se cancelan');
   input.keyRelease(st, 'KeyW');
-  assert.equal(input.buildFrame(st).thrustForward, 0, 'S solo: sin eje inverso en el contrato del buque (inerte)');
+  assert.equal(input.buildFrame(st).thrustForward, -1, 'S solo: retro-empuje -1 (T15.8a)');
   input.keyRelease(st, 'KeyS');
   input.keyPress(st, 'KeyA');
   input.keyPress(st, 'KeyD');
   assert.equal(input.buildFrame(st).thrustLeft, 0, 'A+D se cancelan');
   input.keyRelease(st, 'KeyA');
+  assert.equal(input.buildFrame(st).thrustLeft, -1, 'D solo: strafe derecho -1 (T15.8a)');
   input.keyRelease(st, 'KeyD');
+  input.keyPress(st, 'KeyX');
+  assert.equal(input.buildFrame(st).thrustUp, -1, 'X solo: abajo -1 (T15.8a)');
+  input.keyRelease(st, 'KeyX');
   // Opuestos en ejes DISTINTOS no se interfieren.
   input.keyPress(st, 'KeyW');
   input.keyPress(st, 'KeyA');

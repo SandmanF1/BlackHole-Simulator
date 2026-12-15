@@ -323,9 +323,17 @@ export default function () {
     assert.throws(() => sh.stepShip(s0, dt, null, M), /commands/);
     assert.throws(() => sh.stepShip(s0, dt, [], M), /commands/);
     assert.throws(() => sh.stepShip(s0, dt, { nope: 1 }, M), /desconocido/);
-    for (const bad of [1.5, -0.1, NaN]) {
+    for (const bad of [1.5, -1.5, NaN]) {
       assert.throws(() => sh.stepShip(s0, dt, { thrustForward: bad }, M), /thrustForward/, `nivel inválido: ${String(bad)}`);
+    }
+    for (const bad of [1.5, -0.1, NaN]) {
       assert.throws(() => sh.stepShip(s0, dt, { brake: bad }, M), /brake/, `brake inválido: ${String(bad)}`);
+    }
+    // T15.8a: retro-empuje firmado: -1 en thrustForward acelera en −col0.
+    {
+      const ID_REV = Object.freeze([Object.freeze([1, 0, 0]), Object.freeze([0, 1, 0]), Object.freeze([0, 0, 1])]);
+      const aRev = sh.shipThrustAccel(Object.freeze({ thrustForward: -1 }), ID_REV, [0, 0, 0]);
+      assert.ok(aRev[0] < 0, `retro-empuje negativo: ${String(aRev)}`);
     }
     const ID3 = Object.freeze([Object.freeze([1, 0, 0]), Object.freeze([0, 1, 0]), Object.freeze([0, 0, 1])]);
     assert.throws(() => sh.shipThrustAccel({}, ID3, [1, 2]), /v/);
