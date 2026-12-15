@@ -387,13 +387,22 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
     `frame.orient` + flujo a trayectoria). **Evidencia:** verify 24 suites + oráculo 12/212
     (camino default intacto); gates 780×580 y 1080p exit 0 métricas bit-idénticas.
 
-- [ ] **T15.9** **Partículas en movimiento en el disco (petición de usuario 2026-12-15).**
-  Grumos discretos advectados con cizalla kepleriana dentro del slab volumétrico: rejilla
-  hash en marco co-rotante −Ω(r)·t, ocupación escasa, emisión aditiva con decaimiento
-  gaussiano hacia el centro del grumo. Sin WebGPU: el gate headless exige WebGL2 y WebGPU
-  no está disponible allí (descartada y documentada). **CA:** verify verde; gate exit 0;
-  captura con grumos discretos moviéndose a lo largo de órbitas. `src`: `shaders.js`,
-  `config.js`.
+- [x] **T15.9** (2026-12-15) **CERRADO.** **Partículas en movimiento en el disco (petición de usuario 2026-12-15).**
+  Grumos discretos advectados con cizalla kepleriana dentro del slab volumétrico: rejilla hash
+  escasa (`PARTICLE_OCC=0.07`) en el marco co-rotante cartesiano `q` que `diskEmit` ya
+  computa (`R(6·Ω(r)·t)·p.xy`, Ω kepleriana exacta ⇒ cada radio gira a su propia Ω, sin
+  costura en φ); emisión gaussiana `exp(−|d|²·PARTICLE_SIGMA)` alrededor del centro de celda,
+  aditiva sobre `turb` (`PARTICLE_AMP=3.0`) con los mismos factores g⁴/shape/outer (color
+  Planck local ⇒ asimetría Doppler y cutoff físico correctos); ópticamente delgada (no toca
+  `trans`). Constantes en `config.js` inyectadas compile-time (`toFixed`). WebGPU descartada:
+  el gate headless exige WebGL2 y WebGPU no está disponible allí (decisión documentada).
+  Pines: `shaders.test` (rejilla co-rotante, ocupación hash, gaussiana, aditividad),
+  `config_units` (dominio de constantes). **Evidencia:** verify 24 suites + oráculo 12/212;
+  gates exit 0 — 780×580: sombra bit-idéntica, `disco=0.5500` (antes 0.5316, en rango
+  [0.30,0.85], sin recalibración); 1080p: `disco=0.5228` (antes 0.5045); `data-glsl-log=""`.
+  Movimiento verificado: runs manuales `?probe=30` vs `?probe=1200` (`&disk=1&shot=1`,
+  `data-shot` decodificado del DOM): configuraciones de grumos distintas (t=0.25 s vs 10 s,
+  enrollado diferencial visible). Capturas 1080p con grumos discretos sobre el disco.
 
 - [ ] **T15.6** **Laboratorio pedagógico y comparativas.** Overlays sobre canvas: `r_s`,
   esfera de fotones 3M, ISCO 6M, bordes del disco, sombra y barra de escala (toggle on/off);
@@ -424,7 +433,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.9** partículas en movimiento del disco (petición de usuario 2026-12-15); T15.8 cerrada 2026-12-15 (empuje firmado + orbit-aim).
+- **Siguiente tarea:** **T15.6** laboratorio pedagógico (subdividir: excede presupuesto); T15.9 cerrada 2026-12-15 (grumos co-rotantes).
 - **Bloqueos:** ninguno.
 - **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406; 1080p: frac=0.0347, borde [819,1100]).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.

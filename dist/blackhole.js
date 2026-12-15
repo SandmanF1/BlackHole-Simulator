@@ -64,6 +64,11 @@
     const DISK_KAPPA = 3.0;        // opacidad por unidad de longitud del volumen (α = κ·ρ·ds), T15.2a
     const DISK_VOL_SAMPLES = 6;    // sub-muestras del segmento dentro del slab, T15.2a
     const DISK_ZMAX = DISK_H_SCALE * Math.sqrt(DISK_OUTER_R / DISK_INNER_R) * 3.5; // cota |z| del slab: dens(3.5·H(rOut)) ~ 2e-11, T15.2a
+    // T15.9: grumos discretos en rejilla hash co-rotante del disco (emisión delgada).
+    const PARTICLE_SCALE = 1.1;   // densidad de rejilla en el espacio co-rotante (q, z)
+    const PARTICLE_OCC = 0.07;    // ocupación por celda (escasa)
+    const PARTICLE_SIGMA = 2.2;   // concentración gaussiana alrededor del centro de celda
+    const PARTICLE_AMP = 3.0;     // intensidad aditiva respecto a los filamentos
     const STAR_DENSITY = 14;        // rejilla del campo estelar por unidad de dirección (T3.4)
     const STAR_VIS_MIN = 0.62;      // umbral de visibilidad: 38% de celdas con estrella (T15.4)
     const STAR_SIZE_MIN = 0.022;    // radio angular mínimo en unidades de celda (T15.4)
@@ -160,6 +165,10 @@
     __exports["DISK_KAPPA"] = DISK_KAPPA;
     __exports["DISK_VOL_SAMPLES"] = DISK_VOL_SAMPLES;
     __exports["DISK_ZMAX"] = DISK_ZMAX;
+    __exports["PARTICLE_SCALE"] = PARTICLE_SCALE;
+    __exports["PARTICLE_OCC"] = PARTICLE_OCC;
+    __exports["PARTICLE_SIGMA"] = PARTICLE_SIGMA;
+    __exports["PARTICLE_AMP"] = PARTICLE_AMP;
     __exports["STAR_DENSITY"] = STAR_DENSITY;
     __exports["STAR_VIS_MIN"] = STAR_VIS_MIN;
     __exports["STAR_SIZE_MIN"] = STAR_SIZE_MIN;
@@ -2842,7 +2851,7 @@
   __modules["shaders.js"] = function (__req, __exports) {
     "use strict";
     // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
-    const { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN } = __req('config.js');
+    const { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_SIGMA, PARTICLE_AMP } = __req('config.js');
 
     const HASH_GLSL = `
     float hash13(vec3 p) {
@@ -2923,6 +2932,7 @@
     `;
 
     // Emisión del disco (T11.3): ruido valor suave + fbm + diskEmit con advección kepleriana.
+    // T15.9: grumos discretos en rejilla hash co-rotante (constantes inyectadas de config).
     const DISK_GLSL = `
     // Ruido valor 2D suave (interp. smoothstep bilineal): base de filamentos sin celdas (T11.3).
     float vnoise2(vec2 p) {
@@ -3010,6 +3020,14 @@
       float ca = cos(ang);
       float sa = sin(ang);
       vec2 q = vec2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
+      // Grumos discretos (T15.9): rejilla hash escasa en el marco co-rotante q — cada
+      // radio gira con su propia Ω (cizalla kepleriana, sin costura en φ); emisión
+      // gaussiana alrededor del centro de celda, ópticamente delgada (no absorbe).
+      vec3 cp = vec3(q, p.z) * ${PARTICLE_SCALE.toFixed(2)};
+      vec3 cell = floor(cp);
+      vec3 d = cp - (cell + 0.5);
+      float pk = step(hash13(cell + 11.3), ${PARTICLE_OCC.toFixed(3)})
+        * exp(-dot(d, d) * ${PARTICLE_SIGMA.toFixed(2)});
       // Ruido cartesiano co-rotante (sin costura en φ): el remolino grande varía a lo
       // largo de z (estructura vertical del slab); el detalle fino se cizalla en z.
       float swirl = swirl3(vec3(q * 0.35, p.z * 0.45));
@@ -3023,7 +3041,7 @@
       float turb = (0.35 + 1.15 * fil) * bands * (0.72 + 0.56 * spir);
       float t = (r - rIn) / (rOut - rIn);
       float outer = 1.0 - smoothstep(0.72, 1.0, t); // cutoff suave del borde exterior
-      float I = g * g * g * g * (shape / shapePeak) * turb * outer * gain; // I_obs = g^4 I_em
+      float I = g * g * g * g * (shape / shapePeak) * (turb + ${PARTICLE_AMP.toFixed(2)} * pk) * outer * gain; // I_obs = g^4 I_em
       vec3 em = planckRGB(g * temp) * I; // T_obs = g·T(r)
       return em; // sin recorte duro: el tone mapping ACES del compose comprime (T15.2c)
     }

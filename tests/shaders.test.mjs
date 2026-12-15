@@ -139,6 +139,12 @@ export default function shadersTests() {
     assert.ok(mainSrc.includes('(0.5 / 255.0)'), 'amplitud de dither ±0.5 LSB (T15.5a)');
     // T15.5b: supersampling 2×2 opt-in (&aa=2): rama de promediado 4-texel en compose.
     assert.ok(mainSrc.includes('if (uAA > 1.5)'), 'rama SS 2×2 en compose (T15.5b)');
+    // T15.9: grumos discretos — rejilla hash escasa en el marco co-rotante q (cizalla
+    // kepleriana sin costura en φ); constantes inyectadas compile-time desde config.
+    assert.ok(DISK_GLSL.includes('vec3 cp = vec3(q, p.z) * 1.10'), 'rejilla en marco co-rotante (T15.9)');
+    assert.ok(DISK_GLSL.includes('step(hash13(cell + 11.3), 0.070)'), 'ocupación escasa vía hash (T15.9)');
+    assert.ok(DISK_GLSL.includes('exp(-dot(d, d) * 2.20)'), 'gaussiana alrededor del centro (T15.9)');
+    assert.ok(DISK_GLSL.includes('(turb + 3.00 * pk)'), 'intensidad aditiva de grumos (T15.9)');
     assert.ok(DISK_GLSL.includes('exp(-2.0 * x * x)'), 'densidad vertical gaussiana (T15.2a)');
     assert.ok(DISK_GLSL.includes('sqrt(max(r / rIn, 1.0))'), 'flaring H(r) = hScale·sqrt(r/rIn) (T15.2a)');
   }

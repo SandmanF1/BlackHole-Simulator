@@ -1,5 +1,5 @@
 // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
-import { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN } from './config.js';
+import { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_SIGMA, PARTICLE_AMP } from './config.js';
 
 export const HASH_GLSL = `
 float hash13(vec3 p) {
@@ -80,6 +80,7 @@ vec3 redshiftDisk(vec3 em, float redshift) {
 `;
 
 // Emisión del disco (T11.3): ruido valor suave + fbm + diskEmit con advección kepleriana.
+// T15.9: grumos discretos en rejilla hash co-rotante (constantes inyectadas de config).
 export const DISK_GLSL = `
 // Ruido valor 2D suave (interp. smoothstep bilineal): base de filamentos sin celdas (T11.3).
 float vnoise2(vec2 p) {
@@ -167,6 +168,14 @@ vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float 
   float ca = cos(ang);
   float sa = sin(ang);
   vec2 q = vec2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
+  // Grumos discretos (T15.9): rejilla hash escasa en el marco co-rotante q — cada
+  // radio gira con su propia Ω (cizalla kepleriana, sin costura en φ); emisión
+  // gaussiana alrededor del centro de celda, ópticamente delgada (no absorbe).
+  vec3 cp = vec3(q, p.z) * ${PARTICLE_SCALE.toFixed(2)};
+  vec3 cell = floor(cp);
+  vec3 d = cp - (cell + 0.5);
+  float pk = step(hash13(cell + 11.3), ${PARTICLE_OCC.toFixed(3)})
+    * exp(-dot(d, d) * ${PARTICLE_SIGMA.toFixed(2)});
   // Ruido cartesiano co-rotante (sin costura en φ): el remolino grande varía a lo
   // largo de z (estructura vertical del slab); el detalle fino se cizalla en z.
   float swirl = swirl3(vec3(q * 0.35, p.z * 0.45));
@@ -180,7 +189,7 @@ vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float 
   float turb = (0.35 + 1.15 * fil) * bands * (0.72 + 0.56 * spir);
   float t = (r - rIn) / (rOut - rIn);
   float outer = 1.0 - smoothstep(0.72, 1.0, t); // cutoff suave del borde exterior
-  float I = g * g * g * g * (shape / shapePeak) * turb * outer * gain; // I_obs = g^4 I_em
+  float I = g * g * g * g * (shape / shapePeak) * (turb + ${PARTICLE_AMP.toFixed(2)} * pk) * outer * gain; // I_obs = g^4 I_em
   vec3 em = planckRGB(g * temp) * I; // T_obs = g·T(r)
   return em; // sin recorte duro: el tone mapping ACES del compose comprime (T15.2c)
 }
