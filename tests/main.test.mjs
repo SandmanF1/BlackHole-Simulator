@@ -531,6 +531,20 @@ export default function () {
     assert.deepEqual(errors, [], 'sin errores de consola');
   }
 
+  // --- Export (T15.6c3): KeyE publica data-export y la captura reusa data-shot;
+  // sin URL en el contexto vm la descarga blob se salta (guard) ---
+  {
+    const { attrs, raf, winListeners, errors } = runMain({ search: '' });
+    for (let t = 0; t <= 16; t += 16) raf[0](t);
+    assert.equal(attrs['data-export'], '0', 'sin export previo a KeyE');
+    assert.equal(attrs['data-shot'], undefined, 'sin shot previo al export');
+    winListeners.keydown[0]({ code: 'KeyE' });
+    raf[0](32);
+    assert.equal(attrs['data-export'], '1', 'KeyE marca el export');
+    assert.match(attrs['data-shot'], /^data:image\/png/, 'captura reusa data-shot');
+    assert.deepEqual(errors, [], 'sin errores de consola');
+  }
+
   // --- Compilación GLSL inválida: data-ready=0, log del driver publicado ---
   {
     const { attrs, errors, calls } = runMain({ search: '?probe=5', glOpts: { compileOk: false } });

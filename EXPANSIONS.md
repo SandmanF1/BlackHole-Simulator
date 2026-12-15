@@ -156,6 +156,47 @@ referencia, variabilidad temporal/hotspots y anillos n≥2.
 
 ---
 
-*Fin del registro. Para retomar cualquiera de estos: proposer en el `Backlog` del Hito 9 de
+## 7. Cola pendiente priorizada (2026-12-15, post-Hito 15)
+
+> Hito 15 (T15.1–T15.6, T15.8, T15.9) ya cubrió fondo negro/lensado, disco volumétrico 3D,
+> escala/unidades, estrellas, antialiasing, controles y laboratorio. Lo que queda en cola
+> para después de cerrar T15.6c3/T15.7 (preguntar al usuario cuál abrir como siguiente hito):
+
+1. **[P0 — bug visible] T15.9b: arreglar partículas cuadradas del disco.** El kernel de
+   `src/shaders.js:171-192` (`PARTICLE_SCALE=1.1`, `PARTICLE_AMP=3.0`, `step(hash,...)` sin
+   celdas vecinas y gaussiana que no se anula en el borde de celda) dibuja tiles rectos.
+   Detalle y corrección propuesta (3×3×3 vecinos con kernel compacto, rejilla más densa,
+   amplitud menor, co-rotación kepleriana): `docs/plans/2026-12-15-fix-particulas-disco.md`.
+   **CA:** verify verde, gate exit 0, captura sin cuadrados; commit `T15.9b`.
+2. **[P1 — imagen/rigor] Variabilidad temporal del disco:** hotspots orbitantes
+   (manchas locales co-rotantes con `Ω(r)`), flares con retardo de tiempo de vuelo de la luz
+   y ensanchamiento Doppler; opcional chorro/jet tenue si se activa Kerr. Evidencia visual
+   tipo EHT/Gargantua y tests de conservación/periodicidad.
+3. **[P1 — rigor] Radiación espectral y referencia CPU:** integral de Planck por banda
+   visible en lugar de `planckRGB` aproximado; opcional polarización/sincretón; path tracer
+   CPU offline que genere imágenes/golden tests de sombra, disco y anillo para comparar con
+   el raymarcher (D2/D6 de la auditoría).
+4. **[P1 — física] Kerr parametrizado:** `a*` como parámetro (0 = Schwarzschild exacto),
+   arrastre de marcos, ergosfera, sombra asimétrica, ISCO y esfera de fotones dependientes
+   de spin, disco asimétrico; anclas analíticas y etiquetar aproximaciones (D1).
+5. **[P2 — rigor/tiempo] Tiempo de vuelo y simultaneidad:** retardo de luz del disco,
+   distinción coordenado/propio/observador, frentes de luz o líneas de simultaneidad
+   visualizables para clase (D5).
+6. **[P2 — imagen] Anillos de fotones n≥2, lensing de la nave y glare volumétrico:**
+   imágenes superiores con error acotado, deformación/redshift de la nave en shader, glow del
+   disco/anillo sin mover el borde de captura (E4).
+7. **[P2 — validación] Convergencia y controles de error:** test de halving del paso
+   adaptativo, conservación de `E`/`L` por rayo, frontera cerca de `r=3M` y comparación
+   numérica contra solución analítica/de referencia (D3).
+8. **[P3 — fondo] Catálogo estelar real offline:** sustituir/complementar la población
+   procedural por catálogo Hipparcos/Gaia brillante embebido (magnitudes, tipos espectrales,
+   extinción), con banda de Vía Láctea opcional lensada (B1).
+9. **[P3 — percepción] Calidad adaptativa y bloom por dispositivo:** presupuesto de pasos
+   adaptativo por FPS/VRAM, superseampling selectivo en bordes, bloom HDR opcional; validar
+   costo en gate 780×580 y 1080p (E3/§5).
+
+---
+
+*Fin del registro. Para retomar cualquiera de estos: proponer en el `Backlog` del Hito 9 de
 `PLAN.md` → formalizar como hito nuevo → implementar con el contrato anti-compaction
 (≤3 src, ≤1 test nuevo, ~250 líneas netas).*

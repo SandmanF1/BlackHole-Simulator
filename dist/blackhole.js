@@ -2696,7 +2696,7 @@
       const screens = {
         [PHASE_BOOT]: {
           title: 'ALONE',
-          body: 'agujero negro Schwarzschild — simulación navegable\n\nPULSE ENTER — iniciar\nWASD/Space/X propulsores (firmados) · flechas/ratón rotación · Shift freno · C cámara · P pausa\nO overlays · L cielo lensado/rectilíneo · G gravedad GR/newtoniana\nCLICK = capturar ratón · Esc = soltar',
+          body: 'agujero negro Schwarzschild — simulación navegable\n\nPULSE ENTER — iniciar\nWASD/Space/X propulsores (firmados) · flechas/ratón rotación · Shift freno · C cámara · P pausa\nO overlays · L cielo lensado/rectilíneo · G gravedad GR/newtoniana · E export\nCLICK = capturar ratón · Esc = soltar',
         },
         [PHASE_CAPTURED]: {
           title: 'NAVE CAPTURADA',
@@ -3006,6 +3006,7 @@
       KeyO: 'overlayToggle',
       KeyL: 'lensToggle',
       KeyG: 'gravToggle',
+      KeyE: 'exportToggle',
     });
 
     // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress; buildFrame lo drena).
@@ -3111,6 +3112,7 @@
         overlayToggle: input.pendingEdges.has('overlayToggle'),
         lensToggle: input.pendingEdges.has('lensToggle'),
         gravToggle: input.pendingEdges.has('gravToggle'),
+        exportToggle: input.pendingEdges.has('exportToggle'),
         // Preset de órbita (T5.1b): índice 1–4; 0 = ninguno; si varias caen en el mismo frame gana la mayor (determinista).
         preset: input.pendingEdges.has('preset4') ? 4
           : input.pendingEdges.has('preset3') ? 3
@@ -4016,6 +4018,7 @@
       canvas.setAttribute('data-grav', String(gravMode));
       canvas.setAttribute('data-overlay', overlaysOn ? '1' : '0');
       canvas.setAttribute('data-pointer', '0');
+      canvas.setAttribute('data-export', '0');
 
       if (probe !== null) {
         // Simula exactamente probe ticks sin rAF: el tick de arranque cuenta como el primero; lotes con clamp anti-backlog.
@@ -4121,6 +4124,31 @@
       canvas.setAttribute('data-seed', String(sim.state.seed));
       canvas.setAttribute('data-muted', '0');
       canvas.setAttribute('data-physics', '0');
+      // Export (T15.6c3): estado de render + telemetry como JSON; descarga vía
+      // blob/ancla si existe URL; la captura reusa el mecanismo data-shot del gate.
+      const exportNow = () => {
+        const payload = JSON.stringify({
+          seed: sim.state.seed,
+          phase: sim.state.phase,
+          simTime: sim.state.simTime,
+          render: { lens: lensMode, grav: gravMode, overlays: overlaysOn },
+          telemetry: telemetry(sim),
+        });
+        canvas.setAttribute('data-export', '1');
+        const url = canvas.toDataURL('image/png');
+        if (typeof url === 'string' && url.startsWith('data:image/png')) {
+          canvas.setAttribute('data-shot', url);
+        }
+        if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+          const blobUrl = URL.createObjectURL(new Blob([payload], { type: 'application/json' }));
+          const a = document.createElement('a');
+          a.href = blobUrl;
+          a.download = `alone-${sim.state.seed}-t${sim.state.simTime.toFixed(3)}.json`;
+          a.click();
+          URL.revokeObjectURL(blobUrl);
+        }
+      };
+
       const loop = (now) => {
         const frame = buildFrame(input);
         if (frame.pause && sim.state.phase === PHASE_FLYING) paused = !paused;
@@ -4150,6 +4178,8 @@
           gravMode = gravMode === 1 ? 0 : 1;
           canvas.setAttribute('data-grav', String(gravMode));
         }
+        // Export (T15.6c3): flanco E publica telemetry + captura.
+        if (frame.exportToggle) exportNow();
         if (sim.state.phase === PHASE_CAPTURED && (frame.confirm || frame.restart)) {
           const newSeed = frame.confirm ? deriveSeed(sim.state.seed, 'restart') : sim.state.seed;
           sim = createSim(newSeed);

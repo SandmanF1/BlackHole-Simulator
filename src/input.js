@@ -39,6 +39,7 @@ export const EDGE_KEYS = Object.freeze({
   KeyO: 'overlayToggle',
   KeyL: 'lensToggle',
   KeyG: 'gravToggle',
+  KeyE: 'exportToggle',
 });
 
 // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress; buildFrame lo drena).
@@ -144,6 +145,7 @@ export function buildFrame(input) {
     overlayToggle: input.pendingEdges.has('overlayToggle'),
     lensToggle: input.pendingEdges.has('lensToggle'),
     gravToggle: input.pendingEdges.has('gravToggle'),
+    exportToggle: input.pendingEdges.has('exportToggle'),
     // Preset de órbita (T5.1b): índice 1–4; 0 = ninguno; si varias caen en el mismo frame gana la mayor (determinista).
     preset: input.pendingEdges.has('preset4') ? 4
       : input.pendingEdges.has('preset3') ? 3

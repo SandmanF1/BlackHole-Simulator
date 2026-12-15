@@ -432,7 +432,7 @@ export function createHud(doc) {
   const screens = {
     [PHASE_BOOT]: {
       title: 'ALONE',
-      body: 'agujero negro Schwarzschild — simulación navegable\n\nPULSE ENTER — iniciar\nWASD/Space/X propulsores (firmados) · flechas/ratón rotación · Shift freno · C cámara · P pausa\nO overlays · L cielo lensado/rectilíneo · G gravedad GR/newtoniana\nCLICK = capturar ratón · Esc = soltar',
+      body: 'agujero negro Schwarzschild — simulación navegable\n\nPULSE ENTER — iniciar\nWASD/Space/X propulsores (firmados) · flechas/ratón rotación · Shift freno · C cámara · P pausa\nO overlays · L cielo lensado/rectilíneo · G gravedad GR/newtoniana · E export\nCLICK = capturar ratón · Esc = soltar',
     },
     [PHASE_CAPTURED]: {
       title: 'NAVE CAPTURADA',

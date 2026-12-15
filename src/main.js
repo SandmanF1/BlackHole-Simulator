@@ -542,6 +542,7 @@ vec3 nullAccel(vec3 p, float h2) {
   canvas.setAttribute('data-grav', String(gravMode));
   canvas.setAttribute('data-overlay', overlaysOn ? '1' : '0');
   canvas.setAttribute('data-pointer', '0');
+  canvas.setAttribute('data-export', '0');
 
   if (probe !== null) {
     // Simula exactamente probe ticks sin rAF: el tick de arranque cuenta como el primero; lotes con clamp anti-backlog.
@@ -647,6 +648,31 @@ vec3 nullAccel(vec3 p, float h2) {
   canvas.setAttribute('data-seed', String(sim.state.seed));
   canvas.setAttribute('data-muted', '0');
   canvas.setAttribute('data-physics', '0');
+  // Export (T15.6c3): estado de render + telemetry como JSON; descarga vía
+  // blob/ancla si existe URL; la captura reusa el mecanismo data-shot del gate.
+  const exportNow = () => {
+    const payload = JSON.stringify({
+      seed: sim.state.seed,
+      phase: sim.state.phase,
+      simTime: sim.state.simTime,
+      render: { lens: lensMode, grav: gravMode, overlays: overlaysOn },
+      telemetry: telemetry(sim),
+    });
+    canvas.setAttribute('data-export', '1');
+    const url = canvas.toDataURL('image/png');
+    if (typeof url === 'string' && url.startsWith('data:image/png')) {
+      canvas.setAttribute('data-shot', url);
+    }
+    if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+      const blobUrl = URL.createObjectURL(new Blob([payload], { type: 'application/json' }));
+      const a = document.createElement('a');
+      a.href = blobUrl;
+      a.download = `alone-${sim.state.seed}-t${sim.state.simTime.toFixed(3)}.json`;
+      a.click();
+      URL.revokeObjectURL(blobUrl);
+    }
+  };
+
   const loop = (now) => {
     const frame = buildFrame(input);
     if (frame.pause && sim.state.phase === PHASE_FLYING) paused = !paused;
@@ -676,6 +702,8 @@ vec3 nullAccel(vec3 p, float h2) {
       gravMode = gravMode === 1 ? 0 : 1;
       canvas.setAttribute('data-grav', String(gravMode));
     }
+    // Export (T15.6c3): flanco E publica telemetry + captura.
+    if (frame.exportToggle) exportNow();
     if (sim.state.phase === PHASE_CAPTURED && (frame.confirm || frame.restart)) {
       const newSeed = frame.confirm ? deriveSeed(sim.state.seed, 'restart') : sim.state.seed;
       sim = createSim(newSeed);

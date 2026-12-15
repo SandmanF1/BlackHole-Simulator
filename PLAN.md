@@ -471,9 +471,16 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
       vía CDP: dispatch mouseMoved en (640,443) con viewport 1280×**583** → panel con
       r=17.338 M **idéntico** al pointerProbe de Node con el innerWidth/innerHeight reales
       de la página (captura `/tmp/c2-pointer.png`: r, b, T_local, g/T_obs, 1+z, v_orb, P∞).
-    - [ ] **T15.6c3** **Export.** Telemetría como JSON (descarga via blob/ancla o atributo
-      `data-export`) y captura reusando el mecanismo `data-shot`. **CA:** verify verde; gate exit 0.
-      `src`: `hud.js`, `main.js`.
+    - [x] **T15.6c3** (2026-12-15) **CERRADO.** **Export (KeyE).** `main.js` `exportNow()`:
+      payload JSON (seed, phase, simTime, render {lens, grav, overlays}, telemetry completa) →
+      `data-export='1'`, captura vía `toDataURL` reusando el mecanismo `data-shot` del gate,
+      y descarga blob/ancla con guard `typeof URL !== 'undefined'` (en el stub vm se salta).
+      `input.js`: `KeyE → exportToggle` (flanco en buildFrame, consume); `hud.js`: ayuda boot
+      añade `E export`. Desviación acotada del plan: `src` son `input.js`+`main.js`+`hud.js`
+      (3, dentro de presupuesto) en vez de `hud.js`+`main.js`. Pines: `input.test` (EDGE_KEYS
+      + flanco/consumo), `main.test` (E2E data-export 0→1 + data-shot tras KeyE, sin errores).
+      **Evidencia:** verify 24 suites + oráculo 12/212; gates 780×580 y 1080p exit 0
+      bit-idénticos (sin E presionado), `data-glsl-log=""`.
 
 - [ ] **T15.7** **Cierre de docs del Hito 15.** `docs/data-*.js` + `docs/changelog.js`
   (ítems con `source`), `EXPANSIONS.md` (lo consumido), `PLAN.md`/`progress.md` actualizados;
@@ -497,8 +504,8 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.6c3** export (telemetría JSON + captura reusando `data-shot`); T15.6c2 cerrada 2026-12-15 (panel al puntero, observables exactos etiquetados sin lensar).
+- **Siguiente tarea:** **T15.7** cierre de docs del Hito 15 (`docs/data-*.js`, `changelog.js`, `EXPANSIONS.md §6`); T15.6c3 cerrada 2026-12-15 (export KeyE: JSON + captura data-shot). Dirección post-Hito 15 acordada con el usuario: **radiación espectral/polarización** (nuevo hito por definir).
 - **Bloqueos:** ninguno.
-- **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406; 1080p: frac=0.0347, borde [819,1100]).
+- **Última verificación:** T15.6c3 (verify 24 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0 bit-idénticos: sombra frac=0.0401/0.0347, borde ≈ analítico ±3 px, disco=0.5500/0.5228, `data-glsl-log=""`).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.
 - **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.
