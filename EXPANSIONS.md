@@ -1,10 +1,10 @@
 # EXPANSIONS.md — Características fuera del alcance del proyecto ALONE
 
 > Registro de todo lo que quedó **deliberadamente fuera** del alcance de la simulación
-> (Hitos 0–8 + Hitos 10–12 parcial), clasificado por tipo. Nada de esto es un bug: son expansiones
+> (Hitos 0–8 + Hitos 10–12), clasificado por tipo. Nada de esto es un bug: son expansiones
 > defendibles para una versión futura. Lo que SÍ está planificado pero pendiente vive en
-> `PLAN.md` (Hito 12: T12.3 observables pedagógicos exactos, subdividido; T12.2 nave visible
-> CERRADA T12.2a/b).
+> `PLAN.md` — sin tareas abiertas tras el cierre del Hito 12 (2026-12-14); pedir dirección
+> al usuario antes de abrir Hito 13.
 >
 > Estado del repo al escribir esto: `./verify.sh` verde (24 suites + oráculo 12 casos/212
 > semillas), `tools/browser-check.sh` exit 0, anillo de fotones gateado (T10.1).
