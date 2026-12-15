@@ -212,7 +212,9 @@ el usuario eligió **radiación espectral/polarización** como dirección del hi
 9. **[P3 — percepción] Calidad adaptativa y bloom por dispositivo:** presupuesto de pasos
    adaptativo por FPS/VRAM, superseampling selectivo en bordes, bloom HDR opcional; validar
    costo en gate 780×580 y 1080p (E3/§5).
-10. **[P1 — imagen] Nubes de gas arremolinadas nítidas (el disco se ve borroso):**
+10. **[FORMALIZADO 2026-12-15 — Hito 17, T17.1–T17.6; plan
+`docs/plans/2026-12-15-hito17-nubes.md`] [P1 — imagen] Nubes de gas arremolinadas
+nítidas (el disco se ve borroso):**
     diagnóstico en `src/shaders.js` `diskEmit` + `src/config.js` + `src/main.js`:
     (a) `turb` sólo modula **brillo** con ruido suave de baja frecuencia (`swirl3` a 0.35,
     `fine` a 1.6) sin umbrales/contraste de nube; (b) la absorción `w=κ·dens·ds` usa solo la
@@ -237,4 +239,4 @@ Plan detallado: `docs/plans/2026-12-15-plan-grmhd.md`. Resumen para la cola (al 
 - **Física:** GRMHD ideal conservativo en Schwarzschild (`M=1`, `a*=0`) inicialmente; toro Fishbone–Moncrief magnetizado, EOS `p=(Γ−1)ρε`, `∇·B≈0`; extensión Kerr posterior. Emisión/absorción post-procesada (Planck por banda con `spectrum.js` de Hito 16 + `g` desde 4-velocidad del fluido, `g⁴`, opacidad κ; sincrotrón/polarización como fase posterior).
 - **Runtime:** toggle GRMHD ↔ disco NT analítico; integración volumétrica con densidad GRMHD para auto-oclusión, grumos, embudos y plumas reales; múltiples imágenes/anillo n=1 de la geodésica; interpolación temporal de 8–16 snapshots; presupuesto de textura/muestreo y fallback al NT.
 - **Validación:** equilibrio de toro, conservación masa/energía/`∇·B`, convergencia, límite NT en toro ópticamente grueso, sombra intacta, tests de loader/gate; documentar límites (sin radiación acoplada/electrones no térmicos; no es GRMHD en vivo).
-- **Hito 17 propuesto (T17.1–T17.8):** receta externa → exportador/snapshot canónico → loader/textura 3D → raymarch volumétrico → transporte relativista → tiempo/variabilidad → Kerr/B-lines opcional → cierre docs. Cada tarea bajo presupuesto anti-compaction; reutiliza `spectrum.js` del Hito 16. T15.10 (nubes procedurales) queda como parche visual intermedio.
+- **Hito 18 propuesto (T18.1–T18.8, renumerado 2026-12-15 — el Hito 17 lo tomaron las nubes procedurales):** receta externa → exportador/snapshot canónico → loader/textura 3D → raymarch volumétrico → transporte relativista → tiempo/variabilidad → Kerr/B-lines opcional → cierre docs. Cada tarea bajo presupuesto anti-compaction; reutiliza `spectrum.js` del Hito 16 y la infraestructura de nubes del Hito 17.

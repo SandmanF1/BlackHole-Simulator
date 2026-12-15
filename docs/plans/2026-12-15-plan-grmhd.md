@@ -53,16 +53,16 @@ Recomendación inicial: **HARM3D o Athena++ GRMHD** compilado localmente; el có
 - **Del renderer:** imagen de sombra intacta; en el límite de toro delgado/ópticamente grueso debe converger cualitativamente al disco NT; tests de shader/contrato; golden images o comparación con path tracer CPU (backlog D6).
 - **Honestidad científica:** documentar en UI/docs qué es "GRMHD ideal offline (snapshot)" y qué no (sin radiación acoplada, sin electrones no térmicos, sin Kerr si `a*=0`, etc.); no presentar el disco analítico como GRMHD.
 
-## 8. Hitos y tareas atómicas propuestas (Hito 17, tras Hito 16)
+## 8. Hitos y tareas atómicas propuestas (Hito 18, tras Hito 17 — renumerado 2026-12-15: el 17 lo tomaron las nubes procedurales)
 Respetar ≤3 `src/`, ≤1 test nuevo, ~250 líneas netas por tarea; subdividir antes de exceder.
-- **T17.1 — Selección y receta externa reproducible (docs/tools):** elegir HARM3D/Athena++, documentar compilación/ejecución y licencia; script `tools/grmhd/run_torus.sh` + manifiesto; sin src de render.
-- **T17.2 — Exportador y snapshot canónico:** `tools/grmhd/export_grid.py` (dump → rejilla compacta), generar toro magnetizado `torus0`, empaquetar asset JS + manifiesto; test Node de carga/decodificación.
-- **T17.3 — Loader + textura 3D WebGL2:** `src/grmhd.js` puro (decodificación/muestreo trilineal) + integración de textura 3D; test de loader; sin cambiar aún la física del render.
-- **T17.4 — Raymarching volumétrico GRMHD:** muestrear ρ/T/u en la geodésica del shader con toggle GRMHD/NT; integrar emisión/absorción básica; gate con métricas; subdividir si >3 src.
-- **T17.5 — Transporte relativista completo:** `g` desde 4-velocidad del fluido + Planck por banda + `g⁴` + absorción/opacidad; validación contra límites NT; captura evidencia.
-- **T17.6 — Tiempo y variabilidad:** interpolar 8–16 snapshots y flujo MRI; opcional hotspots; actualizar controles/UI.
-- **T17.7 — Kerr opcional / B-field:** extender a `a*` (Boyer–Lindquist → rejilla del renderer) y overlay de líneas B si se aprueba; subdividir.
-- **T17.8 — Cierre de docs/validación:** `docs/data-physics.js` + changelog + `EXPANSIONS.md` consumido; DOC_VERIFY/Brave/verify/gate verdes.
+- **T18.1 — Selección y receta externa reproducible (docs/tools):** elegir HARM3D/Athena++, documentar compilación/ejecución y licencia; script `tools/grmhd/run_torus.sh` + manifiesto; sin src de render.
+- **T18.2 — Exportador y snapshot canónico:** `tools/grmhd/export_grid.py` (dump → rejilla compacta), generar toro magnetizado `torus0`, empaquetar asset JS + manifiesto; test Node de carga/decodificación.
+- **T18.3 — Loader + textura 3D WebGL2:** `src/grmhd.js` puro (decodificación/muestreo trilineal) + integración de textura 3D; test de loader; sin cambiar aún la física del render.
+- **T18.4 — Raymarching volumétrico GRMHD:** muestrear ρ/T/u en la geodésica del shader con toggle GRMHD/NT; integrar emisión/absorción básica; gate con métricas; subdividir si >3 src.
+- **T18.5 — Transporte relativista completo:** `g` desde 4-velocidad del fluido + Planck por banda + `g⁴` + absorción/opacidad; validación contra límites NT; captura evidencia.
+- **T18.6 — Tiempo y variabilidad:** interpolar 8–16 snapshots y flujo MRI; opcional hotspots; actualizar controles/UI.
+- **T18.7 — Kerr opcional / B-field:** extender a `a*` (Boyer–Lindquist → rejilla del renderer) y overlay de líneas B si se aprueba; subdividir.
+- **T18.8 — Cierre de docs/validación:** `docs/data-physics.js` + changelog + `EXPANSIONS.md` consumido; DOC_VERIFY/Brave/verify/gate verdes.
 
 ## 9. Riesgos y límites
 - Tamaño del bundle/datos vs presupuesto offline; límites de texturas 3D en WebGL2 y costo de muestreo volumétrico.
@@ -72,6 +72,6 @@ Respetar ≤3 `src/`, ≤1 test nuevo, ~250 líneas netas por tarea; subdividir 
 - Sin pérdida de rigor: no usar GRMHD como excusa para relajar tests/oráculo/gate; el disco NT sigue siendo el caso de control.
 
 ## 10. Relación con el backlog
-- Hito 16 (espectral) entrega `spectrum.js` que T17.5 reutiliza.
+- Hito 16 (espectral) entrega `spectrum.js` que T18.5 reutiliza.
 - T15.10 (nubes de gas procedurales) es un parche visual intermedio; GRMHD lo reemplaza cuando esté listo.
 - Kerr GRMHD se apoya en el ítem 4 de §7 (Kerr parametrizado) si se decide `a*>0`.

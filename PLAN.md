@@ -598,6 +598,44 @@ es una aproximación de 3 muestras.
 
 ---
 
+## Hito 17 — Nubes de gas nítidas
+
+**Elegido por el usuario (2026-12-15)** de la cola `EXPANSIONS.md` §7 (ítem 10, diagnóstico
+y propuesta allí; plan atómico: `docs/plans/2026-12-15-hito17-nubes.md`). Núcleo: campo de
+densidad 3D multi-octava (ridged fbm + domain-warp + `smoothstep`) que modula emisión **y**
+absorción (`κ·ρ·ds`) ⇒ grumos/voids/filamentos con auto-oclusión y lanes oscuros; cota de
+enrollado de la cizalla; jitter anti-banding; bloom por picos. Motas T15.9b conservadas.
+El plan GRMHD (EXPANSIONS §8) queda **renumerado a Hito 18**.
+
+- [ ] **T17.1 — Campo de densidad de nubes** (solo campo + mirror + tests; sin cambio de
+  render): `cloudDensity(vec3 q, float z)` en `DISK_GLSL` (ridged fbm 3 octavas + warp +
+  smoothstep de contraste, salida [0,1], determinista hash13) + constantes `CLOUD_*` en
+  `config.js` + mirror `cloudDensityJS`. Test: pins + rango [0,1] en grilla + determinismo +
+  fronteras + media/contraste (p99−p50 ≥ umbral, ancla de nitidez). **CA:** verify verde;
+  commit `T17.1`.
+
+- [ ] **T17.2 — Acople emisión/absorción a la nube:** `main.js` usa `w = κ·dens·ρc·ds` y la
+  emisión modulada por la misma `ρ_cloud` (piso `ρ_floor` en config; `pk`/espirales intactos).
+  Anclas: `ρ≡1` ⇒ compositing T15.2b; `trans=exp(−Σw)`; monotonía en ρ. **CA:** verify+gates
+  verdes, sombra bit-idéntica, disco ∈ [0.30,0.85], captura con lanes; commit `T17.2`.
+
+- [ ] **T17.3 — Cota de enrollado:** fase = rígida en rC=(49/36)rIn + diferencial con
+  saturación `tanh` a W_max (`DISK_ADV_WCAP`); límite t→0 conserva la diferencial actual.
+  Tests de acotación + límite. **CA:** verify+gates verdes; commit `T17.3`.
+
+- [ ] **T17.4 — Muestreo/banding:** jitter determinista `hash13(gl_FragCoord)` en sub-muestras
+  y/o `DISK_VOL_SAMPLES` 6→8 según budget. **CA:** verify+gates 780×580 y 1080p en budget,
+  captura sin banding; commit `T17.4`.
+
+- [ ] **T17.5 — Bloom por picos:** `config.js` (umbral ↑ y/o strength/exposure ↓).
+  **CA:** verify+gates verdes, detalle interno visible; commit `T17.5`.
+
+- [ ] **T17.6 — Cierre visual + docs:** métrica de contraste aditiva en el gate, captura
+  final, cierre docs (delegable a `general`). **CA:** DOC_VERIFY 0 duplicados/refs;
+  commit `T17.6`.
+
+---
+
 ## Protocolo de sesión
 
 1. Leer `PLAN.md`, `progress.md` y `AGENTS.md`; no asumir nada fuera de ellos y `docs/REFERENCIA.md`. No leer el repo completo.
@@ -613,8 +651,8 @@ es una aproximación de 3 muestras.
 
 ## Estado actual
 
-- **Fase activa:** **HITO 16 CERRADO** (2026-12-15, T16.1–T16.4; alcance ESPECTRAL confirmado por el usuario; disco NT+g con Planck por banda + multi-temperatura del elemento resuelto). Hitos 0–6, 8, 10–16 completos; Hito 7 OMITIDO. Hito 15 cerrado el mismo día (propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`).
-- **Siguiente tarea:** **elegir hito con el usuario** — cola `EXPANSIONS.md` §7: (2) variabilidad temporal del disco (hotspots/flares Doppler, P1), §7.10 nubes de gas nítidas (propuesta del usuario), polarización/sincretón + path tracer CPU offline (resto de §7.3). No arrancar hito nuevo sin confirmación.
+- **Fase activa:** **HITO 17 — NUBES DE GAS NÍTIDAS** (elegido por el usuario 2026-12-15; plan: `docs/plans/2026-12-15-hito17-nubes.md`; diagnóstico/propuesta: `EXPANSIONS.md` §7.10). Hitos 0–6, 8, 10–16 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8).
+- **Siguiente tarea:** **T17.1** (campo de densidad de nubes: `cloudDensity` GLSL + mirror + tests, sin cambio de render). Variabilidad temporal del disco (EXPANSIONS §7.2) y polarización/path tracer (§7.3) siguen en cola.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T16.4 docs (DOC_VERIFY node independiente: 9 secciones/77 items/19 changelog, 0 duplicados/0 refs rotas; Brave `file://` 0 errores de consola). Última verificación de código: T16.3 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5320/0.5052).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 77 items y 19 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas).
