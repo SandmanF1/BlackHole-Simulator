@@ -69,7 +69,8 @@ export function createShip(seed, opts = {}) {
     fuel: FUEL_MAX_KG,
     thrust: 0,
     alive: true,
-    time: 0, // tiempo de misión acumulado (segundos de paso RK4)
+    time: 0, // tiempo propio acumulado τ (segundos de paso RK4; la integración es en τ)
+    coordTime: 0, // tiempo coordenado de Schwarzschild t (dt/dτ = Ẽ/f, T14.7)
     lastSignal: null, // telemetría de la última señal; se rellena en la captura (T2.3)
     damage: 0, // daño estructural acumulado por mareas ∈ [0,1] (T2.4)
   });
@@ -131,6 +132,9 @@ function assertShipState(ship) {
   }
   if (typeof ship.time !== 'number' || !Number.isFinite(ship.time) || ship.time < 0) {
     throw new Error(`ship.time debe ser finito y >= 0, recibido: ${String(ship.time)}`);
+  }
+  if (typeof ship.coordTime !== 'number' || !Number.isFinite(ship.coordTime) || ship.coordTime < 0) {
+    throw new Error(`ship.coordTime debe ser finito y >= 0, recibido: ${String(ship.coordTime)}`);
   }
   if (typeof ship.damage !== 'number' || !Number.isFinite(ship.damage) || ship.damage < 0 || ship.damage > 1) {
     throw new Error(`ship.damage debe ser finito en [0,1], recibido: ${String(ship.damage)}`);
@@ -236,6 +240,7 @@ export function stepShip(ship, dt, commands, M, opts = {}) {
   const aMag = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) / THRUST_MAX;
   const fuel = Math.max(0, ship.fuel - FUEL_BURN_RATE * aMag * dt);
   const time = ship.time + dt;
+  const coordTime = ship.coordTime + out.state[6]; // dt/dτ = Ẽ/f acumulado (T14.7)
   const pos = Object.freeze([out.state[0], out.state[1], out.state[2]]);
   const vel = Object.freeze([out.state[3], out.state[4], out.state[5]]);
   const rNew = Math.hypot(pos[0], pos[1], pos[2]);
@@ -260,12 +265,13 @@ export function stepShip(ship, dt, commands, M, opts = {}) {
       fuel,
       thrust: aMag,
       time,
+      coordTime,
       damage,
       alive: false,
       lastSignal: Object.freeze({ pos, r: rNew, time }),
     });
   }
-  return Object.freeze({ ...ship, pos, vel, fuel, thrust: aMag, time, damage, alive, lastSignal });
+  return Object.freeze({ ...ship, pos, vel, fuel, thrust: aMag, time, coordTime, damage, alive, lastSignal });
 }
 
 // Evento de captura ship_consumed (solo transición alive true->false; 1x por vida).

@@ -28,11 +28,12 @@ export default function () {
   // --- Forma y defaults ---
   {
     const s = sh.createShip(DEFAULT_SEED);
-    assert.deepEqual(Object.keys(s).sort(), ['alive', 'damage', 'fuel', 'lastSignal', 'orient', 'pos', 'thrust', 'time', 'vel']);
+    assert.deepEqual(Object.keys(s).sort(), ['alive', 'coordTime', 'damage', 'fuel', 'lastSignal', 'orient', 'pos', 'thrust', 'time', 'vel']);
     assert.equal(s.fuel, FUEL_MAX_KG);
     assert.equal(s.thrust, 0);
     assert.equal(s.alive, true);
     assert.equal(s.time, 0);
+    assert.equal(s.coordTime, 0);
     assert.equal(s.lastSignal, null);
     assert.equal(s.damage, 0);
     assert.deepEqual(s.orient, [[1, 0, 0], [0, 1, 0], [0, 0, 1]]);
@@ -154,10 +155,12 @@ export default function () {
     }
   }
 
-  // --- T2.2 CA: empuje constante -> Δv = a·t en línea recta lejos del BH ---
+  // --- T2.2 CA (T14.7): empuje propio constante -> forma cerrada relativista lejos del BH ---
   {
-    // Nave en reposo a r = 1e6 M: gravedad ~M/r² = 1e-12 despreciable frente a
-    // THRUST_MAX. Identidad + thrustForward=1 => a = THRUST_MAX·x̂ (se aleja del BH).
+    // Nave en reposo a r = 1e6 M: gravedad ~M/r² = 1e-12 despreciable frente a THRUST_MAX.
+    // Identidad + thrustForward=1 => empuje propio α = THRUST_MAX·x̂ (se aleja del BH).
+    // Límite plano de la 4-aceleración boosteada: dv/dτ = α√(1+v²) => v(τ) = sinh(ατ),
+    // x(τ) = (cosh(ατ)−1)/α, t(τ) = sinh(ατ)/α (rapidez lineal en τ; Newton: v ≈ ατ).
     const ID3 = Object.freeze([Object.freeze([1, 0, 0]), Object.freeze([0, 1, 0]), Object.freeze([0, 0, 1])]);
     const R0 = 1e6;
     const s0 = Object.freeze({
@@ -168,6 +171,7 @@ export default function () {
       thrust: 0,
       alive: true,
       time: 0,
+      coordTime: 0,
       lastSignal: null,
       damage: 0,
     });
@@ -175,12 +179,18 @@ export default function () {
     const dt = 0.01;
     let s = s0;
     for (let i = 0; i < T / dt; i++) s = sh.stepShip(s, dt, { thrustForward: 1 }, M);
-    // Forma cerrada: Δv = a·T (RK4 exacto para a cte), x = R0 + ½·a·T².
-    assert.ok(Math.abs(s.vel[0] - THRUST_MAX * T) < 1e-8, `Δv_x = ${s.vel[0]} vs ${THRUST_MAX * T}`);
+    const alpha = THRUST_MAX;
+    const vRef = Math.sinh(alpha * T);
+    const xRef = (Math.cosh(alpha * T) - 1) / alpha;
+    const tRef = Math.sinh(alpha * T) / alpha;
+    // Tolerancias: error global RK4 (dt=0.01) medido ~7e-5 en v y ~1.5e-4 en x/t.
+    assert.ok(Math.abs(s.vel[0] - vRef) < 1e-3, `Δv_x = ${s.vel[0]} vs sinh(${alpha * T}) = ${vRef}`);
     assert.ok(Math.abs(s.vel[1]) < 1e-11, `Δv_y = ${s.vel[1]} (debería ser ~0)`);
     assert.ok(Math.abs(s.vel[2]) < 1e-11, `Δv_z = ${s.vel[2]} (debería ser ~0)`);
-    assert.ok(Math.abs(s.pos[0] - (R0 + 0.5 * THRUST_MAX * T * T)) < 1e-5, `x = ${s.pos[0]}`);
+    assert.ok(Math.abs(s.pos[0] - (R0 + xRef)) < 1e-2, `x = ${s.pos[0]} vs ${R0 + xRef}`);
     assert.ok(Math.abs(s.pos[1]) < 1e-11 && Math.abs(s.pos[2]) < 1e-11, 'línea recta: y = z = 0');
+    // Reloj coordinado (T14.7): t = ∫Ẽdτ = sinh(ατ)/α en el mismo escenario.
+    assert.ok(Math.abs(s.coordTime - tRef) < 1e-2, `coordTime = ${s.coordTime} vs ${tRef}`);
     // Combustible: burn = FUEL_BURN_RATE·1·T = 10 kg (un eje a nivel 1).
     assert.ok(Math.abs(s.fuel - (100 - FUEL_BURN_RATE * T)) < 1e-8, `fuel = ${s.fuel}`);
     assert.equal(s.thrust, 1, 'thrust = |a|/THRUST_MAX = 1');
@@ -216,7 +226,8 @@ export default function () {
     const as = sh.shipThrustAccel({ thrustForward: 1, thrustLeft: 1 }, R45, [0, 0, 0]);
     const amag = Math.hypot(as[0], as[1], as[2]);
     assert.ok(Math.abs(amag - THRUST_MAX * Math.SQRT2) < 1e-15, `|a| = ${amag}`);
-    // Integrado lejos del BH: Δv apunta a 45° exactos (componentes iguales).
+    // Integrado lejos del BH (T14.7): |v⃗| = sinh(|α|τ) a lo largo de la dirección del
+    // empuje; la descomposición radial ×√f/tangencial introduce O(1e-6) de dirección.
     const s0 = Object.freeze({
       pos: Object.freeze([1e6, 0, 0]),
       vel: Object.freeze([0, 0, 0]),
@@ -225,14 +236,16 @@ export default function () {
       thrust: 0,
       alive: true,
       time: 0,
+      coordTime: 0,
       lastSignal: null,
       damage: 0,
     });
     const T = 1;
     let s = s0;
     for (let i = 0; i < T / 0.01; i++) s = sh.stepShip(s, 0.01, { thrustForward: 1 }, M);
-    assert.ok(Math.abs(s.vel[0] - THRUST_MAX * c45 * T) < 1e-9, `Δv_x = ${s.vel[0]}`);
-    assert.ok(Math.abs(s.vel[1] - THRUST_MAX * s45 * T) < 1e-9, `Δv_y = ${s.vel[1]}`);
+    const vRef = Math.sinh(THRUST_MAX * T) / Math.SQRT2; // componentes 45° de sinh(0.5)
+    assert.ok(Math.abs(s.vel[0] - vRef) < 1e-5, `Δv_x = ${s.vel[0]} vs ${vRef}`);
+    assert.ok(Math.abs(s.vel[1] - vRef) < 1e-5, `Δv_y = ${s.vel[1]} vs ${vRef}`);
     assert.ok(Math.abs(s.vel[2]) < 1e-11, 'Δv_z ~ 0');
   }
 
@@ -335,6 +348,7 @@ export default function () {
       thrust: 0,
       alive: true,
       time: 0,
+      coordTime: 0,
       lastSignal: null,
       damage: 0,
     });
@@ -394,6 +408,7 @@ export default function () {
       thrust: 0,
       alive: true,
       time: 0,
+      coordTime: 0,
       lastSignal: null,
       damage: 0,
     });
@@ -459,6 +474,7 @@ export default function () {
       thrust: 0,
       alive: true,
       time: 0,
+      coordTime: 0,
       lastSignal: null,
       damage: 0,
     });

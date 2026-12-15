@@ -31,7 +31,9 @@
     const SHIP_SPAWN_R = 10 * M;    // radio de spawn por defecto de createShip (T2.1)
     const FUEL_MAX_KG = 500;        // combustible máximo
     const FUEL_BURN_RATE = 1;       // consumo por segundo de empuje máximo
-    const THRUST_MAX = 0.5;         // aceleración máxima de propulsores (geométricas/s²)
+    const THRUST_MAX = 0.5;         // empuje propio máximo de propulsores (acel. en marco de reposo, T14.7)
+    const SHIP_COORD_T_FLOOR = 1e-6; // floor de f = 1−2M/r: por debajo el reloj coordinado se congela
+                                            // y el empuje no se boostea (regularización de horizonte, T14.7)
     const TIDAL_WARN_R = 6 * RS;    // radio donde arranca el warning de marea
     const TIDAL_DESTROY_R = 1.2 * RS; // radio de destrucción estructural
     const HULL_DAMAGE_RATE = 1;     // daño estructural por segundo a warning = 1
@@ -115,6 +117,7 @@
     __exports["FUEL_MAX_KG"] = FUEL_MAX_KG;
     __exports["FUEL_BURN_RATE"] = FUEL_BURN_RATE;
     __exports["THRUST_MAX"] = THRUST_MAX;
+    __exports["SHIP_COORD_T_FLOOR"] = SHIP_COORD_T_FLOOR;
     __exports["TIDAL_WARN_R"] = TIDAL_WARN_R;
     __exports["TIDAL_DESTROY_R"] = TIDAL_DESTROY_R;
     __exports["HULL_DAMAGE_RATE"] = HULL_DAMAGE_RATE;
@@ -482,6 +485,7 @@
     // Campo gravitatorio y geodésicas (fotones y nave) en Schwarzschild — capa pura (A1), unidades geométricas G=c=1.
     const { step } = __req('integrator.js');
     const { assertVec3, assertPositiveM } = __req('checks.js');
+    const { SHIP_COORD_T_FLOOR } = __req('config.js');
     const { vDot, vCross, vLen, vNorm } = __req('vec.js');
 
 
@@ -607,17 +611,23 @@
       const r2 = vDot(r, r);
       if (r2 === 0) throw new Error('shipAccel: r = 0 (singularidad, fuera del dominio)');
       const rLen = Math.sqrt(r2);
-      const r4 = r2 * r2;
-      const aRad = -(M / r2 + (3 * M * L * L) / r4);
+      // Forma 3M(L/r²)² (equivalente a 3ML²/r⁴): evita desborde de L² en r extremos (T14.7).
+      const w2 = (L / r2) * (L / r2);
+      const aRad = -(M / r2 + 3 * M * w2);
       const k = aRad / rLen;
       return [r[0] * k, r[1] * k, r[2] * k];
     }
 
     // Momento angular específico L = |r⃗×v⃗| recalculado del estado (conservado sin empuje).
+    // Hipotenusa escalada por el componente máximo: idéntica a vLen(c), sin desborde en r·v
+    // extremos (T14.7: empuje sostenido puede llevar r·v más allá de 1e308).
     function shipAngMom(r, v) {
       assertVec3('r', r);
       assertVec3('v', v);
-      return vLen(vCross(r, v));
+      const c = vCross(r, v);
+      const m = Math.max(Math.abs(c[0]), Math.abs(c[1]), Math.abs(c[2]));
+      if (m === 0) return 0;
+      return m * Math.sqrt((c[0] / m) * (c[0] / m) + (c[1] / m) * (c[1] / m) + (c[2] / m) * (c[2] / m));
     }
 
     // Energía específica Ẽ (constante del movimiento sin empuje; forma radial).
@@ -630,17 +640,73 @@
       const rLen = Math.sqrt(r2);
       const vRad = vDot(r, v) / rLen; // ṙ (componente radial de la velocidad)
       const f = 1 - (2 * M) / rLen;
-      const e2 = vRad * vRad + f * (1 + (L * L) / r2);
+      // Forma (L/r)² (equivalente a L²/r²): evita desborde de L² en r extremos (T14.7).
+      const Lr = L / rLen;
+      const e2 = vRad * vRad + f * (1 + Lr * Lr);
       if (e2 < 0) throw new Error('shipEnergy: Ẽ² < 0 (fuera del dominio físico)');
       return Math.sqrt(e2);
     }
 
-    // --- Propagación RK4 de la nave ---
-    function propagateShip(state, dt, thrustAccel, M, opts = {}) {
-      if (!Array.isArray(state) || state.length !== 6) {
-        throw new Error('propagateShip: state debe ser [x, y, z, vx, vy, vz]');
+    // --- Empuje como 4-aceleración (T14.7) ---
+    // Empuje propio (vector espacial en el marco de reposo de la nave) -> contribución al ODE
+    // coordenado d²x⃗/dτ². Boost lorentz al marco estático local: A⃗ = T + (γ_w−1)(T·ŵ)ŵ con
+    // γ_w = Ẽ/√f (factor de Lorentz local U^t̂) y ŵ el UNITARIO de la velocidad estática local
+    // w⃗ = (v_r/Ẽ)r̂ + (√f|v⃗_t|/Ẽ)ŝ. Conversión ortonormal→cartesiana del modelo: radial ×√f,
+    // tangencial tal cual (métrica espacial f⁻¹dr² + r²dΩ²). A·U = 0 exacto por construcción.
+    // Regularización de frontera: f ≤ SHIP_COORD_T_FLOOR (no hay marco estático) => T sin boostear.
+    function shipThrustBoost(r, v, T, M) {
+      assertVec3('r', r);
+      assertVec3('v', v);
+      assertVec3('T', T);
+      assertPositiveM(M);
+      const rLen = vLen(r);
+      if (rLen === 0) throw new Error('shipThrustBoost: r = 0 (singularidad, fuera del dominio)');
+      const f = 1 - (2 * M) / rLen;
+      if (f <= SHIP_COORD_T_FLOOR) return [T[0], T[1], T[2]];
+      const L = shipAngMom(r, v);
+      const E = shipEnergy(r, v, L, M); // en este dominio Ẽ² ≥ f > 0 (no lanza)
+      const rhat = [r[0] / rLen, r[1] / rLen, r[2] / rLen];
+      const vRad = vDot(rhat, v);
+      const vTan = [v[0] - vRad * rhat[0], v[1] - vRad * rhat[1], v[2] - vRad * rhat[2]];
+      const vTanLen = vLen(vTan);
+      const wRad = vRad / E;
+      const wTanK = (Math.sqrt(f) * vTanLen) / E;
+      const wLen = Math.sqrt(wRad * wRad + wTanK * wTanK);
+      let A;
+      if (wLen === 0) {
+        A = [T[0], T[1], T[2]]; // en reposo γ_w = 1: sin corrección de boost
+      } else {
+        const gw = E / Math.sqrt(f);
+        const tx = vTanLen > 0 ? 1 / vTanLen : 0;
+        const inv = 1 / wLen; // ŵ unitario: dirección de la velocidad estática local
+        const what = [
+          (wRad * rhat[0] + wTanK * vTan[0] * tx) * inv,
+          (wRad * rhat[1] + wTanK * vTan[1] * tx) * inv,
+          (wRad * rhat[2] + wTanK * vTan[2] * tx) * inv,
+        ];
+        const ndotw = T[0] * what[0] + T[1] * what[1] + T[2] * what[2];
+        const k = (gw - 1) * ndotw;
+        A = [T[0] + k * what[0], T[1] + k * what[1], T[2] + k * what[2]];
       }
-      for (let i = 0; i < 6; i++) {
+      const aRad = vDot(A, rhat);
+      return [
+        Math.sqrt(f) * aRad * rhat[0] + (A[0] - aRad * rhat[0]),
+        Math.sqrt(f) * aRad * rhat[1] + (A[1] - aRad * rhat[1]),
+        Math.sqrt(f) * aRad * rhat[2] + (A[2] - aRad * rhat[2]),
+      ];
+    }
+
+    // --- Propagación RK4 de la nave ---
+    // state: [x, y, z, vx, vy, vz] o [x, y, z, vx, vy, vz, t] (t = tiempo coordenado de
+    // Schwarzschild; ausente => 0). La salida SIEMPRE trae t en la posición 6. thrustAccel es
+    // el empuje propio en el marco de reposo (lo boostea shipThrustBoost por etapa). L se
+    // recalcula por etapa RK4 (con empuje no se conserva). El reloj coordinado integra
+    // dt/dτ = Ẽ/f y se congela bajo f ≤ SHIP_COORD_T_FLOOR (divergencia en el horizonte).
+    function propagateShip(state, dt, thrustAccel, M, opts = {}) {
+      if (!Array.isArray(state) || (state.length !== 6 && state.length !== 7)) {
+        throw new Error('propagateShip: state debe ser [x, y, z, vx, vy, vz] o [x, y, z, vx, vy, vz, t]');
+      }
+      for (let i = 0; i < state.length; i++) {
         if (typeof state[i] !== 'number' || !Number.isFinite(state[i])) {
           throw new Error(`propagateShip: state[${i}] no es finito: ${String(state[i])}`);
         }
@@ -658,15 +724,20 @@
       if (horizonR !== null && !(typeof horizonR === 'number' && Number.isFinite(horizonR) && horizonR > 0)) {
         throw new Error(`horizonR debe ser finito y > 0 o null, recibido: ${String(horizonR)}`);
       }
-      // L se recalcula del estado al inicio de cada paso (conservado sin empuje).
-      const L = shipAngMom([state[0], state[1], state[2]], [state[3], state[4], state[5]]);
+      const t0 = state.length === 7 ? state[6] : 0;
+      const state7 = [state[0], state[1], state[2], state[3], state[4], state[5], t0];
       const deriv = (s) => {
         const r = [s[0], s[1], s[2]];
         const v = [s[3], s[4], s[5]];
-        const a = shipAccel(r, v, L, M);
-        return [v[0], v[1], v[2], a[0] + thrust[0], a[1] + thrust[1], a[2] + thrust[2]];
+        const Ls = shipAngMom(r, v); // L por etapa (T14.7: ya no se congela)
+        const a = shipAccel(r, v, Ls, M);
+        const Tb = shipThrustBoost(r, v, thrust, M);
+        const rLen = vLen(r);
+        const f = 1 - (2 * M) / rLen;
+        const clock = f > SHIP_COORD_T_FLOOR ? shipEnergy(r, v, Ls, M) / f : 0;
+        return [v[0], v[1], v[2], a[0] + Tb[0], a[1] + Tb[1], a[2] + Tb[2], clock];
       };
-      const s = step(state, dt, deriv);
+      const s = step(state7, dt, deriv);
       const out = { state: s, captured: false };
       if (horizonR !== null) {
         const rl = Math.sqrt(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
@@ -711,6 +782,7 @@
     __exports["shipAccel"] = shipAccel;
     __exports["shipAngMom"] = shipAngMom;
     __exports["shipEnergy"] = shipEnergy;
+    __exports["shipThrustBoost"] = shipThrustBoost;
     __exports["propagateShip"] = propagateShip;
     __exports["shipCircularL"] = shipCircularL;
     __exports["freeFallTau"] = freeFallTau;
@@ -931,7 +1003,8 @@
         fuel: FUEL_MAX_KG,
         thrust: 0,
         alive: true,
-        time: 0, // tiempo de misión acumulado (segundos de paso RK4)
+        time: 0, // tiempo propio acumulado τ (segundos de paso RK4; la integración es en τ)
+        coordTime: 0, // tiempo coordenado de Schwarzschild t (dt/dτ = Ẽ/f, T14.7)
         lastSignal: null, // telemetría de la última señal; se rellena en la captura (T2.3)
         damage: 0, // daño estructural acumulado por mareas ∈ [0,1] (T2.4)
       });
@@ -993,6 +1066,9 @@
       }
       if (typeof ship.time !== 'number' || !Number.isFinite(ship.time) || ship.time < 0) {
         throw new Error(`ship.time debe ser finito y >= 0, recibido: ${String(ship.time)}`);
+      }
+      if (typeof ship.coordTime !== 'number' || !Number.isFinite(ship.coordTime) || ship.coordTime < 0) {
+        throw new Error(`ship.coordTime debe ser finito y >= 0, recibido: ${String(ship.coordTime)}`);
       }
       if (typeof ship.damage !== 'number' || !Number.isFinite(ship.damage) || ship.damage < 0 || ship.damage > 1) {
         throw new Error(`ship.damage debe ser finito en [0,1], recibido: ${String(ship.damage)}`);
@@ -1098,6 +1174,7 @@
       const aMag = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) / THRUST_MAX;
       const fuel = Math.max(0, ship.fuel - FUEL_BURN_RATE * aMag * dt);
       const time = ship.time + dt;
+      const coordTime = ship.coordTime + out.state[6]; // dt/dτ = Ẽ/f acumulado (T14.7)
       const pos = Object.freeze([out.state[0], out.state[1], out.state[2]]);
       const vel = Object.freeze([out.state[3], out.state[4], out.state[5]]);
       const rNew = Math.hypot(pos[0], pos[1], pos[2]);
@@ -1122,12 +1199,13 @@
           fuel,
           thrust: aMag,
           time,
+          coordTime,
           damage,
           alive: false,
           lastSignal: Object.freeze({ pos, r: rNew, time }),
         });
       }
-      return Object.freeze({ ...ship, pos, vel, fuel, thrust: aMag, time, damage, alive, lastSignal });
+      return Object.freeze({ ...ship, pos, vel, fuel, thrust: aMag, time, coordTime, damage, alive, lastSignal });
     }
 
     // Evento de captura ship_consumed (solo transición alive true->false; 1x por vida).
@@ -1285,7 +1363,7 @@
         tidal: tidalMagnitude(r, M),
         fuel: sim.ship.fuel,
         phase: sim.state.phase,
-        missionTime: sim.state.simTime,
+        missionTime: sim.ship.coordTime, // tiempo coordenado t (dt/dτ = Ẽ/f); properTime = τ (T14.7)
         properTime: sim.ship.time,
         L,
         energy,

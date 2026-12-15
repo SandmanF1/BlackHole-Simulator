@@ -143,12 +143,25 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
   automáticamente por `shadow-edge.mjs` (medido [324,455] vs [323.5,455.5], ±0.5 px); bg-max/centroide/
   steps=1 sin cambio. **Evidencia:** verify verde; gate exit 0; `shot.png`: disco completo + arcos
   superior/inferior + asimetría Doppler (aproximante azul-blanco / recesante cálido). Commit `T14.6`.
-- [ ] **T14.7** Nave relativista (`gravity.js` + `sim.js`): empuje proyectado como 4-aceleración
-  (ortogonal a la 4-velocidad, L deja de congelarse entre etapas RK4) + integración de
-  dt/dτ = Ẽ/f junto al estado (tiempo propio real vs coordenado). Tests: `sim.test` actualiza el
-  assert properTime==missionTime (deriva reconocida del contrato DTO, justificación física del
-  usuario); ancla: caída radial desde reposo contrasta con `freeFallTau`. Oráculo intacto.
-  src: gravity.js + sim.js (2) + tests. Capa pura → sin gate. **CA:** verify verde; commit `T14.7`.
+- [x] **T14.7** Nave relativista: empuje propio como 4-aceleración + reloj coordinado dt/dτ.
+  **Implementado:** `shipThrustBoost` (gravity.js): boost lorentz al marco estático local
+  A⃗ = T + (γ_w−1)(T·ŵ)ŵ, γ_w = Ẽ/√f, ŵ UNITARIO de w⃗ = (v_r/Ẽ)r̂ + (√f|v⃗_t|/Ẽ)ŝ; conversión
+  ortonormal→coordenado radial ×√f / tangencial tal cual; A·U = 0 por construcción;
+  regularización f ≤ `SHIP_COORD_T_FLOOR` (1e-6). L recalculada por etapa RK4. Reloj: estado
+  de `propagateShip` 7D (t en posición 6), dt/dτ = Ẽ/f instantáneo, congelado bajo el floor;
+  `ship.coordTime` acumulado; DTO: `missionTime` = t coordinado, `properTime` = τ (deriva
+  reconocida, justificada por el usuario). **Anclas:** hover r=10 con α propio = M/(r²√f) ⇒
+  estado espacial estrictamente invariante + t = 0.1/√0.8; caída radial t(10→5) vs cuádratura
+  mpmath 34.1883731524647 (<1e-4) y t > τ closed-form; límite plano v(τ) = sinh(ατ),
+  x = (cosh(ατ)−1)/α, t = sinh(ατ)/α (ship.test, error RK4 ~1e-6); circular r=10:
+  missionTime = properTime·10/√70 (sim.test). **Bugs hallados y corregidos en la impl.:**
+  (1) ŵ sin normalizar subestimaba el boost (v(10) = 58.4 vs sinh(5) = 74.2); (2) desborde
+  L²/r⁴ → NaN en r ~ 1e109 (test de combustible 500 s propio): formas (L/r²)² y (L/r)² +
+  hipotenusa escalada en `shipAngMom`. **Desviación de presupuesto:** 4 src (config + gravity +
+  ship + sim) vs 2 planificados — el campo DTO `coordTime` exigía ship.js y la constante el
+  config.js; documentado en progress.md. **Evidencia:** verify 24 suites + oráculo 12 casos /
+  212 semillados, 0 fallos; gate exit 0 con métricas idénticas a T14.6 (sin recalibración).
+  Commit `T14.7`.
 - [ ] **T14.8** HDR + ACES + bloom en 2 pasadas (WebGL2): framebuffer intermedio (half-float),
   bright pass + blur + compose con tone mapping ACES (valores >1 brillan sin recortar).
   src: gl.js + render.js + main.js (3). Gate recalibración final. **CA:** verify verde; gate
@@ -175,8 +188,8 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **Hito 14 — Rigor relativista del render + física de disco/nave** (formalizado 2026-12-15; bugs + sugerencias del usuario; recalibración del gate aprobada). Hitos 0–6, 8 y 10–13 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T14.7** nave relativista (4-aceleración + dt/dτ + reloj coordinado). Orden: T14.7 → T14.8 → T14.9.
+- **Siguiente tarea:** **T14.8** HDR + ACES + bloom en 2 pasadas (WebGL2). Orden: T14.8 → T14.9.
 - **Bloqueos:** ninguno.
-- **Última verificación:** T13.2 (ver arriba).
+- **Última verificación:** T14.7 (verify 24 suites + oráculo 212 semillados, 0 fallos; gate exit 0 métricas idénticas a T14.6).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 58 items y 16 hitos de changelog.
 - **Notas de diseño cerradas:** render WebGL2 raymarching; nave con mecánica orbital; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

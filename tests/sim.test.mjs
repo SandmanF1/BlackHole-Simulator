@@ -205,10 +205,14 @@ export default function () {
       assert.ok(Math.abs(t.energy - eAnchor) < 1e-9, `energy = ${t.energy} vs ${eAnchor}`);
       assert.equal(t.fuel, FUEL_MAX_KG);
       assert.equal(t.phase, 'flying');
-      assert.equal(t.missionTime, s.state.simTime);
+      // T14.7: missionTime = tiempo coordenado t (ship.coordTime); properTime = τ.
+      // En circular r=10: dt/dτ = Ẽ/f = (8/√70)/0.8 = 10/√70 constante (deriva reconocida).
+      assert.equal(t.missionTime, s.ship.coordTime);
       assert.equal(t.properTime, s.ship.time);
-      // En vuelo los dos relojes coinciden bit a bit (mismo dt acumulado).
-      assert.equal(t.properTime, t.missionTime, `relojes divergen en vuelo en el tic ${i}`);
+      assert.ok(
+        Math.abs(t.missionTime - t.properTime * (10 / Math.sqrt(70))) < 1e-9,
+        `missionTime=${t.missionTime} vs properTime·10/√70 en el tic ${i}`,
+      );
       // Monotonía estricta del tiempo propio en vuelo.
       assert.ok(t.properTime > prevProper, `properTime no monótono en el tic ${i}`);
       prevProper = t.properTime;
@@ -228,7 +232,8 @@ export default function () {
     assert.ok(Object.isFrozen(snap.telemetry));
 
     // Muerte por mareas en órbita (r = 10 > r_s): la telemetría capturada no lanza,
-    // dilatación válida y properTime cuenta el tick final mientras missionTime se congela.
+    // dilatación válida; los dos relojes del DTO cuentan el tick final (lo que se
+    // congela es tick/simTime del estado, convención del oráculo).
     let d = sim.createSim(DEFAULT_SEED, { r: 10, tidal: true });
     d = sim.stepSim(d, { phaseCommand: 'start' });
     for (let i = 0; i < 30000 && d.state.phase === 'flying'; i++) d = sim.stepSim(d, {});
@@ -237,12 +242,20 @@ export default function () {
     assert.equal(td.phase, 'captured');
     assert.ok(td.dilation > 0, `dilation válida fuera del horizonte: ${td.dilation}`);
     assert.equal(td.properTime, d.ship.time);
-    assert.equal(td.missionTime, d.state.simTime);
-    assert.ok(td.properTime > td.missionTime, 'el tick de muerte cuenta en properTime y congela missionTime');
+    // T14.7: missionTime = reloj coordenado (ship.coordTime); avanza también en el tick de
+    // muerte (lo que se congela es tick/simTime del estado, convención del oráculo).
+    assert.equal(td.missionTime, d.ship.coordTime);
+    // Circular r=10 durante toda la vida: missionTime = properTime·10/√70.
+    assert.ok(
+      Math.abs(td.missionTime - td.properTime * (10 / Math.sqrt(70))) < 1e-9,
+      `missionTime=${td.missionTime} vs properTime·10/√70=${td.properTime * (10 / Math.sqrt(70))}`,
+    );
     const pd = td.properTime;
+    const md = td.missionTime;
     for (let i = 0; i < 50; i++) {
       d = sim.stepSim(d, {});
       assert.equal(sim.telemetry(d).properTime, pd, 'properTime congelado tras la muerte');
+      assert.equal(sim.telemetry(d).missionTime, md, 'missionTime congelado tras la muerte');
     }
 
     // Captura por horizonte (r < r_s en lastSignal): dilatación saturada a 0 por

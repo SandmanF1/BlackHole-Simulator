@@ -15,7 +15,9 @@ export const MAX_TICKS_PER_FRAME = 8;  // tope de ticks por frame (acumulador)
 export const SHIP_SPAWN_R = 10 * M;    // radio de spawn por defecto de createShip (T2.1)
 export const FUEL_MAX_KG = 500;        // combustible máximo
 export const FUEL_BURN_RATE = 1;       // consumo por segundo de empuje máximo
-export const THRUST_MAX = 0.5;         // aceleración máxima de propulsores (geométricas/s²)
+export const THRUST_MAX = 0.5;         // empuje propio máximo de propulsores (acel. en marco de reposo, T14.7)
+export const SHIP_COORD_T_FLOOR = 1e-6; // floor de f = 1−2M/r: por debajo el reloj coordinado se congela
+                                        // y el empuje no se boostea (regularización de horizonte, T14.7)
 export const TIDAL_WARN_R = 6 * RS;    // radio donde arranca el warning de marea
 export const TIDAL_DESTROY_R = 1.2 * RS; // radio de destrucción estructural
 export const HULL_DAMAGE_RATE = 1;     // daño estructural por segundo a warning = 1

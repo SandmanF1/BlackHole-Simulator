@@ -218,3 +218,8 @@
 - **Problema:** `starLayerPar(dir0)` y `nebula(dir0)` usaban la dirección inicial sin deflexión sobre el cielo lensado (`main.js`), rompiendo la coherencia de la lente gravitacional en el fondo.
 - **Corrección (T14.5, 2026-12-15):** las tres capas del fondo consumen `normalize(vel)` (dirección lensada final); `dir0` eliminado.
 - **Estado:** cerrado en `src/main.js`.
+
+### B16 — Nave: L congelado entre etapas RK4, empuje no relativista y sin dt/dτ
+- **Problema:** `propagateShip` calculaba L una vez antes del RK4 y sumaba el empuje como aceleración coordenada constante en las 4 etapas, sin proyectarlo como 4-aceleración; tampoco integraba dt/dτ = Ẽ/f, así el tiempo propio igualaba al coordenado bajo empuje.
+- **Corrección (T14.7, 2026-12-15):** empuje propio como 4-aceleración vía boost lorentz al marco estático local (`shipThrustBoost`: A⃗ = T + (γ_w−1)(T·ŵ)ŵ, γ_w = Ẽ/√f, ŵ unitario; conversión radial ×√f / tangencial tal cual; A·U = 0 por construcción; floor f ≤ 1e-6). L recalculada por etapa RK4. Reloj coordinado: estado 7D con dt/dτ = Ẽ/f; `ship.coordTime`; DTO missionTime = t, properTime = τ. Anclas: hover α = M/(r²√f) estricto, t(10→5) vs mpmath, límite plano sinh/cosh, circular missionTime = properTime·10/√70. De paso: ŵ sin normalizar (boost subestimado) y desborde L²/r⁴ → NaN en r ~ 1e109 (formas (L/r²)²/(L/r)² + hipotenusa escalada).
+- **Estado:** cerrado en `src/gravity.js` + `src/ship.js` + `src/sim.js` + `src/config.js` (pins tests).

@@ -115,19 +115,50 @@ export default function () {
     assert.ok(captured, 'la caída desde r=3 debe cruzar el horizonte');
   }
 
-  // --- thrust: null ≡ [0,0,0]; hover exacto (empuje cancela gravedad en r0) ---
+  // --- thrust: null ≡ [0,0,0]; hover propio exacto y empuje que NO congela L (T14.7) ---
   {
     const s0 = [10, 0, 0, 0, 0.3, 0];
     const a = g.propagateShip(s0, 1e-3, null, M);
     assert.deepEqual(a.state, g.propagateShip(s0, 1e-3, [0, 0, 0], M).state);
-    // Hover en r0=10: thrust = +M/r0² x̂ => aceleración neta exacta 0 => estado invariante.
+    // Hover en r0=10: el empuje propio debe ser α = M/(r0²√f), f = 1−2M/r0; la conversión
+    // radial ×√f del boost lo devuelve a M/r0² en el ODE => aceleración neta exacta 0.
+    const f0 = 1 - 2 * M / 10;
+    const alpha = M / (100 * Math.sqrt(f0));
     let s = [10, 0, 0, 0, 0, 0];
-    for (let i = 0; i < 100; i++) s = g.propagateShip(s, 1e-3, [M / 100, 0, 0], M).state;
-    assert.deepEqual(s, [10, 0, 0, 0, 0, 0], 'hover exacto: estado invariante');
+    for (let i = 0; i < 100; i++) s = g.propagateShip(s, 1e-3, [alpha, 0, 0], M).state;
+    // Estado espacial invariante; el reloj coordinado avanza dt/dτ = 1/√f => t = 0.1/√0.8.
+    assert.ok(Math.abs(s[0] - 10) < 1e-12 && Math.abs(s[3]) < 1e-12, 'hover: pos/vel invariantes');
+    assert.ok(Math.abs(s[6] - 0.1 / Math.sqrt(f0)) < 1e-12, `hover: t=${s[6]}`);
+    // Empuje tangencial propio en circular r=10: L ya no se conserva (deja de congelarse).
+    const Lc = Math.sqrt(M * 100 / 7);
+    let sc = [10, 0, 0, 0, Lc / 10, 0];
+    const L0 = g.shipAngMom([sc[0], sc[1], sc[2]], [sc[3], sc[4], sc[5]]);
+    for (let i = 0; i < 1000; i++) sc = g.propagateShip(sc, 1e-3, [0, 0.02, 0], M).state;
+    const L1 = g.shipAngMom([sc[0], sc[1], sc[2]], [sc[3], sc[4], sc[5]]);
+    assert.ok(L1 > L0, `empuje tangencial debe aumentar L: ${L0} -> ${L1}`);
     // Determinismo bit a bit.
     const t1 = g.propagateShip(s0, 1e-3, null, M).state;
     const t2 = g.propagateShip(s0, 1e-3, null, M).state;
     assert.deepEqual(t1, t2);
+  }
+
+  // --- Reloj coordinado en caída radial (T14.7): t(10→5) vs cuádratura mpmath ---
+  {
+    let s = [10, 0, 0, 0, 0, 0]; // caída desde el reposo en r=10 (E² = f(10) = 0.8)
+    let r = 10;
+    for (let i = 0; i < 200000 && r > 5; i++) {
+      s = g.propagateShip(s, 1e-3, null, M).state;
+      r = Math.hypot(s[0], s[1], s[2]);
+    }
+    assert.ok(r <= 5, `la caída debe llegar a r=5: r=${r}`);
+    // Referencia independiente: t = ∫ E dr/(f√(E²−f)) con mpmath dps=25 => 34.1883731524647.
+    // Tolerancia 1e-4: sobrepaso del último paso (~4e-5 relativo) + error RK4 (≪1e-6).
+    const tRef = 34.1883731524647;
+    assert.ok(Math.abs(s[6] - tRef) / tRef < 1e-4, `t(10→5)=${s[6]} vs ${tRef}`);
+    // t > τ siempre en caída (el reloj coordinado va más lento cerca de M): τ closed-form.
+    const eta = Math.acos((2 * 5) / 10 - 1);
+    const tauRef = Math.sqrt(1000 / 8) * (eta + Math.sin(eta));
+    assert.ok(s[6] > tauRef, `t=${s[6]} debe exceder τ=${tauRef}`);
   }
 
   // --- Fail-fast: frontera dt mínimo y estados inválidos (CA) ---

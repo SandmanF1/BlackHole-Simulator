@@ -140,7 +140,7 @@ export function telemetry(sim) {
     tidal: tidalMagnitude(r, M),
     fuel: sim.ship.fuel,
     phase: sim.state.phase,
-    missionTime: sim.state.simTime,
+    missionTime: sim.ship.coordTime, // tiempo coordenado t (dt/dτ = Ẽ/f); properTime = τ (T14.7)
     properTime: sim.ship.time,
     L,
     energy,
