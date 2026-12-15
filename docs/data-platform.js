@@ -83,9 +83,10 @@ window.DOC_SITE.sections.push({
       title: 'main.js: audio, cableado de input y canvas escalable',
       tag: 'plataforma',
       status: 'vigente',
-      source: { file: 'src/main.js', lines: '343-389' },
+      source: { file: 'src/main.js', lines: '357-429' },
       bullets: [
         'Audio procedural (T5.4b): drone de marea + beep de warning. El AudioContext se crea en el primer gesto de usuario (política de autoplay); sin AudioContext (Node/headless sin gesto) createAudio queda no-op permanente. Mute propio de main.js (flanco M de input.js).',
+        'Marcador de nave (T12.2b/C2): `computeShipMarker(cam, snap, frame)` puro-DOM — proyecta ship.pos con `projectToScreen` (focal RENDER_FOCAL, aspect = width/height del framebuffer), ángulo por la velocidad proyectada (p2 = pos+vel·0.05) y thrust = |ejes del frame|; null fuera de flying; se pasa a hud.update en los dos call sites (loop y sonda). DOM puro: no entra en la captura canvas del gate.',
         'Cableado de input DOM (T4.3): eventos → input.js puro. Teclado en window (no requiere foco en el canvas); ratón en el canvas. Flancos: cameraToggle lo consume la cámara (T4.7b); pause/confirm son no-op hasta T4.8.',
         'Pointer lock (T11.1): click en canvas → requestPointerLock() (guard typeof; sin lock el ratón queda limitado a los bordes de pantalla); pointerlockchange publica data-mouse-lock ("1"/"0", atributo inicial "0"); fallback a deltas sin lock (convive con el modo sonda, que no dispara click).',
         'Primer gesto de usuario: materializa el AudioContext (idempotente). Pérdida de foco: liberar teclas sostenidas (evita thrusters pegados).',
@@ -116,7 +117,7 @@ window.DOC_SITE.sections.push({
       title: 'hud.js: HUD en pantalla (T4.4)',
       tag: 'plataforma',
       status: 'vigente',
-      source: { file: 'src/hud.js', lines: '1-212', symbols: ['createHud'] },
+      source: { file: 'src/hud.js', lines: '1-253', symbols: ['createHud', 'dangerInfo'] },
       bullets: [
         'Capa de plataforma (DOM) — allowlist de gl.test.mjs. Construye la estructura DOM (panel de telemetría + overlay de pantallas) y la actualiza SOLO desde telemetry(sim): cero estado propio del HUD, cero física. Excepción acotada: el nombre del preset de órbita activo (label de update, T5.1b) — dato de UI, no físico.',
         'Tipografía monospace; layout fijo (panel arriba-izquierda, overlay centrado con tamaño acotado) ⇒ sin solapamiento desde 720p.',
@@ -128,7 +129,8 @@ window.DOC_SITE.sections.push({
         'Panel de física (T5.5): radios de referencia desde config.js (horizonte RS, esfera de fotones PHOTON_SPHERE, ISCO) como guías en pantalla + el r actual contra cada uno y la región en la que se halla. Unidades: r en r_s (adimensional) y km vía units.js. Visible solo con physics=true; contenido desde el DTO + constantes de config.js (formatPhysics). Layout arriba-derecha (sin solapar el panel de telemetría ni el overlay centrado); oculto por defecto.',
         'Badge de zona pedagógico (T12.1/C3, Hito 12): `dangerInfo(t)` pura (nivel 0 fuera del ISCO / 1 entre fotones e ISCO / 2 dentro de la esfera de fotones, fronteras exactas r = RS/3M/6M, homogéneo con formatPhysics) + elemento `data-hud-danger` centrado-arriba con color por nivel (verde/ámbar/rojo) y nota física de una línea; visible solo en fase flying. Pedagogía: el usuario definió el proyecto como visualizador interactivo educativo (2026-12-14).',
         'Elemento real del DOM: style/children los aporta el navegador (son getter-only en Element — asignarlos lanza TypeError en strict mode).',
-        'createHud(doc): crea el HUD y lo monta en document.body. Devuelve { root, update(t) }. Update: SOLO desde el DTO de telemetry(sim) (fuente única). label (opcional, T5.1b): nombre del preset activo; null/undefined limpia el campo (—); fail-fast ante no string. physics (opcional, T5.5): booleano que conmuta el panel; undefined ⇒ false; fail-fast ante no booleano.',
+        'Marcador de nave (T12.2b/C2): `data-hud-ship` — silueta clip-path (flecha) posicionada en % desde la proyección pura de camera.js; rotate() por el ángulo de la velocidad proyectada; gradiente con brillo de motor (cola naranja) cuando thrust > 0; oculto si !front o fase ≠ flying. Validación fail-fast del DTO {u, v, angleRad, thrust ∈ [0,1], front}.',
+        'createHud(doc): crea el HUD y lo monta en document.body. Devuelve { root, update(t, label, physics, ship) }. Update: SOLO desde el DTO de telemetry(sim) (fuente única). label (opcional, T5.1b): nombre del preset activo; null/undefined limpia el campo (—); fail-fast ante no string. physics (opcional, T5.5): booleano que conmuta el panel; undefined ⇒ false; fail-fast ante no booleano. ship (opcional, T12.2b): marcador proyectado o null; fail-fast ante forma inválida.',
         'Last message (T5.3c): estadísticas finales de la vida con el mismo formateo del panel (1+z clampeado vía clampedZ, tidal desde la tabla).',
       ],
     },
@@ -209,7 +211,7 @@ window.DOC_SITE.sections.push({
       title: 'camera.js: cámara dinámica pura (T4.7a)',
       tag: 'cámara',
       status: 'vigente',
-      source: { file: 'src/camera.js', lines: '1-154', symbols: ['lookAt', 'createCamera', 'updateCamera'] },
+      source: { file: 'src/camera.js', lines: '1-185', symbols: ['lookAt', 'createCamera', 'updateCamera', 'projectToScreen'] },
       bullets: [
         'Estado congelado {mode, pos, basis}; updateCamera(state, frame, snapshot, dt) → estado nuevo congelado. Capa pura (A1): sin DOM ni GPU; solo lectura del snapshot del sim.',
         "Modo 'ship': chase con amortiguación exponencial (factor 1−exp(−CAM_DAMP·dt)) hacia el punto radial por detrás de la nave (ship.pos − r̂·CAM_FOLLOW_DIST); la base mira a la nave (lookAt) con mundo CAM_WORLD_UP.",
@@ -220,6 +222,7 @@ window.DOC_SITE.sections.push({
         'createCamera(mode, pos): estado inicial congelado; mode ∈ {ship, free}, pos default CAM_POS.',
         'updateCamera: frame = buildFrame(input) (niveles + flancos + deltas de ratón), snapshot = simSnapshot(sim) (solo lectura), dt = segundos de sim del frame (≥ 0; con dt=0 la amortiguación y la traslación son no-op y sólo se aplica la rotación de ratón). Devuelve estado nuevo congelado.',
         'Rotación de Rodrigues de v alrededor del eje unitario k por ángulo a; pitch alrededor del right (eje right = fwd×up, cuyo signo invierte).',
+        'projectToScreen(pos, camPos, basis, focal, aspect) (T12.2a): inversa EXACTA de la convención de proyección de fsMain (vel ∝ right·ndc.x + up·ndc.y + fwd·focal con ndc.x escalado por aspect) ⇒ {u, v ∈ [0,1] (0,0 = esquina sup-izq), front = cz > 0}. Capa pura; fail-fast focal/aspect > 0, basis mat3 finito, pos/camPos vec3. Tests de consistencia inversa con el mapa directo del shader a 1e-12.',
       ],
     },
     {

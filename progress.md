@@ -503,3 +503,8 @@
 - **Cambió:** `camera.js` += `projectToScreen` (inversa exacta de la convención ndc del shader); tests de consistencia inversa + fronteras + fail-fast.
 - **Lección:** los mensajes de `assertVec3` no contienen la literal "vec3" — los regex de fail-fast deben usar el fragmento real del mensaje (p. ej. /pos/).
 - **Verificación:** verify verde.
+
+## 2026-12-14 — T12.2b (marcador de nave proyectado — CERRADO)
+- **Cambió:** `hud.js` += elemento `data-hud-ship` (clip-path flecha, rotate por velocidad, brillo de motor) + validación del DTO ship; `main.js` += `computeShipMarker` (proyección pura con RENDER_FOCAL/aspect, ángulo por pos+vel·0.05) cableado en loop y sonda; docs `plat-main-wiring`/`plat-hud-module`/`cam-module` actualizados (líneas + symbols + bullets).
+- **Lección:** el modo de cámara default es `free` (createCamera()), así que en probe la nave proyecta descentrada — correcto, no es bug del marcador; para evidencia centrada usar `&cam=ship`.
+- **Verificación:** verify verde; gate exit 0 baseline intacto; captura shot-t122b.png con marcador + badge, 0 CONSOLE.

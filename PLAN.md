@@ -398,21 +398,30 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 ## Hito 12 — Visualizador interactivo educativo: más visible, más pedagógico (formalizado 2026-12-14, petición del usuario)
 
 > **Petición del usuario (2026-12-14):** "no es un juego, es un visualizador interactivo. Más
-> pedagógico que otra cosa y entre más verás mejor".
+> pedagógico que otra cosa y entre más verás mejor" + aclaración: "con 'verás' me refiero a
+> **físicamente correcto**. Trátalo como una **simulación rigurosa, científica para mis alumnos
+> de mi clase de astrofísica**".
 > Dirección: priorizar (a) lo **visible** en pantalla (nave visible, overlays ricos, anotaciones)
-> y (b) la **pedagogía** (zonas, cantidades físicas, notas de una línea). Deriva del backlog
-> Hito 9 (C2/C3) formalizado como hito propio (precedente: Hito 10 = C1).
+> y (b) la **pedagogía** (zonas, cantidades físicas, notas de una línea), SIEMPRE con rigor físico:
+> cada cantidad dibujada debe ser derivable de las anclas del AGENTS.md (b², L, 1+z, ISCO, 3M)
+> y validable (oráculo/tests/MCP math-physics). Deriva del backlog Hito 9 (C2/C3) formalizado
+> como hito propio (precedente: Hito 10 = C1).
 
 > **Tareas:**
 >
 > - [x] **T12.1** (2026-12-14) **CERRADO (C3).** `hud.js`: `dangerInfo(t)` pura (0/1/2 con fronteras exactas r = RS/3M/6M, homogénea con formatPhysics) + badge `data-hud-danger` centrado-arriba (color verde/ámbar/rojo + zona + nota pedagógica), visible solo en flying; `DANGER_COLORS` congelado. Tests `hud.test.mjs`: fronteras exactas + badge (display/color/texto por nivel, oculto en boot/captured) + integración real con `stepSim(phaseCommand:'start')`. Bug propio corregido en test (4·RS=8 ≠ 4). **Evidencia:** verify verde (24 suites + oráculo); gate exit 0 baseline intacto (borde [195,584], frac=0.3456, disco=0.2857, bg-max=1.0000). src: hud.js (1) ✓. Commit `T12.1`.
-> - [~] **T12.2** (C2) Nave visible — **subdividida 2026-12-14** (presupuesto: toca camera/hud/main + tests):
+> - [x] **T12.2** (C2) Nave visible — **CERRADA 2026-12-14 (T12.2a+T12.2b)** — subdividida 2026-12-14 (presupuesto: toca camera/hud/main + tests):
 >   - [x] **T12.2a** (2026-12-14) **CERRADO.** `camera.js`: `projectToScreen(pos, camPos, basis, focal, aspect)` pura → `{u, v, front}`; inversa exacta de la convención de fsMain (`u = ½ + (cx/cz)/focal/(2·aspect)`, `v = ½ − (cy/cz)/focal/2`, front = cz>0); fail-fast focal/aspect/basis/pos. Tests: eje→centro, signos derecha/arriba, detrás→front=false, consistencia inversa con el mapa directo del shader (1e-12), fail-fast. **Evidencia:** verify verde (24 suites + oráculo). src: camera.js (1) ✓. Commit `T12.2a`.
->   - [ ] **T12.2b** Marcador de nave en pantalla: `hud.js` acepta `ship` opcional
->     ({u, v, angleRad, thrust}) → elemento `data-hud-ship` (silueta clip-path + brillo de motor),
->     oculto si !front o fase ≠ flying; `main.js` proyecta ship.pos (+ ship.pos+vel·ε para el ángulo)
->     y lo pasa en flying. DOM puro: NO entra en la captura canvas del gate (métricas intactas).
->     src: hud.js + main.js (2) ✓ + tests hud. **CA:** verify verde; gate exit 0; commit `T12.2b`.
+>   - [x] **T12.2b** (2026-12-14) **CERRADO.** `hud.js`: `data-hud-ship` (silueta clip-path flecha,
+>     posición % desde proyección, rotate() por velocidad proyectada, gradiente con brillo de motor
+>     thrust>0, oculto si !front o fase ≠ flying) + validación fail-fast del DTO ship en update();
+>     `main.js`: `computeShipMarker(cam, snap, frame)` puro-DOM (projectToScreen con RENDER_FOCAL y
+>     aspect del framebuffer; ángulo por p2 = pos+vel·0.05; thrust = |ejes|; null fuera de flying)
+>     cableado en los dos call sites (loop + sonda). Tests `hud.test.mjs`: posición/rotación/motor/
+>     ocultación + fail-fast. **Evidencia:** verify verde (24 suites + oráculo); gate exit 0 baseline
+>     intacto (borde [195,584], frac=0.3456, disco=0.2857, bg-max=1.0000 — DOM puro no toca canvas);
+>     captura `.browser-tmp/shot-t122b.png` (probe=180, modo free): marcador visible a la derecha de
+>     la sombra con badge verde de zona, 0 CONSOLE. src: hud.js + main.js (2) ✓. Commit `T12.2b`.
 > - [ ] **T12.3** Observables pedagógicos extra en el HUD (b vs b_crit, precesión de pericentro,
 >   velocidad de escape) derivados de `observables.js` — subdividir al implementar.
 
@@ -432,7 +441,7 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 ## Estado actual
 
 - **Fase activa:** **Hito 12 — Visualizador interactivo educativo** (formalizado 2026-12-14; petición del usuario: no es un juego, más pedagógico, entre más se vea mejor). Hitos 0–6 + 8 + 10 + 11 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T12.1** badge de zona pedagógico en el HUD (C3). Tras T12.1: T12.2 (nave visible, subdividir) y T12.3 (observables pedagógicos). Ver `EXPANSIONS.md` para fuera de alcance.
+- **Siguiente tarea:** **T12.3** observables pedagógicos extra en el HUD (b vs b_crit, precesión, velocidad de escape — subdividir al implementar, con validación MCP math-physics por el rigor exigido). Ver `EXPANSIONS.md` para fuera de alcance.
 - **Bloqueos:** ninguno.
 - **Decisión de alcance resuelta (T2.3, 2026-12-13):** captura implementada en `ship.js` con bucle pelado en tests (opción minimal elegida por el usuario); fase `captured` + eventos en `src/sim.js` (T2.5).
 - **Decisión de diseño resuelta (T2.5, 2026-12-13, opción a elegida por el usuario):** `state.ship` sigue siendo el vector de 6 números (contrato T1.9/oráculo intacto); el objeto de nave completo vive en `sim.ship`; puente `[...pos, ...vel]` sincronizado en la compactación (verificado en cada tick del doble replay).

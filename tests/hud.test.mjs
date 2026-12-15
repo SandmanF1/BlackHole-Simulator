@@ -304,3 +304,45 @@ test('hud: integración real — badge nivel 0 en vuelo (telemetry createSim/ste
   assert.equal(badge.style.display, 'block');
   assert.equal(badge.style.color, '#79d98c', 'órbita inicial fuera del ISCO');
 });
+
+// T12.2b (C2): marcador de nave proyectado — data-hud-ship.
+function findShip(root) {
+  if (root.attrs && root.attrs['data-hud-ship'] === 'marker') return root;
+  for (const c of root.children) {
+    const hit = findShip(c);
+    if (hit !== null) return hit;
+  }
+  return null;
+}
+
+test('hud: marcador de nave — posición, rotación, motor y ocultación', () => {
+  const doc = makeStubDoc();
+  const hud = createHud(doc);
+  const el = findShip(hud.root);
+  assert.ok(el !== null, 'marcador data-hud-ship presente');
+  // boot: oculto aunque ship sea válido.
+  hud.update(fakeTelemetry({ phase: 'boot' }), null, false,
+    { u: 0.5, v: 0.5, angleRad: 0, thrust: 1, front: true });
+  assert.equal(el.style.display, 'none');
+  // flying + front: posición en %, rotación en rad, sin motor con thrust 0.
+  hud.update(fakeTelemetry(), null, false,
+    { u: 0.25, v: 0.75, angleRad: Math.PI / 2, thrust: 0, front: true });
+  assert.equal(el.style.display, 'block');
+  assert.equal(el.style.left, '25.000%');
+  assert.equal(el.style.top, '75.000%');
+  assert.match(el.style.transform, /rotate\(1\.5708rad\)/);
+  assert.equal(el.style.background, '#9fb4d8');
+  // thrust > 0: brillo de motor en la cola.
+  hud.update(fakeTelemetry(), null, false,
+    { u: 0.5, v: 0.5, angleRad: 0, thrust: 1, front: true });
+  assert.match(el.style.background, /ff8c42/);
+  // !front: oculto.
+  hud.update(fakeTelemetry(), null, false,
+    { u: 0, v: 0, angleRad: 0, thrust: 0, front: false });
+  assert.equal(el.style.display, 'none');
+  // Fail-fast: thrust fuera de [0,1] y front ausente.
+  assert.throws(() => hud.update(fakeTelemetry(), null, false,
+    { u: 0.5, v: 0.5, angleRad: 0, thrust: 2, front: true }), /ship inválido/);
+  assert.throws(() => hud.update(fakeTelemetry(), null, false,
+    { u: 0.5, v: 0.5, angleRad: 0, thrust: 0 }), /ship inválido/);
+});

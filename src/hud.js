@@ -141,6 +141,17 @@ export function createHud(doc) {
   });
   root.appendChild(dangerEl);
 
+  // Marcador de nave (T12.2b/C2): silueta clip-path proyectada a pantalla; solo en
+  // flying y delante de la cámara (DOM puro: no entra en la captura canvas del gate).
+  const shipEl = makeEl(doc, 'div');
+  shipEl.setAttribute('data-hud-ship', 'marker');
+  Object.assign(shipEl.style, {
+    position: 'absolute', width: '22px', height: '14px', display: 'none',
+    clipPath: 'polygon(0% 20%, 55% 20%, 100% 50%, 55% 80%, 0% 80%, 15% 50%)',
+    background: '#9fb4d8',
+  });
+  root.appendChild(shipEl);
+
   // Overlay de pantallas: centrado, tamaño acotado (sin solapar el panel).
   const screen = makeEl(doc, 'div');
   Object.assign(screen.style, {
@@ -173,7 +184,7 @@ export function createHud(doc) {
   };
 
   // Actualización: SOLO desde el DTO de telemetry(sim); label de preset (T5.1b) y physics (T5.5) con fail-fast.
-  function update(t, label = null, physics = false) {
+  function update(t, label = null, physics = false, ship = null) {
     assertTelemetry(t);
     if (label !== null && label !== undefined
         && (typeof label !== 'string' || label.length === 0)) {
@@ -181,6 +192,15 @@ export function createHud(doc) {
     }
     if (typeof physics !== 'boolean') {
       throw new Error(`hud: physics debe ser booleano, recibido: ${String(physics)}`);
+    }
+    if (ship !== null && ship !== undefined) {
+      if (typeof ship !== 'object' || typeof ship.front !== 'boolean'
+          || !Number.isFinite(ship.u) || !Number.isFinite(ship.v)
+          || !Number.isFinite(ship.angleRad)
+          || !(typeof ship.thrust === 'number' && Number.isFinite(ship.thrust)
+            && ship.thrust >= 0 && ship.thrust <= 1)) {
+        throw new Error(`hud: ship inválido (use projectToScreen), recibido: ${String(ship)}`);
+      }
     }
     const fmt = formatFields(t);
     for (const name of FIELDS) {
@@ -197,10 +217,26 @@ export function createHud(doc) {
       dangerEl.style.display = 'block';
       dangerEl.style.color = DANGER_COLORS[danger.level];
       dangerEl.textContent = `▲ ZONA: ${danger.zone} — ${danger.note}`;
+    } else {
+      dangerEl.style.display = 'none';
+    }
+    // Marcador de nave (T12.2b): posición/rotación proyectadas + brillo de motor por thrust.
+    const showShip = ship !== null && ship !== undefined && ship.front && t.phase === PHASE_FLYING;
+    if (showShip) {
+      shipEl.style.display = 'block';
+      shipEl.style.left = `${(ship.u * 100).toFixed(3)}%`;
+      shipEl.style.top = `${(ship.v * 100).toFixed(3)}%`;
+      shipEl.style.transform = `translate(-50%, -50%) rotate(${ship.angleRad.toFixed(4)}rad)`;
+      shipEl.style.background = ship.thrust > 0
+        ? 'linear-gradient(90deg, #ff8c42 0%, #9fb4d8 45%)'
+        : '#9fb4d8';
+    } else {
+      shipEl.style.display = 'none';
+    }
+    if (t.phase === PHASE_FLYING) {
       screen.style.display = 'none';
       return;
     }
-    dangerEl.style.display = 'none';
     const cfg = screens[t.phase];
     screenTitle.textContent = cfg.title;
     if (t.phase === PHASE_CAPTURED) {

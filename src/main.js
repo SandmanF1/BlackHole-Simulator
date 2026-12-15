@@ -2,14 +2,14 @@
 import {
   DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
   HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
-  ORBIT_PRESETS, STRETCH_GAIN,
+  ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL,
 } from './config.js';
 import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } from './sim.js';
 import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline } from './gl.js';
 import { SCENE_UNIFORMS, frameSize, drawFrame } from './render.js';
 import { createHud } from './hud.js';
 import { createAudio } from './audio.js';
-import { createCamera, updateCamera } from './camera.js';
+import { createCamera, updateCamera, projectToScreen } from './camera.js';
 import { deriveSeed } from './rng.js';
 import { PHASE_FLYING, PHASE_CAPTURED } from './state.js';
 import {
@@ -191,6 +191,24 @@ import { parseProbeQuery } from './hooks.js';
     drawQuad(gl, program, quad);
   };
 
+  // Marcador de nave (T12.2b): proyección pura ship.pos → pantalla; ángulo por la
+  // velocidad proyectada; thrust = magnitud de los ejes del frame; null fuera de flying.
+  const computeShipMarker = (cam, snap, frame) => {
+    if (snap.phase !== PHASE_FLYING) return null;
+    const aspect = canvas.width / Math.max(1, canvas.height);
+    const p1 = projectToScreen(snap.ship.pos, cam.pos, cam.basis, RENDER_FOCAL, aspect);
+    if (!p1.front) return Object.freeze({ u: p1.u, v: p1.v, angleRad: 0, thrust: 0, front: false });
+    const v = snap.ship.vel;
+    const eps = 0.05;
+    const p2 = projectToScreen(
+      [snap.ship.pos[0] + v[0] * eps, snap.ship.pos[1] + v[1] * eps, snap.ship.pos[2] + v[2] * eps],
+      cam.pos, cam.basis, RENDER_FOCAL, aspect,
+    );
+    const angle = p2.front ? Math.atan2(p2.v - p1.v, p2.u - p1.u) : 0;
+    const thrust = Math.min(1, Math.hypot(frame.thrustForward, frame.thrustLeft, frame.thrustUp));
+    return Object.freeze({ u: p1.u, v: p1.v, angleRad: angle, thrust, front: true });
+  };
+
   // Sonda de máscara: readPixels + fracción/centroide de píxeles negros; solo modo sonda (asignación una vez por carga).
   const publishMask = () => {
     const w = canvas.width;
@@ -281,7 +299,8 @@ import { parseProbeQuery } from './hooks.js';
     renderFrame(cam, probeFlash);
     canvas.setAttribute('data-flash', probeFlash.toFixed(3));
     // Panel de física (T5.5): en sonda lo abre &phys=1 (evidencia visual).
-    hud.update(telemetry(sim), presetLabel, physValue !== null && physValue !== 0);
+    hud.update(telemetry(sim), presetLabel, physValue !== null && physValue !== 0,
+      computeShipMarker(cam, simSnapshot(sim), CAMERA_NEUTRAL_FRAME));
     publishMask();
     canvas.setAttribute('data-probe', String(simulated));
     canvas.setAttribute('data-phase', sim.state.phase);
@@ -388,7 +407,8 @@ import { parseProbeQuery } from './hooks.js';
       ticks = adv.ticks;
     }
     // Cámara (T4.7b): un solo paso por frame con los deltas de ratón ya drenados por buildFrame.
-    cam = updateCamera(cam, frame, simSnapshot(sim), ticks * DT_SIM);
+    const snapShip = simSnapshot(sim);
+    cam = updateCamera(cam, frame, snapShip, ticks * DT_SIM);
     // Flash de captura (T5.3b): cuenta frames renderizados en captured y decae lineal; se limpia en reinicio/preset.
     if (sim.state.phase === PHASE_CAPTURED) {
       captureFrames = captureFrames === null ? 0 : captureFrames + 1;
@@ -401,7 +421,7 @@ import { parseProbeQuery } from './hooks.js';
     // HUD throttled a HUD_UPDATE_HZ: primer frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.
     const missionT = sim.state.simTime;
     if (Number.isNaN(hudT) || Math.abs(missionT - hudT) >= HUD_INTERVAL) {
-      hud.update(telemetry(sim), presetLabel, physPanel);
+      hud.update(telemetry(sim), presetLabel, physPanel, computeShipMarker(cam, snapShip, frame));
       hudT = missionT;
     }
     window.requestAnimationFrame(loop);

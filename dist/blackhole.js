@@ -1888,6 +1888,17 @@
       });
       root.appendChild(dangerEl);
 
+      // Marcador de nave (T12.2b/C2): silueta clip-path proyectada a pantalla; solo en
+      // flying y delante de la cámara (DOM puro: no entra en la captura canvas del gate).
+      const shipEl = makeEl(doc, 'div');
+      shipEl.setAttribute('data-hud-ship', 'marker');
+      Object.assign(shipEl.style, {
+        position: 'absolute', width: '22px', height: '14px', display: 'none',
+        clipPath: 'polygon(0% 20%, 55% 20%, 100% 50%, 55% 80%, 0% 80%, 15% 50%)',
+        background: '#9fb4d8',
+      });
+      root.appendChild(shipEl);
+
       // Overlay de pantallas: centrado, tamaño acotado (sin solapar el panel).
       const screen = makeEl(doc, 'div');
       Object.assign(screen.style, {
@@ -1920,7 +1931,7 @@
       };
 
       // Actualización: SOLO desde el DTO de telemetry(sim); label de preset (T5.1b) y physics (T5.5) con fail-fast.
-      function update(t, label = null, physics = false) {
+      function update(t, label = null, physics = false, ship = null) {
         assertTelemetry(t);
         if (label !== null && label !== undefined
             && (typeof label !== 'string' || label.length === 0)) {
@@ -1928,6 +1939,15 @@
         }
         if (typeof physics !== 'boolean') {
           throw new Error(`hud: physics debe ser booleano, recibido: ${String(physics)}`);
+        }
+        if (ship !== null && ship !== undefined) {
+          if (typeof ship !== 'object' || typeof ship.front !== 'boolean'
+              || !Number.isFinite(ship.u) || !Number.isFinite(ship.v)
+              || !Number.isFinite(ship.angleRad)
+              || !(typeof ship.thrust === 'number' && Number.isFinite(ship.thrust)
+                && ship.thrust >= 0 && ship.thrust <= 1)) {
+            throw new Error(`hud: ship inválido (use projectToScreen), recibido: ${String(ship)}`);
+          }
         }
         const fmt = formatFields(t);
         for (const name of FIELDS) {
@@ -1944,10 +1964,26 @@
           dangerEl.style.display = 'block';
           dangerEl.style.color = DANGER_COLORS[danger.level];
           dangerEl.textContent = `▲ ZONA: ${danger.zone} — ${danger.note}`;
+        } else {
+          dangerEl.style.display = 'none';
+        }
+        // Marcador de nave (T12.2b): posición/rotación proyectadas + brillo de motor por thrust.
+        const showShip = ship !== null && ship !== undefined && ship.front && t.phase === PHASE_FLYING;
+        if (showShip) {
+          shipEl.style.display = 'block';
+          shipEl.style.left = `${(ship.u * 100).toFixed(3)}%`;
+          shipEl.style.top = `${(ship.v * 100).toFixed(3)}%`;
+          shipEl.style.transform = `translate(-50%, -50%) rotate(${ship.angleRad.toFixed(4)}rad)`;
+          shipEl.style.background = ship.thrust > 0
+            ? 'linear-gradient(90deg, #ff8c42 0%, #9fb4d8 45%)'
+            : '#9fb4d8';
+        } else {
+          shipEl.style.display = 'none';
+        }
+        if (t.phase === PHASE_FLYING) {
           screen.style.display = 'none';
           return;
         }
-        dangerEl.style.display = 'none';
         const cfg = screens[t.phase];
         screenTitle.textContent = cfg.title;
         if (t.phase === PHASE_CAPTURED) {
@@ -2699,14 +2735,14 @@
     const {
       DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
       HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
-      ORBIT_PRESETS, STRETCH_GAIN,
+      ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL,
     } = __req('config.js');
     const { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } = __req('sim.js');
     const { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline } = __req('gl.js');
     const { SCENE_UNIFORMS, frameSize, drawFrame } = __req('render.js');
     const { createHud } = __req('hud.js');
     const { createAudio } = __req('audio.js');
-    const { createCamera, updateCamera } = __req('camera.js');
+    const { createCamera, updateCamera, projectToScreen } = __req('camera.js');
     const { deriveSeed } = __req('rng.js');
     const { PHASE_FLYING, PHASE_CAPTURED } = __req('state.js');
     const {
@@ -2888,6 +2924,24 @@
         drawQuad(gl, program, quad);
       };
 
+      // Marcador de nave (T12.2b): proyección pura ship.pos → pantalla; ángulo por la
+      // velocidad proyectada; thrust = magnitud de los ejes del frame; null fuera de flying.
+      const computeShipMarker = (cam, snap, frame) => {
+        if (snap.phase !== PHASE_FLYING) return null;
+        const aspect = canvas.width / Math.max(1, canvas.height);
+        const p1 = projectToScreen(snap.ship.pos, cam.pos, cam.basis, RENDER_FOCAL, aspect);
+        if (!p1.front) return Object.freeze({ u: p1.u, v: p1.v, angleRad: 0, thrust: 0, front: false });
+        const v = snap.ship.vel;
+        const eps = 0.05;
+        const p2 = projectToScreen(
+          [snap.ship.pos[0] + v[0] * eps, snap.ship.pos[1] + v[1] * eps, snap.ship.pos[2] + v[2] * eps],
+          cam.pos, cam.basis, RENDER_FOCAL, aspect,
+        );
+        const angle = p2.front ? Math.atan2(p2.v - p1.v, p2.u - p1.u) : 0;
+        const thrust = Math.min(1, Math.hypot(frame.thrustForward, frame.thrustLeft, frame.thrustUp));
+        return Object.freeze({ u: p1.u, v: p1.v, angleRad: angle, thrust, front: true });
+      };
+
       // Sonda de máscara: readPixels + fracción/centroide de píxeles negros; solo modo sonda (asignación una vez por carga).
       const publishMask = () => {
         const w = canvas.width;
@@ -2978,7 +3032,8 @@
         renderFrame(cam, probeFlash);
         canvas.setAttribute('data-flash', probeFlash.toFixed(3));
         // Panel de física (T5.5): en sonda lo abre &phys=1 (evidencia visual).
-        hud.update(telemetry(sim), presetLabel, physValue !== null && physValue !== 0);
+        hud.update(telemetry(sim), presetLabel, physValue !== null && physValue !== 0,
+          computeShipMarker(cam, simSnapshot(sim), CAMERA_NEUTRAL_FRAME));
         publishMask();
         canvas.setAttribute('data-probe', String(simulated));
         canvas.setAttribute('data-phase', sim.state.phase);
@@ -3085,7 +3140,8 @@
           ticks = adv.ticks;
         }
         // Cámara (T4.7b): un solo paso por frame con los deltas de ratón ya drenados por buildFrame.
-        cam = updateCamera(cam, frame, simSnapshot(sim), ticks * DT_SIM);
+        const snapShip = simSnapshot(sim);
+        cam = updateCamera(cam, frame, snapShip, ticks * DT_SIM);
         // Flash de captura (T5.3b): cuenta frames renderizados en captured y decae lineal; se limpia en reinicio/preset.
         if (sim.state.phase === PHASE_CAPTURED) {
           captureFrames = captureFrames === null ? 0 : captureFrames + 1;
@@ -3098,7 +3154,7 @@
         // HUD throttled a HUD_UPDATE_HZ: primer frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.
         const missionT = sim.state.simTime;
         if (Number.isNaN(hudT) || Math.abs(missionT - hudT) >= HUD_INTERVAL) {
-          hud.update(telemetry(sim), presetLabel, physPanel);
+          hud.update(telemetry(sim), presetLabel, physPanel, computeShipMarker(cam, snapShip, frame));
           hudT = missionT;
         }
         window.requestAnimationFrame(loop);
