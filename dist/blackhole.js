@@ -60,6 +60,10 @@
     const DISK_OUTER_R = 12 * RS;   // disco de acreción: radio exterior
     const DISK_T_PEAK = 6500;      // T efectiva (K) en el pico del perfil NT (r = 49/36 rIn), T14.4
     const DISK_GAIN = 0.85;        // escala de intensidad del disco (I_obs = g^4 I_em), T14.4
+    const DISK_H_SCALE = 0.3;      // semi-grosor del slab en rIn (M); flaring H ∝ sqrt(r/rIn), T15.2a
+    const DISK_KAPPA = 3.0;        // opacidad por unidad de longitud del volumen (α = κ·ρ·ds), T15.2a
+    const DISK_VOL_SAMPLES = 6;    // sub-muestras del segmento dentro del slab, T15.2a
+    const DISK_ZMAX = DISK_H_SCALE * Math.sqrt(DISK_OUTER_R / DISK_INNER_R) * 3.5; // cota |z| del slab: dens(3.5·H(rOut)) ~ 2e-11, T15.2a
     const STAR_DENSITY = 14;        // rejilla del campo estelar por unidad de dirección (T3.4)
 
     // --- Fondo estelar + nebula (T5.2 → T15.1: negro real, sin parallax) ---
@@ -142,6 +146,10 @@
     __exports["DISK_OUTER_R"] = DISK_OUTER_R;
     __exports["DISK_T_PEAK"] = DISK_T_PEAK;
     __exports["DISK_GAIN"] = DISK_GAIN;
+    __exports["DISK_H_SCALE"] = DISK_H_SCALE;
+    __exports["DISK_KAPPA"] = DISK_KAPPA;
+    __exports["DISK_VOL_SAMPLES"] = DISK_VOL_SAMPLES;
+    __exports["DISK_ZMAX"] = DISK_ZMAX;
     __exports["STAR_DENSITY"] = STAR_DENSITY;
     __exports["STAR_BG_DENSITY"] = STAR_BG_DENSITY;
     __exports["STAR_BG_GAIN"] = STAR_BG_GAIN;
@@ -2807,6 +2815,14 @@
       return v / max(max(v.r, max(v.g, v.b)), 1e-12);
     }
 
+    // Densidad vertical del slab (T15.2a): gaussiana exp(−2(z/H)²) con H flaring
+    // H(r) = hScale·sqrt(r/rIn) — densidad → 0 en los bordes (corte suave vertical).
+    float slabDensity(float z, float r, float rIn, float hScale) {
+      float H = hScale * sqrt(max(r / rIn, 1.0));
+      float x = z / H;
+      return exp(-2.0 * x * x);
+    }
+
     // Emisión del disco en el cruce del plano ecuatorial (T14.4): perfil Novikov-Thorne
     // T^4 ∝ r^-3 (1 - sqrt(rIn/r)) — cero en ISCO, pico en (49/36)·rIn; factor
     // relativista completo g = sqrt(1-3M/r)/(1-Om·b) con b = h_z/E el parámetro de
@@ -2967,6 +2983,7 @@
       HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
       ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL,
       RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX,
+      DISK_H_SCALE, DISK_KAPPA, DISK_VOL_SAMPLES, DISK_ZMAX,
       HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH,
       HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE,
     } = __req('config.js');
@@ -3031,13 +3048,20 @@
         '    vec3 v4 = vel + dt * a3;',
         '    pos = pos + (dt / 6.0) * (vel + 2.0 * v2 + 2.0 * v3 + v4);',
         '    vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);',
-        '    if (pz * pos.z < 0.0 && diskSeen < 0.999) {', // cruce del plano ecuatorial
-        '      vec3 hit = pPrev + (pos - pPrev) * (pz / (pz - pos.z));',
-        '      float hr = length(hit.xy);',
-        '      if (hr >= uDiskIn && hr <= uDiskOut) {', // acumula solo cruces reales dentro del anillo (T14.1)
-        '        vec3 em = diskEmit(hit, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain);',
-        '        diskAcc += em * max(0.0, 1.0 - diskSeen);',
-        '        diskSeen = min(1.0, diskSeen + 0.6);',
+        // T15.2a: integración volumétrica del slab — sub-muestras solo cuando el segmento
+        // cruza la cota |z| ≤ ZMAX (fuera del slab la densidad vertical es despreciable).
+        '    if (min(pz, pos.z) < ' + DISK_ZMAX.toFixed(4) + ' && max(pz, pos.z) > -' + DISK_ZMAX.toFixed(4) + ' && diskSeen < 0.999) {',
+        '      float ds = length(pos - pPrev) / ' + DISK_VOL_SAMPLES + '.0;',
+        '      for (int j = 0; j < ' + DISK_VOL_SAMPLES + '; j++) {',
+        '        vec3 sp = mix(pPrev, pos, (float(j) + 0.5) / ' + DISK_VOL_SAMPLES + '.0);',
+        '        float hr = length(sp.xy);',
+        '        if (hr < uDiskIn || hr > uDiskOut) continue;', // el anillo acota la emisión (diskEmit lo reitera)
+        '        float dens = slabDensity(sp.z, hr, uDiskIn, ' + DISK_H_SCALE.toFixed(2) + ');',
+        '        if (dens < 0.02) continue;', // densidad despreciable: salto de coste
+        '        vec3 em = diskEmit(sp, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain);',
+        '        float w = ' + DISK_KAPPA.toFixed(1) + ' * dens * ds;', // profundidad óptica del sub-paso
+        '        diskAcc += em * w * max(0.0, 1.0 - diskSeen);',
+        '        diskSeen = min(1.0, diskSeen + w);',
         '      }',
         '    }',
         '  }',

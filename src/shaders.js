@@ -109,6 +109,14 @@ vec3 planckRGB(float T) {
   return v / max(max(v.r, max(v.g, v.b)), 1e-12);
 }
 
+// Densidad vertical del slab (T15.2a): gaussiana exp(−2(z/H)²) con H flaring
+// H(r) = hScale·sqrt(r/rIn) — densidad → 0 en los bordes (corte suave vertical).
+float slabDensity(float z, float r, float rIn, float hScale) {
+  float H = hScale * sqrt(max(r / rIn, 1.0));
+  float x = z / H;
+  return exp(-2.0 * x * x);
+}
+
 // Emisión del disco en el cruce del plano ecuatorial (T14.4): perfil Novikov-Thorne
 // T^4 ∝ r^-3 (1 - sqrt(rIn/r)) — cero en ISCO, pico en (49/36)·rIn; factor
 // relativista completo g = sqrt(1-3M/r)/(1-Om·b) con b = h_z/E el parámetro de

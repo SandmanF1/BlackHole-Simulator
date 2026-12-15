@@ -4,6 +4,7 @@ import {
   HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
   ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL,
   RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX,
+  DISK_H_SCALE, DISK_KAPPA, DISK_VOL_SAMPLES, DISK_ZMAX,
   HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH,
   HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE,
 } from './config.js';
@@ -68,13 +69,20 @@ vec3 nullAccel(vec3 p, float h2) {
     '    vec3 v4 = vel + dt * a3;',
     '    pos = pos + (dt / 6.0) * (vel + 2.0 * v2 + 2.0 * v3 + v4);',
     '    vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);',
-    '    if (pz * pos.z < 0.0 && diskSeen < 0.999) {', // cruce del plano ecuatorial
-    '      vec3 hit = pPrev + (pos - pPrev) * (pz / (pz - pos.z));',
-    '      float hr = length(hit.xy);',
-    '      if (hr >= uDiskIn && hr <= uDiskOut) {', // acumula solo cruces reales dentro del anillo (T14.1)
-    '        vec3 em = diskEmit(hit, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain);',
-    '        diskAcc += em * max(0.0, 1.0 - diskSeen);',
-    '        diskSeen = min(1.0, diskSeen + 0.6);',
+    // T15.2a: integración volumétrica del slab — sub-muestras solo cuando el segmento
+    // cruza la cota |z| ≤ ZMAX (fuera del slab la densidad vertical es despreciable).
+    '    if (min(pz, pos.z) < ' + DISK_ZMAX.toFixed(4) + ' && max(pz, pos.z) > -' + DISK_ZMAX.toFixed(4) + ' && diskSeen < 0.999) {',
+    '      float ds = length(pos - pPrev) / ' + DISK_VOL_SAMPLES + '.0;',
+    '      for (int j = 0; j < ' + DISK_VOL_SAMPLES + '; j++) {',
+    '        vec3 sp = mix(pPrev, pos, (float(j) + 0.5) / ' + DISK_VOL_SAMPLES + '.0);',
+    '        float hr = length(sp.xy);',
+    '        if (hr < uDiskIn || hr > uDiskOut) continue;', // el anillo acota la emisión (diskEmit lo reitera)
+    '        float dens = slabDensity(sp.z, hr, uDiskIn, ' + DISK_H_SCALE.toFixed(2) + ');',
+    '        if (dens < 0.02) continue;', // densidad despreciable: salto de coste
+    '        vec3 em = diskEmit(sp, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain);',
+    '        float w = ' + DISK_KAPPA.toFixed(1) + ' * dens * ds;', // profundidad óptica del sub-paso
+    '        diskAcc += em * w * max(0.0, 1.0 - diskSeen);',
+    '        diskSeen = min(1.0, diskSeen + w);',
     '      }',
     '    }',
     '  }',

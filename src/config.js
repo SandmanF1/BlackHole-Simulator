@@ -44,6 +44,10 @@ export const DISK_INNER_R = 3 * RS;    // disco de acreción: radio interior
 export const DISK_OUTER_R = 12 * RS;   // disco de acreción: radio exterior
 export const DISK_T_PEAK = 6500;      // T efectiva (K) en el pico del perfil NT (r = 49/36 rIn), T14.4
 export const DISK_GAIN = 0.85;        // escala de intensidad del disco (I_obs = g^4 I_em), T14.4
+export const DISK_H_SCALE = 0.3;      // semi-grosor del slab en rIn (M); flaring H ∝ sqrt(r/rIn), T15.2a
+export const DISK_KAPPA = 3.0;        // opacidad por unidad de longitud del volumen (α = κ·ρ·ds), T15.2a
+export const DISK_VOL_SAMPLES = 6;    // sub-muestras del segmento dentro del slab, T15.2a
+export const DISK_ZMAX = DISK_H_SCALE * Math.sqrt(DISK_OUTER_R / DISK_INNER_R) * 3.5; // cota |z| del slab: dens(3.5·H(rOut)) ~ 2e-11, T15.2a
 export const STAR_DENSITY = 14;        // rejilla del campo estelar por unidad de dirección (T3.4)
 
 // --- Fondo estelar + nebula (T5.2 → T15.1: negro real, sin parallax) ---

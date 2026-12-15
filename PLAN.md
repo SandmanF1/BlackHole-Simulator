@@ -241,13 +241,26 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
   `.browser-tmp/shot.png`: fondo negro + estrellas escasas + asimetría Doppler.
   Commit `T15.1`.
 
-- [ ] **T15.2** **Disco volumétrico 3D (fin de la banda pintada)** — subdivide en a/b/c si
+- [~] **T15.2** **Disco volumétrico 3D (fin de la banda pintada)** — subdivide en a/b/c si
   hace falta; el disco debe tener grosor, estructura vertical y transferencia radiativa, no
   el cruce del plano `z=0`. Mantener el perfil NT y `g⁴` de T14.4 y el anillo n=1 emergente.
-  - [ ] **T15.2a** Slab/volumen con grosor finito: integración a lo largo del tramo del rayo
+  - [x] **T15.2a** (2026-12-15) **CERRADO.** Slab/volumen con grosor finito: integración a lo largo del tramo del rayo
     dentro de un volumen con altura `H(r)` (flaring) y densidad vertical gaussiana/aprox.
     **CA:** verify verde; gate exit 0; captura con disco de cuerpo/espesor y bordes suaves.
     `src`: `main.js`, `shaders.js`, `config.js`.
+    Implementación: `slabDensity(z, r, rIn, hScale) = exp(−2(z/H)²)` con `H = hScale·sqrt(max(r/rIn,1))`
+    (`shaders.js`); en `fsMain` el cruce del plano `z=0` se sustituye por sub-muestras (6) del
+    segmento RK4 cuando el tramo cruza la cota `|z| ≤ DISK_ZMAX = 3.5·H(rOut)` (dens ~2e-11);
+    peso `w = κ·dens·ds` (profundidad óptica del sub-paso) con `diskSeen` como cobertura
+    (la absorción real llega en T15.2b). `config.js`: `DISK_H_SCALE=0.3`, `DISK_KAPPA=3`,
+    `DISK_VOL_SAMPLES=6`, `DISK_ZMAX` derivada. Constantes inyectadas compile-time (sin
+    uniforms nuevos; 20 intactos). Pines en `shaders.test` (slabDensity en fsMain; fuera
+    cruce z=0 y `+0.6`). **Evidencia:** verify 24 suites + oráculo 12/212; gate 780×580
+    exit 0 SIN recalibración (frac=0.0401, borde [324,455] bit-idéntico, bg-max=0.9176,
+    disco=0.4973) y 1080p exit 0 (frac=0.0347, borde [819,1100], disco=0.4625); captura
+    `.browser-tmp/shot.png`: disco con espesor/volumen y bordes suaves (gaussianos).
+    Pendiente T15.2b: emisión del disco frontal delante de la sombra (hoy se descarta al
+    capturar) y absorción/transmittancia reales. Commit `T15.2a`.
   - [ ] **T15.2b** Absorción/opacidad y auto-oclusión: sustituir `diskSeen += 0.6` por
     acumulación de emisión/absorbancia (alpha/tau); el disco delantero oculta parte del
     trasero; el cruce vacío no oscurece; bordes suaves (densidad → 0). **CA:** verify verde;
@@ -309,7 +322,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.2a** slab/volumen del disco con grosor finito (H(r) flaring + densidad vertical); T15.1 cerrado 2026-12-15 (gate sin recalibración, máscara por alpha del FBO).
+- **Siguiente tarea:** **T15.2b** absorción/transmittancia + disco frontal delante de la sombra; T15.2a cerrado 2026-12-15 (slab volumétrico con densidad gaussiana y flaring; gates sin recalibración).
 - **Bloqueos:** ninguno.
 - **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406; 1080p: frac=0.0347, borde [819,1100]).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.

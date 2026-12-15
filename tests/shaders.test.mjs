@@ -110,6 +110,13 @@ export default function shadersTests() {
     // T15.1/B2+B3: fondo negro real — sin lift constante ni capa con parallax en fsMain.
     assert.ok(!mainSrc.includes('0.02, 0.024, 0.06'), 'sin lift azul de fondo (T15.1)');
     assert.ok(!mainSrc.includes('starLayerPar('), 'fsMain sin capa con parallax (T15.1)');
+    // T15.2a: disco volumétrico — fsMain integra el slab (sub-muestras con densidad
+    // vertical); fuera el cruce del plano z=0 y la acumulación fija +0.6.
+    assert.ok(mainSrc.includes('slabDensity('), 'fsMain integra el slab vía slabDensity (T15.2a)');
+    assert.ok(!mainSrc.includes('pz * pos.z < 0.0'), 'cruce del plano z=0 retirado (T15.2a)');
+    assert.ok(!mainSrc.includes('diskSeen + 0.6'), 'acumulación fija +0.6 retirada (T15.2a)');
+    assert.ok(DISK_GLSL.includes('exp(-2.0 * x * x)'), 'densidad vertical gaussiana (T15.2a)');
+    assert.ok(DISK_GLSL.includes('sqrt(max(r / rIn, 1.0))'), 'flaring H(r) = hScale·sqrt(r/rIn) (T15.2a)');
   }
 
   // --- (4) T5.2a: nebula procedural (mirror JS) + deriva de mirror GLSL ---
