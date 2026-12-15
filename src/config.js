@@ -58,6 +58,10 @@ export const CLOUD_RHO_FLOOR = 0.15;              // fracción mínima de gas en
 export const CLOUD_EMIT_NORM = 1.85;              // compensación de luminancia media por ρ_cloud (1/0.54), T17.2
 export const DISK_ADV_RC = 49 / 36;               // radio de referencia de la advección (pico NT) en unidades de rIn, T17.3
 export const DISK_ADV_WCAP = Math.PI;             // cota suave de la fase diferencial (radianes), T17.3
+export const HOTSPOT_N = 5;                       // número de hotspots orbitantes, T19.1
+export const HOTSPOT_AMP = 0.85;                  // amplitud aditiva recortada del campo (T19.1)
+export const HOTSPOT_SIGMA = 1.1;                 // radio gaussiano base de una mancha (unidades mundo), T19.1
+export const HOTSPOT_SEED = 17.3;                 // semilla de parámetros por mancha (hash13), T19.1
 export const DISK_ZMAX = DISK_H_SCALE * Math.sqrt(DISK_OUTER_R / DISK_INNER_R) * 3.5; // cota |z| del slab: dens(3.5·H(rOut)) ~ 2e-11, T15.2a
 // T15.9: grumos discretos en rejilla hash co-rotante del disco (emisión delgada).
 export const PARTICLE_SCALE = 2.5;    // densidad de rejilla en el marco co-rotante q (celdas/M); T15.9b rejilla fina

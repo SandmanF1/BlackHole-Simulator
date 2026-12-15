@@ -9,9 +9,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL, hashStarJS, nebulaJS, planckBandJS, cloudDensityJS } from '../src/shaders.js';
+import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL, hashStarJS, nebulaJS, planckBandJS, cloudDensityJS, hotspotFieldJS } from '../src/shaders.js';
 import * as spectrum from '../src/spectrum.js';
-import { DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_KAPPA, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP } from '../src/config.js';
+import { DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_KAPPA, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, HOTSPOT_N, HOTSPOT_AMP, HOTSPOT_SIGMA, HOTSPOT_SEED } from '../src/config.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -499,6 +499,80 @@ export default function shadersTests() {
         assert.ok(t > prev && t < 1, `orden estratos T17.4 i=${i} j=${j}`);
         prev = t;
       }
+    }
+  }
+
+  // --- (11) T19.1: hotspots orbitantes (campo GLSL + mirror JS) ---
+  {
+    // Pins GLSL: firma, loop con HOTSPOT_N inyectado, parámetros deterministas
+    // (hash13 + semilla), co-rotación vía fase acotada, recorte a amplitud y
+    // anulación fuera del anillo.
+    assert.ok(DISK_GLSL.includes('float hotspotField(vec3 p, float rIn, float rOut, float time)'),
+      'hotspotField firma (T19.1)');
+    assert.ok(DISK_GLSL.includes(`for (int i = 0; i < ${HOTSPOT_N}; i++)`),
+      'loop HOTSPOT_N inyectado (T19.1)');
+    assert.ok(DISK_GLSL.includes(`hash13(vec3(fi, ${HOTSPOT_SEED.toFixed(2)}, 1.7))`),
+      'parámetros deterministas hash13+semilla (T19.1)');
+    assert.ok(DISK_GLSL.includes('float ang = ph + diskAdvPhase(ri, rIn, time);'),
+      'co-rotación vía fase acotada (T19.1)');
+    assert.ok(DISK_GLSL.includes(`return min(sum, ${HOTSPOT_AMP.toFixed(2)});`),
+      'recorte a amplitud de una mancha (T19.1)');
+    assert.ok(DISK_GLSL.includes('if (r < rIn || r > rOut) return 0.0;'),
+      '0 fuera del anillo (T19.1)');
+
+    const rIn = DISK_INNER_R;
+    const rOut = DISK_OUTER_R;
+    // Determinismo estricto + rango [0, AMP] en grilla r×φ×t (mirror float64).
+    for (let s = 0; s < 40; s += 1) {
+      const t = s * 0.37;
+      for (let k = 0; k < 24; k += 1) {
+        const rr = rIn + (rOut - rIn) * (k / 23);
+        const th = k * 0.61 + s * 0.13;
+        const x = rr * Math.cos(th);
+        const y = rr * Math.sin(th);
+        const a = hotspotFieldJS(x, y, 0, rIn, rOut, t);
+        const b = hotspotFieldJS(x, y, 0, rIn, rOut, t);
+        assert.equal(a, b, `determinismo T19.1 s=${s} k=${k}`);
+        assert.ok(a >= 0 && a <= HOTSPOT_AMP + 1e-12, `rango T19.1 s=${s} k=${k}: ${a}`);
+      }
+    }
+    // Fronteras: 0 exacto fuera del anillo (interior/exterior/origen).
+    assert.equal(hotspotFieldJS(rIn - 1e-6, 0, 0, rIn, rOut, 1), 0, 'frontera interior (T19.1)');
+    assert.equal(hotspotFieldJS(rOut + 1e-6, 0, 0, rIn, rOut, 1), 0, 'frontera exterior (T19.1)');
+    assert.equal(hotspotFieldJS(0, 0, 0, rIn, rOut, 1), 0, 'origen fuera del anillo (T19.1)');
+
+    // Co-rotación: réplica de los centros esperados (misma generación de
+    // parámetros con hashStarJS + fase diskAdvPhase). En el centro de la mancha i
+    // su gaussiana vale amp_i y el resto suma ≥ 0 ⇒ campo ≥ amp_i (y ≤ AMP por
+    // recorte). Verifica que las manchas siguen la fase co-rotante y no están
+    // estáticas. Periodicidad estricta NO se exige: la saturación tanh de T17.3
+    // rompe la periodicidad a t grande por diseño (deriva angular acotada).
+    const centerOf = (i, t) => {
+      const h0 = hashStarJS(i, HOTSPOT_SEED, 1.7);
+      const h1 = hashStarJS(i, HOTSPOT_SEED, 5.3);
+      const h2 = hashStarJS(i, HOTSPOT_SEED, 9.1);
+      const width = rOut - rIn;
+      const ri = rIn + 0.10 * width + h0 * 0.80 * width;
+      const rc = DISK_ADV_RC * rIn;
+      const rigid = 6 * Math.pow(rc, -1.5) * t;
+      const diff = 6 * (Math.pow(ri, -1.5) - Math.pow(rc, -1.5)) * t;
+      const ang = 2 * Math.PI * h1 + rigid + DISK_ADV_WCAP * Math.tanh(diff / DISK_ADV_WCAP);
+      return { x: ri * Math.cos(ang), y: ri * Math.sin(ang), amp: HOTSPOT_AMP * (0.45 + 0.55 * h2) };
+    };
+    for (const t of [0, 3, 10, 100]) {
+      for (let i = 0; i < HOTSPOT_N; i += 1) {
+        const c = centerOf(i, t);
+        const v = hotspotFieldJS(c.x, c.y, 0, rIn, rOut, t);
+        assert.ok(v >= c.amp - 1e-12, `centro mancha i=${i} t=${t}: ${v} ≥ amp ${c.amp}`);
+        assert.ok(v <= HOTSPOT_AMP + 1e-12, `recorte en centro i=${i} t=${t}: ${v}`);
+      }
+    }
+    // Movimiento: los centros rotan con t (la fase no es constante en t > 0).
+    for (let i = 0; i < HOTSPOT_N; i += 1) {
+      const c0 = centerOf(i, 0);
+      const c1 = centerOf(i, 5);
+      const dist = Math.hypot(c1.x - c0.x, c1.y - c0.y);
+      assert.ok(dist > 1e-6, `mancha i=${i} se mueve entre t=0 y t=5: ${dist}`);
     }
   }
 }

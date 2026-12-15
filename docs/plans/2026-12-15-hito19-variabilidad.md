@@ -40,7 +40,7 @@ final de la cola sin reordenar).
 
 ## Tareas atómicas (presupuesto: ≤3 `src/`, ≤1 test nuevo, ~250 netas)
 
-- [ ] **T19.1 — Hotspots orbitantes (campo + mirror + tests; sin acople de render).**
+- [x] **T19.1 — Hotspots orbitantes (campo + mirror + tests; sin acople de render).** *(Cerrada 2026-12-15: `hotspotField` 5 manchas co-rotantes vía `diskAdvPhase`, recorte a AMP; mirror `hotspotFieldJS`; test bloque 11; verify+gate verdes.)*
   `src/shaders.js`: `hotspotField` + `hotspotFieldJS`; `src/config.js`: `HOTSPOT_N`,
   `HOTSPOT_AMP`, `HOTSPOT_SIGMA`, semilla. Test bloque nuevo: pins GLSL, determinismo
   (doble evaluación idéntica), periodicidad en 2π/Ω por mancha, acotación |field| ≤

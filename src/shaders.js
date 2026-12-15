@@ -1,5 +1,5 @@
 // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
-import { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, CLOUD_FREQ, CLOUD_WARP, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, H_PLANCK, C_LIGHT, K_BOLTZ } from './config.js';
+import { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, CLOUD_FREQ, CLOUD_WARP, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, HOTSPOT_N, HOTSPOT_AMP, HOTSPOT_SIGMA, HOTSPOT_SEED, H_PLANCK, C_LIGHT, K_BOLTZ } from './config.js';
 import { cieX, cieY, cieZ, SRGB_MATRIX_D65 } from './spectrum.js';
 
 export const HASH_GLSL = `
@@ -227,6 +227,38 @@ export function cloudDensityJS(x, y, z) {
   return t * t * (3 - 2 * t);
 }
 
+// Fase de advección co-rotante (mirror de diskAdvPhase, T19.1): float64, NO bit-exacto.
+function advPhaseJS(r, rIn, time) {
+  const rc = DISK_ADV_RC * rIn;
+  const rigid = 6 * Math.pow(rc, -1.5) * time;
+  const diff = 6 * (Math.pow(r, -1.5) - Math.pow(rc, -1.5)) * time;
+  return rigid + DISK_ADV_WCAP * Math.tanh(diff / DISK_ADV_WCAP);
+}
+
+// Mirror JS de hotspotField (T19.1): misma estructura con hashStarJS (réplica
+// float64 de hash13) y advPhaseJS; NO bit-exacto con float32. Devuelve [0, AMP].
+export function hotspotFieldJS(x, y, z, rIn, rOut, time) {
+  const r = Math.hypot(x, y);
+  if (r < rIn || r > rOut) return 0;
+  const width = rOut - rIn;
+  let sum = 0;
+  for (let i = 0; i < HOTSPOT_N; i += 1) {
+    const h0 = hashStarJS(i, HOTSPOT_SEED, 1.7);
+    const h1 = hashStarJS(i, HOTSPOT_SEED, 5.3);
+    const h2 = hashStarJS(i, HOTSPOT_SEED, 9.1);
+    const h3 = hashStarJS(i, HOTSPOT_SEED, 3.9);
+    const ri = rIn + 0.10 * width + h0 * 0.80 * width;
+    const ph = 2 * Math.PI * h1;
+    const amp = HOTSPOT_AMP * (0.45 + 0.55 * h2);
+    const sig = HOTSPOT_SIGMA * (0.7 + 0.6 * h3);
+    const ang = ph + advPhaseJS(ri, rIn, time);
+    const dx = x - ri * Math.cos(ang);
+    const dy = y - ri * Math.sin(ang);
+    sum += amp * Math.exp(-(dx * dx + dy * dy) / (sig * sig));
+  }
+  return Math.min(sum, HOTSPOT_AMP);
+}
+
 // Emisión del disco (T11.3): ruido valor suave + fbm + diskEmit con advección kepleriana.
 // T15.9: grumos discretos en rejilla hash co-rotante (constantes inyectadas de config).
 // T16.2: color por integración de banda Planck (planckBand) en vez de 3 muestras.
@@ -327,6 +359,34 @@ float diskCloudRho(vec3 p, float rIn, float rOut, float time) {
   float sa = sin(ang);
   vec2 q = vec2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
   return cloudDensity(vec3(q, p.z));
+}
+
+// Hotspots orbitantes (T19.1): N manchas gaussianas de parámetros deterministas
+// (hash13 + semilla de config), co-rotantes a su propio radio vía diskAdvPhase
+// (cizalla acotada T17.3). Brillo aditivo: NO toca opacidad ⇒ sombra/cobertura
+// del gate intactas. Columna 2D (el espesor vertical lo da el slab). 0 fuera del
+// anillo; la suma se recorta a la amplitud de una mancha (solapes no divergen).
+float hotspotField(vec3 p, float rIn, float rOut, float time) {
+  float r = length(p.xy);
+  if (r < rIn || r > rOut) return 0.0;
+  float width = rOut - rIn;
+  float sum = 0.0;
+  for (int i = 0; i < ${HOTSPOT_N}; i++) {
+    float fi = float(i);
+    float h0 = hash13(vec3(fi, ${HOTSPOT_SEED.toFixed(2)}, 1.7));
+    float h1 = hash13(vec3(fi, ${HOTSPOT_SEED.toFixed(2)}, 5.3));
+    float h2 = hash13(vec3(fi, ${HOTSPOT_SEED.toFixed(2)}, 9.1));
+    float h3 = hash13(vec3(fi, ${HOTSPOT_SEED.toFixed(2)}, 3.9));
+    float ri = mix(rIn + 0.10 * width, rOut - 0.10 * width, h0);
+    float ph = 6.2831853 * h1;
+    float amp = ${HOTSPOT_AMP.toFixed(2)} * (0.45 + 0.55 * h2);
+    float sig = ${HOTSPOT_SIGMA.toFixed(2)} * (0.7 + 0.6 * h3);
+    float ang = ph + diskAdvPhase(ri, rIn, time);
+    vec2 c = ri * vec2(cos(ang), sin(ang));
+    vec2 d = p.xy - c;
+    sum += amp * exp(-dot(d, d) / (sig * sig));
+  }
+  return min(sum, ${HOTSPOT_AMP.toFixed(2)});
 }
 
 // Integración de banda Planck→RGB (T16.2): coeficientes generados de config.js
