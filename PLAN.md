@@ -764,6 +764,40 @@ del Hito 16. Jet OMITIDO (condicionado a Kerr, §7.4 posterior). GRMHD sigue sie
 
 ---
 
+## Hito 20 — Kerr parametrizado
+
+**Siguiente de la cola `EXPANSIONS.md` §7 (ítem 4, P1; formalizado 2026-12-15).** Plan
+atómico: `docs/plans/2026-12-15-hito20-kerr.md`. Núcleo: `a*` como parámetro (0 =
+Schwarzschild exacto bit-idéntico), geodésica ecuatorial exacta en BL (Carter Q=0) con
+arrastre de marcos, ISCO/esferas de fotones de Bardeen, sombra asimétrica y disco con
+inner edge en ISCO pro. Fuera del plano: aproximación etiquetada (D1). Jet sigue fuera.
+GRMHD sigue al final (Hito 18, §8).
+
+- [x] **T20.0 — Formalización.** Plan `docs/plans/2026-12-15-hito20-kerr.md` + sección
+  aquí + EXPANSIONS §7.4 FORMALIZADO. **CA:** commit de la formalización.
+  **Evidencia:** commit `T20.0` (este mismo).
+- [ ] **T20.1 — Núcleo analítico Kerr.** `src/kerr.js` (nuevo, puro): `aOf`, `horizonR`,
+  `photonSphereRPro/Retro`, `iscoPro/Retro`, `frameDragOmega`, validación de dominio;
+  `src/config.js`: `KERR_A_STAR`, `KERR_A_STAR_MAX`. Tests `tests/kerr.test.mjs`:
+  anclas a=0 exactas, monotonía en spin, límites a*→1, fronteras, NaN/Inf, dominio.
+  **CA:** verify verde; commit `T20.1`.
+- [ ] **T20.2 — Geodésica ecuatorial Kerr.** `src/gravity.js`: `tracePhotonRayKerr`
+  (dinámica `(r,φ)` exacta en plano; a=0 ⇒ bit-idéntico a `tracePhotonRay`). Tests:
+  determinismo, captura idempotente, frontera r=r_h, comparación a=0.
+  **CA:** verify verde; commit `T20.2`.
+- [ ] **T20.3 — Spin en el render.** `src/main.js` (uniform `uSpin`, rama Kerr en
+  `nullAccel`, captura `r_h(a*)`, `uDiskIn` = ISCO pro) + `src/hooks.js` (`&spin=NNN`).
+  a=0 bit-idéntico (rama explícita). **CA:** verify + gates verdes, sombra bit-idéntica;
+  commit `T20.3`.
+- [ ] **T20.4 — Evidencia de spin.** Gates/capturas `&spin=999`: sombra asimétrica
+  acotada, disco asimétrico; métricas propias (no relajan el gate default).
+  **CA:** gates verdes; commit `T20.4`.
+- [ ] **T20.5 — Cierre visual + docs.** Docs por subagente `@general` (solo `docs/`):
+  items Kerr + `chg-hito20`; DOC_VERIFY 0 duplicados/refs; consola `file://` verde.
+  **CA:** commit `T20.5`; Hito 20 CERRADO; EXPANSIONS §7.4 CERRADO.
+
+---
+
 ## Protocolo de sesión
 
 1. Leer `PLAN.md`, `progress.md` y `AGENTS.md`; no asumir nada fuera de ellos y `docs/REFERENCIA.md`. No leer el repo completo.
@@ -779,8 +813,8 @@ del Hito 16. Jet OMITIDO (condicionado a Kerr, §7.4 posterior). GRMHD sigue sie
 
 ## Estado actual
 
-- **Fase activa:** **HITO 19 — VARIABILIDAD TEMPORAL DEL DISCO (CERRADO 2026-12-15, T19.1–T19.4)**. Hitos 0–6, 8, 10–17, 19 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
-- **Siguiente tarea:** formalizar el siguiente hito de la cola `EXPANSIONS.md` §7 (siguiente P1: §7.4 Kerr — agujero negro rotante; habilita el jet omitido en Hito 19). T19.4 cerrada 2026-12-15.
+- **Fase activa:** **HITO 20 — KERR PARAMETRIZADO** (formalizado 2026-12-15; plan: `docs/plans/2026-12-15-hito20-kerr.md`). Hitos 0–6, 8, 10–17, 19 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
+- **Siguiente tarea:** **T20.1** (núcleo analítico Kerr: `src/kerr.js` puro + `KERR_A_STAR*` en config + `tests/kerr.test.mjs`; anclas a=0 exactas, monotonía, límites a*→1). T20.0 cerrada 2026-12-15.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T19.4 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 probe=30/150 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5382/0.5380/0.5154, contraste ≥ piso 0.40). Docs: DOC_VERIFY node independiente 88 items/21 changelogs, 0 duplicados/0 refs rotas; Brave `file://` `#sec-physics`/`#changelog` rc=0, 0 errores de consola.
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 88 items y 21 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 19: 5 items nuevos + `chg-hito19`).
