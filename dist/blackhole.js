@@ -132,6 +132,11 @@
     const KPC_KM = 3.0856775814913673e16;         // km por kpc, T15.3
     const DISK_T_REF_MASS_SUN = 10;               // masa de ancla para T ∝ M^-1/4 (display Eddington), T15.3
 
+    // --- Constantes espectrales CODATA 2018 (cuerpo negro / Planck, T16.1) ---
+    const H_PLANCK = 6.62607015e-34;              // J·s
+    const C_LIGHT = 2.99792458e8;                 // m/s
+    const K_BOLTZ = 1.380649e-23;                 // J/K
+
     __exports["M"] = M;
     __exports["RS"] = RS;
     __exports["PHOTON_SPHERE"] = PHOTON_SPHERE;
@@ -212,6 +217,9 @@
     __exports["UAS_PER_RAD"] = UAS_PER_RAD;
     __exports["KPC_KM"] = KPC_KM;
     __exports["DISK_T_REF_MASS_SUN"] = DISK_T_REF_MASS_SUN;
+    __exports["H_PLANCK"] = H_PLANCK;
+    __exports["C_LIGHT"] = C_LIGHT;
+    __exports["K_BOLTZ"] = K_BOLTZ;
   };
   __modules["checks.js"] = function (__req, __exports) {
     "use strict";

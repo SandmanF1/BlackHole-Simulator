@@ -534,7 +534,7 @@ Motivación: `planckRGB(T)` (`src/shaders.js:131`) muestrea B_λ(T) en 3 longitu
 cromaticidad física. El disco ya tiene T(r) NT y el factor g (Doppler+grav.), pero el color
 es una aproximación de 3 muestras.
 
-- [ ] **T16.1** **Referencia JS de Planck por banda + anclas (sin GLSL).** Módulo nuevo
+- [x] **T16.1** (2026-12-15) **CERRADO.** **Referencia JS de Planck por banda + anclas (sin GLSL).** Módulo nuevo
   `src/spectrum.js`: `planckBandXYZ(T)` integra B_λ(T) = (2hc²/λ⁵)/(exp(hc/λkT)−1) sobre las
   bandas visibles (cuadratura Gauss-Legendre por banda R/G/B o suma sobre λ con pesos CIE
   x̄,ȳ,z̄ tabulados) → XYZ → sRGB lineal. Constantes CODATA (h,c,k) en `src/config.js`.
@@ -542,6 +542,12 @@ es una aproximación de 3 muestras.
   coinciden con la integral numérica independiente; hue monotónico con T (rojo→blanco→azul).
   Test nuevo `tests/spectrum.test.mjs`: anclas + monotonicidad + rango [0,1]. **CA:** verify
   verde; 1–2 `src/`; commit `T16.1`.
+  **Evidencia:** `src/spectrum.js` (B_λ + cmf Wyman + Simpson 380–780 nm → XYZ → sRGB D65)
+  + `H_PLANCK/C_LIGHT/K_BOLTZ` en config; `tests/spectrum.test.mjs` pinea anclas
+  (3000/5800/10000 K: sRGB y cromaticidad == integración independiente numpy 200k ±0.01/
+  ±0.005), monotonicidad R↓/B↑ con T, rango [0,1] y fronteras (T=1..1e6 sin NaN). JS
+  (Simpson N=400) reproduce las anclas a 4 decimales. verify 25 suites + oráculo 12/212
+  exit 0. No toca DOM/render ⇒ sin gate.
 
 - [ ] **T16.2** **GLSL band-integrado reemplaza `planckRGB`.** `src/shaders.js`: nueva
   integración de banda (misma cuadratura que la referencia, coeficientes compile-time)
@@ -577,8 +583,8 @@ es una aproximación de 3 muestras.
 ## Estado actual
 
 - **Fase activa:** **HITO 15 CERRADO** (2026-12-15, T15.1–T15.7 + T15.8/T15.9; formalizado por petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–15 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T16.1** (referencia JS de Planck por banda + anclas; Hito 16 formalizado 2026-12-15 con alcance ESPECTRAL primero confirmado por el usuario; polarización/path tracer CPU quedan para hito posterior, EXPANSIONS §7.3). T15.9b (fix motas cuadradas) cerrada 2026-12-15.
+- **Siguiente tarea:** **T16.2** (GLSL band-integrado reemplaza `planckRGB`, anclado a la referencia `src/spectrum.js`; Hito 16 alcance ESPECTRAL primero confirmado por el usuario 2026-12-15; polarización/path tracer CPU para hito posterior, EXPANSIONS §7.3). T16.1 cerrada 2026-12-15.
 - **Bloqueos:** ninguno.
-- **Última verificación:** T15.6c3 (verify 24 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0 bit-idénticos: sombra frac=0.0401/0.0347, borde ≈ analítico ±3 px, disco=0.5500/0.5228, `data-glsl-log=""`).
+- **Última verificación:** T16.1 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; sin gate por no tocar DOM/render). Gates de la pasada T15.9b: 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, borde ≈ analítico ±3 px, disco=0.5321/0.5052, `data-glsl-log=""`.
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 74 items y 18 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas).
 - **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

@@ -115,3 +115,8 @@ export const GEO_S_PER_SOLAR_MASS = 4.925490947e-6;  // GM_sun/c³ en s
 export const UAS_PER_RAD = 2.06264806247e11;         // µas por radián (206264.806247″ × 1e6), T15.3
 export const KPC_KM = 3.0856775814913673e16;         // km por kpc, T15.3
 export const DISK_T_REF_MASS_SUN = 10;               // masa de ancla para T ∝ M^-1/4 (display Eddington), T15.3
+
+// --- Constantes espectrales CODATA 2018 (cuerpo negro / Planck, T16.1) ---
+export const H_PLANCK = 6.62607015e-34;              // J·s
+export const C_LIGHT = 2.99792458e8;                 // m/s
+export const K_BOLTZ = 1.380649e-23;                 // J/K
