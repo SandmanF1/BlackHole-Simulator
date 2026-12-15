@@ -2,12 +2,7 @@
 
 > Solo bugs **abiertos**. Los cerrados se archivan en `docs/bugs-cerrados.md` (regla del usuario,
 > 2026-12-15: evitar inflar el contexto). Formato: `B<n>` + descripción + reproducción + estado.
-> Las entradas `S<n>` (especificaciones mal definidas, corregidas con justificación) viven en el archivo.
-
-## B13 — Integrador del shader: Euler semi-implícito con paso fijo + anillo de fotones falsificado
-- **Problema:** `vel += acc*uDt; pos += vel*uDt` con `uDt = 0.0625` fijo (`main.js`): cerca de r = 3M la aceleración escala como r⁻⁵ y pierde precisión. Para compensar, el anillo de fotones se emite con una exponencial blanca sintética (`uRingGain * exp(-(minR−3M)/0.3)`), que brilla aunque no haya fuente emisora física.
-- **Reproducción:** comparar el periastron numérico del shader contra la geodésica exacta (Binet) para b ligeramente menor que b_crit: la divergencia crece al acercarse a 3M; la emisión blanca aparece en rayos sin captura ni disco.
-- **Estado:** abierto. Corrección planificada: T14.2 (RK4 + paso adaptativo `dt = clamp(0.04·r, 0.01, 0.5)`) + T14.3 (retirar la emisión sintética; anillo n=1 emergente).
+> Las entradas históricas `S<n>` (especificaciones mal definidas) también viven en el archivo.
 
 ## B14 — Disco con Doppler heurístico lineal, T² y sin redshift gravitacional
 - **Problema:** `beam = 1 − beamK·dot(phiHat, rayDir)` (lineal) en vez del factor relativista g = √(1−3M/r)/(1+Ω·b_φ); I_em ∝ T² en vez de T⁴ / espectro de cuerpo negro; falta el redshift gravitacional del disco según r (`shaders.js` diskEmit).

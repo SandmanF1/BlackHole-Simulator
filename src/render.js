@@ -4,7 +4,6 @@ import {
   M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R,
   RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, BEAMING_STRENGTH,
   STAR_BG_DENSITY, STAR_BG_GAIN, STAR_BG_DEPTH, NEBULA_STRENGTH,
-  RING_GAIN, RING_WIDTH_M, PHOTON_SPHERE,
   CAM_POS, CAM_WORLD_UP,
 } from './config.js';
 import { assertVec3 } from './checks.js';
@@ -32,9 +31,6 @@ export const SCENE_UNIFORMS = Object.freeze({
   uDiskOut: 'f1',
   uBeaming: 'f1',
   uDiskView: 'f1',
-  uRingGain: 'f1',
-  uRingWidth: 'f1',
-  uPhotonR: 'f1',
   uTime: 'f1',
 });
 
@@ -159,10 +155,6 @@ export function drawFrame(pipeline, view) {
   pipeline.set('uDiskOut', DISK_OUTER_R);
   pipeline.set('uBeaming', BEAMING_STRENGTH);
   pipeline.set('uDiskView', diskView);
-  // Anillo de fotones (T10.1): estáticos desde config (M=1 inamovible → uPhotonR = PHOTON_SPHERE).
-  pipeline.set('uRingGain', RING_GAIN);
-  pipeline.set('uRingWidth', RING_WIDTH_M);
-  pipeline.set('uPhotonR', PHOTON_SPHERE);
   // Tiempo de escena (T11.3): advección del disco; 0 = patrón estático.
   pipeline.set('uTime', time);
 }

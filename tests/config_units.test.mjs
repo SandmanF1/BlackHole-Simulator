@@ -25,11 +25,12 @@ export default function () {
   assert.equal(cfg.ISCO, 6);
   assert.equal(cfg.DT_SIM, 1 / 120);
 
-  // T10.1 (Hito 10): dominio del anillo de fotones. RING_GAIN ≤ 1 protege el
-  // gate bg-max ∈ [0.20, 1.0]; RING_WIDTH_M > 0 evita división por cero en
-  // exp(-Δ/width); uPhotonR se deriva de PHOTON_SPHERE (pin arriba, M=1).
-  assert.ok(cfg.RING_GAIN > 0 && cfg.RING_GAIN <= 1, `RING_GAIN fuera de (0,1]: ${cfg.RING_GAIN}`);
-  assert.ok(cfg.RING_WIDTH_M > 0, `RING_WIDTH_M debe ser > 0: ${cfg.RING_WIDTH_M}`);
+  // T14.3 (Hito 14): retirado el dominio del anillo sintético (RING_GAIN/RING_WIDTH_M);
+  // el anillo n=1 emerge de la geodésica real (bug B13). PHOTON_SPHERE se conserva (gravity.js).
+  // T14.2: dominio del paso adaptativo del fotón: COEFF > 0 y 0 < MIN <= MAX.
+  assert.ok(cfg.RENDER_DT_COEFF > 0, `RENDER_DT_COEFF inválido: ${cfg.RENDER_DT_COEFF}`);
+  assert.ok(cfg.RENDER_DT_MIN > 0 && cfg.RENDER_DT_MIN <= cfg.RENDER_DT_MAX,
+    `RENDER_DT_MIN/MAX inválidos: ${cfg.RENDER_DT_MIN}/${cfg.RENDER_DT_MAX}`);
   // T11.2a: tasa de cámara por tecla (px-equivalente/s) finita y positiva.
   assert.ok(Number.isFinite(cfg.CAM_KEY_RATE) && cfg.CAM_KEY_RATE > 0, `CAM_KEY_RATE inválido: ${cfg.CAM_KEY_RATE}`);
 

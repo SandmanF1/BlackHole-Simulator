@@ -49,10 +49,6 @@ export const STAR_BG_GAIN = 0.6;       // atenuación lineal de la capa no lensa
 export const STAR_BG_DEPTH = 200;      // profundidad del sky sphere: celdas desplazadas por camPos/depth (parallax)
 export const NEBULA_STRENGTH = 0.045;  // intensidad lineal de la nebula (sutil; no toca la máscara de sombra)
 
-// --- Anillo de fotones (T10.1, Hito 10): emisión de rayos con periastron junto a la esfera de fotones ---
-export const RING_GAIN = 0.5;          // pico de emisión del anillo (≤ 1: gate bg-max ∈ [0.20, 1.0])
-export const RING_WIDTH_M = 0.3;       // ancho de decaimiento exponencial del periastron (unidades de M)
-
 // --- Efectos de captura (T5.3) ---
 export const CAPTURE_FLASH_TICKS = 240; // decaimiento del flash en frames renderizados (2 s a 120 Hz)
 export const FLASH_CAP = 10 * CAPTURE_FLASH_TICKS; // tope de ?flash=K (B9): simetría de contrato — captureFlashLevel ya satura el nivel a [0,1]

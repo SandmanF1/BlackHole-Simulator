@@ -203,3 +203,8 @@
 - **Problema:** `diskSeen` se incrementaba en todo cruce z=0, incluso cuando el rayo cruzó el vacío (fuera del anillo 6M–24M, em = 0), oscureciendo artificialmente el cruce real (imagen trasera/secundaria del disco).
 - **Corrección (T14.1, 2026-12-15):** acumulación y `diskSeen` gated por `hr = length(hit.xy) ∈ [uDiskIn, uDiskOut]` (`main.js`).
 - **Estado:** cerrado en `src/main.js`.
+
+### B13 — Integrador del shader: Euler semi-implícito con paso fijo + anillo de fotones falsificado
+- **Problema:** `vel += acc*uDt; pos += vel*uDt` con `uDt = 0.0625` fijo (`main.js`): cerca de r = 3M la aceleración escala como r⁻⁵ y pierde precisión. Para compensar, el anillo de fotones se emitía con una exponencial blanca sintética (`uRingGain * exp(-(minR−3M)/0.3)`), que brillaba aunque no hubiera fuente emisora física.
+- **Corrección (T14.2 + T14.3, 2026-12-15):** RK4 de 4 etapas con paso adaptativo `dt = clamp(0.04·r, 0.01, 0.5)` (`main.js` + `nullAccel`); retirada la emisión sintética y sus uniforms (`main.js`/`config.js`/`render.js`). El anillo n=1 emerge de la geodésica real (periastron ≈ 3M): anulote delgado en `shot-t143.png`.
+- **Estado:** cerrado en `src/main.js` + `src/config.js` + `src/render.js` (pins tests).

@@ -23,3 +23,4 @@
 - **T14.2 CERRADO:** RK4 4 etapas (`nullAccel` puro, h² congelado) + paso adaptativo `clamp(0.04·r, 0.01, 0.5)`; `uDt` retirado (24→23 uniforms, pins actualizados). Evidencia: verify verde, gate exit 0 (borde ±3 px, frac idéntico 0.3456, disco 0.3076), 1.85 s.
 - **Deviación:** T14.1+T14.2 commitean juntos (mismo archivo `main.js`, sin commit intermedio posible); T14.1 verificada de forma independiente antes de T14.2.
 - **Recalibración del gate:** APROBADA por el usuario (2026-12-15) para T14.3+; borde de sombra queda anclado analítico ±3 px.
+- **T14.3 CERRADO:** anillo sintético retirado (uniforms 23→20; `RING_GAIN/RING_WIDTH_M` fuera de config); anillo n=1 emergente de la geodésica (shot-t143.png). Gate sin recalibración: frac idéntico 0.3456, bg-max 1.0 (estrellas), disco 0.3076.

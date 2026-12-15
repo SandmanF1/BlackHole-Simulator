@@ -111,10 +111,14 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
   **Deviación registrada:** T14.1+T14.2 commitean juntos (mismo archivo, no hubo commit intermedio);
   T14.1 quedó verificada de forma independiente antes de tocar el integrador (verify + gate +
   `shot-t141.png` con disco completo). Commit `T14.1+T14.2`.
-- [ ] **T14.3** Anillo de fotones emergente: retirar la emisión blanca sintética (`main.js` +
-  `RING_GAIN`/`RING_WIDTH_M` en `config.js`); el anillo n=1 debe emerger de la geodésica real
-  (periastron ≈ 3M). Verificar que borde analítico sigue ±3 px. src: main.js + config.js (2).
-  Gate recalibración si procede. **CA:** verify verde; gate exit 0; commit `T14.3`.
+- [x] **T14.3** (2026-12-15) **CERRADO.** Retirada la emisión blanca sintética: `main.js` (ring +
+  `minR` fuera), `config.js` (`RING_GAIN`/`RING_WIDTH_M` fuera), `render.js` (uniforms
+  `uRingGain/uRingWidth/uPhotonR` fuera; 20 uniforms), pins actualizados en `render.test.mjs` +
+  `config_units.test.mjs` (derivas reconocidas, bug B13). El anillo n=1 emerge de la geodésica
+  real: en `shot-t143.png` se ve el anulote delgado pegado al borde de la sombra (rayos con
+  periastron ≈ 3M que escapan tras windings), sin fuente emisora falsificada. **Evidencia:** verify
+  verde; gate exit 0 SIN recalibración (borde [195,584] ±3 px, frac=0.3456 idéntico, disco=0.3076,
+  bg-max=1.0 — las estrellas sostienen el fondo). Commit `T14.3`.
 - [ ] **T14.4** Disco físicamente basado (`shaders.js` + `config.js`): perfil Novikov-Thorne con
   caída en ISCO 6M (T⁴ ∝ (r²)⁻¹(1−√(r_in/r)), par de caída ṁ), factor relativista completo
   g = √(1−3M/r)/(1+Ω·b_φ) — **derivar/validar con sympy (MCP math-physics) ANTES de codificar** —,
@@ -160,7 +164,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **Hito 14 — Rigor relativista del render + física de disco/nave** (formalizado 2026-12-15; bugs + sugerencias del usuario; recalibración del gate aprobada). Hitos 0–6, 8 y 10–13 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T14.3** anillo de fotones emergente (retirar emisión sintética). Orden: T14.3 → T14.4 → T14.5 → T14.6 → T14.7 → T14.8 → T14.9.
+- **Siguiente tarea:** **T14.4** disco físicamente basado (NT + g⁴ + cuerpo negro). Orden: T14.4 → T14.5 → T14.6 → T14.7 → T14.8 → T14.9.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T13.2 (ver arriba).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 58 items y 16 hitos de changelog.
