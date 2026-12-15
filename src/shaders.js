@@ -415,7 +415,9 @@ const float GW3[3] = float[3](${DISK_TEMP_W_EDGE.toFixed(9)}, ${DISK_TEMP_W_MID.
 // puntuales. Calibrado T16.3: err ≤ 7e-4 vs Simpson N=400 (ds ∈ [0.04, 0.5]).
 // T17.2: rho = densidad de nube del sub-paso (diskCloudRho) modula el brillo de
 // turbulencia con la misma opacidad que absorbe en el loop (auto-oclusión).
-vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds, float rho) {
+// T19.2: hs = campo de hotspots evaluado en el tiempo retardado del sub-paso
+// (variabilidad con retardo de tiempo de vuelo; brillo aditivo, no toca opacidad).
+vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds, float rho, float hs) {
   float r = length(p.xy);
   if (r < rIn || r > rOut) return vec3(0.0);
   float f = 1.0 - 2.0 * M / r;
@@ -475,7 +477,8 @@ vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float 
   float outer = 1.0 - smoothstep(0.72, 1.0, t); // cutoff suave del borde exterior
   // T17.2: el brillo de turbulencia se modula por la opacidad de nube (emisividad ∝
   // opacidad del gas, media preservada por CLOUD_EMIT_NORM); motas T15.9b intactas.
-  float I = g * g * g * g * (turb * cloudOpacity(rho) * ${CLOUD_EMIT_NORM.toFixed(2)} + ${PARTICLE_AMP.toFixed(2)} * pk) * outer * gain; // I_obs = g^4 I_em
+  // T19.2: hs (hotspots en tiempo retardado) entra aditivo, acotado por hotspotField.
+  float I = g * g * g * g * (turb * cloudOpacity(rho) * ${CLOUD_EMIT_NORM.toFixed(2)} + ${PARTICLE_AMP.toFixed(2)} * pk + hs) * outer * gain; // I_obs = g^4 I_em
   vec3 em = emT * I; // hue ponderado por T^4 sobre el elemento (T16.2/T16.3)
   return em; // sin recorte duro: el tone mapping ACES del compose comprime (T15.2c)
 }

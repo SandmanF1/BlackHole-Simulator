@@ -46,12 +46,14 @@ final de la cola sin reordenar).
   (doble evaluación idéntica), periodicidad en 2π/Ω por mancha, acotación |field| ≤
   AMP, fronteras (fuera del anillo ⇒ 0). **CA:** verify verde; commit `T19.1`.
 
-- [ ] **T19.2 — Retardo de tiempo de vuelo.** `src/main.js`: `t_ret = uTime − s·(1/c)`
+- [x] **T19.2 — Retardo de tiempo de vuelo.** `src/main.js`: `t_ret = uTime − s·(1/c)`
   con s acumulado en el loop; la variabilidad (hotspots) se consume en `t_ret`.
   `src/config.js`: nada nuevo (c=1 ya está en el sistema de unidades — verificar).
   Tests: anclas s=0/t_ret=t, monotonía; pin del loop por lectura de fuente.
   **CA:** verify+gates verdes (sombra bit-idéntica — la emisión no toca alpha), disco en
-  [0.30,0.85] + contraste ≥0.40; commit `T19.2`.
+  [0.30,0.85] + contraste ≥0.40; commit `T19.2`. *(Cerrada 2026-12-15: `sPrev` +=
+  longitud RK4 por paso; `tRet = uTime − (sPrev + frac·segLen)`; `hs` aditivo en
+  `diskEmit`; gates sombra bit-idéntica, disco 0.5383/0.5154, contraste ≥ piso.)*
 
 - [ ] **T19.3 — Ensanchamiento Doppler.** `src/shaders.js` (+`config.js` si hay
   constante): anchura espectral local en la integral de Planck; decidir mecanismo por

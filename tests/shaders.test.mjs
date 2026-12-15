@@ -153,8 +153,8 @@ export default function shadersTests() {
     assert.ok(DISK_GLSL.includes('step(hash13(vec3(c, 11.3)), 0.060)'), 'ocupación escasa vía hash (T15.9b)');
     assert.ok(DISK_GLSL.includes('smoothstep(0.42, 0.0, length(pq - (c + off)))'), 'kernel de soporte compacto (T15.9b)');
     assert.ok(DISK_GLSL.includes('for (int k = 0; k < 9; k++)'), 'vecindario 3×3 de celdas (T15.9b)');
-    assert.ok(DISK_GLSL.includes(' + 0.80 * pk) * outer * gain;'),
-      'intensidad aditiva de motas (T15.9b; turb modular por nube T17.2)');
+    assert.ok(DISK_GLSL.includes(' + 0.80 * pk + hs) * outer * gain;'),
+      'intensidad aditiva de motas (T15.9b; turb modular por nube T17.2; hs T19.2)');
     assert.ok(!DISK_GLSL.includes('vec3 cp = vec3(q, p.z)'), 'sin rejilla 3D con capa en z (T15.9b)');
     assert.ok(DISK_GLSL.includes('exp(-2.0 * x * x)'), 'densidad vertical gaussiana (T15.2a)');
     assert.ok(DISK_GLSL.includes('sqrt(max(r / rIn, 1.0))'), 'flaring H(r) = hScale·sqrt(r/rIn) (T15.2a)');
@@ -258,8 +258,8 @@ export default function shadersTests() {
     // Fuente GLSL: firma con ds, elemento radial clippeado al anillo, 3 nodos
     // Gauss–Legendre inyectados de config, planckBand por nodo ponderado T^4.
     assert.ok(DISK_GLSL.includes(
-      'vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds, float rho)'),
-      'diskEmit acepta ds (T16.3) + rho (T17.2)');
+      'vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds, float rho, float hs)'),
+      'diskEmit acepta ds (T16.3) + rho (T17.2) + hs (T19.2)');
     assert.ok(DISK_GLSL.includes('max(r - 0.5 * ds, rIn)'), 'clip interior del elemento al anillo (T16.3)');
     assert.ok(DISK_GLSL.includes('min(r + 0.5 * ds, rOut)'), 'clip exterior del elemento al anillo (T16.3)');
     assert.ok(DISK_GLSL.includes('for (int q = 0; q < 3; q++)'), 'Gauss–Legendre 3 puntos (T16.3)');
@@ -405,8 +405,8 @@ export default function shadersTests() {
       'loop: rho del sub-paso (T17.2)');
     assert.ok(mainSrc.includes("' * dens * cloudOpacity(rho) * ds;'"),
       'loop: absorción con opacidad de nube (T17.2)');
-    assert.ok(mainSrc.includes('uDiskGain, ds, rho);'),
-      'loop: diskEmit recibe rho (T17.2)');
+    assert.ok(mainSrc.includes('uDiskGain, ds, rho, hs);'),
+      'loop: diskEmit recibe rho (T17.2) + hs (T19.2)');
 
     // Ancla analítica: op(ρ) = floor + (1−floor)·ρ.
     const op = (r) => CLOUD_RHO_FLOOR + (1 - CLOUD_RHO_FLOOR) * r;
@@ -482,8 +482,10 @@ export default function shadersTests() {
     const mainSrc = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
     assert.ok(mainSrc.includes('hash13(vec3(gl_FragCoord.xy, 7.7))'),
       'jitter por píxel vía hash13 (T17.4)');
-    assert.ok(mainSrc.includes('mix(pPrev, pos, (float(j) + jit)'),
-      'sub-muestras con fase jitterizada (T17.4)');
+    assert.ok(mainSrc.includes('float frac = (float(j) + jit) /'),
+      'fase de sub-muestra jitterizada (T17.4)');
+    assert.ok(mainSrc.includes('vec3 sp = mix(pPrev, pos, frac);'),
+      'sub-muestras interpoladas con frac (T17.4)');
     assert.ok(!mainSrc.includes('(float(j) + 0.5)'),
       'sin midpoint fijo (T17.4)');
 
@@ -573,6 +575,34 @@ export default function shadersTests() {
       const c1 = centerOf(i, 5);
       const dist = Math.hypot(c1.x - c0.x, c1.y - c0.y);
       assert.ok(dist > 1e-6, `mancha i=${i} se mueve entre t=0 y t=5: ${dist}`);
+    }
+
+    // --- T19.2: tiempo retardado de la variabilidad (pins de fuente + monotonía) ---
+    {
+      const mainSrc = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+      assert.ok(mainSrc.includes('float sPrev = 0.0;'), 's=0 en la cámara (T19.2)');
+      assert.ok(mainSrc.includes('sPrev += length(pos - pPrev);'),
+        's acumula longitud de segmento RK4, siempre (T19.2)');
+      assert.ok(mainSrc.includes('float tRet = uTime - (sPrev + frac * segLen);'),
+        't_ret = uTime − s hasta el sub-paso (T19.2)');
+      assert.ok(mainSrc.includes('float hs = hotspotField(sp, uDiskIn, uDiskOut, tRet);'),
+        'hotspots evaluados en t_ret (T19.2)');
+      assert.ok(DISK_GLSL.includes('+ hs) * outer * gain'),
+        'hs entra aditivo en la emisión de diskEmit (T19.2)');
+
+      // Monotonía del retardo: segmentos ≥ 0 ⇒ s no decreciente ⇒ t_ret no
+      // creciente a lo largo del rayo. Incluye segmento de longitud 0 (frontera).
+      let s = 0;
+      let prevT = Number.POSITIVE_INFINITY;
+      const segs = [0, 0.04, 0.11, 0.37, 0, 0.02];
+      for (const seg of segs) {
+        s += seg;
+        assert.ok(s >= 0 && Number.isFinite(s), `s ≥ 0 y finito T19.2: ${s}`);
+        const tRet = 10 - s;
+        assert.ok(tRet <= prevT, `t_ret no creciente T19.2: ${tRet} ≤ ${prevT}`);
+        prevT = tRet;
+      }
+      assert.equal(s, 0.54, 's = Σ segmentos exacto (T19.2)');
     }
   }
 }

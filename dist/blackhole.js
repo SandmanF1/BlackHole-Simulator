@@ -3717,7 +3717,9 @@
     // puntuales. Calibrado T16.3: err ≤ 7e-4 vs Simpson N=400 (ds ∈ [0.04, 0.5]).
     // T17.2: rho = densidad de nube del sub-paso (diskCloudRho) modula el brillo de
     // turbulencia con la misma opacidad que absorbe en el loop (auto-oclusión).
-    vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds, float rho) {
+    // T19.2: hs = campo de hotspots evaluado en el tiempo retardado del sub-paso
+    // (variabilidad con retardo de tiempo de vuelo; brillo aditivo, no toca opacidad).
+    vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds, float rho, float hs) {
       float r = length(p.xy);
       if (r < rIn || r > rOut) return vec3(0.0);
       float f = 1.0 - 2.0 * M / r;
@@ -3777,7 +3779,8 @@
       float outer = 1.0 - smoothstep(0.72, 1.0, t); // cutoff suave del borde exterior
       // T17.2: el brillo de turbulencia se modula por la opacidad de nube (emisividad ∝
       // opacidad del gas, media preservada por CLOUD_EMIT_NORM); motas T15.9b intactas.
-      float I = g * g * g * g * (turb * cloudOpacity(rho) * ${CLOUD_EMIT_NORM.toFixed(2)} + ${PARTICLE_AMP.toFixed(2)} * pk) * outer * gain; // I_obs = g^4 I_em
+      // T19.2: hs (hotspots en tiempo retardado) entra aditivo, acotado por hotspotField.
+      float I = g * g * g * g * (turb * cloudOpacity(rho) * ${CLOUD_EMIT_NORM.toFixed(2)} + ${PARTICLE_AMP.toFixed(2)} * pk + hs) * outer * gain; // I_obs = g^4 I_em
       vec3 em = emT * I; // hue ponderado por T^4 sobre el elemento (T16.2/T16.3)
       return em; // sin recorte duro: el tone mapping ACES del compose comprime (T15.2c)
     }
@@ -3967,6 +3970,7 @@
         '  float captured = 0.0;',
         '  vec3 diskAcc = vec3(0.0);',
         '  float trans = 1.0;', // transmitancia del slab (T15.2b): compositing frontal-trasero
+        '  float sPrev = 0.0;', // longitud de trayectoria acumulada desde la cámara (T19.2)
         '  for (int i = 0; i < 512; i++) {',
         '    if (i >= uSteps) break;',
         '    float r = length(pos);',
@@ -3984,22 +3988,29 @@
         '    vec3 v4 = vel + dt * a3;',
         '    pos = pos + (dt / 6.0) * (vel + 2.0 * v2 + 2.0 * v3 + v4);',
         '    vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);',
+        '    sPrev += length(pos - pPrev);', // T19.2: longitud del segmento RK4 (siempre, cruce o no del slab)
         // T15.2a: integración volumétrica del slab — sub-muestras solo cuando el segmento
         // cruza la cota |z| ≤ ZMAX (fuera del slab la densidad vertical es despreciable).
         '    if (min(pz, pos.z) < ' + DISK_ZMAX.toFixed(4) + ' && max(pz, pos.z) > -' + DISK_ZMAX.toFixed(4) + ' && trans > 0.001) {',
-        '      float ds = length(pos - pPrev) / ' + DISK_VOL_SAMPLES + '.0;',
+        '      float segLen = length(pos - pPrev);',
+        '      float ds = segLen / ' + DISK_VOL_SAMPLES + '.0;',
         // T17.4: jitter estratificado determinista por píxel (hash13, A3): desplaza la
         // fase de muestreo del segmento para romper banding entre píxeles vecinos.
         '      float jit = hash13(vec3(gl_FragCoord.xy, 7.7));',
         '      for (int j = 0; j < ' + DISK_VOL_SAMPLES + '; j++) {',
-        '        vec3 sp = mix(pPrev, pos, (float(j) + jit) / ' + DISK_VOL_SAMPLES + '.0);',
+        '        float frac = (float(j) + jit) / ' + DISK_VOL_SAMPLES + '.0;',
+        '        vec3 sp = mix(pPrev, pos, frac);',
         '        float hr = length(sp.xy);',
         '        if (hr < uDiskIn || hr > uDiskOut) continue;', // el anillo acota la emisión (diskEmit lo reitera)
         '        float dens = slabDensity(sp.z, hr, uDiskIn, ' + DISK_H_SCALE.toFixed(2) + ');',
         '        if (dens < 0.02) continue;', // densidad despreciable: salto de coste
         // T17.2: ρ de nube del sub-paso — la misma densidad modula emisión y absorción.
         '        float rho = diskCloudRho(sp, uDiskIn, uDiskOut, uTime);',
-        '        vec3 em = diskEmit(sp, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain, ds, rho);',
+        // T19.2: tiempo retardado de la variabilidad (hotspots) — longitud de trayectoria
+        // hasta el sub-paso con c=1 (unidades geométricas); aprox. euclidiana etiquetada.
+        '        float tRet = uTime - (sPrev + frac * segLen);',
+        '        float hs = hotspotField(sp, uDiskIn, uDiskOut, tRet);',
+        '        vec3 em = diskEmit(sp, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain, ds, rho, hs);',
         '        float w = ' + DISK_KAPPA.toFixed(1) + ' * dens * cloudOpacity(rho) * ds;', // profundidad óptica del sub-paso
         '        diskAcc += em * w * trans;', // transferencia: I += S·dτ·e^-τ (T15.2b)
         '        trans *= exp(-w);',          // absorbancia del sub-paso: el disco frontal oculta el trasero

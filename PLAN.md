@@ -721,9 +721,19 @@ del Hito 16. Jet OMITIDO (condicionado a Kerr, §7.4 posterior). GRMHD sigue sie
   exige (tanh de T17.3 la rompe a t grande por diseño; drift acotado ya testeado en
   T17.3). verify 25 suites + oráculo 12/212 exit 0; gate 780×580 exit 0 métricas
   bit-idénticas (campo compila, aún sin consumir).
-- [ ] **T19.2 — Retardo de tiempo de vuelo:** `t_ret = uTime − s/c` con s acumulado del
+- [x] **T19.2 — Retardo de tiempo de vuelo:** `t_ret = uTime − s/c` con s acumulado del
   rayo; variabilidad consumida en `t_ret`. Anclas s=0/monotonía + pin del loop.
   **CA:** verify+gates verdes (sombra bit-idéntica); commit `T19.2`.
+  **Evidencia:** `sPrev` acumula `length(pos−pPrev)` en cada paso RK4 (siempre, cruce o
+  no del slab) ⇒ s=0 en la cámara y no decreciente; `tRet = uTime − (sPrev + frac·segLen)`
+  por sub-paso (aprox. euclidiana con c=1, etiquetada); `hotspotField(sp, …, tRet)`
+  alimenta `diskEmit` vía parámetro `hs`, que entra **aditivo** en la emisión (`+ hs)`
+  dentro de `I`) y NO toca opacidad ⇒ sombra bit-idéntica. Pins actualizados (firma
+  `diskEmit` con `hs`, línea de emisión, loop, frac jitterizado T17.4) + anclas T19.2
+  (s=0, monotonía t_ret no creciente, Σ segmentos exacto, segmento de longitud 0).
+  verify 25 suites + oráculo 12/212 exit 0; gates: 780×580 frac=0.0401 borde [324,455]
+  disco=0.5383, 1080p frac=0.0347 borde [819,1100] disco=0.5154, contraste ≥ 0.40
+  (gate exit 0), sombra bit-idéntica en ambas.
 - [ ] **T19.3 — Ensanchamiento Doppler:** anchura espectral local en la integral de
   Planck (mecanismo por coste de gate). Anclas σ=0 ⇒ T16.3 exacto, monotonía.
   **CA:** verify+gates verdes; commit `T19.3`. Riesgo: presupuesto SwiftShader.
@@ -748,7 +758,7 @@ del Hito 16. Jet OMITIDO (condicionado a Kerr, §7.4 posterior). GRMHD sigue sie
 ## Estado actual
 
 - **Fase activa:** **HITO 19 — VARIABILIDAD TEMPORAL DEL DISCO** (formalizado 2026-12-15; plan: `docs/plans/2026-12-15-hito19-variabilidad.md`). Hitos 0–6, 8, 10–17 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
-- **Siguiente tarea:** **T19.2** (retardo de tiempo de vuelo: `t_ret = uTime − s/c` con s acumulado del rayo; anclas s=0/monotonía + pin del loop; gates con sombra bit-idéntica). T19.1 cerrada 2026-12-15.
+- **Siguiente tarea:** **T19.3** (ensanchamiento Doppler sobre la integral de Planck: anchura espectral local; anclas σ=0 ⇒ T16.3 exacto + monotonía; riesgo presupuesto SwiftShader). T19.2 cerrada 2026-12-15.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T17.6 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5380/0.5152, contraste=0.5765 ≥ piso 0.40). Docs: DOC_VERIFY node independiente 83 items/20 changelogs, 0 duplicados/0 refs rotas; Brave `file://` `#sec-physics`/`#changelog` rc=0, 0 errores de consola.
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 83 items y 20 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 17: 6 items nuevos + `chg-hito17`).
