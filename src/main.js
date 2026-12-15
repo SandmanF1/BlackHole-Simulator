@@ -34,10 +34,14 @@ import { parseProbeQuery } from './hooks.js';
 
   // Raymarching null con RK4 + paso adaptativo (T14.2): bound compile-time del loop; budget por uSteps.
   // Aceleración null en helper puro (h² congelado al inicio del rayo, contrato gravity.js).
+  // T15.6b: rama de comparación — uGrav=1 (default) GR exacta; uGrav=0 newtoniana
+  // (Soldner: desviación a la mitad de la GR). Ramas explícitas: el default queda
+  // bit-idéntico (mix IEEE podría voltear el signo de componentes ±0).
   const NULL_ACCEL_GLSL = `
 vec3 nullAccel(vec3 p, float h2) {
   float r2 = dot(p, p);
-  return -3.0 * uM * h2 * p / (r2 * r2 * sqrt(r2));
+  if (uGrav > 0.5) return -3.0 * uM * h2 * p / (r2 * r2 * sqrt(r2));
+  return -uM * p / (r2 * sqrt(r2));
 }
 `;
 
@@ -47,6 +51,7 @@ vec3 nullAccel(vec3 p, float h2) {
     '  ndc.x *= uResolution.x / uResolution.y;',
     '  ndc = stretchNdc(ndc, uStretch);', // espaguetización (T5.3b; 0 en vuelo normal)
     '  vec3 vel = normalize(uCamBasis * vec3(ndc, uFocal));',
+    '  vec3 vel0 = vel;', // dirección rectilínea inicial (T15.6b: cielo sin lensar)
     '  vec3 pos = uCamPos;',
     '  vec3 cv = cross(pos, vel);',
     '  float h2 = dot(cv, cv);', // b² congelado al inicio (contrato gravity.js)
@@ -98,9 +103,12 @@ vec3 nullAccel(vec3 p, float h2) {
     // Fondo negro puro (T15.1) + dos capas estelares solo-directionales (T14.5 lensado;
     // sin parallax). El cielo atraviesa la transmitancia del slab (T15.2b): el disco
     // frontal ocluye el fondo. La nebula entra con fuerza 0 por config.
-    '    vec3 sky = starLayer(normalize(vel), uStarDensity)',
-    '      + starLayer(normalize(vel), uStarBgDensity) * uStarBgGain',
-    '      + nebula(normalize(vel)) * uNebula;',
+    // T15.6b: uLens=1 (default) cielo lensado (dirección final del rayo); uLens=0
+    // cielo rectilíneo (dirección inicial) — la sombra y el disco siguen la geodésica.
+    '    vec3 skyDir = uLens > 0.5 ? normalize(vel) : normalize(vel0);',
+    '    vec3 sky = starLayer(skyDir, uStarDensity)',
+    '      + starLayer(skyDir, uStarBgDensity) * uStarBgGain',
+    '      + nebula(skyDir) * uNebula;',
     '    color = sky * trans + redshiftDisk(diskAcc, uRedshift);',
     '  }',
     '  outColor = vec4(color, captured > 0.5 ? 0.0 : 1.0);', // alpha = máscara de sombra (T14.8): el compose suprime bloom dentro de la sombra
@@ -381,6 +389,8 @@ vec3 nullAccel(vec3 p, float h2) {
       redshift: flash,
       stretch: flash * STRETCH_GAIN,
       time: sim.state.simTime, // advección del disco (T11.3); determinista por ticks
+      lens: lensMode, // cielo lensado/rectilíneo (T15.6b)
+      grav: gravMode, // GR/newtoniana (T15.6b)
     });
     drawQuad(gl, program, quad);
     // Bright pass -> A (resolución media).
@@ -518,6 +528,12 @@ vec3 nullAccel(vec3 p, float h2) {
   // --- Simulación ---
   let sim = createSim(DEFAULT_SEED);
   let cam = createCamera();
+  // Modos de comparación (T15.6b): declarados antes del path de sonda (render único
+  // en init) y del loop; 1 = comportamiento canónico (cielo lensado + GR).
+  let lensMode = 1; // 0 = cielo rectilíneo (dirección inicial del rayo)
+  let gravMode = 1; // 0 = gravedad newtoniana/Soldner (rama del shader)
+  canvas.setAttribute('data-lens', '1');
+  canvas.setAttribute('data-grav', '1');
 
   if (probe !== null) {
     // Simula exactamente probe ticks sin rAF: el tick de arranque cuenta como el primero; lotes con clamp anti-backlog.
@@ -637,6 +653,16 @@ vec3 nullAccel(vec3 p, float h2) {
     if (frame.overlayToggle) {
       overlaysOn = !overlaysOn;
       canvas.setAttribute('data-overlay', overlaysOn ? '1' : '0');
+    }
+    // Modos de comparación (T15.6b): L conmuta cielo lensado/rectilíneo; G conmuta
+    // GR/newtoniana. Estado publicado al canvas; el shader ramifica por uniform.
+    if (frame.lensToggle) {
+      lensMode = lensMode === 1 ? 0 : 1;
+      canvas.setAttribute('data-lens', String(lensMode));
+    }
+    if (frame.gravToggle) {
+      gravMode = gravMode === 1 ? 0 : 1;
+      canvas.setAttribute('data-grav', String(gravMode));
     }
     if (sim.state.phase === PHASE_CAPTURED && (frame.confirm || frame.restart)) {
       const newSeed = frame.confirm ? deriveSeed(sim.state.seed, 'restart') : sim.state.seed;

@@ -27,6 +27,8 @@ test('input: tablas de mapeo congeladas', () => {
   assert.equal(input.EDGE_KEYS.KeyM, 'muteToggle');
   assert.equal(input.EDGE_KEYS.KeyF, 'physicsToggle');
   assert.equal(input.EDGE_KEYS.KeyO, 'overlayToggle');
+  assert.equal(input.EDGE_KEYS.KeyL, 'lensToggle');
+  assert.equal(input.EDGE_KEYS.KeyG, 'gravToggle');
   assert.deepEqual(input.BRAKE_KEYS, ['ShiftLeft', 'ShiftRight']);
   for (const binding of Object.values(input.THRUST_KEYS)) {
     assert.ok(Object.isFrozen(binding));
@@ -190,6 +192,16 @@ test('input: flancos de una pulsación — edge vs nivel', () => {
   assert.equal(f5.overlayToggle, true);
   assert.equal(f5.physicsToggle, false, 'overlayToggle no pisa physicsToggle');
   assert.equal(input.buildFrame(st).overlayToggle, false, 'overlayToggle consumido');
+  // T15.6b: flancos lensToggle (KeyL) y gravToggle (KeyG) — independientes.
+  input.keyPress(st, 'KeyL');
+  input.keyPress(st, 'KeyG');
+  const f6 = input.buildFrame(st);
+  assert.equal(f6.lensToggle, true);
+  assert.equal(f6.gravToggle, true);
+  assert.equal(f6.overlayToggle, false, 'lensToggle no pisa overlayToggle');
+  const f7 = input.buildFrame(st);
+  assert.equal(f7.lensToggle, false, 'lensToggle consumido');
+  assert.equal(f7.gravToggle, false, 'gravToggle consumido');
   // T5.1b: presets 1–4 — índice en frame.preset; 0 sin flancos; si varias
   // caen en el mismo frame gana la de mayor índice (determinista).
   assert.equal(input.buildFrame(st).preset, 0, 'sin flancos => preset 0');

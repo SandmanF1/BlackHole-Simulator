@@ -423,12 +423,22 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
     **Evidencia:** verify 24 suites + oráculo 12/212; gates 780×580 y 1080p exit 0 métricas
     bit-idénticas (default sin overlays). Confirmación visual del SVG diferida a T15.6c
     (hook de sonda `&overlay=1` exigiría 4º src; presupuesto ≤3).
-  - [ ] **T15.6b** **Toggles de comparación (render-only).** `uLens` (cielo lensado vs
-    rectilíneo) y modo gravedad Newtoniano vs GR como ramas del shader en `main.js` (nunca en
-    `gravity.js`/`sim.js` — oráculo intacto); defaults = comportamiento actual (métricas del
-    gate bit-idénticas en default); teclas `KeyL`/`KeyG` + atributos `data-lens`/`data-grav`.
-    **CA:** verify verde; gates exit 0 con métricas default bit-idénticas. `src`: `main.js`,
-    `config.js`, `hud.js` si hace falta.
+  - [x] **T15.6b** (2026-12-15) **CERRADO.** **Toggles de comparación (render-only).**
+    `render.js`: uniforms `uLens`/`uGrav` (spec 20→22; `drawFrame` valida 0/1 estricto,
+    default 1 = canónico). `main.js`: rama GLSL en `nullAccel` (uGrav=1 GR exacta −3Mh²p/r⁵
+    contrato gravity.js; uGrav=0 newtoniana/Soldner −Mp/r³, desviación a la mitad) y en el
+    muestreo del cielo (uLens=1 dirección final lensada; uLens=0 dirección inicial rectilínea;
+    sombra y disco siguen la geodésica en ambos modos). Ramas `if` explícitas, no `mix`: el
+    default queda bit-idéntico (mix IEEE podría voltear el signo de componentes ±0 y cascarse
+    por RK4). Estado `lensMode`/`gravMode` + `data-lens`/`data-grav` publicados; declarados
+    ANTES del path de sonda (render único en init — TDZ). Flancos `KeyL`/`KeyG` en `input.js`.
+    Pines: `shaders.test` (ramas explícitas en la fuente), `render.test` (spec 22, wire-level
+    `uniform1f` uLens/uGrav, validación estricto), `input.test` (flancos), `main.test` (E2E
+    1→0→1 en ambos atributos, 0 errores consola). **Evidencia:** verify 24 suites + oráculo
+    12/212 (física pura intacta — `gravity.js`/`sim.js` sin tocar); gates 780×580 y 1080p exit 0
+    métricas bit-idénticas, `data-glsl-log=""` (ramas compilan). Ejecución runtime de los modos
+    alternos + ayuda HUD (`L`/`G`) + hook sonda `&lens`/`&grav` diferidos a T15.6c (presupuesto
+    ≤3 src: main/input/render ya usados; T15.6c toca hud.js/hooks/main de todos modos).
   - [ ] **T15.6c** **Panel de medición al puntero + export.** Rayo del puntero → cruce con el
     plano del disco/observables: panel con r, T_obs, g, v_orbital y tiempos; export de
     telemetría (JSON) y de captura (reusa el mecanismo `data-shot`). **CA:** verify verde;
@@ -456,7 +466,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.6b** toggles de comparación (render-only); T15.6a cerrada 2026-12-15 (overlays geométricos + barra de escala, KeyO).
+- **Siguiente tarea:** **T15.6c** panel de medición al puntero + export (incluir runtime de modos alternos, ayuda HUD L/G/O y hooks de sonda); T15.6b cerrada 2026-12-15 (uLens/uGrav render-only).
 - **Bloqueos:** ninguno.
 - **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406; 1080p: frac=0.0347, borde [819,1100]).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.

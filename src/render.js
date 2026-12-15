@@ -32,6 +32,8 @@ export const SCENE_UNIFORMS = Object.freeze({
   uDiskTemp: 'f1',
   uDiskGain: 'f1',
   uTime: 'f1',
+  uLens: 'f1',
+  uGrav: 'f1',
 });
 
 // Base de cámara column-major (right | up | forward; REP-103: forward hacia el objetivo).
@@ -84,7 +86,7 @@ export function frameSize(cssWidth, cssHeight, dpr) {
   return Object.freeze({ width, height });
 }
 
-// Dibuja un frame de la escena: arma los 24 uniforms vía pipeline; steps clampeado a [1, RENDER_STEPS_CAP].
+// Dibuja un frame de la escena: arma los uniforms de escena vía pipeline; steps clampeado a [1, RENDER_STEPS_CAP].
 export function drawFrame(pipeline, view) {
   if (pipeline === null || typeof pipeline !== 'object'
       || typeof pipeline.use !== 'function' || typeof pipeline.set !== 'function') {
@@ -133,6 +135,16 @@ export function drawFrame(pipeline, view) {
   if (!(typeof time === 'number' && Number.isFinite(time) && time >= 0)) {
     throw new Error(`drawFrame: time debe ser finito ≥ 0, recibido: ${String(time)}`);
   }
+  // Modos de comparación (T15.6b): 0/1 estrictos; default 1 = comportamiento
+  // canónico (cielo lensado + gravedad GR). Ramas del shader; la física pura no cambia.
+  const lens = view.lens === undefined ? 1 : view.lens;
+  if (lens !== 0 && lens !== 1) {
+    throw new Error(`drawFrame: lens debe ser 0 o 1, recibido: ${String(lens)}`);
+  }
+  const grav = view.grav === undefined ? 1 : view.grav;
+  if (grav !== 0 && grav !== 1) {
+    throw new Error(`drawFrame: grav debe ser 0 o 1, recibido: ${String(grav)}`);
+  }
 
   pipeline.use();
   pipeline.set('uCamPos', camPos);
@@ -157,4 +169,7 @@ export function drawFrame(pipeline, view) {
   pipeline.set('uDiskGain', DISK_GAIN);
   // Tiempo de escena (T11.3): advección del disco; 0 = patrón estático.
   pipeline.set('uTime', time);
+  // Modos de comparación (T15.6b): cielo lensado/rectilíneo y GR/Newton.
+  pipeline.set('uLens', lens);
+  pipeline.set('uGrav', grav);
 }

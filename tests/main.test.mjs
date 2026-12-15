@@ -456,6 +456,27 @@ export default function () {
     assert.deepEqual(errors, [], 'sin errores de consola');
   }
 
+  // --- Modos de comparación (T15.6b): L conmuta data-lens, G conmuta data-grav;
+  // defaults 1 (canónico) publicados al inicio ---
+  {
+    const { raf, winListeners, attrs, errors } = runMain({ search: '' });
+    assert.equal(attrs['data-lens'], '1', 'cielo lensado por defecto');
+    assert.equal(attrs['data-grav'], '1', 'gravedad GR por defecto');
+    for (let t = 0; t <= 16; t += 16) raf[0](t);
+    winListeners.keydown[0]({ code: 'KeyL' });
+    raf[0](32);
+    assert.equal(attrs['data-lens'], '0', 'L conmuta a cielo rectilíneo');
+    winListeners.keydown[0]({ code: 'KeyG' });
+    raf[0](48);
+    assert.equal(attrs['data-grav'], '0', 'G conmuta a gravedad newtoniana');
+    winListeners.keydown[0]({ code: 'KeyL' });
+    winListeners.keydown[0]({ code: 'KeyG' });
+    raf[0](64);
+    assert.equal(attrs['data-lens'], '1', 'L revierte al lensado');
+    assert.equal(attrs['data-grav'], '1', 'G revierte a GR');
+    assert.deepEqual(errors, [], 'sin errores de consola');
+  }
+
   // --- Compilación GLSL inválida: data-ready=0, log del driver publicado ---
   {
     const { attrs, errors, calls } = runMain({ search: '?probe=5', glOpts: { compileOk: false } });
