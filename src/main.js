@@ -177,6 +177,15 @@ vec3 nullAccel(vec3 p, float h2) {
     camYaw: 0, camPitch: 0,
   });
 
+  // T15.8b: base de cámara (flat 9: col0=right, col1=up, col2=fwd) -> actitud de nave
+  // (filas; columna j = dirección mundo del eje local j, REP-103: 0=fwd, 1=left, 2=up).
+  // left = −right; el resultado es una rotación propia (det +1) de ship.orient.
+  const basisToShipOrient = (b) => Object.freeze([
+    Object.freeze([b[6], -b[0], b[3]]),
+    Object.freeze([b[7], -b[1], b[4]]),
+    Object.freeze([b[8], -b[2], b[5]]),
+  ]);
+
   // Tamaño inicial del framebuffer: CSS × DPR con tope (enteros ≥ 1).
   const initialSize = frameSize(window.innerWidth, window.innerHeight, window.devicePixelRatio);
   canvas.width = initialSize.width;
@@ -637,8 +646,10 @@ vec3 nullAccel(vec3 p, float h2) {
       accState = adv;
       last = now;
       const commands = toShipCommands(frame);
+      // T15.8b: empuje en el marco de la mirada (actitud de cámara del frame anterior).
+      const orient = basisToShipOrient(cam.basis);
       for (let i = 0; i < adv.ticks; i += 1) {
-        sim = stepSim(sim, started ? { commands } : { commands, phaseCommand: 'start' });
+        sim = stepSim(sim, started ? { commands, orient } : { commands, orient, phaseCommand: 'start' });
         started = true;
       }
       ticks = adv.ticks;

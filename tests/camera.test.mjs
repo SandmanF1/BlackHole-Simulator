@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCamera, updateCamera, lookAt, projectToScreen } from '../src/camera.js';
-import { CAM_POS, CAM_FOLLOW_DIST, CAM_KEY_RATE } from '../src/config.js';
+import { CAM_POS, CAM_FOLLOW_DIST, CAM_KEY_RATE, CAM_AIM_PITCH_MAX, CAM_MOUSE_SENS, CAM_WORLD_UP } from '../src/config.js';
 
 const ORTHO_EPS = 1e-9;
 
@@ -236,4 +236,36 @@ test('camera: projectToScreen — eje, signos, detrás y consistencia inversa', 
   assert.throws(() => projectToScreen([0, 0, 0], camPos, basis, focal, -1), /aspect/);
   assert.throws(() => projectToScreen([0, 0, 0], camPos, basis.slice(0, 8), focal, aspect), /mat3/);
   assert.throws(() => projectToScreen([0, 0, NaN], camPos, basis, focal, aspect), /pos/);
+});
+
+// T15.8b: orbit-aim en modo ship — ratón/flechas acumulan un offset de puntería
+// (espacio px-equivalente); base = lookAt rotado por el aim; pitch acotado a
+// CAM_AIM_PITCH_MAX; el aim persiste entre frames con entrada neutral.
+test('camera: modo ship — orbit-aim con ratón, flechas y tope de pitch (T15.8b)', () => {
+  const snap = makeSnapshot('flying', [10, 0, 0]);
+  const cam = createCamera('ship', [30, 0, 0]);
+  // Frame neutral, dt=0: base = lookAt puro (aim 0, sin cambio).
+  const neutral = updateCamera(cam, makeFrame(), snap, 0);
+  assert.deepEqual([...neutral.basis], [...cam.basis], 'aim 0: lookAt sin cambio');
+  // +dx (ratón a la derecha): fwd se acerca a +right; ortonormalidad sostenida.
+  const right0 = col(cam.basis, 0);
+  const yr = updateCamera(cam, makeFrame({ mouseDX: 100 }), snap, 0);
+  assertOrthonormal(yr.basis, 'ship aim');
+  assert.ok(dot(col(yr.basis, 2), right0) > dot(col(cam.basis, 2), right0), '+dx gira fwd hacia +right');
+  // El aim persiste: un frame neutral con dt=0 no devuelve la base al lookAt.
+  const hold = updateCamera(yr, makeFrame(), snap, 0);
+  assert.deepEqual([...hold.basis], [...yr.basis], 'aim persistente con dt=0');
+  // Flechas integran en el mismo espacio px-equivalente que el ratón (aimX).
+  const keyEq = updateCamera(cam, makeFrame({ camYaw: 1 }), snap, 1);
+  const mouseEq = updateCamera(cam, makeFrame({ mouseDX: CAM_KEY_RATE }), snap, 0);
+  assert.equal(keyEq.aimX, mouseEq.aimX, 'camYaw 1 s ≅ CAM_KEY_RATE px (aimX)');
+  // Tope de pitch: dy enorme no vuelca la base; fwd queda en el límite.
+  const dn = updateCamera(cam, makeFrame({ mouseDY: 1e7 }), snap, 0);
+  assertOrthonormal(dn.basis, 'pitch acotado');
+  assert.equal(dn.aimY, CAM_AIM_PITCH_MAX / CAM_MOUSE_SENS, 'aimY clamped al tope');
+  assert.ok(Math.abs(dot(col(dn.basis, 2), CAM_WORLD_UP) + Math.sin(CAM_AIM_PITCH_MAX)) < 1e-9,
+    'fwd abajo (−up mundo) en el tope de pitch');
+  const upLimit = updateCamera(cam, makeFrame({ mouseDY: -1e7 }), snap, 0);
+  assert.ok(Math.abs(dot(col(upLimit.basis, 2), CAM_WORLD_UP) - Math.sin(CAM_AIM_PITCH_MAX)) < 1e-9,
+    'fwd arriba (+up mundo) en el tope de pitch');
 });

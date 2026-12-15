@@ -361,21 +361,31 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
     12/212; gates 780×580/1080p exit 0 métricas bit-idénticas; run manual `&aa=2` sin
     errores de consola, frac=0.0401 y bordes 2× coherentes. Commit `T15.5b`.
 
-- [~] **T15.8** **Controles de vuelo completos (petición de usuario 2026-12-15).** WASD en
+- [x] **T15.8** (2026-12-15) **CERRADO (a+b).** **Controles de vuelo completos (petición de usuario 2026-12-15).** WASD en
   todas las direcciones + control de rotación. Bug confirmado: `buildFrame` clampea los ejes
   de empuje con `clamp01` (S/D mueren: −1 → 0) y `assertCommands` exige [0,1]; no hay tecla
   de abajo; en modo `ship` (default) la actitud `ship.orient` es estática y las flechas/ratón
   no rotan nada (el chase usa `lookAt` fijo). Subdividida:
-  - [~] **T15.8a** **Empuje firmado + abajo.** `input.js`: ejes de empuje `clamp11`; nueva
-    tecla `KeyX` = `thrustUp` −1. `ship.js`: `assertCommands` rango [−1,1] (retro-empuje
-    físico; `shipThrustAccel` ya firma los niveles). Pines `input.test`/`ship.test`
-    actualizados con justificación. **CA:** verify verde. `src`: `input.js`, `ship.js`.
-  - [ ] **T15.8b** **Rotación en modo ship (orbit-aim).** `camera.js`: estado de puntería
-    (yaw/pitch acumulados desde `camYaw`/`camPitch`/ratón) que rota la base del chase en modo
-    ship (flechas/ratón rotan la mirada; WASD empuja en el marco de la mirada vía `orient`);
-    `sim.js`/`main.js`: `orient` = base de mirada pasada a `stepShip` (default `ship.orient`
-    intacto → oráculo verde). Pines camera/sim/main. **CA:** verify verde; gate exit 0.
-    `src`: `camera.js`, `sim.js`, `main.js`, `input.js` si hace falta.
+  - [x] **T15.8a** (2026-12-15) **CERRADO.** **Empuje firmado + abajo.** `input.js`: ejes de
+    empuje `clamp11` (antes `clamp01` mataba S/D: −1 → 0); nueva tecla `KeyX` = `thrustUp` −1.
+    `ship.js`: `assertCommands` rango [−1,1] en ejes de empuje (brake sigue [0,1]);
+    `shipThrustAccel` ya firmaba los niveles. Ayuda HUD actualizada. Pines: `input.test`
+    (S solo = −1, D solo = −1, X solo = −1), `ship.test` (retro-empuje −1 acelera en −col0;
+    rangos inválidos 1.5/−1.5/NaN). **Evidencia:** verify 24 suites + oráculo 12/212;
+    gate 780×580 exit 0 métricas bit-idénticas. Commit `bed5ed1`.
+  - [x] **T15.8b** (2026-12-15) **CERRADO.** **Rotación en modo ship (orbit-aim).**
+    `camera.js`: estado `aimX/aimY` (offset de puntería px-equivalente) que acumula
+    `mouseDX/DY + camYaw/camPitch·CAM_KEY_RATE·dt`; la base del chase es `rotateBasis` sobre
+    `lookAt(pos, shipPos)` con pitch acotado por `CAM_AIM_PITCH_MAX=1.55` rad (~88.8°, nuevo en
+    `config.js`); el aim persiste entre frames y se propaga por modo free. `ship.js`:
+    `stepShip` acepta `orientOverride` (6º arg, null = `ship.orient` intacto). `sim.js`:
+    `frame.orient` opcional validado (mat3 3x3 finita) y fluye a `stepShip`. `main.js`:
+    `basisToShipOrient(cam.basis)` (REP-103: col0=fwd, col1=left=−right, col2=up; rotación
+    propia det +1) se pasa en cada tick → WASD/Space/X empujan en el marco de la mirada.
+    Pines: `camera.test` (orbit-aim: signos, persistencia, aimX flechas≅ratón, tope de pitch
+    ±), `ship.test` (override redirige empuje; NaN fail-fast), `sim.test` (validación de
+    `frame.orient` + flujo a trayectoria). **Evidencia:** verify 24 suites + oráculo 12/212
+    (camino default intacto); gates 780×580 y 1080p exit 0 métricas bit-idénticas.
 
 - [ ] **T15.9** **Partículas en movimiento en el disco (petición de usuario 2026-12-15).**
   Grumos discretos advectados con cizalla kepleriana dentro del slab volumétrico: rejilla
@@ -414,7 +424,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.8** controles de vuelo completos (petición de usuario 2026-12-15: WASD en todas las direcciones + rotación); T15.5 cerrada 2026-12-15 (dither + SS 2×2 opt-in).
+- **Siguiente tarea:** **T15.9** partículas en movimiento del disco (petición de usuario 2026-12-15); T15.8 cerrada 2026-12-15 (empuje firmado + orbit-aim).
 - **Bloqueos:** ninguno.
 - **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406; 1080p: frac=0.0347, borde [819,1100]).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.

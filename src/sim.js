@@ -58,7 +58,7 @@ function resolveFrame(frame) {
   if (frame === null || typeof frame !== 'object' || Array.isArray(frame)) {
     throw new Error(`frame debe ser un objeto, recibido: ${String(frame)}`);
   }
-  const { commands = {}, dt = DT_SIM, phaseCommand = null } = frame;
+  const { commands = {}, dt = DT_SIM, phaseCommand = null, orient = null } = frame;
   if (commands === null || typeof commands !== 'object' || Array.isArray(commands)) {
     throw new Error(`frame.commands debe ser un objeto, recibido: ${String(commands)}`);
   }
@@ -68,7 +68,23 @@ function resolveFrame(frame) {
   if (phaseCommand !== null && phaseCommand !== 'start') {
     throw new Error(`frame.phaseCommand solo admite null o 'start' (la captura la dispara la física), recibido: ${String(phaseCommand)}`);
   }
-  return { commands, dt, phaseCommand };
+  // T15.8b: orient opcional (mat3 3x3 finita) = base de empuje externa (mirada de cámara).
+  if (orient !== null) {
+    if (!Array.isArray(orient) || orient.length !== 3) {
+      throw new Error(`frame.orient debe ser una matriz 3x3 o null, recibido: ${String(orient)}`);
+    }
+    for (let i = 0; i < 3; i++) {
+      if (!Array.isArray(orient[i]) || orient[i].length !== 3) {
+        throw new Error(`frame.orient[${i}] debe ser un vector de 3 números`);
+      }
+      for (let j = 0; j < 3; j++) {
+        if (typeof orient[i][j] !== 'number' || !Number.isFinite(orient[i][j])) {
+          throw new Error(`frame.orient[${i}][${j}] no es finito: ${String(orient[i][j])}`);
+        }
+      }
+    }
+  }
+  return { commands, dt, phaseCommand, orient };
 }
 
 // Sim inicial: nave spawn + estado en fase boot + observables/eventos vacíos.
@@ -83,10 +99,10 @@ export function createSim(seed, opts = {}) {
   return Object.freeze({ state, ship, obs, events: EMPTY_EVENTS, hullOpts });
 }
 
-// Un tick canónico: devuelve un sim NUEVO congelado; frame {commands?, dt?, phaseCommand?} opcionales.
+// Un tick canónico: devuelve un sim NUEVO congelado; frame {commands?, dt?, phaseCommand?, orient?} opcionales.
 export function stepSim(sim, frame = {}) {
   assertSimShape(sim, 'stepSim');
-  const { commands, dt, phaseCommand } = resolveFrame(frame);
+  const { commands, dt, phaseCommand, orient } = resolveFrame(frame);
 
   // 1. COMANDOS: transición de fase ('start': boot -> flying; no-op en cualquier otra).
   let state = sim.state;
@@ -96,7 +112,7 @@ export function stepSim(sim, frame = {}) {
 
   // 2. FÍSICA NAVE: solo en fase 'flying'. En boot/captured la nave se conserva.
   const flying = state.phase === PHASE_FLYING;
-  const ship = flying ? stepShip(sim.ship, dt, commands, M, sim.hullOpts) : sim.ship;
+  const ship = flying ? stepShip(sim.ship, dt, commands, M, sim.hullOpts, orient) : sim.ship;
 
   // 3. OBSERVABLES: magnitudes derivadas del tick (mínimas en T2.5; T2.6 las amplía).
   const obs = Object.freeze({ r: Math.hypot(ship.pos[0], ship.pos[1], ship.pos[2]) });

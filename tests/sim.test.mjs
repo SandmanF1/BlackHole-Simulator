@@ -161,10 +161,21 @@ export default function () {
     assert.throws(() => sim.stepSim(s, { dt: NaN }), /dt/);
     assert.throws(() => sim.stepSim(s, { phaseCommand: 'capture' }), /phaseCommand/, 'la captura no viene de entrada');
     assert.throws(() => sim.stepSim(s, { phaseCommand: 42 }), /phaseCommand/);
+    // T15.8b: frame.orient (mat3 3x3 finita o null) validado en resolveFrame.
+    assert.throws(() => sim.stepSim(s, { orient: 42 }), /orient/);
+    assert.throws(() => sim.stepSim(s, { orient: [[1, 0, 0], [0, 1]] }), /orient/);
+    assert.throws(() => sim.stepSim(s, { orient: [[NaN, 0, 0], [0, 1, 0], [0, 0, 1]] }), /finito/);
     // Niveles inválidos: los valida shipThrustAccel en la fase física (fase flying).
     const flying = sim.stepSim(s, { phaseCommand: 'start' });
     assert.throws(() => sim.stepSim(flying, { commands: { thrustForward: 2 } }), /thrustForward/);
     assert.throws(() => sim.stepSim(flying, { commands: { nope: 1 } }), /desconocido/);
+    // T15.8b: orient válido cambia la trayectoria del mismo empuje (flujo a stepShip).
+    {
+      const cmdF = Object.freeze({ thrustForward: 1 });
+      const def = sim.stepSim(flying, { commands: cmdF });
+      const ovr = sim.stepSim(flying, { commands: cmdF, orient: [[0, 1, 0], [0, 0, 1], [1, 0, 0]] });
+      assert.notDeepEqual(ovr.ship.vel, def.ship.vel, 'orient válido cambia la velocidad');
+    }
     // hullOpts inválidos en createSim (fail-fast temprano).
     assert.throws(() => sim.createSim(DEFAULT_SEED, { tidal: 'si' }), /tidal/);
     assert.throws(() => sim.createSim(DEFAULT_SEED, { tidal: true, warnR: 4, destroyR: 12 }), /destroyR < warnR/);

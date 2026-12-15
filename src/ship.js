@@ -203,7 +203,9 @@ export function shipThrustAccel(commands, orient, v) {
 }
 
 // --- Un tick de la nave: RK4 + empuje del frame + combustible + captura/daño de mareas ---
-export function stepShip(ship, dt, commands, M, opts = {}) {
+// orientOverride (T15.8b): base de empuje alternativa (p. ej. la mirada de la cámara);
+// null => usa ship.orient (camino por defecto intacto).
+export function stepShip(ship, dt, commands, M, opts = {}, orientOverride = null) {
   assertShipState(ship);
   assertPositiveM(M);
   if (!(typeof dt === 'number' && Number.isFinite(dt) && dt > 0)) {
@@ -231,7 +233,8 @@ export function stepShip(ship, dt, commands, M, opts = {}) {
   }
   // Nave muerta: no-op de identidad (la última señal se preserva intacta).
   if (ship.alive !== true) return ship;
-  const a = ship.fuel > 0 ? shipThrustAccel(commands, ship.orient, ship.vel) : [0, 0, 0];
+  const orient = orientOverride === null ? ship.orient : orientOverride;
+  const a = ship.fuel > 0 ? shipThrustAccel(commands, orient, ship.vel) : [0, 0, 0];
   const out = propagateShip(
     [ship.pos[0], ship.pos[1], ship.pos[2], ship.vel[0], ship.vel[1], ship.vel[2]],
     dt,

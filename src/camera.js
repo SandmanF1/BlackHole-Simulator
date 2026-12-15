@@ -1,7 +1,7 @@
 // Cámara dinámica pura (T4.7a): estado congelado {mode, pos, basis}; updateCamera -> estado nuevo. Capa pura (A1).
 import {
   CAM_POS, CAM_WORLD_UP, CAM_FOLLOW_DIST, CAM_DAMP, CAM_MOVE_SPEED, CAM_MOUSE_SENS,
-  CAM_KEY_RATE,
+  CAM_KEY_RATE, CAM_AIM_PITCH_MAX,
 } from './config.js';
 import { PHASE_FLYING } from './state.js';
 import { assertVec3 } from './checks.js';
@@ -101,6 +101,7 @@ function rotateBasis(basis, dx, dy) {
 }
 
 // Estado inicial congelado. mode ∈ {ship, free}; pos default CAM_POS.
+// aimX/aimY: offset de puntería del orbit-aim en modo ship (px-equivalente, T15.8b).
 export function createCamera(mode = 'free', pos = CAM_POS) {
   if (!MODES.has(mode)) {
     throw new Error(`createCamera: modo desconocido '${String(mode)}' (esperados: ship|free)`);
@@ -110,6 +111,8 @@ export function createCamera(mode = 'free', pos = CAM_POS) {
     mode,
     pos: Object.freeze([...pos]),
     basis: lookAt(pos, [0, 0, 0]),
+    aimX: 0,
+    aimY: 0,
   });
 }
 
@@ -163,7 +166,15 @@ export function updateCamera(state, frame, snapshot, dt) {
     const target = vSub(shipPos, vScale(radial, CAM_FOLLOW_DIST));
     const k = 1 - Math.exp(-CAM_DAMP * dt); // amortiguación exponencial
     const pos = vAdd(state.pos, vScale(vSub(target, state.pos), k));
-    return Object.freeze({ mode, pos: Object.freeze(pos), basis: lookAt(pos, shipPos) });
+    // Orbit-aim (T15.8b): ratón/flechas acumulan un offset de puntería (mismo espacio
+    // px-equivalente que free); la base es lookAt rotado por el aim, pitch acotado.
+    const aimX = state.aimX + frame.mouseDX + frame.camYaw * CAM_KEY_RATE * dt;
+    let aimY = state.aimY + frame.mouseDY + frame.camPitch * CAM_KEY_RATE * dt;
+    const lim = CAM_AIM_PITCH_MAX / CAM_MOUSE_SENS;
+    if (aimY > lim) aimY = lim;
+    else if (aimY < -lim) aimY = -lim;
+    const basis = rotateBasis(lookAt(pos, shipPos), aimX, aimY);
+    return Object.freeze({ mode, pos: Object.freeze(pos), basis, aimX, aimY });
   }
 
   // Modo libre: rotación por ratón (independiente de dt) + flechas (T11.2a/b:
@@ -181,5 +192,5 @@ export function updateCamera(state, frame, snapshot, dt) {
     vScale(up, frame.thrustUp * step),
   );
   const pos = vAdd(state.pos, delta);
-  return Object.freeze({ mode, pos: Object.freeze(pos), basis });
+  return Object.freeze({ mode, pos: Object.freeze(pos), basis, aimX: state.aimX, aimY: state.aimY });
 }

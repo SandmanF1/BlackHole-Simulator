@@ -335,6 +335,33 @@ export default function () {
       const aRev = sh.shipThrustAccel(Object.freeze({ thrustForward: -1 }), ID_REV, [0, 0, 0]);
       assert.ok(aRev[0] < 0, `retro-empuje negativo: ${String(aRev)}`);
     }
+    // T15.8b: orientOverride redirige el empuje sin tocar ship.orient.
+    {
+      // Nave en reposo sobre el eje x (gravedad pura en −X; el spawn canónico usa
+      // fase azimutal aleatoria, así que se fija pos/vel a mano).
+      const rest = Object.freeze({
+        ...sh.createShip(DEFAULT_SEED, { r: 10, atRest: true }),
+        pos: Object.freeze([10, 0, 0]),
+        vel: Object.freeze([0, 0, 0]),
+      });
+      const cmdF = Object.freeze({ thrustForward: 1 });
+      // Override: col0 (forward) = +Z, col1 (left) = +X, col2 (up) = +Y (rotación propia).
+      const OVR = Object.freeze([
+        Object.freeze([0, 1, 0]),
+        Object.freeze([0, 0, 1]),
+        Object.freeze([1, 0, 0]),
+      ]);
+      const withOvr = sh.stepShip(rest, dt, cmdF, M, {}, OVR);
+      assert.ok(withOvr.vel[2] > 0, `override: empuje hacia +Z (col0), vel=${String(withOvr.vel)}`);
+      assert.ok(withOvr.vel[1] === 0, 'override: sin componente Y');
+      const noOvr = sh.stepShip(rest, dt, cmdF, M, {});
+      assert.ok(noOvr.vel[2] === 0, 'default: sin componente Z (empuje y gravedad en el plano z=0)');
+      assert.ok(noOvr.vel[0] !== 0, 'default: empuje a lo largo de X (col0 identidad)');
+      assert.throws(
+        () => sh.stepShip(rest, dt, cmdF, M, {}, Object.freeze([[NaN, 0, 0], [0, 1, 0], [0, 0, 1]])),
+        /orient/, 'override inválido: fail-fast',
+      );
+    }
     const ID3 = Object.freeze([Object.freeze([1, 0, 0]), Object.freeze([0, 1, 0]), Object.freeze([0, 0, 1])]);
     assert.throws(() => sh.shipThrustAccel({}, ID3, [1, 2]), /v/);
     assert.throws(() => sh.shipThrustAccel({}, ID3, [1, NaN, 0]), /v/);

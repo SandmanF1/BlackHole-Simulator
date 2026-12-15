@@ -109,6 +109,7 @@
     const CAM_MOVE_SPEED = 2;        // traslación de la cámara libre (unidades/s)
     const CAM_MOUSE_SENS = 0.0025;   // rotación por delta de ratón (rad/px)
     const CAM_KEY_RATE = 600;        // teclas de cámara: px-equivalente/s a deflexión plena (T11.2a)
+    const CAM_AIM_PITCH_MAX = 1.55;  // rad: tope de pitch del orbit-aim en modo ship (~88.8°) (T15.8b)
     // Hook &cam=ship (T4.7): dt grande para converger el chase.
     const CAM_PROBE_SETTLE_DT = 10;
 
@@ -192,6 +193,7 @@
     __exports["CAM_MOVE_SPEED"] = CAM_MOVE_SPEED;
     __exports["CAM_MOUSE_SENS"] = CAM_MOUSE_SENS;
     __exports["CAM_KEY_RATE"] = CAM_KEY_RATE;
+    __exports["CAM_AIM_PITCH_MAX"] = CAM_AIM_PITCH_MAX;
     __exports["CAM_PROBE_SETTLE_DT"] = CAM_PROBE_SETTLE_DT;
     __exports["HUD_Z_CLAMP"] = HUD_Z_CLAMP;
     __exports["HUD_UPDATE_HZ"] = HUD_UPDATE_HZ;
@@ -1175,7 +1177,9 @@
     }
 
     // --- Un tick de la nave: RK4 + empuje del frame + combustible + captura/daño de mareas ---
-    function stepShip(ship, dt, commands, M, opts = {}) {
+    // orientOverride (T15.8b): base de empuje alternativa (p. ej. la mirada de la cámara);
+    // null => usa ship.orient (camino por defecto intacto).
+    function stepShip(ship, dt, commands, M, opts = {}, orientOverride = null) {
       assertShipState(ship);
       assertPositiveM(M);
       if (!(typeof dt === 'number' && Number.isFinite(dt) && dt > 0)) {
@@ -1203,7 +1207,8 @@
       }
       // Nave muerta: no-op de identidad (la última señal se preserva intacta).
       if (ship.alive !== true) return ship;
-      const a = ship.fuel > 0 ? shipThrustAccel(commands, ship.orient, ship.vel) : [0, 0, 0];
+      const orient = orientOverride === null ? ship.orient : orientOverride;
+      const a = ship.fuel > 0 ? shipThrustAccel(commands, orient, ship.vel) : [0, 0, 0];
       const out = propagateShip(
         [ship.pos[0], ship.pos[1], ship.pos[2], ship.vel[0], ship.vel[1], ship.vel[2]],
         dt,
@@ -1321,7 +1326,7 @@
       if (frame === null || typeof frame !== 'object' || Array.isArray(frame)) {
         throw new Error(`frame debe ser un objeto, recibido: ${String(frame)}`);
       }
-      const { commands = {}, dt = DT_SIM, phaseCommand = null } = frame;
+      const { commands = {}, dt = DT_SIM, phaseCommand = null, orient = null } = frame;
       if (commands === null || typeof commands !== 'object' || Array.isArray(commands)) {
         throw new Error(`frame.commands debe ser un objeto, recibido: ${String(commands)}`);
       }
@@ -1331,7 +1336,23 @@
       if (phaseCommand !== null && phaseCommand !== 'start') {
         throw new Error(`frame.phaseCommand solo admite null o 'start' (la captura la dispara la física), recibido: ${String(phaseCommand)}`);
       }
-      return { commands, dt, phaseCommand };
+      // T15.8b: orient opcional (mat3 3x3 finita) = base de empuje externa (mirada de cámara).
+      if (orient !== null) {
+        if (!Array.isArray(orient) || orient.length !== 3) {
+          throw new Error(`frame.orient debe ser una matriz 3x3 o null, recibido: ${String(orient)}`);
+        }
+        for (let i = 0; i < 3; i++) {
+          if (!Array.isArray(orient[i]) || orient[i].length !== 3) {
+            throw new Error(`frame.orient[${i}] debe ser un vector de 3 números`);
+          }
+          for (let j = 0; j < 3; j++) {
+            if (typeof orient[i][j] !== 'number' || !Number.isFinite(orient[i][j])) {
+              throw new Error(`frame.orient[${i}][${j}] no es finito: ${String(orient[i][j])}`);
+            }
+          }
+        }
+      }
+      return { commands, dt, phaseCommand, orient };
     }
 
     // Sim inicial: nave spawn + estado en fase boot + observables/eventos vacíos.
@@ -1346,10 +1367,10 @@
       return Object.freeze({ state, ship, obs, events: EMPTY_EVENTS, hullOpts });
     }
 
-    // Un tick canónico: devuelve un sim NUEVO congelado; frame {commands?, dt?, phaseCommand?} opcionales.
+    // Un tick canónico: devuelve un sim NUEVO congelado; frame {commands?, dt?, phaseCommand?, orient?} opcionales.
     function stepSim(sim, frame = {}) {
       assertSimShape(sim, 'stepSim');
-      const { commands, dt, phaseCommand } = resolveFrame(frame);
+      const { commands, dt, phaseCommand, orient } = resolveFrame(frame);
 
       // 1. COMANDOS: transición de fase ('start': boot -> flying; no-op en cualquier otra).
       let state = sim.state;
@@ -1359,7 +1380,7 @@
 
       // 2. FÍSICA NAVE: solo en fase 'flying'. En boot/captured la nave se conserva.
       const flying = state.phase === PHASE_FLYING;
-      const ship = flying ? stepShip(sim.ship, dt, commands, M, sim.hullOpts) : sim.ship;
+      const ship = flying ? stepShip(sim.ship, dt, commands, M, sim.hullOpts, orient) : sim.ship;
 
       // 3. OBSERVABLES: magnitudes derivadas del tick (mínimas en T2.5; T2.6 las amplía).
       const obs = Object.freeze({ r: Math.hypot(ship.pos[0], ship.pos[1], ship.pos[2]) });
@@ -2436,7 +2457,7 @@
     // Cámara dinámica pura (T4.7a): estado congelado {mode, pos, basis}; updateCamera -> estado nuevo. Capa pura (A1).
     const {
       CAM_POS, CAM_WORLD_UP, CAM_FOLLOW_DIST, CAM_DAMP, CAM_MOVE_SPEED, CAM_MOUSE_SENS,
-      CAM_KEY_RATE,
+      CAM_KEY_RATE, CAM_AIM_PITCH_MAX,
     } = __req('config.js');
     const { PHASE_FLYING } = __req('state.js');
     const { assertVec3 } = __req('checks.js');
@@ -2536,6 +2557,7 @@
     }
 
     // Estado inicial congelado. mode ∈ {ship, free}; pos default CAM_POS.
+    // aimX/aimY: offset de puntería del orbit-aim en modo ship (px-equivalente, T15.8b).
     function createCamera(mode = 'free', pos = CAM_POS) {
       if (!MODES.has(mode)) {
         throw new Error(`createCamera: modo desconocido '${String(mode)}' (esperados: ship|free)`);
@@ -2545,6 +2567,8 @@
         mode,
         pos: Object.freeze([...pos]),
         basis: lookAt(pos, [0, 0, 0]),
+        aimX: 0,
+        aimY: 0,
       });
     }
 
@@ -2598,7 +2622,15 @@
         const target = vSub(shipPos, vScale(radial, CAM_FOLLOW_DIST));
         const k = 1 - Math.exp(-CAM_DAMP * dt); // amortiguación exponencial
         const pos = vAdd(state.pos, vScale(vSub(target, state.pos), k));
-        return Object.freeze({ mode, pos: Object.freeze(pos), basis: lookAt(pos, shipPos) });
+        // Orbit-aim (T15.8b): ratón/flechas acumulan un offset de puntería (mismo espacio
+        // px-equivalente que free); la base es lookAt rotado por el aim, pitch acotado.
+        const aimX = state.aimX + frame.mouseDX + frame.camYaw * CAM_KEY_RATE * dt;
+        let aimY = state.aimY + frame.mouseDY + frame.camPitch * CAM_KEY_RATE * dt;
+        const lim = CAM_AIM_PITCH_MAX / CAM_MOUSE_SENS;
+        if (aimY > lim) aimY = lim;
+        else if (aimY < -lim) aimY = -lim;
+        const basis = rotateBasis(lookAt(pos, shipPos), aimX, aimY);
+        return Object.freeze({ mode, pos: Object.freeze(pos), basis, aimX, aimY });
       }
 
       // Modo libre: rotación por ratón (independiente de dt) + flechas (T11.2a/b:
@@ -2616,7 +2648,7 @@
         vScale(up, frame.thrustUp * step),
       );
       const pos = vAdd(state.pos, delta);
-      return Object.freeze({ mode, pos: Object.freeze(pos), basis });
+      return Object.freeze({ mode, pos: Object.freeze(pos), basis, aimX: state.aimX, aimY: state.aimY });
     }
 
     __exports["lookAt"] = lookAt;
@@ -3290,6 +3322,15 @@
         camYaw: 0, camPitch: 0,
       });
 
+      // T15.8b: base de cámara (flat 9: col0=right, col1=up, col2=fwd) -> actitud de nave
+      // (filas; columna j = dirección mundo del eje local j, REP-103: 0=fwd, 1=left, 2=up).
+      // left = −right; el resultado es una rotación propia (det +1) de ship.orient.
+      const basisToShipOrient = (b) => Object.freeze([
+        Object.freeze([b[6], -b[0], b[3]]),
+        Object.freeze([b[7], -b[1], b[4]]),
+        Object.freeze([b[8], -b[2], b[5]]),
+      ]);
+
       // Tamaño inicial del framebuffer: CSS × DPR con tope (enteros ≥ 1).
       const initialSize = frameSize(window.innerWidth, window.innerHeight, window.devicePixelRatio);
       canvas.width = initialSize.width;
@@ -3750,8 +3791,10 @@
           accState = adv;
           last = now;
           const commands = toShipCommands(frame);
+          // T15.8b: empuje en el marco de la mirada (actitud de cámara del frame anterior).
+          const orient = basisToShipOrient(cam.basis);
           for (let i = 0; i < adv.ticks; i += 1) {
-            sim = stepSim(sim, started ? { commands } : { commands, phaseCommand: 'start' });
+            sim = stepSim(sim, started ? { commands, orient } : { commands, orient, phaseCommand: 'start' });
             started = true;
           }
           ticks = adv.ticks;
