@@ -361,6 +361,22 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
     12/212; gates 780×580/1080p exit 0 métricas bit-idénticas; run manual `&aa=2` sin
     errores de consola, frac=0.0401 y bordes 2× coherentes. Commit `T15.5b`.
 
+- [~] **T15.8** **Controles de vuelo completos (petición de usuario 2026-12-15).** WASD en
+  todas las direcciones + control de rotación. Bug confirmado: `buildFrame` clampea los ejes
+  de empuje con `clamp01` (S/D mueren: −1 → 0) y `assertCommands` exige [0,1]; no hay tecla
+  de abajo; en modo `ship` (default) la actitud `ship.orient` es estática y las flechas/ratón
+  no rotan nada (el chase usa `lookAt` fijo). Subdividida:
+  - [~] **T15.8a** **Empuje firmado + abajo.** `input.js`: ejes de empuje `clamp11`; nueva
+    tecla `KeyX` = `thrustUp` −1. `ship.js`: `assertCommands` rango [−1,1] (retro-empuje
+    físico; `shipThrustAccel` ya firma los niveles). Pines `input.test`/`ship.test`
+    actualizados con justificación. **CA:** verify verde. `src`: `input.js`, `ship.js`.
+  - [ ] **T15.8b** **Rotación en modo ship (orbit-aim).** `camera.js`: estado de puntería
+    (yaw/pitch acumulados desde `camYaw`/`camPitch`/ratón) que rota la base del chase en modo
+    ship (flechas/ratón rotan la mirada; WASD empuja en el marco de la mirada vía `orient`);
+    `sim.js`/`main.js`: `orient` = base de mirada pasada a `stepShip` (default `ship.orient`
+    intacto → oráculo verde). Pines camera/sim/main. **CA:** verify verde; gate exit 0.
+    `src`: `camera.js`, `sim.js`, `main.js`, `input.js` si hace falta.
+
 - [ ] **T15.6** **Laboratorio pedagógico y comparativas.** Overlays sobre canvas: `r_s`,
   esfera de fotones 3M, ISCO 6M, bordes del disco, sombra y barra de escala (toggle on/off);
   toggles cielo lensado vs no lensado y Newtoniano vs GR; mapa de `g`/temperatura; panel de
