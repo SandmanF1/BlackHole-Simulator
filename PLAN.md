@@ -241,7 +241,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
   `.browser-tmp/shot.png`: fondo negro + estrellas escasas + asimetría Doppler.
   Commit `T15.1`.
 
-- [~] **T15.2** **Disco volumétrico 3D (fin de la banda pintada)** — subdivide en a/b/c si
+- [x] **T15.2** (2026-12-15) **CERRADO (a+b+c).** **Disco volumétrico 3D (fin de la banda pintada)** — subdivide en a/b/c si
   hace falta; el disco debe tener grosor, estructura vertical y transferencia radiativa, no
   el cruce del plano `z=0`. Mantener el perfil NT y `g⁴` de T14.4 y el anillo n=1 emergente.
   - [x] **T15.2a** (2026-12-15) **CERRADO.** Slab/volumen con grosor finito: integración a lo largo del tramo del rayo
@@ -278,12 +278,25 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
     disco=0.5527) y 1080p exit 0 (frac=0.0347, borde [819,1100], disco=0.5253);
     captura: disco frontal cruzando la sombra con textura volumétrica, sin banda plana.
     Commit `T15.2b`.
-  - [ ] **T15.2c** Estructura 3D y color del ejemplo: turbulencia 3D/filamentos y ondas
+  - [x] **T15.2c** (2026-12-15) **CERRADO.** Estructura 3D y color del ejemplo: turbulencia 3D/filamentos y ondas
     espirales con cizalla kepleriana diferencial (sin rejilla/textura plana); color por
     temperatura observada (blanco-amarillo interior → dorado/naranja/rojizo exterior); quitar
     el recorte duro `min(diskAcc,0.96)` si el tone mapping lo permite. **CA:** verify verde;
     gate exit 0; comparación visual contra `Example.webp`. `src`: `shaders.js`, `config.js`,
     `main.js`.
+    Implementación: `vnoise3` (valor 3D trilineal, 8 esquinas hash13) + `swirl3` (fbm 2
+    octavas 3D): el remolino grande varía a lo largo de z → estructura vertical dentro del
+    slab; detalle fino `fbm2` cizallado en z. Ondas espirales: fase inercial
+    `2φ − 12·r^-3/2·t + 5·ln r` (Ω(r) kepleriana diferencial enrolla los brazos con el
+    tiempo). Color: ya por `T_obs = g·T(r)` vía `planckRGB` (T14.4), ahora legible sin
+    recortes. Fuera `min(em,0.96)` y `min(diskAcc,0.96)`: ACES del compose comprime el HDR.
+    Pines `shaders.test`: vnoise3/atan espiral/sin recortes duros.
+    **Evidencia:** verify 24 suites + oráculo 12/212; gate 780×580 exit 0 (frac=0.0401,
+    borde [324,455] bit-idéntico, bg-max=1.0000 en borde inclusivo — ACES satura el núcleo
+    Doppler, disco=0.5316) y 1080p exit 0 (disco=0.5045); captura `.browser-tmp/shot.png`:
+    filamentos 3D con estrías verticales, núcleo blanco Doppler a la izquierda, dorado
+    cálido a la derecha — comparación visual contra `Example.webp` satisfecha.
+    Commit `T15.2c`.
 
 - [ ] **T15.3** **Factor de escala y unidades físicas visibles.** Selector de masa SOLO de
   display (presets M☉: 10, Sgr A* 4.3e6, M87* 6.5e9) sin romper el contrato interno `M=1`:
@@ -334,7 +347,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.2c** estructura 3D/color del disco (turbulencia, color por T observada, quitar tope 0.96); T15.2b cerrado 2026-12-15 (transmittancia exponencial + disco frontal en la sombra).
+- **Siguiente tarea:** **T15.3** factor de escala y unidades físicas visibles (presets de masa solo-display, contrato M=1 intacto); Hito 15: T15.1/T15.2 cerrados 2026-12-15.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406; 1080p: frac=0.0347, borde [819,1100]).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.

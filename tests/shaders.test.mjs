@@ -120,6 +120,12 @@ export default function shadersTests() {
     assert.ok(!mainSrc.includes('diskSeen'), 'diskSeen retirado por transmittancia (T15.2b)');
     assert.ok(mainSrc.includes('trans *= exp(-w)'), 'absorbancia exponencial por sub-paso (T15.2b)');
     assert.ok(mainSrc.includes('sky * trans +'), 'cielo atenuado por la transmitancia (T15.2b)');
+    // T15.2c: turbulencia 3D con estructura vertical, ondas espirales con cizalla
+    // kepleriana y fuera los recortes duros (los comprime ACES en el compose).
+    assert.ok(DISK_GLSL.includes('vnoise3('), 'turbulencia 3D vnoise3 (T15.2c)');
+    assert.ok(DISK_GLSL.includes('atan(p.y, p.x)'), 'fase espiral en marco inercial (T15.2c)');
+    assert.ok(!mainSrc.includes('min(diskAcc, vec3(0.96))'), 'sin recorte duro de diskAcc (T15.2c)');
+    assert.ok(!DISK_GLSL.includes('min(em, vec3(0.96))'), 'sin recorte duro de emisión (T15.2c)');
     assert.ok(DISK_GLSL.includes('exp(-2.0 * x * x)'), 'densidad vertical gaussiana (T15.2a)');
     assert.ok(DISK_GLSL.includes('sqrt(max(r / rIn, 1.0))'), 'flaring H(r) = hScale·sqrt(r/rIn) (T15.2a)');
   }

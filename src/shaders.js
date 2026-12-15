@@ -100,6 +100,24 @@ float fbm2(vec2 p) {
   return sum / norm;
 }
 
+// Ruido valor 3D trilineal (8 esquinas hash13): turbulencia con estructura
+// vertical dentro del slab (T15.2c).
+float vnoise3(vec3 p) {
+  vec3 c = floor(p);
+  vec3 f = p - c;
+  f = f * f * (3.0 - 2.0 * f);
+  float n0 = mix(mix(hash13(c), hash13(c + vec3(1.0, 0.0, 0.0)), f.x),
+                 mix(hash13(c + vec3(0.0, 1.0, 0.0)), hash13(c + vec3(1.0, 1.0, 0.0)), f.x), f.y);
+  float n1 = mix(mix(hash13(c + vec3(0.0, 0.0, 1.0)), hash13(c + vec3(1.0, 0.0, 1.0)), f.x),
+                 mix(hash13(c + vec3(0.0, 1.0, 1.0)), hash13(c + vec3(1.0, 1.0, 1.0)), f.x), f.y);
+  return mix(n0, n1, f.z);
+}
+
+// swirl3: fbm 2 octavas en 3D (remolino grande con estructura vertical, T15.2c).
+float swirl3(vec3 p) {
+  return (vnoise3(p) + 0.5 * vnoise3(p * 2.03 + 17.1)) / 1.5;
+}
+
 // Planck→RGB aproximado (determinista): muestreo de B_lambda(T) en 3 longitudes
 // (constante de Wien c2 = 14387 µm·K); hue normalizado, la intensidad la escala fuera.
 vec3 planckRGB(float T) {
@@ -142,18 +160,22 @@ vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float 
   float ca = cos(ang);
   float sa = sin(ang);
   vec2 q = vec2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
-  // Ruido cartesiano co-rotante (sin costura en φ): remolino grande + detalle fino;
-  // bandas concéntricas suaves ligadas al remolino (nada de estrías regulares).
-  float swirl = fbm2(q * 0.35);
-  float fine = fbm2(q * 1.6 + 4.7);
+  // Ruido cartesiano co-rotante (sin costura en φ): el remolino grande varía a lo
+  // largo de z (estructura vertical del slab); el detalle fino se cizalla en z.
+  float swirl = swirl3(vec3(q * 0.35, p.z * 0.45));
+  float fine = fbm2(q * 1.6 + 4.7 + vec2(p.z * 0.9, -p.z * 0.6));
   float fil = smoothstep(0.25, 0.75, 0.6 * swirl + 0.4 * fine);
+  // Ondas espirales con cizalla kepleriana diferencial: el patrón gira a Ω(r) ∝ r^-3/2
+  // (inner más rápido ⇒ los brazos se enrollan con el tiempo); 5·ln r fija el enrollado.
+  float phi = atan(p.y, p.x);
+  float spir = 0.5 + 0.5 * sin(2.0 * phi - 12.0 * pow(r, -1.5) * time + 5.0 * log(r));
   float bands = 0.85 + 0.15 * sin(3.0 * log(r) + 2.5 * swirl);
-  float turb = (0.35 + 1.15 * fil) * bands;
+  float turb = (0.35 + 1.15 * fil) * bands * (0.72 + 0.56 * spir);
   float t = (r - rIn) / (rOut - rIn);
   float outer = 1.0 - smoothstep(0.72, 1.0, t); // cutoff suave del borde exterior
   float I = g * g * g * g * (shape / shapePeak) * turb * outer * gain; // I_obs = g^4 I_em
   vec3 em = planckRGB(g * temp) * I; // T_obs = g·T(r)
-  return min(em, vec3(0.96));
+  return em; // sin recorte duro: el tone mapping ACES del compose comprime (T15.2c)
 }
 `;
 

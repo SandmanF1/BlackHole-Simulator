@@ -86,7 +86,8 @@ vec3 nullAccel(vec3 p, float h2) {
     '      }',
     '    }',
     '  }',
-    '  diskAcc = min(diskAcc, vec3(0.96)); // tope anti-saturación (hasta T15.2c; gate bg-max)',
+    // T15.2c: fuera el tope min(diskAcc, 0.96) — ACES (compose) comprime el HDR
+    // suavemente; el recorte duro aplanaba el núcleo Doppler-boosteado.
     '  vec3 color;',
     '  if (uDiskView > 0.5) {', // sonda: solo emision del disco (fondo negro)
     '    color = captured > 0.5 ? vec3(0.0) : diskAcc;',
