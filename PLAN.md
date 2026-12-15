@@ -73,8 +73,67 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 | 11 — Presentación: controles ratón/teclado + disco realista | `[x]` | T11.1–T11.5 cerrados 2026-12-14 |
 | 12 — Visualizador interactivo educativo | `[x]` | T12.1–T12.3 cerrados 2026-12-14 (observables exactos L/Ẽ/v_esc/v_loc) |
 | 13 — Upgrade a WebGL2 | `[x]` | T13.1–T13.2 cerrados 2026-12-14 (WebGL2 + GLSL ES 3.00, baseline idéntico) |
+| 14 — Rigor relativista del render + física de disco/nave | `[~]` | formalizado 2026-12-15 (lista de bugs + sugerencias del usuario); recalibración del gate APROBADA |
 
 **Verificación final (T13.2, 2026-12-14):** `node --check docs/*.js` OK; DOC_VERIFY 9 secciones / 58 items / 16 changelog, 0 duplicados, 0 refs rotas; Brave `file://` 0 errores de consola; `./verify.sh` verde (24 suites + oráculo 12 casos/212 semillas); `tools/browser-check.sh` exit 0 (borde [195,584], frac=0.3456, disco=0.2857, bg-max=1.0000).
+
+---
+
+## Hito 14 — Rigor relativista del render + física de disco/nave
+
+> **Origen (petición del usuario, 2026-12-15):** seis bugs físico-visuales verificados contra el
+> código actual + seis sugerencias. **Recalibración del gate APROBADA por el usuario**
+> (2026-12-15): cada tarea visual mide el nuevo baseline y fija rangos justificados
+> (documentando antes/después); el borde de sombra queda anclado al criterio analítico ±3 px
+> (captura exacta) y los rangos siguen acotando comportamiento correcto.
+> **Bugs verificados:** (1) `RENDER_ESCAPE_R = 12M` < `DISK_OUTER_R = 24M` → disco recortado;
+> (2) `diskSeen += 0.6` en cruces vacíos del plano → oscurece el cruce real; (3) Euler
+> semi-implícito con paso fijo `uDt = 0.0625` (pierde precisión cerca de 3M) + anillo de fotones
+> falsificado con exponencial blanca sintética; (4) disco con `beam` lineal heurístico, T² en vez
+> de T⁴/cuerpo negro, sin redshift gravitacional del disco; (5) `starLayerPar(dir0)`/`nebula(dir0)`
+> sin lensing; (6) `L` congelado antes de las etapas RK4 y empuje no proyectado como 4-aceleración,
+> sin integrar dt/dτ = Ẽ/f.
+> **Presupuesto:** cada tarea ≤3 src / ~250 líneas; subdivisión commiteada antes de implementar.
+
+- [ ] **T14.1** Bugs de geometría/acumulación del shader: `RENDER_ESCAPE_R` 12M→45M (`config.js`)
+  y `diskSeen`/`diskAcc` solo cuando el cruce cae dentro del anillo `[uDiskIn, uDiskOut]`
+  (`main.js`). Gate: medir baseline y recalibrar rangos si procede (aprobación 2026-12-15).
+  src: config.js + main.js (2). **CA:** verify verde; gate exit 0; commit `T14.1`.
+- [ ] **T14.2** Integrador RK4 + paso adaptativo en el shader: `dt = clamp(0.04·r, 0.01, 0.5)` por
+  iteración (4 evaluaciones de aceleración; `RENDER_DT` pasa a ser escala del paso); reemplaza el
+  Euler semi-implícito. El anillo sintético se QUEDA por ahora (se retira en T14.3 para aislar el
+  efecto). Costo: medir runtime del gate. src: main.js (1). **CA:** verify verde; gate exit 0
+  (borde analítico ±3 px); commit `T14.2`.
+- [ ] **T14.3** Anillo de fotones emergente: retirar la emisión blanca sintética (`main.js` +
+  `RING_GAIN`/`RING_WIDTH_M` en `config.js`); el anillo n=1 debe emerger de la geodésica real
+  (periastron ≈ 3M). Verificar que borde analítico sigue ±3 px. src: main.js + config.js (2).
+  Gate recalibración si procede. **CA:** verify verde; gate exit 0; commit `T14.3`.
+- [ ] **T14.4** Disco físicamente basado (`shaders.js` + `config.js`): perfil Novikov-Thorne con
+  caída en ISCO 6M (T⁴ ∝ (r²)⁻¹(1−√(r_in/r)), par de caída ṁ), factor relativista completo
+  g = √(1−3M/r)/(1+Ω·b_φ) — **derivar/validar con sympy (MCP math-physics) ANTES de codificar** —,
+  I_obs = g⁴·I_em, T_obs = g·T(r) mapeado a color de cuerpo negro (Planck→RGB aproximado
+  determinista). Advección kepleriana y turbulencia actuales se conservan como textura de flujo.
+  src: shaders.js + config.js (2). Gate recalibración. **CA:** verify verde; gate exit 0; commit `T14.4`.
+- [ ] **T14.5** Cielo 100% lensado: `starLayerPar`/`nebula` consumen la dirección lensada final
+  (`normalize(vel)` al escape), no `dir0`. src: main.js (1). Gate recalibración. **CA:** verify
+  verde; gate exit 0; commit `T14.5`.
+- [ ] **T14.6** Encuadre inicial: cámara default r ≈ 24–30M con elevación 8–12° (`config.js`
+  `CAM_POS`; preservar presets/sonda). Ver disco completo + arcos superior/inferior + asimetría
+  Doppler desde el primer frame. src: config.js (1) (+camera.js solo si hace falta). Gate
+  recalibración. **CA:** verify verde; gate exit 0; captura de evidencia; commit `T14.6`.
+- [ ] **T14.7** Nave relativista (`gravity.js` + `sim.js`): empuje proyectado como 4-aceleración
+  (ortogonal a la 4-velocidad, L deja de congelarse entre etapas RK4) + integración de
+  dt/dτ = Ẽ/f junto al estado (tiempo propio real vs coordenado). Tests: `sim.test` actualiza el
+  assert properTime==missionTime (deriva reconocida del contrato DTO, justificación física del
+  usuario); ancla: caída radial desde reposo contrasta con `freeFallTau`. Oráculo intacto.
+  src: gravity.js + sim.js (2) + tests. Capa pura → sin gate. **CA:** verify verde; commit `T14.7`.
+- [ ] **T14.8** HDR + ACES + bloom en 2 pasadas (WebGL2): framebuffer intermedio (half-float),
+  bright pass + blur + compose con tone mapping ACES (valores >1 brillan sin recortar).
+  src: gl.js + render.js + main.js (3). Gate recalibración final. **CA:** verify verde; gate
+  exit 0; captura de evidencia; commit `T14.8`.
+- [ ] **T14.9** Cierre docs: items física (factor g validado, NT, RK4 null, 4-aceleración, dt/dτ)
+  + `chg-hito14` + `EXPANSIONS.md` (lo consumido). 0 src. node --check + DOC_VERIFY + Brave
+  file:// 0 CONSOLE. Commit `T14.9`. **Hito 14 cerrado.**
 
 ---
 
@@ -93,8 +152,8 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 
 ## Estado actual
 
-- **Fase activa:** **Hito 13 CERRADO** (T13.1–T13.2, 2026-12-14). Hitos 0–6, 8 y 10–13 completos; Hito 7 OMITIDO por decisión del usuario.
-- **Siguiente tarea:** ninguna pendiente en `PLAN.md`. Candidatos fuera de alcance en `EXPANSIONS.md` (multi-pase HDR/bloom, lensing de nave, Kerr aproximado, etc.); pedir dirección al usuario antes de abrir Hito 14.
+- **Fase activa:** **Hito 14 — Rigor relativista del render + física de disco/nave** (formalizado 2026-12-15; bugs + sugerencias del usuario; recalibración del gate aprobada). Hitos 0–6, 8 y 10–13 completos; Hito 7 OMITIDO.
+- **Siguiente tarea:** **T14.1** bugs de geometría/acumulación del shader (escape radius + diskSeen). Orden: T14.1 → T14.2 → T14.3 → T14.4 → T14.5 → T14.6 → T14.7 → T14.8 → T14.9.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T13.2 (ver arriba).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 58 items y 16 hitos de changelog.
