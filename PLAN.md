@@ -134,10 +134,15 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
   `normalize(vel)` (dirección lensada final); `dir0` eliminado (`main.js`, 1 archivo). **Evidencia:**
   verify verde; gate exit 0 sin recalibración (borde ±3 px, frac=0.3456, disco=0.2952, bg-max=1.0);
   `shot-t145.png`: nebula/capas envuelven la sombra (coherencia de lente en el fondo). Commit `T14.5`.
-- [ ] **T14.6** Encuadre inicial: cámara default r ≈ 24–30M con elevación 8–12° (`config.js`
-  `CAM_POS`; preservar presets/sonda). Ver disco completo + arcos superior/inferior + asimetría
-  Doppler desde el primer frame. src: config.js (1) (+camera.js solo si hace falta). Gate
-  recalibración. **CA:** verify verde; gate exit 0; captura de evidencia; commit `T14.6`.
+- [x] **T14.6** (2026-12-15) **CERRADO.** Encuadre inicial: `CAM_POS = [26M, 0, 5M]`
+  (r_obs = √701 M ≈ 26.48, elevación 10.89°) en `config.js`; pins actualizados en `main.test.mjs`
+  (base irracional → tolerancia 1e-9, ancla racional sigue en `camera.test.mjs`) y `render.test.mjs`
+  (espejo de base). **Recalibración del gate APLICADA y documentada** (aprobación 2026-12-15):
+  frac [0.15,0.40]→[0.02,0.10] (baseline 0.3456→0.0401, radio angular ∝ b_crit/r_obs); disco
+  [0.01,0.50]→[0.30,0.85] (0.2952→0.5095, banda ecuatorial completa); borde analítico recalculado
+  automáticamente por `shadow-edge.mjs` (medido [324,455] vs [323.5,455.5], ±0.5 px); bg-max/centroide/
+  steps=1 sin cambio. **Evidencia:** verify verde; gate exit 0; `shot.png`: disco completo + arcos
+  superior/inferior + asimetría Doppler (aproximante azul-blanco / recesante cálido). Commit `T14.6`.
 - [ ] **T14.7** Nave relativista (`gravity.js` + `sim.js`): empuje proyectado como 4-aceleración
   (ortogonal a la 4-velocidad, L deja de congelarse entre etapas RK4) + integración de
   dt/dτ = Ẽ/f junto al estado (tiempo propio real vs coordenado). Tests: `sim.test` actualiza el
@@ -170,7 +175,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **Hito 14 — Rigor relativista del render + física de disco/nave** (formalizado 2026-12-15; bugs + sugerencias del usuario; recalibración del gate aprobada). Hitos 0–6, 8 y 10–13 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T14.6** encuadre inicial. Orden: T14.6 → T14.7 → T14.8 → T14.9.
+- **Siguiente tarea:** **T14.7** nave relativista (4-aceleración + dt/dτ + reloj coordinado). Orden: T14.7 → T14.8 → T14.9.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T13.2 (ver arriba).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 58 items y 16 hitos de changelog.

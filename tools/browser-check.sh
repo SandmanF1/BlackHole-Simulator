@@ -3,10 +3,10 @@
 # ?probe=N. Exit 0 solo si: sin errores de consola + data-ready="1" + log de
 # compilación GLSL vacío + data-probe="N" (ticks simulados) + data-phase="flying"
 # + máscara de sombra presente
-# (data-black-frac en [0.15, 0.40], centroide en ±0.15, borde ≈ analítico ±3 px)
+# (data-black-frac en [0.02, 0.10], centroide en ±0.15, borde ≈ analítico ±3 px)
 # + fondo estelar presente (data-bg-max en [0.20, 1.0]) + run &steps=1 con
 # fracción ≈ 0 (el uniform de budget es efectivo) + cobertura de disco en
-# [0.01, 0.50] (run &disk=1) + evidencia visual .browser-tmp/shot.png y
+# [0.30, 0.85] (run &disk=1) + evidencia visual .browser-tmp/shot.png y
 # shot-disk.png (runs &shot=1; opt-out con arg3=0).
 # Artefactos en .browser-tmp/ (gitignored): profile, DOM volcado, stderr.
 # El exit code propio del browser NO es la señal (SwiftShader puede advertir);
@@ -100,11 +100,14 @@ grep -q "data-probe=\"$PROBE\"" "$DOM" || fail "canvas sin data-probe=\"$PROBE\"
 grep -q 'data-glsl-log=""' "$DOM" || fail "log de compilación GLSL no vacío"
 grep -q 'data-phase="flying"' "$DOM" || fail "run 1 sin fase flying (la sonda arranca la simulación; T4.2)"
 check_console
-# Sombra presente (~disco analítico: fracción ≈ 0.277 para focal 1.5, cámara
-# r=10M) y centrada. Rangos holgados: la precisión del borde es T3.3b.
+# Sombra presente y centrada. RECALIBRACIÓN T14.6 (2026-12-15, aprobada por el
+# usuario): cámara default 10M → √701M ≈ 26.48M (encuadre del disco completo).
+# Antes: frac ∈ [0.15, 0.40], baseline 0.3456. Ahora: frac ∈ [0.02, 0.10],
+# baseline medido 0.0401 (radio angular del borde ∝ b_crit/r_obs; el borde
+# analítico ±3 px sigue anclado y mide ±0.5 px: [324,455] vs [323.5,455.5]).
 FRAC=$(attr "$DOM" black-frac)
 [ -n "$FRAC" ] || fail "canvas sin data-black-frac"
-awk -v f="$FRAC" 'BEGIN { exit !(f >= 0.15 && f <= 0.40) }' || fail "fracción de sombra $FRAC fuera de [0.15, 0.40]"
+awk -v f="$FRAC" 'BEGIN { exit !(f >= 0.02 && f <= 0.10) }' || fail "fracción de sombra $FRAC fuera de [0.02, 0.10]"
 CX=$(attr "$DOM" black-cx)
 CY=$(attr "$DOM" black-cy)
 [ -n "$CX" ] && [ -n "$CY" ] || fail "canvas sin data-black-cx/cy"
@@ -144,8 +147,10 @@ awk -v f="$FRAC1" 'BEGIN { exit !(f < 0.01) }' || fail "steps=1 debería dar ~0 
 
 # --- Run 4 (T3.5, vista de solo-disco): cobertura del disco + evidencia ---
 # &disk=1 apaga fondo/estrellas: data-disk-frac = fracción de píxeles con
-# emisión > 8/255. Rango holgado [0.01, 0.50]: arcos arriba/abajo del BH sin
-# invadir el frame. shot-disk.png es la evidencia visual (inspección humana).
+# emisión > 8/255. RECALIBRACIÓN T14.6 (2026-12-15, aprobada): desde 26.48M el
+# disco NT 6–24M + arcos lensados ocupan la banda ecuatorial. Antes: [0.01, 0.50],
+# baseline 0.2952. Ahora: [0.30, 0.85], baseline medido 0.5095. shot-disk.png es
+# la evidencia visual (inspección humana).
 DISK_DOM="$TMP/dom-disk.html"
 RC=$(run_probe "?probe=$PROBE&disk=1&shot=1" "$DISK_DOM")
 [ -s "$DISK_DOM" ] || fail "DOM vacío run disk (browser exit=$RC)"
@@ -154,7 +159,7 @@ grep -q 'data-glsl-log=""' "$DISK_DOM" || fail "run disk con log GLSL no vacío"
 check_console
 DISK_FRAC=$(attr "$DISK_DOM" disk-frac)
 [ -n "$DISK_FRAC" ] || fail "run disk sin data-disk-frac"
-awk -v f="$DISK_FRAC" 'BEGIN { exit !(f >= 0.01 && f <= 0.50) }' || fail "cobertura de disco $DISK_FRAC fuera de [0.01, 0.50]"
+awk -v f="$DISK_FRAC" 'BEGIN { exit !(f >= 0.30 && f <= 0.85) }' || fail "cobertura de disco $DISK_FRAC fuera de [0.30, 0.85]"
 if [ "$SHOT" != "0" ]; then
   DISK_SHOT_URL=$(attr "$DISK_DOM" shot)
   [ -n "$DISK_SHOT_URL" ] || fail "run disk sin data-shot"

@@ -81,7 +81,7 @@
     const AUDIO_BEEP_S = 0.12;      // duración del beep en segundos
 
     // --- Cámara (T3.3a estática; T3.5 inclinada al plano ecuatorial) ---
-    const CAM_POS = Object.freeze([8 * M, 0, 6 * M]); // r_obs = 10 M (triángulo 6-8-10), elevación 36.87°
+    const CAM_POS = Object.freeze([26 * M, 0, 5 * M]); // T14.6: r_obs = √701 M ≈ 26.48, elevación 10.89° (disco completo + arcos + asimetría Doppler)
     const CAM_WORLD_UP = Object.freeze([0, 0, 1]); // eje polar (el plano ecuatorial es z=0)
 
     // --- Cámara dinámica (T4.7) ---

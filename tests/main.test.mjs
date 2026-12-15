@@ -161,11 +161,13 @@ export default function () {
   {
     const { calls } = runMain({ search: '?probe=1' });
     const find = (kind, name) => calls.find((c) => c[0] === kind && c[1] === name);
-    assert.deepEqual(find('uniform3fv', 'uCamPos')[2], [8, 0, 6], 'cámara en (8M, 0, 6M), r_obs = 10M');
-    // Base column-major right|up|forward: fwd=(-0.8,0,-0.6), right=(0,1,0),
-    // up=(-0.6,0,0.8) (triángulo 6-8-10). Normalización -0→0 (oráculo).
+    assert.deepEqual(find('uniform3fv', 'uCamPos')[2], [26, 0, 5], 'cámara en (26M, 0, 5M), r_obs = √701 M (T14.6)');
+    // Base column-major right|up|forward, r = √701 (base irracional): tolerancia
+    // 1e-9 por representación float; el ancla racional exacta vive en camera.test.mjs.
     const norm0 = (a) => a.map((x) => (x === 0 ? 0 : x));
-    assert.deepEqual(norm0(find('uniformMatrix3fv', 'uCamBasis')[3]), [0, 1, 0, -0.6, 0, 0.8, -0.8, 0, -0.6], 'base de cámara');
+    const basis = norm0(find('uniformMatrix3fv', 'uCamBasis')[3]);
+    const basisExp = [0, 1, 0, -0.1888473937, 0, 0.982006447, -0.982006447, 0, -0.1888473937];
+    basis.forEach((v, i) => assert.ok(Math.abs(v - basisExp[i]) < 1e-9, `base[${i}]=${v} vs ${basisExp[i]}`));
     assert.equal(find('uniform1f', 'uM')[2], 1);
     assert.equal(find('uniform1f', 'uHorizonR')[2], 2);
     assert.equal(find('uniform1f', 'uFocal')[2], 1.5);

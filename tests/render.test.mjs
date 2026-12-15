@@ -47,10 +47,19 @@ const makeRecordingPipeline = () => {
   return { pipeline, calls };
 };
 
-// Base esperada para CAM_POS = [8, 0, 6] (triángulo 6-8-10, r_obs = 10):
-// fwd = normalize(-camPos) = [-0.8, 0, -0.6]; right = normalize(fwd × z) = [0, 1, 0];
-// up = right × fwd = [-0.6, 0, 0.8]. Column-major right|up|forward.
-const BASIS_EXPECTED = [0, 1, 0, -0.6, 0, 0.8, -0.8, 0, -0.6];
+// Base esperada espejo (T14.6, pos.y = 0): fwd = normalize(-camPos);
+// right = normalize(fwd × z) = [0, 1, 0]; up = right × fwd. Column-major right|up|forward.
+// El valor exacto se ancla en camera.test.mjs/main.test.mjs; aquí importa el orden.
+const basisOf = (p) => {
+  const l = Math.hypot(p[0], p[1], p[2]);
+  const fwd = p.map((c) => -c / l);
+  const right = [0, 1, 0];
+  const up = [right[1] * fwd[2] - right[2] * fwd[1],
+    right[2] * fwd[0] - right[0] * fwd[2],
+    right[0] * fwd[1] - right[1] * fwd[0]];
+  return [...right, ...up, ...fwd].map((x) => (x === 0 ? 0 : x));
+};
+const BASIS_EXPECTED = basisOf(CAM_POS);
 
 // T14.3 (Hito 14): -3 uniforms del anillo sintético (uRingGain/uRingWidth/uPhotonR) —
 // deriva reconocida del contrato (bug B13: emisión blanca falsificada; el anillo n=1
@@ -71,7 +80,7 @@ test('render: drawFrame despacha use + 21 uniforms en orden exacto', () => {
   render.drawFrame(pipeline, { camPos: CAM_POS, width: 780, height: 443 });
   assert.deepEqual(calls, [
     ['use'],
-    ['set', 'uCamPos', [8, 0, 6]],
+    ['set', 'uCamPos', [26, 0, 5]],
     ['set', 'uCamBasis', BASIS_EXPECTED],
     ['set', 'uM', M],
     ['set', 'uHorizonR', RS],
@@ -181,7 +190,7 @@ test('render: integración con el pipeline real de gl.js — uniforms wire-level
   render.drawFrame(pipeline, { camPos: CAM_POS, width: 780, height: 443, diskView: 1 });
   assert.deepEqual(calls[0], ['useProgram']);
   const get = (fn, name) => calls.find(([f, n]) => f === fn && n === name);
-  assert.deepEqual(get('uniform3fv', 'uCamPos'), ['uniform3fv', 'uCamPos', [8, 0, 6]]);
+  assert.deepEqual(get('uniform3fv', 'uCamPos'), ['uniform3fv', 'uCamPos', [26, 0, 5]]);
   assert.deepEqual(get('uniformMatrix3fv', 'uCamBasis'), ['uniformMatrix3fv', 'uCamBasis', BASIS_EXPECTED]);
   assert.deepEqual(get('uniform1f', 'uM'), ['uniform1f', 'uM', M]);
   assert.deepEqual(get('uniform1i', 'uSteps'), ['uniform1i', 'uSteps', RENDER_STEPS]);
