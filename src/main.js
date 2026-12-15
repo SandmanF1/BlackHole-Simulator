@@ -79,8 +79,11 @@ vec3 nullAccel(vec3 p, float h2) {
     // cruza la cota |z| ≤ ZMAX (fuera del slab la densidad vertical es despreciable).
     '    if (min(pz, pos.z) < ' + DISK_ZMAX.toFixed(4) + ' && max(pz, pos.z) > -' + DISK_ZMAX.toFixed(4) + ' && trans > 0.001) {',
     '      float ds = length(pos - pPrev) / ' + DISK_VOL_SAMPLES + '.0;',
+    // T17.4: jitter estratificado determinista por píxel (hash13, A3): desplaza la
+    // fase de muestreo del segmento para romper banding entre píxeles vecinos.
+    '      float jit = hash13(vec3(gl_FragCoord.xy, 7.7));',
     '      for (int j = 0; j < ' + DISK_VOL_SAMPLES + '; j++) {',
-    '        vec3 sp = mix(pPrev, pos, (float(j) + 0.5) / ' + DISK_VOL_SAMPLES + '.0);',
+    '        vec3 sp = mix(pPrev, pos, (float(j) + jit) / ' + DISK_VOL_SAMPLES + '.0);',
     '        float hr = length(sp.xy);',
     '        if (hr < uDiskIn || hr > uDiskOut) continue;', // el anillo acota la emisión (diskEmit lo reitera)
     '        float dens = slabDensity(sp.z, hr, uDiskIn, ' + DISK_H_SCALE.toFixed(2) + ');',

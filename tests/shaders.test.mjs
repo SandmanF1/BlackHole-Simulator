@@ -476,4 +476,29 @@ export default function shadersTests() {
         `rC sin cizalla t=${t}`);
     }
   }
+
+  // --- (10) T17.4: jitter estratificado determinista del muestreo volumétrico ---
+  {
+    const mainSrc = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+    assert.ok(mainSrc.includes('hash13(vec3(gl_FragCoord.xy, 7.7))'),
+      'jitter por píxel vía hash13 (T17.4)');
+    assert.ok(mainSrc.includes('mix(pPrev, pos, (float(j) + jit)'),
+      'sub-muestras con fase jitterizada (T17.4)');
+    assert.ok(!mainSrc.includes('(float(j) + 0.5)'),
+      'sin midpoint fijo (T17.4)');
+
+    // Ancla numérica: jit ∈ [0,1) y t_j = (j+jit)/N estrictamente creciente en (0,1)
+    // (orden de compositing preservado; estratos completos sin solapamiento).
+    const N = 6;
+    for (let i = 0; i < 200; i += 1) {
+      const jit = hashStarJS(i * 1.7, (i % 37) * 2.3, 7.7);
+      assert.ok(jit >= 0 && jit < 1, `jit rango T17.4 i=${i}: ${jit}`);
+      let prev = -1;
+      for (let j = 0; j < N; j += 1) {
+        const t = (j + jit) / N;
+        assert.ok(t > prev && t < 1, `orden estratos T17.4 i=${i} j=${j}`);
+        prev = t;
+      }
+    }
+  }
 }
