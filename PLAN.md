@@ -454,6 +454,34 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ---
 
+## Hito 13 — Upgrade a WebGL2 (formalizado 2026-12-14, elección del usuario)
+
+> **Dirección (petición del usuario):** migrar el contexto de `webgl` (WebGL1, GLSL ES 1.00) a
+> `webgl2` (GLSL ES 3.00). Beneficio buscado: desbloquear multi-pase limpio (MRT/FBO core),
+> bucles dinámicos y `textureLod` para futuras expansiones (glare/HDR, `EXPANSIONS.md`).
+> **Restricción dura:** el algoritmo de render NO cambia (mismo raymarch, mismas métricas del
+> gate browser; los umbrales de `tools/browser-check.sh` son contrato y no se tocan).
+> **Spike de viabilidad (hecho 2026-12-14):** Brave headless + SwiftShader devuelve
+> `WEBGL2_OK WebGL 2.0 (OpenGL ES 3.0 Chromium) | GLSL ES 3.00` en `.browser-tmp/webgl2-probe.html`
+> (gitignore) → el gate browser no bloquea la migración.
+> **Superficie real del cambio (medida):** `shaders.js` es GLSL puro sin textures/attributes/
+> varyings (chunks de funciones puras: HASH/STAR/NEBULA/CAPTURE/DISK); el VS y el encabezado del FS
+> viven en `main.js` (`attribute vec2 aPos`, `precision highp float`, `gl_FragColor`); `gl.js` pide
+> `['webgl', 'experimental-webgl']`. Tests que pinean: solo `tests/gl.test.mjs` (líneas 55-56, 65).
+> `render.js` es agnóstico de versión (pipeline de uniforms + drawQuad).
+
+- [~] **T13.1** Núcleo WebGL2: `gl.js` `CONTEXT_TYPES = ['webgl2']` con fail-fast explícito
+  ("WebGL2 no disponible"); `main.js`: VS `attribute`→`in`, FS con `#version 300 es` como
+  PRIMERA línea + `out vec4 outColor` + `gl_FragColor`→`outColor`; actualizar `gl.test.mjs`
+  (stub de contexto webgl2 + asserts de fuente). `RENDER_STEPS`/`RENDER_STEPS_CAP` NO cambian
+  (algoritmo idéntico; métricas del gate intactas por diseño). DOM/GLSL → gate browser obligatorio.
+  src: gl.js + main.js (2) ✓. **CA:** verify verde; gate exit 0 con baseline idéntico
+  (borde/frac/disco/bg-max); commit `T13.1`.
+- [ ] **T13.2** Cierre docs: item `plat-gl-module`/actualización en `docs/data-platform.js`
+  (WebGL2 + ES 3.00 + qué desbloquea), `docs/changelog.js` += `chg-hito13`, header
+  `EXPANSIONS.md` (multi-pase/bucles dinámicos ya habilitados). 0 src.
+  node --check + DOC_VERIFY + Brave file:// 0 CONSOLE. Commit `T13.2`. **Hito 13 cerrado.**
+
 ## Protocolo de sesión (para cada corrida con contexto limpio)
 
 1. Leer `PLAN.md` (raíz) y `progress.md` (lecciones de la vuelta anterior). **No asumir nada fuera de estos dos archivos + `AGENTS.md`.** No leer el repo completo.
@@ -467,8 +495,8 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Estado actual
 
-- **Fase activa:** **Hito 12 CERRADO** (T12.1–T12.3, 2026-12-14). Hitos 0–6 + 8 + 10 + 11 + 12 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** backlog abierto — ninguna tarea pendiente en PLAN.md; candidatos fuera de alcance en `EXPANSIONS.md` (elementos osculantes/newtonianos etiquetados como aproximación, Kerr, etc.). Pedir al usuario dirección antes de abrir Hito 13.
+- **Fase activa:** **Hito 13 — Upgrade a WebGL2** (formalizado 2026-12-14, elección del usuario; algoritmo de render idéntico, gate como contrato). Hitos 0–6 + 8 + 10–12 completos; Hito 7 OMITIDO.
+- **Siguiente tarea:** **T13.1** núcleo WebGL2 (`gl.js` + `main.js` + `gl.test.mjs`); luego T13.2 cierre docs. Ver `EXPANSIONS.md` para lo que el upgrade desbloquea.
 - **Bloqueos:** ninguno.
 - **Decisión de alcance resuelta (T2.3, 2026-12-13):** captura implementada en `ship.js` con bucle pelado en tests (opción minimal elegida por el usuario); fase `captured` + eventos en `src/sim.js` (T2.5).
 - **Decisión de diseño resuelta (T2.5, 2026-12-13, opción a elegida por el usuario):** `state.ship` sigue siendo el vector de 6 números (contrato T1.9/oráculo intacto); el objeto de nave completo vive en `sim.ship`; puente `[...pos, ...vel]` sincronizado en la compactación (verificado en cada tick del doble replay).
