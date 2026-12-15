@@ -12,14 +12,31 @@ import * as gl from '../src/gl.js';
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
 // Stub WebGL1 que graba cada llamada como [nombre, ...args] en orden.
-// Flags: compileOk/linkOk/attribOk/uniformOk controlan los status del driver.
-function makeStubGL({ compileOk = true, linkOk = true, attribOk = true, uniformOk = true } = {}) {
+// Flags: compileOk/linkOk/attribOk/uniformOk controlan los status del driver;
+// extOk/fbComplete controlan el path de framebuffers (T14.8).
+function makeStubGL({ compileOk = true, linkOk = true, attribOk = true, uniformOk = true, extOk = true, fbComplete = true } = {}) {
   const calls = [];
   let nextId = 1;
   const obj = (kind) => ({ id: nextId++, kind });
   const stub = {
     COMPILE_STATUS: 1, LINK_STATUS: 2, VERTEX_SHADER: 3, FRAGMENT_SHADER: 4,
     ARRAY_BUFFER: 5, STATIC_DRAW: 6, FLOAT: 7, TRIANGLES: 8,
+    RGBA: 6408, UNSIGNED_BYTE: 5121,
+    TEXTURE_2D: 9, FRAMEBUFFER: 10, COLOR_ATTACHMENT0: 11, FRAMEBUFFER_COMPLETE: 12,
+    TEXTURE_MIN_FILTER: 13, TEXTURE_MAG_FILTER: 14, LINEAR: 15,
+    TEXTURE_WRAP_S: 16, TEXTURE_WRAP_T: 17, CLAMP_TO_EDGE: 18,
+    RGBA16F: 19, HALF_FLOAT: 20, RGBA8: 21,
+    getExtension: (name) => { calls.push(['getExtension', name]); return extOk ? {} : null; },
+    createTexture: () => { calls.push(['createTexture']); return obj('texture'); },
+    bindTexture: (t, tex) => { calls.push(['bindTexture', t, tex === null ? null : tex.id]); },
+    texImage2D: (t, lvl, ifmt, w, h, b, fmt, type) => { calls.push(['texImage2D', ifmt, w, h, type]); },
+    texParameteri: (t, p, v) => { calls.push(['texParameteri', p, v]); },
+    createFramebuffer: () => { calls.push(['createFramebuffer']); return obj('fb'); },
+    bindFramebuffer: (t, fb) => { calls.push(['bindFramebuffer', t, fb === null ? null : fb.id]); },
+    framebufferTexture2D: (t, a, tt, tex, l) => { calls.push(['framebufferTexture2D', a, tex.id]); },
+    checkFramebufferStatus: () => { calls.push(['checkFramebufferStatus']); return fbComplete ? stub.FRAMEBUFFER_COMPLETE : 0x8CD6; },
+    deleteTexture: (tex) => { calls.push(['deleteTexture', tex.id]); },
+    deleteFramebuffer: (fb) => { calls.push(['deleteFramebuffer', fb.id]); },
     createShader: (type) => { calls.push(['createShader', type]); return obj('shader'); },
     shaderSource: (sh, src) => { calls.push(['shaderSource', sh.id, src]); },
     compileShader: (sh) => { calls.push(['compileShader', sh.id]); },
@@ -179,6 +196,42 @@ export default function () {
     const pipe2 = gl.uniformPipeline(opt.stub, prog, { unused: 'f1' });
     assert.throws(() => pipe2.set('unused', 1), /optimizado fuera/);
     assert.ok(Object.isFrozen(pipe2));
+  }
+
+  // --- T14.8: framebuffers — RGBA16F con extensión, fallback RGBA8, resize y abortos ---
+  {
+    const { stub, calls, names } = makeStubGL();
+    const fbo = gl.createFramebuffer(stub, 640, 360);
+    assert.equal(fbo.hdr, true, 'EXT_color_buffer_float presente => RGBA16F');
+    assert.equal(fbo.width, 640);
+    assert.equal(fbo.height, 360);
+    assert.ok(names().indexOf('getExtension') < names().indexOf('texImage2D'), 'extensión consultada antes de asignar');
+    const texi = calls.find((c) => c[0] === 'texImage2D');
+    assert.deepEqual(texi.slice(1), [stub.RGBA16F, 640, 360, stub.HALF_FLOAT], 'formato RGBA16F/HALF_FLOAT');
+    assert.ok(calls.some((c) => c[0] === 'checkFramebufferStatus'), 'status verificado');
+    // Resize: reasigna la textura con las nuevas dimensiones.
+    gl.resizeFramebuffer(stub, fbo, 1280, 720);
+    const lastTex = calls.filter((c) => c[0] === 'texImage2D').at(-1);
+    assert.deepEqual(lastTex.slice(1), [stub.RGBA16F, 1280, 720, stub.HALF_FLOAT]);
+    assert.equal(fbo.width, 1280);
+    assert.equal(fbo.height, 720);
+    // Sin extensión (ni float ni half_float): fallback RGBA8/UNSIGNED_BYTE, hdr=false.
+    const noExt = makeStubGL({ extOk: false });
+    const fbo8 = gl.createFramebuffer(noExt.stub, 100, 50);
+    assert.equal(fbo8.hdr, false, 'sin extensión => fallback RGBA8');
+    const t8 = noExt.calls.find((c) => c[0] === 'texImage2D');
+    assert.deepEqual(t8.slice(1), [noExt.stub.RGBA8, 100, 50, noExt.stub.UNSIGNED_BYTE]);
+    // FBO incompleto: aborta con status y libera textura + framebuffer.
+    const bad = makeStubGL({ fbComplete: false });
+    assert.throws(() => gl.createFramebuffer(bad.stub, 8, 8), /incompleto/);
+    const bn = bad.names();
+    assert.ok(bn.includes('deleteTexture') && bn.includes('deleteFramebuffer'), 'limpieza en el fallo');
+    // Fail-fast: dimensiones inválidas y gl/fbo inválidos.
+    assert.throws(() => gl.createFramebuffer(stub, 0, 8), /dimensiones/);
+    assert.throws(() => gl.createFramebuffer(stub, 8.5, 8), /dimensiones/);
+    assert.throws(() => gl.createFramebuffer(null, 8, 8), /gl/);
+    assert.throws(() => gl.resizeFramebuffer(stub, null, 8, 8), /fbo/);
+    assert.throws(() => gl.resizeFramebuffer(stub, fbo, -1, 8), /dimensiones/);
   }
 
   // --- Lint capa GPU/DOM: los módulos puros (config/units/rng/state/gravity/

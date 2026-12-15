@@ -1,5 +1,6 @@
 // Primitivas WebGL2 (T13.1): único módulo de src/ que toca la GPU; sin lógica de juego (cero imports).
 // GLSL ES 3.00; sin fallback a WebGL1 (fail-fast explícito: la migración es requisito del Hito 13).
+// Framebuffers de post-proceso (T14.8): RGBA16F con fallback degradado a RGBA8.
 
 // Contexto WebGL2 desde un canvas. attrs se reenvía tal cual a getContext.
 export function createGLContext(canvas, attrs = {}) {
@@ -173,4 +174,63 @@ export function uniformPipeline(gl, program, spec) {
   }
 
   return Object.freeze({ names, set, use });
+}
+
+// --- Framebuffers de post-proceso (T14.8) ---
+// RGBA16F renderable con EXT_color_buffer_float (o EXT_color_buffer_half_float);
+// el filtrado LINEAR de 16F es núcleo de WebGL2. Sin extensión: fallback RGBA8
+// (HDR se recorta a [0,1]; el bloom y la máscara de sombra siguen operativos).
+
+function assertFramebufferSize(width, height) {
+  if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
+    throw new Error(`framebuffer: dimensiones inválidas (${String(width)}×${String(height)})`);
+  }
+}
+
+// Crea { fb, tex, width, height, hdr }: textura RGBA + FBO completo. Fail-fast si el FBO no queda COMPLETE.
+export function createFramebuffer(gl, width, height) {
+  if (gl === null || typeof gl !== 'object') {
+    throw new Error(`createFramebuffer: gl debe ser un objeto, recibido: ${String(gl)}`);
+  }
+  assertFramebufferSize(width, height);
+  const ext = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+  const hdr = ext !== null;
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, tex);
+  if (hdr) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  } else {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  }
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  const fb = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+  gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+  const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  if (status !== gl.FRAMEBUFFER_COMPLETE) {
+    gl.deleteTexture(tex);
+    gl.deleteFramebuffer(fb);
+    throw new Error(`createFramebuffer: framebuffer incompleto (status 0x${status.toString(16)})`);
+  }
+  return { fb, tex, width, height, hdr };
+}
+
+// Reasigna la textura del FBO a nuevas dimensiones (mismo objeto { fb, tex }).
+export function resizeFramebuffer(gl, fbo, width, height) {
+  if (fbo === null || typeof fbo !== 'object' || fbo.tex === undefined || fbo.fb === undefined) {
+    throw new Error(`resizeFramebuffer: fbo inválido (use createFramebuffer), recibido: ${String(fbo)}`);
+  }
+  assertFramebufferSize(width, height);
+  gl.bindTexture(gl.TEXTURE_2D, fbo.tex);
+  if (fbo.hdr) {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
+  } else {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  }
+  fbo.width = width;
+  fbo.height = height;
 }

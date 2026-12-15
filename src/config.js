@@ -52,6 +52,14 @@ export const STAR_BG_GAIN = 0.6;       // atenuación lineal de la capa no lensa
 export const STAR_BG_DEPTH = 200;      // profundidad del sky sphere: celdas desplazadas por camPos/depth (parallax)
 export const NEBULA_STRENGTH = 0.045;  // intensidad lineal de la nebula (sutil; no toca la máscara de sombra)
 
+// --- HDR + bloom + ACES (T14.8) ---
+export const HDR_BLOOM_THRESHOLD = 0.75; // extracción de bloom: pico de luminancia (estrellas ~1.4, disco 0.96; cielo ~0.06)
+export const HDR_BLOOM_KNEE = 0.35;      // rodilla suave de la extracción (smoothstep)
+export const HDR_BLOOM_STRENGTH = 0.55;  // adición del bloom en el compose (suprimido dentro de la sombra por la alpha)
+export const HDR_BLOOM_SCALE = 2;        // downsample de bright/blur (resolución media)
+export const HDR_BLOOM_SIGMA = 2.2;      // sigma gaussiana del blur (texels de la resolución media)
+export const HDR_EXPOSURE = 2.0;         // exposición previa a ACES (ACA(0)=0: la sombra sigue siendo negro puro)
+
 // --- Efectos de captura (T5.3) ---
 export const CAPTURE_FLASH_TICKS = 240; // decaimiento del flash en frames renderizados (2 s a 120 Hz)
 export const FLASH_CAP = 10 * CAPTURE_FLASH_TICKS; // tope de ?flash=K (B9): simetría de contrato — captureFlashLevel ya satura el nivel a [0,1]

@@ -68,6 +68,14 @@
     const STAR_BG_DEPTH = 200;      // profundidad del sky sphere: celdas desplazadas por camPos/depth (parallax)
     const NEBULA_STRENGTH = 0.045;  // intensidad lineal de la nebula (sutil; no toca la máscara de sombra)
 
+    // --- HDR + bloom + ACES (T14.8) ---
+    const HDR_BLOOM_THRESHOLD = 0.75; // extracción de bloom: pico de luminancia (estrellas ~1.4, disco 0.96; cielo ~0.06)
+    const HDR_BLOOM_KNEE = 0.35;      // rodilla suave de la extracción (smoothstep)
+    const HDR_BLOOM_STRENGTH = 0.55;  // adición del bloom en el compose (suprimido dentro de la sombra por la alpha)
+    const HDR_BLOOM_SCALE = 2;        // downsample de bright/blur (resolución media)
+    const HDR_BLOOM_SIGMA = 2.2;      // sigma gaussiana del blur (texels de la resolución media)
+    const HDR_EXPOSURE = 2.0;         // exposición previa a ACES (ACA(0)=0: la sombra sigue siendo negro puro)
+
     // --- Efectos de captura (T5.3) ---
     const CAPTURE_FLASH_TICKS = 240; // decaimiento del flash en frames renderizados (2 s a 120 Hz)
     const FLASH_CAP = 10 * CAPTURE_FLASH_TICKS; // tope de ?flash=K (B9): simetría de contrato — captureFlashLevel ya satura el nivel a [0,1]
@@ -140,6 +148,12 @@
     __exports["STAR_BG_GAIN"] = STAR_BG_GAIN;
     __exports["STAR_BG_DEPTH"] = STAR_BG_DEPTH;
     __exports["NEBULA_STRENGTH"] = NEBULA_STRENGTH;
+    __exports["HDR_BLOOM_THRESHOLD"] = HDR_BLOOM_THRESHOLD;
+    __exports["HDR_BLOOM_KNEE"] = HDR_BLOOM_KNEE;
+    __exports["HDR_BLOOM_STRENGTH"] = HDR_BLOOM_STRENGTH;
+    __exports["HDR_BLOOM_SCALE"] = HDR_BLOOM_SCALE;
+    __exports["HDR_BLOOM_SIGMA"] = HDR_BLOOM_SIGMA;
+    __exports["HDR_EXPOSURE"] = HDR_EXPOSURE;
     __exports["CAPTURE_FLASH_TICKS"] = CAPTURE_FLASH_TICKS;
     __exports["FLASH_CAP"] = FLASH_CAP;
     __exports["STRETCH_GAIN"] = STRETCH_GAIN;
@@ -1429,6 +1443,7 @@
     "use strict";
     // Primitivas WebGL2 (T13.1): único módulo de src/ que toca la GPU; sin lógica de juego (cero imports).
     // GLSL ES 3.00; sin fallback a WebGL1 (fail-fast explícito: la migración es requisito del Hito 13).
+    // Framebuffers de post-proceso (T14.8): RGBA16F con fallback degradado a RGBA8.
 
     // Contexto WebGL2 desde un canvas. attrs se reenvía tal cual a getContext.
     function createGLContext(canvas, attrs = {}) {
@@ -1603,12 +1618,73 @@
 
       return Object.freeze({ names, set, use });
     }
+
+    // --- Framebuffers de post-proceso (T14.8) ---
+    // RGBA16F renderable con EXT_color_buffer_float (o EXT_color_buffer_half_float);
+    // el filtrado LINEAR de 16F es núcleo de WebGL2. Sin extensión: fallback RGBA8
+    // (HDR se recorta a [0,1]; el bloom y la máscara de sombra siguen operativos).
+
+    function assertFramebufferSize(width, height) {
+      if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
+        throw new Error(`framebuffer: dimensiones inválidas (${String(width)}×${String(height)})`);
+      }
+    }
+
+    // Crea { fb, tex, width, height, hdr }: textura RGBA + FBO completo. Fail-fast si el FBO no queda COMPLETE.
+    function createFramebuffer(gl, width, height) {
+      if (gl === null || typeof gl !== 'object') {
+        throw new Error(`createFramebuffer: gl debe ser un objeto, recibido: ${String(gl)}`);
+      }
+      assertFramebufferSize(width, height);
+      const ext = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
+      const hdr = ext !== null;
+      const tex = gl.createTexture();
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      if (hdr) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      } else {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      }
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      const fb = gl.createFramebuffer();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
+      const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      if (status !== gl.FRAMEBUFFER_COMPLETE) {
+        gl.deleteTexture(tex);
+        gl.deleteFramebuffer(fb);
+        throw new Error(`createFramebuffer: framebuffer incompleto (status 0x${status.toString(16)})`);
+      }
+      return { fb, tex, width, height, hdr };
+    }
+
+    // Reasigna la textura del FBO a nuevas dimensiones (mismo objeto { fb, tex }).
+    function resizeFramebuffer(gl, fbo, width, height) {
+      if (fbo === null || typeof fbo !== 'object' || fbo.tex === undefined || fbo.fb === undefined) {
+        throw new Error(`resizeFramebuffer: fbo inválido (use createFramebuffer), recibido: ${String(fbo)}`);
+      }
+      assertFramebufferSize(width, height);
+      gl.bindTexture(gl.TEXTURE_2D, fbo.tex);
+      if (fbo.hdr) {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      } else {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      }
+      fbo.width = width;
+      fbo.height = height;
+    }
     __exports["createGLContext"] = createGLContext;
     __exports["compileShader"] = compileShader;
     __exports["createProgram"] = createProgram;
     __exports["createQuad"] = createQuad;
     __exports["drawQuad"] = drawQuad;
     __exports["uniformPipeline"] = uniformPipeline;
+    __exports["createFramebuffer"] = createFramebuffer;
+    __exports["resizeFramebuffer"] = resizeFramebuffer;
   };
   __modules["render.js"] = function (__req, __exports) {
     "use strict";
@@ -2902,9 +2978,11 @@
       HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
       ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL,
       RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX,
+      HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH,
+      HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE,
     } = __req('config.js');
     const { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } = __req('sim.js');
-    const { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline } = __req('gl.js');
+    const { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer } = __req('gl.js');
     const { SCENE_UNIFORMS, frameSize, drawFrame } = __req('render.js');
     const { createHud } = __req('hud.js');
     const { createAudio } = __req('audio.js');
@@ -2986,7 +3064,7 @@
         '      + starLayerPar(normalize(vel), uStarBgDensity, uCamPos, uStarBgDepth) * uStarBgGain',
         '      + nebula(normalize(vel)) * uNebula + redshiftDisk(diskAcc, uRedshift);',
         '  }',
-        '  outColor = vec4(color, 1.0);',
+        '  outColor = vec4(color, captured > 0.5 ? 0.0 : 1.0);', // alpha = máscara de sombra (T14.8): el compose suprime bloom dentro de la sombra
         '}',
       ].join('\n');
 
@@ -3090,8 +3168,134 @@
       const quad = createQuad(gl);
       gl.viewport(0, 0, canvas.width, canvas.height);
 
-      // Un frame de escena: uniforms vía pipeline (render.js drawFrame) + draw del quad; flash = nivel de captura [0,1] (T5.3b).
+      // --- Post-proceso HDR (T14.8): escena -> RGBA16F -> bright -> blur H/V -> compose ACES ---
+      // Vertex compartido (passthrough con UV); los tres fragment shaders son full-screen quad.
+      const POST_VS = [
+        '#version 300 es',
+        'in vec2 aPos;',
+        'out vec2 vUv;',
+        'void main() {',
+        '  vUv = aPos * 0.5 + 0.5;',
+        '  gl_Position = vec4(aPos, 0.0, 1.0);',
+        '}',
+      ].join('\n');
+
+      // Bright pass: extracción suave por umbral de luminancia (pico de canal).
+      const BRIGHT_FS = [
+        '#version 300 es',
+        'precision highp float;',
+        'in vec2 vUv;',
+        'uniform sampler2D uScene;',
+        'uniform float uThreshold;',
+        'uniform float uKnee;',
+        'out vec4 outColor;',
+        'void main() {',
+        '  vec3 c = texture(uScene, vUv).rgb;',
+        '  float br = max(c.r, max(c.g, c.b));',
+        '  float w = smoothstep(uThreshold, uThreshold + uKnee, br);',
+        '  outColor = vec4(c * w, 1.0);',
+        '}',
+      ].join('\n');
+
+      // Pesos gaussiana emparejados (centro + 4 pares simétricos, suma 1) horneados en el fuente.
+      const gaussPairWeights = (() => {
+        const s2 = 2 * HDR_BLOOM_SIGMA * HDR_BLOOM_SIGMA;
+        const w = [];
+        let sum = 0;
+        for (let k = 0; k <= 4; k += 1) {
+          const v = Math.exp(-(k * k) / s2);
+          w.push(v);
+          sum += k === 0 ? v : 2 * v;
+        }
+        return w.map((v) => v / sum);
+      })();
+
+      // Blur separable de 9 taps: uStep = dirección del texel (H o V); se pasa dos veces por frame.
+      const BLUR_FS = [
+        '#version 300 es',
+        'precision highp float;',
+        'in vec2 vUv;',
+        'uniform sampler2D uScene;',
+        'uniform vec2 uStep;',
+        'out vec4 outColor;',
+        'void main() {',
+        '  vec3 c = texture(uScene, vUv).rgb * ' + gaussPairWeights[0].toFixed(7) + ';',
+        '  c += (texture(uScene, vUv + uStep).rgb + texture(uScene, vUv - uStep).rgb) * ' + gaussPairWeights[1].toFixed(7) + ';',
+        '  c += (texture(uScene, vUv + 2.0 * uStep).rgb + texture(uScene, vUv - 2.0 * uStep).rgb) * ' + gaussPairWeights[2].toFixed(7) + ';',
+        '  c += (texture(uScene, vUv + 3.0 * uStep).rgb + texture(uScene, vUv - 3.0 * uStep).rgb) * ' + gaussPairWeights[3].toFixed(7) + ';',
+        '  c += (texture(uScene, vUv + 4.0 * uStep).rgb + texture(uScene, vUv - 4.0 * uStep).rgb) * ' + gaussPairWeights[4].toFixed(7) + ';',
+        '  outColor = vec4(c, 1.0);',
+        '}',
+      ].join('\n');
+
+      // Compose: escena + bloom (suprimido por la alpha de sombra) -> exposición -> ACES (Narkowicz).
+      const COMPOSITE_FS = [
+        '#version 300 es',
+        'precision highp float;',
+        'in vec2 vUv;',
+        'uniform sampler2D uScene;',
+        'uniform sampler2D uBloom;',
+        'uniform float uStrength;',
+        'uniform float uExposure;',
+        'out vec4 outColor;',
+        'vec3 aces(vec3 x) {',
+        '  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);',
+        '}',
+        'void main() {',
+        '  vec4 scene = texture(uScene, vUv);',
+        '  vec3 bloom = texture(uBloom, vUv).rgb;',
+        '  vec3 hdr = scene.rgb + uStrength * bloom * scene.a;', // alpha = máscara de sombra: sin bloom dentro
+        '  outColor = vec4(aces(hdr * uExposure), 1.0);',
+        '}',
+      ].join('\n');
+
+      // FBOs: escena a resolución completa (HDR), bright/blur a resolución media (ping-pong).
+      const halfSize = (w, h) => ({
+        width: Math.max(1, Math.round(w / HDR_BLOOM_SCALE)),
+        height: Math.max(1, Math.round(h / HDR_BLOOM_SCALE)),
+      });
+      let fboScene;
+      let fboBright;
+      let fboBlur;
+      let brightProgram;
+      let blurProgram;
+      let composeProgram;
+      try {
+        fboScene = createFramebuffer(gl, canvas.width, canvas.height);
+        const hs = halfSize(canvas.width, canvas.height);
+        fboBright = createFramebuffer(gl, hs.width, hs.height);
+        fboBlur = createFramebuffer(gl, hs.width, hs.height);
+        canvas.setAttribute('data-hdr', fboScene.hdr ? '1' : '0'); // 1 = RGBA16F; 0 = fallback RGBA8
+        brightProgram = createProgram(gl, POST_VS, BRIGHT_FS);
+        blurProgram = createProgram(gl, POST_VS, BLUR_FS);
+        composeProgram = createProgram(gl, POST_VS, COMPOSITE_FS);
+      } catch (err) {
+        canvas.setAttribute('data-glsl-log', String(err.message || err));
+        fail(`post-proceso HDR fallido — ${String(err.message || err)}`);
+        return;
+      }
+
+      const brightPipeline = uniformPipeline(gl, brightProgram, Object.freeze({ uScene: 'i1', uThreshold: 'f1', uKnee: 'f1' }));
+      const blurPipeline = uniformPipeline(gl, blurProgram, Object.freeze({ uScene: 'i1', uStep: 'v2' }));
+      const composePipeline = uniformPipeline(gl, composeProgram, Object.freeze({ uScene: 'i1', uBloom: 'i1', uStrength: 'f1', uExposure: 'f1' }));
+      // Constantes una sola vez (unidades de sampler + tuning); uStep varía por pasada y frame.
+      brightPipeline.use();
+      brightPipeline.set('uScene', 0);
+      brightPipeline.set('uThreshold', HDR_BLOOM_THRESHOLD);
+      brightPipeline.set('uKnee', HDR_BLOOM_KNEE);
+      blurPipeline.use();
+      blurPipeline.set('uScene', 0);
+      composePipeline.use();
+      composePipeline.set('uScene', 0);
+      composePipeline.set('uBloom', 1);
+      composePipeline.set('uStrength', HDR_BLOOM_STRENGTH);
+      composePipeline.set('uExposure', HDR_EXPOSURE);
+
+      // Un frame completo (T14.8): escena -> HDR FBO -> bright -> blur H -> blur V -> compose ACES -> canvas.
+      // flash = nivel de captura [0,1] (T5.3b); la alpha de la escena es la máscara de sombra del bloom.
       const renderFrame = (cam, flash = 0) => {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene.fb);
+        gl.viewport(0, 0, fboScene.width, fboScene.height);
         drawFrame(pipeline, {
           camPos: cam.pos,
           basis: cam.basis,
@@ -3104,6 +3308,35 @@
           time: sim.state.simTime, // advección del disco (T11.3); determinista por ticks
         });
         drawQuad(gl, program, quad);
+        // Bright pass -> A (resolución media).
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, fboScene.tex);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fboBright.fb);
+        gl.viewport(0, 0, fboBright.width, fboBright.height);
+        brightPipeline.use();
+        drawQuad(gl, brightProgram, quad);
+        // Blur H: A -> B.
+        gl.bindTexture(gl.TEXTURE_2D, fboBright.tex);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fboBlur.fb);
+        gl.viewport(0, 0, fboBlur.width, fboBlur.height);
+        blurPipeline.use();
+        blurPipeline.set('uStep', [1 / fboBright.width, 0]);
+        drawQuad(gl, blurProgram, quad);
+        // Blur V: B -> A (ping-pong; el resultado queda en A).
+        gl.bindTexture(gl.TEXTURE_2D, fboBlur.tex);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fboBright.fb);
+        gl.viewport(0, 0, fboBright.width, fboBright.height);
+        blurPipeline.set('uStep', [0, 1 / fboBright.height]);
+        drawQuad(gl, blurProgram, quad);
+        // Compose -> canvas: escena (unit 0) + bloom (unit 1).
+        gl.activeTexture(gl.TEXTURE0);
+        gl.bindTexture(gl.TEXTURE_2D, fboScene.tex);
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, fboBright.tex);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        composePipeline.use();
+        drawQuad(gl, composeProgram, quad);
       };
 
       // Marcador de nave (T12.2b): proyección pura ship.pos → pantalla; ángulo por la
@@ -3251,11 +3484,15 @@
       canvas.addEventListener('mousedown', (e) => mousePress(input, e.button, true));
       canvas.addEventListener('mouseup', (e) => mousePress(input, e.button, false));
 
-      // --- Canvas escalable (T4.3): resize -> frameSize + viewport ---
+      // --- Canvas escalable (T4.3/T14.8): resize -> frameSize + FBOs (escena completa, bright/blur media) + viewport ---
       window.addEventListener('resize', () => {
         const size = frameSize(window.innerWidth, window.innerHeight, window.devicePixelRatio);
         canvas.width = size.width;
         canvas.height = size.height;
+        const hs = halfSize(size.width, size.height);
+        resizeFramebuffer(gl, fboScene, size.width, size.height);
+        resizeFramebuffer(gl, fboBright, hs.width, hs.height);
+        resizeFramebuffer(gl, fboBlur, hs.width, hs.height);
         gl.viewport(0, 0, canvas.width, canvas.height);
       });
 

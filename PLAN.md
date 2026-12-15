@@ -162,10 +162,22 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
   config.js; documentado en progress.md. **Evidencia:** verify 24 suites + oráculo 12 casos /
   212 semillados, 0 fallos; gate exit 0 con métricas idénticas a T14.6 (sin recalibración).
   Commit `T14.7`.
-- [ ] **T14.8** HDR + ACES + bloom en 2 pasadas (WebGL2): framebuffer intermedio (half-float),
-  bright pass + blur + compose con tone mapping ACES (valores >1 brillan sin recortar).
-  src: gl.js + render.js + main.js (3). Gate recalibración final. **CA:** verify verde; gate
-  exit 0; captura de evidencia; commit `T14.8`.
+- [x] **T14.8** HDR + ACES + bloom en 2 pasadas (WebGL2). **Implementado:** escena → FBO
+  RGBA16F (gl.js `createFramebuffer`/`resizeFramebuffer`; EXT_color_buffer_float con fallback
+  degradado RGBA8, `data-hdr` publicado) → bright pass (umbral 0.75 + rodilla suave) → blur
+  gaussiano separable 9 taps H/V (σ=2.2, pesos horneados, ping-pong a media resolución) →
+  compose con ACES (Narkowicz, espacio display sin gamma) + exposición 2.0. **Clave de diseño:**
+  la alpha de la escena es la máscara de sombra (`captured ? 0 : 1`); el compose suprime el bloom
+  dentro de la sombra (`bloom *= scene.a`) → la máscara del gate queda bit-idéntica y el halo
+  físico aparece solo fuera. src: config.js + gl.js + main.js (3; el plan decía render.js —
+  desviación de archivo, mismo conteo: las constantes viven en config.js por A4 y render.js no
+  necesitaba cambios). **Evidencia:** verify 24 suites + oráculo 12/212, 0 fallos; gate 780×580
+  exit 0 SIN recalibración: sombra frac=0.0401 y borde [324,455] ≈ analítico ±0.5 px (idénticos a
+  T14.7), bg-max 1.0000→0.9647 (ACES ya no recorta estrellas), disco 0.5095→0.5406 (halo del
+  bloom, dentro de [0.30,0.85]); gate 1920×1080 exit 0 (borde [819,1100] ≈ [818.5,1100.5]);
+  `data-hdr="1"` en SwiftShader; PNG decodificado (zlib nativo): sombra negro puro + estructura
+  intacta. Pins: gl.test FBO (hdr/fallback/resize/incompleto), main.test 5 pasadas + uStep +
+  resize de FBOs + fallback RGBA8. Commit `T14.8`.
 - [ ] **T14.9** Cierre docs: items física (factor g validado, NT, RK4 null, 4-aceleración, dt/dτ)
   + `chg-hito14` + `EXPANSIONS.md` (lo consumido). 0 src. node --check + DOC_VERIFY + Brave
   file:// 0 CONSOLE. Commit `T14.9`. **Hito 14 cerrado.**
@@ -188,8 +200,8 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **Hito 14 — Rigor relativista del render + física de disco/nave** (formalizado 2026-12-15; bugs + sugerencias del usuario; recalibración del gate aprobada). Hitos 0–6, 8 y 10–13 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T14.8** HDR + ACES + bloom en 2 pasadas (WebGL2). Orden: T14.8 → T14.9.
+- **Siguiente tarea:** **T14.9** cierre de documentación (items física + `chg-hito14` + `EXPANSIONS.md`). Hito 14 cierra con T14.9.
 - **Bloqueos:** ninguno.
-- **Última verificación:** T14.7 (verify 24 suites + oráculo 212 semillados, 0 fallos; gate exit 0 métricas idénticas a T14.6).
+- **Última verificación:** T14.8 (verify 24 suites + oráculo 212 semillados, 0 fallos; gate 780×580 y 1920×1080 exit 0 sin recalibración).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 58 items y 16 hitos de changelog.
 - **Notas de diseño cerradas:** render WebGL2 raymarching; nave con mecánica orbital; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

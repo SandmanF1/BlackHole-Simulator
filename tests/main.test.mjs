@@ -24,7 +24,7 @@ const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 // drawQuad usan buffer/attrib; deleteProgram en la ruta de link fallido).
 // fill: valor de relleno que devuelve readPixels (sondeo de la máscara).
 // pattern: (buf, w, h) => void — relleno personalizado (fila de referencia).
-function makeStubGL({ compileOk = true, linkOk = true, fill = 255, pattern = null } = {}) {
+function makeStubGL({ compileOk = true, linkOk = true, fill = 255, pattern = null, extOk = true, fbComplete = true } = {}) {
   const calls = [];
   let nextId = 1;
   const obj = (kind) => ({ id: nextId++, kind });
@@ -32,6 +32,22 @@ function makeStubGL({ compileOk = true, linkOk = true, fill = 255, pattern = nul
     COMPILE_STATUS: 1, LINK_STATUS: 2, VERTEX_SHADER: 3, FRAGMENT_SHADER: 4,
     ARRAY_BUFFER: 5, STATIC_DRAW: 6, FLOAT: 7, TRIANGLES: 8,
     RGBA: 6408, UNSIGNED_BYTE: 5121,
+    TEXTURE_2D: 9, FRAMEBUFFER: 10, COLOR_ATTACHMENT0: 11, FRAMEBUFFER_COMPLETE: 12,
+    TEXTURE_MIN_FILTER: 13, TEXTURE_MAG_FILTER: 14, LINEAR: 15,
+    TEXTURE_WRAP_S: 16, TEXTURE_WRAP_T: 17, CLAMP_TO_EDGE: 18,
+    RGBA16F: 19, HALF_FLOAT: 20, RGBA8: 21, TEXTURE0: 22, TEXTURE1: 23,
+    getExtension: (name) => { calls.push(['getExtension', name]); return extOk ? {} : null; },
+    createTexture: () => { calls.push(['createTexture']); return obj('texture'); },
+    bindTexture: (t, tex) => { calls.push(['bindTexture', t, tex === null ? null : tex.id]); },
+    texImage2D: (t, lvl, ifmt, w, h, b, fmt, type) => { calls.push(['texImage2D', ifmt, w, h, type]); },
+    texParameteri: (t, p, v) => { calls.push(['texParameteri', p, v]); },
+    createFramebuffer: () => { calls.push(['createFramebuffer']); return obj('fb'); },
+    bindFramebuffer: (t, fb) => { calls.push(['bindFramebuffer', t, fb === null ? null : fb.id]); },
+    framebufferTexture2D: (t, a, tt, tex, l) => { calls.push(['framebufferTexture2D', a, tex.id]); },
+    checkFramebufferStatus: () => { calls.push(['checkFramebufferStatus']); return fbComplete ? stub.FRAMEBUFFER_COMPLETE : 0x8CD6; },
+    deleteTexture: (tex) => { calls.push(['deleteTexture', tex.id]); },
+    deleteFramebuffer: (fb) => { calls.push(['deleteFramebuffer', fb.id]); },
+    activeTexture: (u) => { calls.push(['activeTexture', u]); },
     createShader: (t) => { calls.push(['createShader', t]); return obj('shader'); },
     shaderSource: (sh, src) => { calls.push(['shaderSource', sh.id, src]); },
     compileShader: (sh) => { calls.push(['compileShader', sh.id]); },
@@ -126,7 +142,7 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
   // Grafo real cableado vía bundler (T4.2): el mismo IIFE que carga index.html.
   const code = buildBundle({ entry: join(srcDir, 'main.js') });
   vm.runInContext(code, context, { filename: 'blackhole.bundle.js' });
-  return { attrs, calls, errors, raf, canvas, document, windowStub, winListeners, canvasListeners, docListeners, body };
+  return { attrs, calls, errors, raf, canvas, document, windowStub, winListeners, canvasListeners, docListeners, body, gl: stub };
 }
 
 export default function () {
@@ -142,12 +158,17 @@ export default function () {
     assert.equal(canvas.width, 1280);
     assert.equal(canvas.height, 720);
     // Uniform OBLIGATORIO: uResolution con las dims del canvas (v2 => uniform2fv).
+    // T14.8: pipeline de 5 pasadas => 3 uniform2fv por frame (uResolution + uStep
+    // del blur H y V a resolución media 640×360).
     const uni = calls.filter((c) => c[0] === 'uniform2fv');
-    assert.equal(uni.length, 1, 'un render por sonda (N ticks + 1 frame)');
-    for (const u of uni) assert.deepEqual(u, ['uniform2fv', 'uResolution', [1280, 720]]);
+    assert.equal(uni.length, 3, 'uResolution + 2 uStep (blur H/V)');
+    assert.deepEqual(uni[0], ['uniform2fv', 'uResolution', [1280, 720]]);
+    assert.deepEqual(uni[1], ['uniform2fv', 'uStep', [1 / 640, 0]]);
+    assert.deepEqual(uni[2], ['uniform2fv', 'uStep', [0, 1 / 360]]);
     const draws = calls.filter((c) => c[0] === 'drawArrays');
-    assert.equal(draws.length, 1);
+    assert.equal(draws.length, 5, '5 pasadas por frame: escena + bright + blurH + blurV + compose (T14.8)');
     assert.deepEqual(draws[0], ['drawArrays', 8, 0, 6], 'TRIANGLES 0..6');
+    assert.equal(attrs['data-hdr'], '1', 'EXT_color_buffer_float => framebuffer RGBA16F');
     // Order: context -> compile/link -> pipeline -> buffer -> uniforms -> draws.
     const names = calls.map((c) => c[0]);
     assert.ok(names.indexOf('getContext') < names.indexOf('createShader'));
@@ -255,7 +276,7 @@ export default function () {
     assert.equal(attrs['data-ready'], '1');
     assert.equal(attrs['data-probe'], '0');
     assert.equal(attrs['data-phase'], 'boot', 'sin ticks de arranque la fase sigue boot');
-    assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 1);
+    assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 5, '5 pasadas post-proceso (T14.8)');
   }
 
   // --- Sin sonda: loop rAF (1 callback pendiente) y ready inmediato ---
@@ -267,7 +288,7 @@ export default function () {
     assert.equal(raf.length, 1, 'un callback rAF pendiente');
     assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 0, 'ningún frame aún');
     raf[0](0); // primer frame del loop (timestamp explícito; elapsed 0 => 0 ticks)
-    assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 1);
+    assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 5, '5 pasadas por frame (T14.8)');
     assert.equal(raf.length, 2, 'el loop reencola rAF');
   }
 
@@ -438,7 +459,7 @@ export default function () {
 
   // --- T4.3: listener resize recalcula canvas + viewport ---
   {
-    const { canvas, windowStub, winListeners, calls } = runMain({ search: '' });
+    const { canvas, windowStub, winListeners, calls, gl } = runMain({ search: '' });
     assert.ok(Array.isArray(winListeners.resize) && winListeners.resize.length === 1, 'listener resize registrado');
     const viewports = () => calls.filter((c) => c[0] === 'viewport');
     assert.equal(viewports().length, 1, 'viewport inicial');
@@ -449,6 +470,24 @@ export default function () {
     assert.equal(canvas.width, 1600);
     assert.equal(canvas.height, 1200);
     assert.deepEqual(viewports().at(-1).slice(1), [0, 0, 1600, 1200], 'viewport actualizado al resize');
+    // T14.8: FBOs reasignados — escena completa + bright/blur a la mitad (800×600).
+    const texi = calls.filter((c) => c[0] === 'texImage2D').slice(-3);
+    assert.deepEqual(texi.map((c) => c.slice(1)), [
+      [gl.RGBA16F, 1600, 1200, gl.HALF_FLOAT],
+      [gl.RGBA16F, 800, 600, gl.HALF_FLOAT],
+      [gl.RGBA16F, 800, 600, gl.HALF_FLOAT],
+    ], 'resize reasigna los 3 FBOs (T14.8)');
+  }
+
+  // --- T14.8: fallback sin EXT_color_buffer_float — RGBA8 operativo, data-hdr=0 ---
+  {
+    const { attrs, errors, calls, gl } = runMain({ search: '?probe=1', glOpts: { extOk: false } });
+    assert.deepEqual(errors, [], 'fallback sin errores de consola');
+    assert.equal(attrs['data-hdr'], '0', 'fallback RGBA8 publicado');
+    assert.equal(attrs['data-ready'], '1');
+    assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 5, 'las 5 pasadas operan en RGBA8');
+    const t = calls.find((c) => c[0] === 'texImage2D');
+    assert.equal(t[1], gl.RGBA8, 'primer texImage2D en RGBA8');
   }
 
   // --- T4.3: cableado de input DOM — listeners registrados + eventos sintéticos ---
