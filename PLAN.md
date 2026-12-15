@@ -439,10 +439,22 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
     métricas bit-idénticas, `data-glsl-log=""` (ramas compilan). Ejecución runtime de los modos
     alternos + ayuda HUD (`L`/`G`) + hook sonda `&lens`/`&grav` diferidos a T15.6c (presupuesto
     ≤3 src: main/input/render ya usados; T15.6c toca hud.js/hooks/main de todos modos).
-  - [ ] **T15.6c** **Panel de medición al puntero + export.** Rayo del puntero → cruce con el
-    plano del disco/observables: panel con r, T_obs, g, v_orbital y tiempos; export de
-    telemetría (JSON) y de captura (reusa el mecanismo `data-shot`). **CA:** verify verde;
-    gate exit 0. `src`: `hud.js`, `main.js`.
+  - [~] **T15.6c** **Panel de medición al puntero + export.** **Subdividida 2026-12-15**
+    (panel + export + items diferidos de a/b excede ~250 líneas netas / 3 src):
+    - [ ] **T15.6c1** **Hooks de sonda + ayuda HUD + evidencia runtime de a/b.**
+      `hooks.js`: `&overlay=1`, `&lens=0/1`, `&grav=0/1` (mismos dominios que los toggles);
+      `main.js`: inicializa `overlaysOn`/`lensMode`/`gravMode` desde hooks y el path de sonda
+      refresca overlays (no corre el loop). `hud.js`: ayuda boot con `L`/`G`/`O`. Evidencia:
+      verify verde; gates bit-idénticos (defaults intactos); capturas `--screenshot` manuales
+      con `?probe=1&overlay=1` (círculos+barra visibles) y `&lens=0`/`&grav=0` (ramas alternas
+      renderizan sin errores). **CA:** verify verde; gates exit 0. `src`: `hooks.js`, `main.js`, `hud.js`.
+    - [ ] **T15.6c2** **Panel de medición al puntero.** Rayo recto del puntero → plano del
+      disco z=0 (etiquetado como aprox. sin lensar): panel HUD con r, T_obs (Planck local +
+      desplazamiento), g, v_orbital y tiempos desde `observables.js`/`units.js`; solo flying.
+      **CA:** verify verde; gate exit 0. `src`: `hud.js`, `main.js`.
+    - [ ] **T15.6c3** **Export.** Telemetría como JSON (descarga via blob/ancla o atributo
+      `data-export`) y captura reusando el mecanismo `data-shot`. **CA:** verify verde; gate exit 0.
+      `src`: `hud.js`, `main.js`.
 
 - [ ] **T15.7** **Cierre de docs del Hito 15.** `docs/data-*.js` + `docs/changelog.js`
   (ítems con `source`), `EXPANSIONS.md` (lo consumido), `PLAN.md`/`progress.md` actualizados;
