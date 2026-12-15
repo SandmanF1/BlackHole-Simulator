@@ -73,7 +73,8 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 | 11 — Presentación: controles ratón/teclado + disco realista | `[x]` | T11.1–T11.5 cerrados 2026-12-14 |
 | 12 — Visualizador interactivo educativo | `[x]` | T12.1–T12.3 cerrados 2026-12-14 (observables exactos L/Ẽ/v_esc/v_loc) |
 | 13 — Upgrade a WebGL2 | `[x]` | T13.1–T13.2 cerrados 2026-12-14 (WebGL2 + GLSL ES 3.00, baseline idéntico) |
-| 14 — Rigor relativista del render + física de disco/nave | `[~]` | formalizado 2026-12-15 (lista de bugs + sugerencias del usuario); recalibración del gate APROBADA |
+| 14 — Rigor relativista del render + física de disco/nave | `[x]` | T14.1–T14.9 cerrados 2026-12-15 (RK4 null, anillo emergente, NT+g+Planck, cielo lensado, nave relativista, HDR/ACES) |
+| 15 — Fidelidad a `Example.webp` + rigor científico | `[~]` | formalizado 2026-12-15 (petición del usuario; auditoría A–F + propuesta en `docs/plans/`) |
 
 **Verificación final (T13.2, 2026-12-14):** `node --check docs/*.js` OK; DOC_VERIFY 9 secciones / 58 items / 16 changelog, 0 duplicados, 0 refs rotas; Brave `file://` 0 errores de consola; `./verify.sh` verde (24 suites + oráculo 12 casos/212 semillas); `tools/browser-check.sh` exit 0 (borde [195,584], frac=0.3456, disco=0.2857, bg-max=1.0000).
 
@@ -201,6 +202,85 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 
 ---
 
+## Hito 15 — Fidelidad a `Example.webp` y rigor científico
+
+> **Origen (petición del usuario, 2026-12-15):** acercar el resultado a `Example.webp`
+> (composición Gargantua: fondo negro con estrellas escasas, disco cálido casi de canto con
+> arcos lensados y asimetría Doppler) y a una simulación científica rigurosa. Documentos de
+> trabajo: `docs/plans/2026-12-15-mejoras-referencia-rigor.md` (auditoría A–F con evidencia) y
+> `docs/plans/2026-12-15-hito15-propuesta.md` (plan atómico). **Recalibración del gate
+> PERMITIDA** documentando antes/después; el borde de sombra queda anclado al criterio
+> analítico ±3 px y los rangos deben seguir acotando comportamiento correcto.
+> **No duplicar lo hecho en Hito 14:** NT + g + Planck (T14.4), cielo lensado (T14.5),
+> encuadre 26M/5M (T14.6), HDR/ACES/bloom (T14.8), anillo n=1 emergente (T14.3), RK4 null
+> adaptativo (T14.2) y nave relativista (T14.7) ya están.
+> **Presupuesto:** ≤3 `src/` / ≤1 test nuevo / ~250 líneas netas por tarea; el cierre de docs
+> se agrupa en T15.7 (evitar micro-tareas). Si una tarea excede: subdividir en `PLAN.md`
+> (commit de la subdivisión) y ejecutar solo la primera sub-tarea.
+> **Fuera de Hito 15 (backlog posterior):** Kerr real/parametrizado, radiación espectral
+> completa/polarización, path tracer CPU de referencia, variabilidad temporal/hotspots y
+> anillos n≥2.
+
+- [ ] **T15.1** **Fondo negro real y cielo lensado sin parallax falso.** Quitar el lift
+  constante `vec3(0.02,0.024,0.06)` de `main.js` (fondo base negro); `starLayerPar` deja de
+  sumar `camPos/depth` (parallax no observable a distancia estelar — solo dirección lensada);
+  nebulosa apagada por defecto (constante en `config.js`, hook de depuración opcional);
+  estrellas escasas y nítidas. **CA:** `./verify.sh` verde; gate exit 0 con baseline
+  recalibrado y documentado (borde ±3 px intacto); captura con fondo negro y estrellas;
+  0 CONSOLE. `src`: `main.js`, `shaders.js`, `config.js`. Gate browser obligatorio.
+
+- [ ] **T15.2** **Disco volumétrico 3D (fin de la banda pintada)** — subdivide en a/b/c si
+  hace falta; el disco debe tener grosor, estructura vertical y transferencia radiativa, no
+  el cruce del plano `z=0`. Mantener el perfil NT y `g⁴` de T14.4 y el anillo n=1 emergente.
+  - [ ] **T15.2a** Slab/volumen con grosor finito: integración a lo largo del tramo del rayo
+    dentro de un volumen con altura `H(r)` (flaring) y densidad vertical gaussiana/aprox.
+    **CA:** verify verde; gate exit 0; captura con disco de cuerpo/espesor y bordes suaves.
+    `src`: `main.js`, `shaders.js`, `config.js`.
+  - [ ] **T15.2b** Absorción/opacidad y auto-oclusión: sustituir `diskSeen += 0.6` por
+    acumulación de emisión/absorbancia (alpha/tau); el disco delantero oculta parte del
+    trasero; el cruce vacío no oscurece; bordes suaves (densidad → 0). **CA:** verify verde;
+    gate exit 0; captura con disco frontal atravesando la sombra y sin banda plana.
+    `src`: `main.js`, `shaders.js`.
+  - [ ] **T15.2c** Estructura 3D y color del ejemplo: turbulencia 3D/filamentos y ondas
+    espirales con cizalla kepleriana diferencial (sin rejilla/textura plana); color por
+    temperatura observada (blanco-amarillo interior → dorado/naranja/rojizo exterior); quitar
+    el recorte duro `min(diskAcc,0.96)` si el tone mapping lo permite. **CA:** verify verde;
+    gate exit 0; comparación visual contra `Example.webp`. `src`: `shaders.js`, `config.js`,
+    `main.js`.
+
+- [ ] **T15.3** **Factor de escala y unidades físicas visibles.** Selector de masa SOLO de
+  display (presets M☉: 10, Sgr A* 4.3e6, M87* 6.5e9) sin romper el contrato interno `M=1`:
+  escalar longitudes/tiempos/temperaturas en `units.js`/HUD (`r_s` km, `GM/c²`, `GM/c³`,
+  tamaño angular µas, `T ∝ M^{-1/4}`); barra de escala y distancias en `r_s`/km; etiquetas
+  observado vs coordenado vs local. **CA:** tests de unidades/HUD verdes; `./verify.sh`
+  verde; sin gate si no cambia shader. `src`: `units.js`, `hud.js`, `config.js`
+  (+`index.html` solo si hace falta un control).
+
+- [ ] **T15.4** **Estrellas realistas y fondo HDR.** Población estelar con distribución de
+  magnitudes y color por temperatura (B-V/Planck), densidad escasa tipo `Example.webp`; sin
+  parpadeo arbitrario (o toggle físico). Todo lensado; banda galáctica opcional y apagada por
+  defecto si se usa. **CA:** verify verde; gate exit 0; captura de campo estelar negro con
+  estrellas de color sutil. `src`: `shaders.js`, `config.js`.
+
+- [ ] **T15.5** **Antialiasing y calidad de imagen.** Jitter/supersampling determinista
+  (p. ej. 2×2 o TAA sin ghosting) en `main.js`/`render.js`; preservar capturas reproducibles
+  del gate y medir costo; suavizar bordes de sombra/disco sin difuminar la física; preset de
+  calidad si el costo es alto. **CA:** verify verde; gate exit 0 con métricas recalibradas;
+  captura 1080p sin banding. `src`: `main.js`, `render.js`.
+
+- [ ] **T15.6** **Laboratorio pedagógico y comparativas.** Overlays sobre canvas: `r_s`,
+  esfera de fotones 3M, ISCO 6M, bordes del disco, sombra y barra de escala (toggle on/off);
+  toggles cielo lensado vs no lensado y Newtoniano vs GR; mapa de `g`/temperatura; panel de
+  medición al puntero (r, T_obs, g, v_orbital, tiempos) y export de captura/telemetría.
+  **CA:** DOM/gate sin errores; verify verde. `src`: `hud.js`, `main.js`, `index.html`
+  (sin tocar física pura).
+
+- [ ] **T15.7** **Cierre de docs del Hito 15.** `docs/data-*.js` + `docs/changelog.js`
+  (ítems con `source`), `EXPANSIONS.md` (lo consumido), `PLAN.md`/`progress.md` actualizados;
+  DOC_VERIFY 0 duplicados/refs; Brave `file://` 0 CONSOLE; `./verify.sh` verde. 0 src.
+
+---
+
 ## Protocolo de sesión
 
 1. Leer `PLAN.md`, `progress.md` y `AGENTS.md`; no asumir nada fuera de ellos y `docs/REFERENCIA.md`. No leer el repo completo.
@@ -216,9 +296,9 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 
 ## Estado actual
 
-- **Fase activa:** ninguna — **HITO 14 CERRADO** (2026-12-15, T14.1–T14.9). Hitos 0–6, 8 y 10–14 completos; Hito 7 OMITIDO. Sin tareas abiertas en PLAN.md.
-- **Siguiente paso:** pedir dirección al usuario (nuevo hito o backlog de `EXPANSIONS.md`: bloom opcional por dispositivo, Kerr, anillos n≥2, hotspots del disco, cámara/timeline, etc.).
+- **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
+- **Siguiente tarea:** **T15.1** fondo negro real + cielo lensado sin parallax falso (gate obligatorio, recalibración permitida documentada).
 - **Bloqueos:** ninguno.
-- **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580 y 1920×1080 exit 0 sin recalibración).
+- **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406; 1080p: frac=0.0347, borde [819,1100]).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.
 - **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

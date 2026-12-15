@@ -61,3 +61,42 @@ Fecha: 2026-12-15. Referencia visual: `Example.webp` (raíz del proyecto; compos
 3. Disco volumétrico 3D (C1–C3) — cambio de mayor fidelidad a `Example.webp`.
 4. Color/tonemap fino + composición (E1–E4) y laboratorio (F1–F4).
 5. Kerr/rigor extendido (D1–D5) según prioridad del usuario.
+
+## Auditoría 2026-12-15 04:50 (post-Hito 14)
+
+| Ítem | Estado | Evidencia |
+|---|---|---|
+| A1 masa física seleccionable | **faltante** | `config.js` mantiene `M=1` inamovible; `hud.js` usa `geomToKm(...,1)` hardcodeado |
+| A2 escala visible (barra/µas/M^-1/4) | **parcial** | `units.js` convierte a km/s y HUD muestra `rs/km`, pero sin selector de masa, barra de escala ni tamaño angular |
+| A3 cámara/presets a escala | **parcial** | T14.6 fijó `CAM_POS=[26M,0,5M]` y el encuadre; presets siguen en `M`, sin escala física visible |
+| A4 precisión al escalar | **parcial** | RK4 adaptativo T14.2; sin tests de convergencia/escala |
+| A5 unidades didácticas | **parcial** | `units.js` es fuente única; no hay etiquetas completas observado/coordenado/local |
+| B1 catálogo estelar realista | **faltante** | `shaders.js:starLayer` es hash procedural; sin magnitudes/tipos espectrales/catálogo |
+| B2 cielo 100 % lensado | **parcial** | T14.5 usa `normalize(vel)` final, pero `starLayerPar` aún suma `camPos/depth` (parallax falso) |
+| B3 fondo negro real | **faltante** | `main.js` mantiene `vec3(0.02,0.024,0.06)` + nebula; falta toggle a negro puro |
+| B4 sin artefactos no físicos | **parcial** | scintillation/twinkle procedural sigue activo; no hay toggle físico |
+| B5 cielo HDR | **parcial** | T14.8 HDR/ACES activo; estrellas sin fotometría coherente |
+| C1 disco volumétrico 3D | **faltante** | `main.js` cruza el plano `z=0`; grosor cero, sin volumen |
+| C2 turbulencia 3D | **parcial** | `shaders.js` usa fbm2/advección 2D, sin estructura vertical |
+| C3 transferencia sin atajos | **parcial** | T14.1 gatea por anillo; persiste `diskSeen += 0.6`; sin opacidad real ni n≥2 explícito |
+| C4 física del disco | **parcial** | T14.4 NT + ISCO + g; faltan región plunging, autoirradiación y variabilidad |
+| C5 hotspots/variabilidad | **faltante** | flujo estacionario con advección; sin manchas orbitantes ni flares/retardo de luz |
+| C6 color/brillo del ejemplo | **parcial** | T14.4 Planck + g⁴; sigue `min(diskAcc,0.96)` y falta integración espectral fina |
+| D1 Kerr | **faltante** | solo Schwarzschild (`gravity.js/config.js`) |
+| D2 radiación espectral rigurosa | **parcial** | `planckRGB` aproximado; sin integral Planck por banda ni polarización |
+| D3 control de error/convergencia | **parcial** | RK4 adaptativo T14.2; sin test de halving/conservación por rayo |
+| D4 nave relativista | **parcial/implementado** | T14.7: 4-aceleración + dt/dτ; faltan tensor de marea y geodésicas de desviación |
+| D5 tiempo de vuelo/simultaneidad | **faltante** | no se modela retardo de luz ni frentes de simultaneidad |
+| D6 referencia CPU/golden tests | **faltante** | gate mide métricas, no compara contra path tracer de referencia |
+| D7 supuestos documentados | **parcial** | docs Hito 14 cubren NT/g/RK4; faltan límites Kerr/disco grueso/variabilidad |
+| E1 composición Gargantua | **implementado** | T14.6: 26M/5M, disco completo + arcos + Doppler |
+| E2 HDR/ACES/bloom | **implementado** | T14.8: RGBA16F, bright/blur/compose ACES |
+| E3 antialiasing/calidad | **faltante** | un rayo por píxel, sin jitter/supersampling/TAA |
+| E4 efectos físicos (n≥2, glare) | **parcial** | anillo n=1 emergente T14.3; n≥2 y glare volumétrico pendientes |
+| E5 escena completa | **parcial** | composición y HDR listos; fondo azul/nebula y disco-plano aún delatan el render |
+| F1 overlays métricos | **parcial** | panel de física HUD con `rs/3M/6M`; sin overlays sobre canvas/barra de escala |
+| F2 comparativas didácticas | **faltante** | sin toggles lensado/no lensado, Newtoniano/GR, mapa g/T, split Example.webp |
+| F3 panel de medición | **parcial** | HUD muestra r/v/z/L/E/tiempo; no hay selección por puntero/export |
+| F4 presets astrofísicos | **parcial** | solo presets orbitales; sin Gargantua/M87*/Sgr A*/face-on |
+
+**Conclusión:** Hito 14 cubrió composición, HDR, cielo lensado, NT/g/Planck y nave relativista. Lo que más separa de `Example.webp` y del rigor pedido es: **fondo negro real**, **disco volumétrico 3D** (no plano), **escala física visible**, **estrellas realistas**, **antialiasing** y la capa de laboratorio (overlays/comparativas).

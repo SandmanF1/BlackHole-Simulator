@@ -127,6 +127,33 @@
 - **Presupuesto de render por dispositivo:** hoy DPR cap 2 + steps fijos 384; adaptativo por
   FPS medido (el gate 1080p ya existe como referencia de costo).
 
+## 6. Auditoría post-Hito 14 (2026-12-15) — fidelidad a `Example.webp` y rigor
+
+Auditoría completa ítem por ítem: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`.
+Lo que Hito 14 dejó cubierto: composición (T14.6), HDR/ACES/bloom (T14.8), cielo lensado
+(T14.5), disco NT + g⁴ + Planck (T14.4), RK4 adaptativo (T14.2), anillo n=1 emergente
+(T14.3) y nave relativista 4-aceleración/tiempo propio (T14.7).
+
+**Faltantes priorizados (propuesta Hito 15):**
+- **Fondo negro real:** quitar el lift azul `vec3(0.02,0.024,0.06)`, apagar la nebulosa por
+  defecto y eliminar el parallax falso de `starLayerPar`; estrellas escasas y todo el cielo
+  por la dirección lensada final.
+- **Disco volumétrico 3D:** reemplazar el cruce del plano `z=0` por un volumen con grosor
+  `H(r)`, emisión/absorción, auto-oclusión y turbulencia 3D; eliminar `diskSeen += 0.6`;
+  bordes suaves, múltiples imágenes y sin banda pintada.
+- **Factor de escala visible:** presets de masa en M☉ (10, Sgr A*, M87*), `r_s`/km y tiempo
+  propios, barra de escala y tamaño angular; el contrato interno `M=1` se mantiene y se
+  escala en display/tests.
+- **Estrellas realistas:** magnitudes/temperaturas de color, densidad escasa, sin parpadeo
+  arbitrario; HDR coherente.
+- **Antialiasing/calidad:** jitter/supersampling determinista y presets de calidad.
+- **Laboratorio:** overlays de `r_s`/3M/6M/disco/sombra, toggles lensado/no lensado y
+  Newtoniano/GR, mapa de g/T y medición/export.
+
+Plan atómico con criterios de aceptación: `docs/plans/2026-12-15-hito15-propuesta.md`.
+Fuera de Hito 15: Kerr, radiación espectral completa/polarización, path tracer de
+referencia, variabilidad temporal/hotspots y anillos n≥2.
+
 ---
 
 *Fin del registro. Para retomar cualquiera de estos: proposer en el `Backlog` del Hito 9 de
