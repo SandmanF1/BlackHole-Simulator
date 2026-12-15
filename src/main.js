@@ -51,7 +51,7 @@ vec3 nullAccel(vec3 p, float h2) {
     '  float h2 = dot(cv, cv);', // b² congelado al inicio (contrato gravity.js)
     '  float captured = 0.0;',
     '  vec3 diskAcc = vec3(0.0);',
-    '  float diskSeen = 0.0;',
+    '  float trans = 1.0;', // transmitancia del slab (T15.2b): compositing frontal-trasero
     '  for (int i = 0; i < 512; i++) {',
     '    if (i >= uSteps) break;',
     '    float r = length(pos);',
@@ -71,7 +71,7 @@ vec3 nullAccel(vec3 p, float h2) {
     '    vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);',
     // T15.2a: integración volumétrica del slab — sub-muestras solo cuando el segmento
     // cruza la cota |z| ≤ ZMAX (fuera del slab la densidad vertical es despreciable).
-    '    if (min(pz, pos.z) < ' + DISK_ZMAX.toFixed(4) + ' && max(pz, pos.z) > -' + DISK_ZMAX.toFixed(4) + ' && diskSeen < 0.999) {',
+    '    if (min(pz, pos.z) < ' + DISK_ZMAX.toFixed(4) + ' && max(pz, pos.z) > -' + DISK_ZMAX.toFixed(4) + ' && trans > 0.001) {',
     '      float ds = length(pos - pPrev) / ' + DISK_VOL_SAMPLES + '.0;',
     '      for (int j = 0; j < ' + DISK_VOL_SAMPLES + '; j++) {',
     '        vec3 sp = mix(pPrev, pos, (float(j) + 0.5) / ' + DISK_VOL_SAMPLES + '.0);',
@@ -81,23 +81,25 @@ vec3 nullAccel(vec3 p, float h2) {
     '        if (dens < 0.02) continue;', // densidad despreciable: salto de coste
     '        vec3 em = diskEmit(sp, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain);',
     '        float w = ' + DISK_KAPPA.toFixed(1) + ' * dens * ds;', // profundidad óptica del sub-paso
-    '        diskAcc += em * w * max(0.0, 1.0 - diskSeen);',
-    '        diskSeen = min(1.0, diskSeen + w);',
+    '        diskAcc += em * w * trans;', // transferencia: I += S·dτ·e^-τ (T15.2b)
+    '        trans *= exp(-w);',          // absorbancia del sub-paso: el disco frontal oculta el trasero
     '      }',
     '    }',
     '  }',
-    '  diskAcc = min(diskAcc, vec3(0.96)); // tope anti-saturación (acumulación de cruces; gate bg-max)',
+    '  diskAcc = min(diskAcc, vec3(0.96)); // tope anti-saturación (hasta T15.2c; gate bg-max)',
     '  vec3 color;',
     '  if (uDiskView > 0.5) {', // sonda: solo emision del disco (fondo negro)
     '    color = captured > 0.5 ? vec3(0.0) : diskAcc;',
     '  } else if (captured > 0.5) {',
-    '    color = vec3(0.0);', // captura: negro puro (mascara de sombra)
+    '    color = diskAcc;', // T15.2b: la emisión del slab frontal sobrevive a la captura (rayo absorbido en el horizonte)
     '  } else {',
     // Fondo negro puro (T15.1) + dos capas estelares solo-directionales (T14.5 lensado;
-    // sin parallax: las estrellas son lejanísimas). La nebula entra con fuerza 0 por config.
-    '    color = starLayer(normalize(vel), uStarDensity)',
+    // sin parallax). El cielo atraviesa la transmitancia del slab (T15.2b): el disco
+    // frontal ocluye el fondo. La nebula entra con fuerza 0 por config.
+    '    vec3 sky = starLayer(normalize(vel), uStarDensity)',
     '      + starLayer(normalize(vel), uStarBgDensity) * uStarBgGain',
-    '      + nebula(normalize(vel)) * uNebula + redshiftDisk(diskAcc, uRedshift);',
+    '      + nebula(normalize(vel)) * uNebula;',
+    '    color = sky * trans + redshiftDisk(diskAcc, uRedshift);',
     '  }',
     '  outColor = vec4(color, captured > 0.5 ? 0.0 : 1.0);', // alpha = máscara de sombra (T14.8): el compose suprime bloom dentro de la sombra
     '}',

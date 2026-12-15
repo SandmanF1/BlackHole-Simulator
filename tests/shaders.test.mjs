@@ -115,6 +115,11 @@ export default function shadersTests() {
     assert.ok(mainSrc.includes('slabDensity('), 'fsMain integra el slab vía slabDensity (T15.2a)');
     assert.ok(!mainSrc.includes('pz * pos.z < 0.0'), 'cruce del plano z=0 retirado (T15.2a)');
     assert.ok(!mainSrc.includes('diskSeen + 0.6'), 'acumulación fija +0.6 retirada (T15.2a)');
+    // T15.2b: transferencia radiativa — transmitancia exponencial (disco frontal
+    // ocluye trasero y cielo); diskSeen desaparece por completo.
+    assert.ok(!mainSrc.includes('diskSeen'), 'diskSeen retirado por transmittancia (T15.2b)');
+    assert.ok(mainSrc.includes('trans *= exp(-w)'), 'absorbancia exponencial por sub-paso (T15.2b)');
+    assert.ok(mainSrc.includes('sky * trans +'), 'cielo atenuado por la transmitancia (T15.2b)');
     assert.ok(DISK_GLSL.includes('exp(-2.0 * x * x)'), 'densidad vertical gaussiana (T15.2a)');
     assert.ok(DISK_GLSL.includes('sqrt(max(r / rIn, 1.0))'), 'flaring H(r) = hScale·sqrt(r/rIn) (T15.2a)');
   }
