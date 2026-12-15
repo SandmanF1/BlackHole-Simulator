@@ -223,4 +223,17 @@ window.DOC_CHANGELOG = [
     why: 'Petición del usuario (2026-12-15): seis bugs físico-visuales verificados contra el código + seis sugerencias. Recalibración del gate aprobada con antes/después documentado; el borde de sombra queda anclado al criterio analítico ±3 px.',
     items: ['phys-null-rk4', 'phys-photon-ring', 'phys-disk-g', 'phys-disk-nt', 'phys-thrust-4accel', 'phys-coord-clock', 'phys-propagate', 'phys-ship-geodesic', 'phys-ship-energy', 'sim-telemetry', 'gl-module', 'render-module', 'shaders-module', 'cfg-module'],
   },
+  {
+    id: 'chg-hito15',
+    version: 'Hito 15 (T15.1–T15.6c3 · T15.8 · T15.9)',
+    date: '2026-12-15',
+    commit: 'b8de89d … d5fd272',
+    type: 'feat',
+    category: 'Render + Plataforma + Física',
+    impact: 'Fidelidad a Example.webp y rigor científico: fondo negro real, disco volumétrico 3D con transferencia radiativa, estrellas espectrales M–B, dither IGN + SSAA 2×2 opt-in, unidades físicas de display (presets de masa), controles completos (empuje firmado + orbit-aim) y laboratorio pedagógico (overlays, toggles GR/Newton y lensado/rectilíneo, medición al puntero, export JSON)',
+    title: 'Hito 15: fidelidad visual a la referencia + laboratorio pedagógico',
+    what: 'T15.1 fondo negro real + máscara por alpha de FBO + parallax falso fuera. T15.2a–c disco volumétrico: slab gaussiano con flaring, transmitancia exponencial (disco frontal atraviesa la sombra), turbulencia 3D y ondas espirales con cizalla kepleriana. T15.3 presets de masa solo-display con r_s/GM-c³/T∝M^-1/4/sombra µas (anclas sympy CODATA). T15.4 estrellas M–B por brillo sin centelleo. T15.5a dither IGN determinista; T15.5b SSAA 2×2 opt-in &aa=2. T15.8a empuje firmado [−1,1] + tecla X; T15.8b orbit-aim con pitch acotado y empuje en el marco de la mirada. T15.9 grumos co-rotantes keplerianos. T15.6a overlays geométricos + barra de escala (KeyO); T15.6b toggles uLens/uGrav (KeyL/KeyG, ramas if bit-idénticas); T15.6c1 hooks &overlay/&lens/&grav + ayuda; T15.6c2 panel al puntero (pointerProbe espejo de diskEmit + exactos); T15.6c3 export KeyE (JSON + captura data-shot). T15.7 cierre docs.',
+    why: 'Petición del usuario (2026-12-15): acercar el resultado a Example.webp (composición Gargantua) con simulación científica rigurosa para alumnos de astrofísica; el laboratorio hace comparativas GR/newtoniano y lensado/rectilíneo con evidencia medible.',
+    items: ['phys-disk-volume', 'phys-disk-particles', 'phys-units-scale', 'phys-pointer-probe', 'phys-ship-aim-frame', 'plat-black-bg', 'plat-stars-spectral', 'plat-aa-quality', 'plat-overlays', 'plat-compare-toggles', 'plat-export', 'plat-main-bootstrap', 'plat-main-loop', 'plat-input-module', 'plat-hud-module', 'render-module', 'shaders-module', 'hooks-module', 'cam-module', 'tst-gates'],
+  },
 ];

@@ -23,7 +23,7 @@ window.DOC_SITE = {
   overview: {
     kicker: 'AGUJERO NEGRO SCHWARZSCHILD NAVEGABLE',
     title: 'BlackHole/Alone',
-    desc: 'Simulación de un agujero negro Schwarzschild que se puede pilotar: geodésicas de fotones (captura/escape con b_crit), órbitas temporales de nave con preceso e ISCO en 6M, render WebGL2 por raymarching con cielo 100% lensado, disco Novikov-Thorne (g, Planck) y post-proceso HDR (bloom + ACES), HUD de física y panel de depuración. Un solo index.html + bundle IIFE, cero dependencias, determinismo verificado por oráculo.',
+    desc: 'Simulación de un agujero negro Schwarzschild que se puede pilotar: geodésicas de fotones (captura/escape con b_crit), órbitas temporales de nave con preceso e ISCO en 6M, render WebGL2 por raymarching con cielo 100% lensado, disco Novikov-Thorne (g, Planck) y post-proceso HDR (bloom + ACES), HUD de física y panel de depuración. Un solo index.html + bundle IIFE, cero dependencias, determinismo verificado por oráculo. Capa Hito 15: disco volumétrico 3D con transferencia radiativa, estrellas espectrales M–B, unidades físicas de display (presets de masa) y laboratorio pedagógico (overlays geométricos, toggles lensado/GR, panel al puntero, export JSON).',
     icon: '●',
     accent: '#f59e0b',
     pills: [
@@ -44,7 +44,7 @@ window.DOC_SITE = {
         title: 'Núcleo físico',
         sub: 'src/ puros · gravity, ship, integrator, state, sim, rng',
         desc: 'Geodésicas nulas y temporales, integrador RK4, estado de la nave, tick canónico del simulador, PRNG determinista y emisión del disco (NT, factor g, Planck).',
-        badge: 'data-physics.js (T8.1b–c · T14.9)',
+        badge: 'data-physics.js (T8.1b–c · T14.9 · T15.7)',
         accent: '#38bdf8',
       },
       {
@@ -52,7 +52,7 @@ window.DOC_SITE = {
         title: 'Capa plataforma',
         sub: 'src/ DOM · main, input, hud',
         desc: 'Bootstrap del runtime, capa de input pura sin DOM y HUD actualizado solo desde telemetry(sim).',
-        badge: 'data-platform.js (T8.1f)',
+        badge: 'data-platform.js (T8.1f · T15.7)',
         accent: '#4ade80',
       },
       {
@@ -67,7 +67,7 @@ window.DOC_SITE = {
         viewId: 'sec-runtime',
         title: 'Runtime',
         sub: 'src/ runtime · camera, audio, hooks',
-        desc: 'Cámara dinámica pura (chase/rotación), audio WebAudio con guard completo y parseo puro de los 9 hooks del gate.',
+        desc: 'Cámara dinámica pura (chase/rotación), audio WebAudio con guard completo y parseo puro de los 12 hooks del gate.',
         badge: 'data-platform.js (T8.1h)',
         accent: '#a78bfa',
       },
@@ -203,7 +203,7 @@ window.DOC_SITE = {
           source: { file: 'tools/browser-check.sh' },
           bullets: [
             'Brave/Chrome headless sobre file:// + ?probe=N; exit 0 solo sin errores de consola + data-ready + data-glsl-log vacío.',
-            'Baseline 780×580: frac=0.3456, borde [195,584], disco=0.3022. 1080p: frac=0.2989, borde [545,1374] ±3 px.',
+            '780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±3 px, disco=0.5500. 1080p: frac=0.0347, borde [819,1100], disco=0.5228.',
           ],
         },
         {

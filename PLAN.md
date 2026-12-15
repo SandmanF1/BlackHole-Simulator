@@ -482,9 +482,35 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
       **Evidencia:** verify 24 suites + oráculo 12/212; gates 780×580 y 1080p exit 0
       bit-idénticos (sin E presionado), `data-glsl-log=""`.
 
-- [ ] **T15.7** **Cierre de docs del Hito 15.** `docs/data-*.js` + `docs/changelog.js`
-  (ítems con `source`), `EXPANSIONS.md` (lo consumido), `PLAN.md`/`progress.md` actualizados;
-  DOC_VERIFY 0 duplicados/refs; Brave `file://` 0 CONSOLE; `./verify.sh` verde. 0 src.
+- [x] **T15.7** (2026-12-15) **CERRADO.** **Cierre de docs del Hito 15** (0 src). Docs HTML
+  delegados a subagente `general` (paralelo con el operativo del orquestador).
+  `data-physics.js`: 5 ítems nuevos (`phys-disk-volume` T15.2a–c, `phys-disk-particles`
+  T15.9 con nota T15.9b en cola, `phys-units-scale` T15.3, `phys-pointer-probe` T15.6c2,
+  `phys-ship-aim-frame` T15.8a/b). `data-platform.js`: 6 nuevos (`plat-black-bg` T15.1,
+  `plat-stars-spectral` T15.4, `plat-aa-quality` T15.5a/b, `plat-overlays` T15.6a,
+  `plat-compare-toggles` T15.6b, `plat-export` T15.6c3) + refresh quirúrgico de 8 ítems
+  existentes (12 hooks, flancos O/L/G/E, ejes firmados [−1,1] + X, 22 uniforms, HUD con
+  selector de masa/overlays/panel puntero, orbit-aim, baseline del gate actual).
+  `data-core.js`: desc Hito 15, badges T15.7, 12 hooks, `tst-gates` baseline
+  frac=0.0401/0.0347 + disco 0.5500/0.5228. `changelog.js`: `chg-hito15` (20 refs).
+  `EXPANSIONS.md`: cabecera al cierre (Hito 15 + métricas actuales), §6 CONSUMIDO con mapa
+  ítem→tarea, §7 intro sincronizada + nota dirección elegida (radiación espectral/polarización).
+  Restricción de esquema aceptada: `source` admite un único `file` — los ítems cross-módulo
+  citan el principal con símbolos de ambos; el secundario se nombra en los bullets.
+  **Evidencia:** `node --check` ×4; DOC_VERIFY-equivalente node: 9 secciones / 74 items /
+  18 changelog, 0 duplicados / 0 refs rotas; `./verify.sh` exit 0 (24 suites + oráculo
+  12/212); Brave `file://` 0 CONSOLE y contenido renderizado (`#changelog`: chg-hito15;
+  `#sec-physics`: ítems nuevos visibles). **Hito 15 CERRADO.**
+
+- [ ] **T15.9b** **Fix de partículas cuadradas del disco (P0, registrado 2026-12-15).**
+  El kernel de grumos de `diskEmit` (rejilla hash sin celdas vecinas, `step` por celda con
+  gaussiana que no se anula en el borde, `PARTICLE_AMP=3.0`) dibuja tiles rectos — detectado
+  en captura tras `ebd4050`; cola EXPANSIONS §7.1. Plan de corrección completo:
+  `docs/plans/2026-12-15-fix-particulas-disco.md` (vecinos 3×3×3 u offsets aleatorios por
+  celda, escala/amp menores, co-rotación kepleriana conservada). **CA:** verify verde; gate
+  exit 0; captura sin cuadrados; 1–2 `src/`; retoque mínimo de `docs/data-*.js` (ítem
+  `phys-disk-particles`); commit `T15.9b`. Se ejecuta después de T15.7 (orden de cola del
+  usuario, EXPANSIONS §7).
 
 ---
 
@@ -503,9 +529,9 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 
 ## Estado actual
 
-- **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.7** cierre de docs del Hito 15 (`docs/data-*.js`, `changelog.js`, `EXPANSIONS.md §6`); T15.6c3 cerrada 2026-12-15 (export KeyE: JSON + captura data-shot). Dirección post-Hito 15 acordada con el usuario: **radiación espectral/polarización** (nuevo hito por definir).
+- **Fase activa:** **HITO 15 CERRADO** (2026-12-15, T15.1–T15.7 + T15.8/T15.9; formalizado por petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–15 completos; Hito 7 OMITIDO.
+- **Siguiente tarea:** **T15.9b** (fix partículas cuadradas del disco, P0; plan: `docs/plans/2026-12-15-fix-particulas-disco.md`) → luego **Hito 16: radiación espectral/polarización** (dirección acordada con el usuario 2026-12-15; formalizar en PLAN.md + subdivisión atómica antes de implementar).
 - **Bloqueos:** ninguno.
 - **Última verificación:** T15.6c3 (verify 24 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0 bit-idénticos: sombra frac=0.0401/0.0347, borde ≈ analítico ±3 px, disco=0.5500/0.5228, `data-glsl-log=""`).
-- **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.
+- **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 74 items y 18 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas).
 - **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

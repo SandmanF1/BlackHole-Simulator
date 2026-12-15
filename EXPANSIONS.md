@@ -1,14 +1,16 @@
 # EXPANSIONS.md — Características fuera del alcance del proyecto ALONE
 
 > Registro de todo lo que quedó **deliberadamente fuera** del alcance de la simulación
-> (Hitos 0–8 + Hitos 10–14), clasificado por tipo. Nada de esto es un bug: son expansiones
-> defendibles para una versión futura. Lo que SÍ está planificado pero pendiente vive en
-> `PLAN.md` — Hito 14 CERRADO (2026-12-15, T14.1–T14.9); sin tareas abiertas. Pedir
-> dirección al usuario antes de abrir un hito nuevo.
+> (Hitos 0–8 + Hitos 10–15), clasificado por tipo. Nada de esto es un bug (salvo donde se
+> indique): son expansiones defendibles para una versión futura. Lo que SÍ está planificado
+> pero pendiente vive en `PLAN.md` — Hito 15 CERRADO (2026-12-15, T15.1–T15.7 + T15.8/T15.9);
+> tarea abierta: **T15.9b** (fix partículas cuadradas del disco, P0, §7.1). Dirección del
+> hito siguiente elegida por el usuario (2026-12-15): **radiación espectral/polarización**.
 >
 > Estado del repo al escribir esto: `./verify.sh` verde (24 suites + oráculo 12 casos/212
-> semillas), `tools/browser-check.sh` exit 0 en 780×580 y 1920×1080 (T14.8: sombra frac=0.0401,
-> borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406, `data-hdr="1"`).
+> semillas), `tools/browser-check.sh` exit 0 en 780×580 y 1920×1080 (métricas bit-idénticas
+> desde T15.1: sombra frac=0.0401/0.0347, borde [324,455]/[819,1100] ≈ analítico ±3 px,
+> disco=0.5500/0.5228, `data-glsl-log=""`).
 
 ## 1. Formalidad física (acercarse más a la realidad)
 
@@ -150,17 +152,29 @@ Lo que Hito 14 dejó cubierto: composición (T14.6), HDR/ACES/bloom (T14.8), cie
 - **Laboratorio:** overlays de `r_s`/3M/6M/disco/sombra, toggles lensado/no lensado y
   Newtoniano/GR, mapa de g/T y medición/export.
 
+**Consumido (cierre Hito 15, 2026-12-15):** todos los ítems de la propuesta quedaron
+implementados — fondo negro real (T15.1), disco volumétrico 3D con transferencia radiativa
+(T15.2a–c), factor de escala/unidades de display (T15.3), estrellas realistas (T15.4),
+antialiasing/calidad (T15.5a dither IGN + T15.5b SSAA 2×2 opt-in) y laboratorio: overlays
+geométricos (T15.6a), toggles lensado/rectilíneo y GR/newtoniano (T15.6b), hooks de sonda +
+ayuda (T15.6c1), medición g/T al puntero (T15.6c2, aproximación sin lensar etiquetada) y
+export JSON + captura (T15.6c3). Detalle por tarea en `PLAN.md` (Hito 15) y
+`docs/changelog.js` (`chg-hito15`).
+
 Plan atómico con criterios de aceptación: `docs/plans/2026-12-15-hito15-propuesta.md`.
 Fuera de Hito 15: Kerr, radiación espectral completa/polarización, path tracer de
-referencia, variabilidad temporal/hotspots y anillos n≥2.
+referencia, variabilidad temporal/hotspots y anillos n≥2. **Actualización (2026-12-15):**
+el usuario eligió **radiación espectral/polarización** como dirección del hito siguiente
+(§7.3); el resto de "fuera" sigue en cola.
 
 ---
 
 ## 7. Cola pendiente priorizada (2026-12-15, post-Hito 15)
 
 > Hito 15 (T15.1–T15.6, T15.8, T15.9) ya cubrió fondo negro/lensado, disco volumétrico 3D,
-> escala/unidades, estrellas, antialiasing, controles y laboratorio. Lo que queda en cola
-> para después de cerrar T15.6c3/T15.7 (preguntar al usuario cuál abrir como siguiente hito):
+> escala/unidades, estrellas, antialiasing, controles y laboratorio. Cola tras cerrar
+> T15.7 (orden fijado 2026-12-15): primero **T15.9b (P0)** y después el hito nuevo — el
+> usuario eligió **radiación espectral/polarización** (ítem 3):
 
 1. **[P0 — bug visible] T15.9b: arreglar partículas cuadradas del disco.** El kernel de
    `src/shaders.js:171-192` (`PARTICLE_SCALE=1.1`, `PARTICLE_AMP=3.0`, `step(hash,...)` sin
@@ -172,7 +186,8 @@ referencia, variabilidad temporal/hotspots y anillos n≥2.
    (manchas locales co-rotantes con `Ω(r)`), flares con retardo de tiempo de vuelo de la luz
    y ensanchamiento Doppler; opcional chorro/jet tenue si se activa Kerr. Evidencia visual
    tipo EHT/Gargantua y tests de conservación/periodicidad.
-3. **[P1 — rigor] Radiación espectral y referencia CPU:** integral de Planck por banda
+3. **[P1 — rigor] Radiación espectral y referencia CPU** *(elegido por el usuario 2026-12-15
+   como dirección del hito siguiente)*: integral de Planck por banda
    visible en lugar de `planckRGB` aproximado; opcional polarización/sincretón; path tracer
    CPU offline que genere imágenes/golden tests de sombra, disco y anillo para comparar con
    el raymarcher (D2/D6 de la auditoría).
