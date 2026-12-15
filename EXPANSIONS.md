@@ -212,7 +212,7 @@ el usuario eligió **radiación espectral/polarización** como dirección del hi
 9. **[P3 — percepción] Calidad adaptativa y bloom por dispositivo:** presupuesto de pasos
    adaptativo por FPS/VRAM, superseampling selectivo en bordes, bloom HDR opcional; validar
    costo en gate 780×580 y 1080p (E3/§5).
-10. **[FORMALIZADO 2026-12-15 — Hito 17, T17.1–T17.6; plan
+10. **[CERRADO 2026-12-15 — Hito 17 completo (T17.1–T17.6); plan
 `docs/plans/2026-12-15-hito17-nubes.md`] [P1 — imagen] Nubes de gas arremolinadas
 nítidas (el disco se ve borroso):**
     diagnóstico en `src/shaders.js` `diskEmit` + `src/config.js` + `src/main.js`:
@@ -230,6 +230,12 @@ nítidas (el disco se ve borroso):**
     umbral de bloom para que solo brillen los picos; conservar motas T15.9b. **CA:**
     verify+gate verdes, captura con nubes/filamentos reconocibles y contraste, sin banding;
     ~2–3 `src/` + tests de shader; commit `T16.x` o `T15.10`.
+    **Cierre 2026-12-15:** ejecutado como Hito 17 (T17.1–T17.6). Campo `cloudDensity`
+    (domain-warp + ridged fbm + smoothstep calibrado), acople emisión/absorción
+    `cloudOpacity` (lanes de auto-oclusión), fase acotada `diskAdvPhase`, jitter
+    estratificado, bloom por picos (umbral 0.9/strength 0.4) y métrica de gate
+    `data-disk-contrast` (baseline 0.5765 ≥ piso 0.40). Motas T15.9b conservadas;
+    gates con sombra bit-idéntica. Detalle: `PLAN.md` Hito 17, `progress.md` y docs.
 
 ## 8. Plan de implementación GRMHD (propuesta, 2026-12-15)
 

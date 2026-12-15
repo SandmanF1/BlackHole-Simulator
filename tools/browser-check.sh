@@ -23,6 +23,9 @@ SHOT="${3:-1}"
 # (p. ej. 1920,1080); las métricas de sombra se derivan del canvas real
 # (tools/shadow-edge.mjs), los rangos de frac son estables en NDC (uFocal).
 WS="${4:-780,580}"
+# Piso del contraste de disco (T17.6): baseline medido 0.5765 (780×580 y 1080p,
+# post-Hito 17). Un disco difuminado sin nubes no llega al piso; override por env.
+CONTRAST_MIN="${CONTRAST_MIN:-0.40}"
 TMP="$ROOT/.browser-tmp"
 PROFILE="$TMP/profile"
 DOM="$TMP/dom.html"
@@ -165,6 +168,13 @@ check_console
 DISK_FRAC=$(attr "$DISK_DOM" disk-frac)
 [ -n "$DISK_FRAC" ] || fail "run disk sin data-disk-frac"
 awk -v f="$DISK_FRAC" 'BEGIN { exit !(f >= 0.30 && f <= 0.85) }' || fail "cobertura de disco $DISK_FRAC fuera de [0.30, 0.85]"
+# --- T17.6 (ADITIVA): contraste de disco = p99−p50 de luminancia de píxeles
+# encendidos (data-disk-contrast, [0,1]). Ancla de nitidez de nubes: un disco
+# difuminado (pre-T17) daría contraste bajo; grumos/voids/filamentos lo suben.
+# El resto del gate (sombra, cobertura, steps) no cambia.
+DISK_CONTRAST=$(attr "$DISK_DOM" disk-contrast)
+[ -n "$DISK_CONTRAST" ] || fail "run disk sin data-disk-contrast (T17.6)"
+awk -v c="$DISK_CONTRAST" 'BEGIN { exit !(c >= CONTRAST_MIN && c <= 0.95) }' || fail "contraste de disco $DISK_CONTRAST fuera de [CONTRAST_MIN, 0.95]"
 if [ "$SHOT" != "0" ]; then
   DISK_SHOT_URL=$(attr "$DISK_DOM" shot)
   [ -n "$DISK_SHOT_URL" ] || fail "run disk sin data-shot"

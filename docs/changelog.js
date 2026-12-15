@@ -249,4 +249,17 @@ window.DOC_CHANGELOG = [
     why: 'El disco ya tenía T(r) Novikov-Thorne y factor relativista g, pero el color era una aproximación de 3 longitudes de onda discretas sin integración de banda ni cromaticidad física; alcance ESPECTRAL primero confirmado por el usuario (polarización/sincretón y path tracer CPU quedan para hito posterior, EXPANSIONS §7.3).',
     items: ['phys-planck-band-ref', 'phys-planck-band-glsl', 'phys-disk-multitemp', 'phys-disk-nt', 'shaders-module'],
   },
+  {
+    id: 'chg-hito17',
+    version: 'Hito 17 (T17.1–T17.6)',
+    date: '2026-12-15',
+    commit: '4ee7fcb … 6d36f72 (+ T17.6)',
+    type: 'feat',
+    category: 'Render + Física del disco',
+    impact: 'Nubes de gas nítidas: campo de densidad procedural (domain-warp + ridged fbm) acoplado a emisión y absorción (auto-oclusión/lanes oscuros), advección con cota de enrollado, jitter anti-banding, bloom por picos y métrica de contraste de disco en el gate; sombra bit-idéntica',
+    title: 'Hito 17: nubes de gas nítidas del disco',
+    what: 'T17.1 cloudDensity en DISK_GLSL: domain-warp 3 canales vnoise3 (permutación zyx) + ridged fbm 3 octavas (ridge², ganancia 0.5, lacunaridad 2.07) + smoothstep(0.35, 0.7), constantes CLOUD_FREQ/WARP/LO/HI en config; mirror cloudDensityJS + vnoise3JS float64; tests rango/fronteras/determinismo/ancla estadística (media 0.458, p99−p50 0.603, voids 0.297, grumos 0.367). T17.2 cloudOpacity(ρ) = 0.15 + 0.85·ρ (ρ=1 ⇒ 1 exacto, compositing T15.2b intacto) + diskCloudRho co-rotante (0 fuera del anillo); loop volumétrico main.js con w = κ·dens·cloudOpacity(ρ)·ds y diskEmit(..., ds, rho) modulando turb×op(ρ)×1.85 (compensación media 1/0.54); motas pk T15.9b intactas; anclas analíticas + gates verdes. T17.3 diskAdvPhase: rotación rígida en rC=(49/36)·rIn + diferencial 6·(r^-3/2−rc^-3/2)·t saturado π·tanh(diff/π) (WCAP=π); límite t→0 kepleriano exacto; consumida por diskEmit, diskCloudRho y espirales 2×fase. T17.4 jitter estratificado por píxel jit=hash13(vec3(gl_FragCoord.xy, 7.7)) en las 6 sub-muestras (t=(j+jit)/6): anti-banding determinista sin coste, orden de compositing preservado. T17.5 bloom por picos: HDR_BLOOM_THRESHOLD 0.75→0.90 y HDR_BLOOM_STRENGTH 0.55→0.40 (exposición ACES 2.0 intacta). T17.6 publishMask publica data-disk-contrast = (p99−p50)/255 por histograma entero de luminancia de píxeles encendidos; gate lo valida en [0.40, 0.95] (baseline 0.5765 en 780×580 y 1080p); sombra frac=0.0401/0.0347 bit-idéntica, disco 0.5380/0.5152.',
+    why: 'El usuario eligió (2026-12-15) la opción 2 de la cola EXPANSIONS §7: "Nubes de gas arremolinadas nítidas (el disco se ve borroso)". La turbulencia previa solo modulaba brillo sin umbrales, la absorción ignoraba la densidad turbulenta (sin auto-oclusión), la cizalla kepleriana sin cota enrollaba estrías a uTime grande y el bloom 0.55 + exposición 2.0 difuminaba el detalle interno.',
+    items: ['phys-cloud-density', 'phys-cloud-coupling', 'phys-disk-advphase', 'phys-disk-jitter', 'phys-bloom-peaks', 'tst-disk-contrast', 'phys-disk-nt', 'phys-disk-volume', 'phys-disk-particles', 'shaders-module', 'plat-black-bg', 'plat-main-glsl', 'plat-main-bootstrap', 'cfg-module', 'tst-gates'],
+  },
 ];

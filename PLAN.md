@@ -676,9 +676,21 @@ El plan GRMHD (EXPANSIONS §8) queda **renumerado a Hito 18**.
   ∈ rango. Captura: grumos/voids/filamentos legibles con halo controlado (compare T17.2:
   el difuminado del interior desaparece).
 
-- [ ] **T17.6 — Cierre visual + docs:** métrica de contraste aditiva en el gate, captura
+- [x] **T17.6 — Cierre visual + docs:** métrica de contraste aditiva en el gate, captura
   final, cierre docs (delegable a `general`). **CA:** DOC_VERIFY 0 duplicados/refs;
   commit `T17.6`.
+  **Evidencia:** métrica `data-disk-contrast` en `publishMask` (src/main.js): histograma
+  entero de luminancia de píxeles encendidos (vista-disco) → p99−p50 normalizado a [0,1]
+  por acumulación (determinista, A3). Check aditivo en `tools/browser-check.sh` (run
+  disk): piso `CONTRAST_MIN=0.40` (override por env), techo 0.95; baseline medido
+  **0.5765** idéntico en 780×580 y 1080p. Verify 25 suites + oráculo 12/212 exit 0;
+  gates ambas resoluciones exit 0, sombra bit-idéntica (frac=0.0401/0.0347), disco
+  0.5380/0.5152. Docs Hito 17 por subagente `@general` (solo `docs/`): 6 items nuevos
+  (`phys-cloud-density`, `phys-cloud-coupling`, `phys-disk-advphase`, `phys-disk-jitter`,
+  `phys-bloom-peaks`, `tst-disk-contrast`) + 9 actualizados + `chg-hito17` (15 refs);
+  83 items/20 changelogs. DOC_VERIFY node independiente: 0 duplicados/0 refs rotas;
+  Brave `file://` `#sec-physics` (84.9 KB) y `#changelog` (60.5 KB) rc=0, 0 errores de
+  consola. `EXPANSIONS.md §7.10` marcado CERRADO.
 
 ---
 
@@ -697,9 +709,9 @@ El plan GRMHD (EXPANSIONS §8) queda **renumerado a Hito 18**.
 
 ## Estado actual
 
-- **Fase activa:** **HITO 17 — NUBES DE GAS NÍTIDAS** (elegido por el usuario 2026-12-15; plan: `docs/plans/2026-12-15-hito17-nubes.md`; diagnóstico/propuesta: `EXPANSIONS.md` §7.10). Hitos 0–6, 8, 10–16 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8).
-- **Siguiente tarea:** **T17.6** (cierre visual + docs Hito 17: métrica de contraste aditiva en el gate, captura final, cierre docs delegable a `general`). T17.5 cerrada 2026-12-15. Variabilidad temporal del disco (EXPANSIONS §7.2) y polarización/path tracer (§7.3) siguen en cola.
+- **Fase activa:** **HITO 17 — NUBES DE GAS NÍTIDAS (CERRADO 2026-12-15, T17.1–T17.6)**. Hitos 0–6, 8, 10–17 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
+- **Siguiente tarea:** formalizar el siguiente hito de la cola `EXPANSIONS.md` §7 (borrador de plan ya en `docs/plans/2026-12-15-hito19-variabilidad.md`: variabilidad temporal del disco, ítem 2/P1). T17.6 cerrada 2026-12-15.
 - **Bloqueos:** ninguno.
-- **Última verificación:** T16.4 docs (DOC_VERIFY node independiente: 9 secciones/77 items/19 changelog, 0 duplicados/0 refs rotas; Brave `file://` 0 errores de consola). Última verificación de código: T16.3 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5320/0.5052).
-- **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 77 items y 19 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas).
+- **Última verificación:** T17.6 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5380/0.5152, contraste=0.5765 ≥ piso 0.40). Docs: DOC_VERIFY node independiente 83 items/20 changelogs, 0 duplicados/0 refs rotas; Brave `file://` `#sec-physics`/`#changelog` rc=0, 0 errores de consola.
+- **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 83 items y 20 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 17: 6 items nuevos + `chg-hito17`).
 - **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

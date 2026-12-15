@@ -482,15 +482,34 @@ vec3 nullAccel(vec3 p, float h2) {
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
     let lit = 0; // píxeles con emisión (solo modo vista-disco)
     let bgMax = 0; // luminancia máxima (canal RGB máx / 255): proxy de "hay estrellas"
+    // T17.6: histograma de luminancia de píxeles encendidos (vista-disco) — ancla de
+    // nitidez de nubes en el gate. Entero y determinista (A3).
+    const hist = diskViewValue !== 0 ? new Uint32Array(256) : null;
     for (let i = 0; i < n; i += 1) {
       const o = i * 4;
       const m = Math.max(buf[o], buf[o + 1], buf[o + 2]);
       if (m > bgMax) bgMax = m;
-      if (diskViewValue !== 0 && m > 8) lit += 1;
+      if (diskViewValue !== 0 && m > 8) {
+        lit += 1;
+        hist[m] += 1;
+      }
     }
     canvas.setAttribute('data-bg-max', (bgMax / 255).toFixed(4));
     if (diskViewValue !== 0) {
       canvas.setAttribute('data-disk-frac', (lit / n).toFixed(4));
+      // Contraste de disco (T17.6): p99−p50 de la luminancia de píxeles encendidos,
+      // normalizado a [0,1]. Percentiles por acumulación del histograma (sin sort).
+      const half = lit >> 1;
+      const top = lit - Math.max(1, (lit / 100) | 0); // índice del p99 (cola ~1%)
+      let acc = 0;
+      let p50 = 0;
+      let p99 = 0;
+      for (let v = 1; v < 256; v += 1) {
+        acc += hist[v];
+        if (p50 === 0 && acc > half) p50 = v;
+        if (acc > top) { p99 = v; break; }
+      }
+      canvas.setAttribute('data-disk-contrast', ((p99 - p50) / 255).toFixed(4));
     }
     // Máscara de sombra: alpha del FBO de escena (FLOAT si RGBA16F; UNSIGNED_BYTE en
     // fallback). En SS 2× (T15.5b) el FBO es 2× el canvas: la sonda lee su resolución.

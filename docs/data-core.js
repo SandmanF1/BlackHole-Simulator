@@ -203,7 +203,23 @@ window.DOC_SITE = {
           source: { file: 'tools/browser-check.sh' },
           bullets: [
             'Brave/Chrome headless sobre file:// + ?probe=N; exit 0 solo sin errores de consola + data-ready + data-glsl-log vacío.',
-            '780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±3 px, disco=0.5500. 1080p: frac=0.0347, borde [819,1100], disco=0.5228.',
+            'Hito 17: 780×580 sombra frac=0.0401 (bit-idéntica), borde [324,455] ≈ analítico ±3 px, disco=0.5380, contraste=0.5765. 1080p: frac=0.0347, borde [819,1100], disco=0.5152, contraste=0.5765.',
+            'Histórico: Hito 15/16 daba disco=0.5500 (780×580) y 0.5228 (1080p); la cobertura cambió con la opacidad de nube T17.2 (dentro de [0.30, 0.85]) y el gate añadió data-disk-contrast [0.40, 0.95] (T17.6, tst-disk-contrast).',
+          ],
+        },
+        {
+          id: 'tst-disk-contrast',
+          title: 'Contraste de disco en el gate: p99−p50 de luminancia (T17.6)',
+          tag: 'gates',
+          status: 'vigente',
+          source: { file: 'src/main.js', lines: '477-513', symbols: ['publishMask', 'hist', 'data-disk-contrast'] },
+          formula: 'contrast = (p99 − p50) / 255      hist ∈ N^256 de luminancia max(R,G,B) de píxeles encendidos (m > 8)',
+          related: ['plat-black-bg', 'phys-cloud-density', 'phys-disk-jitter', 'tst-gates'],
+          bullets: [
+            '`publishMask` (vista `&disk=1`): histograma entero de 256 bins sobre luminancia `max(R,G,B)` de píxeles encendidos (`m > 8`); percentiles p50 (acumulado > half) y p99 (`top = lit − max(1, floor(lit/100))`) por acumulación sin sort; publica `data-disk-contrast = (p99−p50)/255` con 4 decimales. Determinista (A3) y aditivo a `data-disk-frac`/`data-bg-max`/`data-shadow-*`.',
+            'Gate (`tools/browser-check.sh`): `data-disk-contrast` obligatorio en el run disk, rango `[CONTRAST_MIN, 0.95]` con `CONTRAST_MIN` default 0.40 (override por env; baseline medido 0.5765 en 780×580 y 1080p). Ancla de nitidez: un disco difuminado pre-T17 cae bajo el piso; grumos/voids/filamentos lo suben.',
+            'No relaja ni sustituye checks existentes: sombra bit-idéntica (frac=0.0401 780×580 / 0.0347 1080p), disco 0.5380/0.5152 en [0.30, 0.85], steps=1≈0. Solo añade el atributo y su validación.',
+            'Línea base T17.2 previa: disco 0.5383/0.5153; T17.5/T17.6 gates verdes en 780×580 y 1080p (captura con nubes/filamentos reconocibles).',
           ],
         },
         {
