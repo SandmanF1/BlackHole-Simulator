@@ -406,9 +406,18 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 > **Tareas:**
 >
 > - [x] **T12.1** (2026-12-14) **CERRADO (C3).** `hud.js`: `dangerInfo(t)` pura (0/1/2 con fronteras exactas r = RS/3M/6M, homogénea con formatPhysics) + badge `data-hud-danger` centrado-arriba (color verde/ámbar/rojo + zona + nota pedagógica), visible solo en flying; `DANGER_COLORS` congelado. Tests `hud.test.mjs`: fronteras exactas + badge (display/color/texto por nivel, oculto en boot/captured) + integración real con `stepSim(phaseCommand:'start')`. Bug propio corregido en test (4·RS=8 ≠ 4). **Evidencia:** verify verde (24 suites + oráculo); gate exit 0 baseline intacto (borde [195,584], frac=0.3456, disco=0.2857, bg-max=1.0000). src: hud.js (1) ✓. Commit `T12.1`.
-> - [ ] **T12.2** (C2) Nave visible: subdividir antes de implementar (offset de chase en `camera.js`
->   + marcador/sprite proyectado NDC en `render.js`/`main.js` + gate). Presupuesto lo exige:
->   subdividir en T12.2a/b en PLAN.md primero.
+> - [~] **T12.2** (C2) Nave visible — **subdividida 2026-12-14** (presupuesto: toca camera/hud/main + tests):
+>   - [~] **T12.2a** Proyección mundo→pantalla PURA en `camera.js`: `projectToScreen(pos, camPos, basis, focal, aspect)` →
+>     `{ u, v, front }` con u,v ∈ [0,1] (0,0 = esquina sup-izq; convención idéntica al shader:
+>     `vel ∝ right·(ndc.x) + up·(ndc.y) + fwd·focal` con `ndc.x` ya escalado por aspect, por lo que
+>     `u = ½ + (cx/cz)/focal/(2·aspect)`, `v = ½ − (cy/cz)/focal/2`, `front = cz > 0`). Tests: signos,
+>     eje, detrás de cámara, consistencia con la convención del shader. src: camera.js (1) ✓.
+>     **CA:** verify verde; commit `T12.2a`.
+>   - [ ] **T12.2b** Marcador de nave en pantalla: `hud.js` acepta `ship` opcional
+>     ({u, v, angleRad, thrust}) → elemento `data-hud-ship` (silueta clip-path + brillo de motor),
+>     oculto si !front o fase ≠ flying; `main.js` proyecta ship.pos (+ ship.pos+vel·ε para el ángulo)
+>     y lo pasa en flying. DOM puro: NO entra en la captura canvas del gate (métricas intactas).
+>     src: hud.js + main.js (2) ✓ + tests hud. **CA:** verify verde; gate exit 0; commit `T12.2b`.
 > - [ ] **T12.3** Observables pedagógicos extra en el HUD (b vs b_crit, precesión de pericentro,
 >   velocidad de escape) derivados de `observables.js` — subdividir al implementar.
 
