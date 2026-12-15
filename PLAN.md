@@ -776,11 +776,18 @@ GRMHD sigue al final (Hito 18, §8).
 - [x] **T20.0 — Formalización.** Plan `docs/plans/2026-12-15-hito20-kerr.md` + sección
   aquí + EXPANSIONS §7.4 FORMALIZADO. **CA:** commit de la formalización.
   **Evidencia:** commit `T20.0` (este mismo).
-- [ ] **T20.1 — Núcleo analítico Kerr.** `src/kerr.js` (nuevo, puro): `aOf`, `horizonR`,
-  `photonSphereRPro/Retro`, `iscoPro/Retro`, `frameDragOmega`, validación de dominio;
-  `src/config.js`: `KERR_A_STAR`, `KERR_A_STAR_MAX`. Tests `tests/kerr.test.mjs`:
-  anclas a=0 exactas, monotonía en spin, límites a*→1, fronteras, NaN/Inf, dominio.
-  **CA:** verify verde; commit `T20.1`.
+- [x] **T20.1 — Núcleo analítico Kerr.** `src/kerr.js` (nuevo, puro): `aOf`, `horizonR`,
+  `photonSphereRPro/Retro`, `iscoPro/Retro`, `ergosphereR`, `frameDragOmega`, validación
+  de dominio; `src/config.js`: `KERR_A_STAR_MAX` (`KERR_A_STAR` llega en T20.3 con su
+  consumidor — ratchet dead-exports). Tests `tests/kerr.test.mjs`: anclas a=0 exactas,
+  monotonía en grilla, invariantes de orden, límites a*→MAX, literatura, fronteras,
+  homogeneidad en M, determinismo. **CA:** verify verde; commit `T20.1`.
+  **Evidencia:** verify 26 suites (nueva `kerr.test.mjs`) + oráculo 12/212 exit 0; gate
+  780×580 exit 0 sin cambios de métricas (kerr.js aún no cableado). Anclas: a*=0 ⇒
+  r_h=2M, ISCO=6M, ω=0, ergosfera ecuatorial=2M exactas; r_ph=3M ±1e-12 (fp de cos).
+  Literatura: ISCO(a*=0.5)=4.233/7.554, ISCO(a*=0.9)=2.320/8.718 (<5e-3). Frases de
+  lint corregidas: "documentado"→"etiquetado" (token `document` del lint GPU/DOM) y
+  `KERR_A_STAR` movido a T20.3 (ratchet dead-exports: export sin consumidor falla).
 - [ ] **T20.2 — Geodésica ecuatorial Kerr.** `src/gravity.js`: `tracePhotonRayKerr`
   (dinámica `(r,φ)` exacta en plano; a=0 ⇒ bit-idéntico a `tracePhotonRay`). Tests:
   determinismo, captura idempotente, frontera r=r_h, comparación a=0.
@@ -814,7 +821,7 @@ GRMHD sigue al final (Hito 18, §8).
 ## Estado actual
 
 - **Fase activa:** **HITO 20 — KERR PARAMETRIZADO** (formalizado 2026-12-15; plan: `docs/plans/2026-12-15-hito20-kerr.md`). Hitos 0–6, 8, 10–17, 19 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
-- **Siguiente tarea:** **T20.1** (núcleo analítico Kerr: `src/kerr.js` puro + `KERR_A_STAR*` en config + `tests/kerr.test.mjs`; anclas a=0 exactas, monotonía, límites a*→1). T20.0 cerrada 2026-12-15.
+- **Siguiente tarea:** **T20.2** (geodésica ecuatorial Kerr: `tracePhotonRayKerr` en `src/gravity.js` con la dinámica `(r,φ)` exacta en plano; a=0 ⇒ bit-idéntico a `tracePhotonRay`; tests de determinismo/captura/frontera/comparación). T20.1 cerrada 2026-12-15.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T19.4 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 probe=30/150 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5382/0.5380/0.5154, contraste ≥ piso 0.40). Docs: DOC_VERIFY node independiente 88 items/21 changelogs, 0 duplicados/0 refs rotas; Brave `file://` `#sec-physics`/`#changelog` rc=0, 0 errores de consola.
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 88 items y 21 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 19: 5 items nuevos + `chg-hito19`).

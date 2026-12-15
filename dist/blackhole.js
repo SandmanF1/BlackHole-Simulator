@@ -22,6 +22,7 @@
     const PHOTON_SPHERE = 3 * M;    // esfera de fotones (1.5 r_s), inestable
     const ISCO = 6 * M;             // última órbita circular estable (3 r_s)
     const B_CRIT = Math.sqrt(27) * M; // parámetro de impacto crítico de captura
+    const KERR_A_STAR_MAX = 0.999;    // tope de a* (evita el límite extremal numérico), T20.1
 
     // --- Simulación ---
     const DT_SIM = 1 / 120;         // timestep fijo de simulación (s)
@@ -166,6 +167,7 @@
     __exports["PHOTON_SPHERE"] = PHOTON_SPHERE;
     __exports["ISCO"] = ISCO;
     __exports["B_CRIT"] = B_CRIT;
+    __exports["KERR_A_STAR_MAX"] = KERR_A_STAR_MAX;
     __exports["DT_SIM"] = DT_SIM;
     __exports["MAX_TICKS_PER_FRAME"] = MAX_TICKS_PER_FRAME;
     __exports["SHIP_SPAWN_R"] = SHIP_SPAWN_R;
