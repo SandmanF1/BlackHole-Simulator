@@ -470,13 +470,16 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 > `['webgl', 'experimental-webgl']`. Tests que pinean: solo `tests/gl.test.mjs` (líneas 55-56, 65).
 > `render.js` es agnóstico de versión (pipeline de uniforms + drawQuad).
 
-- [~] **T13.1** Núcleo WebGL2: `gl.js` `CONTEXT_TYPES = ['webgl2']` con fail-fast explícito
-  ("WebGL2 no disponible"); `main.js`: VS `attribute`→`in`, FS con `#version 300 es` como
-  PRIMERA línea + `out vec4 outColor` + `gl_FragColor`→`outColor`; actualizar `gl.test.mjs`
-  (stub de contexto webgl2 + asserts de fuente). `RENDER_STEPS`/`RENDER_STEPS_CAP` NO cambian
-  (algoritmo idéntico; métricas del gate intactas por diseño). DOM/GLSL → gate browser obligatorio.
-  src: gl.js + main.js (2) ✓. **CA:** verify verde; gate exit 0 con baseline idéntico
-  (borde/frac/disco/bg-max); commit `T13.1`.
+- [x] **T13.1** (2026-12-14) **CERRADO.** `gl.js`: contexto único `webgl2` con fail-fast explícito
+  ("WebGL2 no disponible"), sin fallback WebGL1. `main.js`: VS `attribute`→`in`; FS con
+  `#version 300 es` como primera línea + `out vec4 outColor` + `gl_FragColor`→`outColor`; mensaje
+  de fail actualizado. Tests: `gl.test.mjs` (stub webgl2 + fuentes ES 3.00 + assert
+  /WebGL2 no disponible/), `main.test.mjs` (regex del mensaje de fail). `RENDER_STEPS`/
+  `RENDER_STEPS_CAP` intactos (algoritmo idéntico). **Evidencia:** verify verde (24 suites +
+  oráculo); gate exit 0 con baseline BIT A BIT idéntico (borde [195,584], frac=0.3456,
+  disco=0.2857, bg-max=1.0000); captura `shot-t131.png` render intacto en WebGL2/SwiftShader
+  (ruido único de driver: stalls ReadPixels del propio --screenshot, no de la app).
+  src: gl.js + main.js (2) ✓. Commit `T13.1`.
 - [ ] **T13.2** Cierre docs: item `plat-gl-module`/actualización en `docs/data-platform.js`
   (WebGL2 + ES 3.00 + qué desbloquea), `docs/changelog.js` += `chg-hito13`, header
   `EXPANSIONS.md` (multi-pase/bucles dinámicos ya habilitados). 0 src.

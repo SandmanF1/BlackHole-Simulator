@@ -1,8 +1,7 @@
-// Primitivas WebGL1 (T3.1): único módulo de src/ que toca la GPU; sin lógica de juego (cero imports).
+// Primitivas WebGL2 (T13.1): único módulo de src/ que toca la GPU; sin lógica de juego (cero imports).
+// GLSL ES 3.00; sin fallback a WebGL1 (fail-fast explícito: la migración es requisito del Hito 13).
 
-const CONTEXT_TYPES = ['webgl', 'experimental-webgl'];
-
-// Contexto WebGL1 desde un canvas. attrs se reenvía tal cual a getContext.
+// Contexto WebGL2 desde un canvas. attrs se reenvía tal cual a getContext.
 export function createGLContext(canvas, attrs = {}) {
   if (canvas === null || typeof canvas !== 'object') {
     throw new Error(`createGLContext: canvas debe ser un objeto, recibido: ${String(canvas)}`);
@@ -13,11 +12,11 @@ export function createGLContext(canvas, attrs = {}) {
   if (attrs === null || typeof attrs !== 'object' || Array.isArray(attrs)) {
     throw new Error(`createGLContext: attrs debe ser un objeto, recibido: ${String(attrs)}`);
   }
-  for (const type of CONTEXT_TYPES) {
-    const gl = canvas.getContext(type, attrs);
-    if (gl !== null && typeof gl === 'object') return gl;
+  const gl = canvas.getContext('webgl2', attrs);
+  if (gl === null || typeof gl !== 'object') {
+    throw new Error('createGLContext: WebGL2 no disponible (navegador/GPU sin soporte webgl2)');
   }
-  throw new Error('createGLContext: contexto no disponible (canvas sin soporte WebGL)');
+  return gl;
 }
 
 // Compila un shader. Aborta con el info log del driver y libera el objeto.

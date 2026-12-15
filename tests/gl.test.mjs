@@ -52,8 +52,8 @@ function makeStubGL({ compileOk = true, linkOk = true, attribOk = true, uniformO
   return { stub, calls, names: () => calls.map((c) => c[0]) };
 }
 
-const VS = 'attribute vec2 aPos; void main() { gl_Position = vec4(aPos, 0.0, 1.0); }';
-const FS = 'void main() { gl_FragColor = vec4(1.0); }';
+const VS = '#version 300 es\nin vec2 aPos; void main() { gl_Position = vec4(aPos, 0.0, 1.0); }';
+const FS = '#version 300 es\nout vec4 outColor; void main() { outColor = vec4(1.0); }';
 
 export default function () {
   // --- createGLContext: reenvío de attrs y abortos explícitos ---
@@ -62,10 +62,10 @@ export default function () {
     const canvas = { getContext: (type, attrs) => { calls.push(['getContext', type, attrs]); return stub; } };
     const ctx = gl.createGLContext(canvas, { alpha: false });
     assert.equal(ctx, stub);
-    assert.deepEqual(calls, [['getContext', 'webgl', { alpha: false }]], 'pide webgl con attrs tal cual');
-    // Sin soporte: ambos tipos devuelven null => aborta con mensaje.
+    assert.deepEqual(calls, [['getContext', 'webgl2', { alpha: false }]], 'pide webgl2 con attrs tal cual');
+    // Sin soporte webgl2: getContext null => aborta con mensaje explícito (sin fallback WebGL1).
     const dead = { getContext: () => null };
-    assert.throws(() => gl.createGLContext(dead), /no disponible/);
+    assert.throws(() => gl.createGLContext(dead), /WebGL2 no disponible/);
     // Forma inválida.
     assert.throws(() => gl.createGLContext(null), /canvas/);
     assert.throws(() => gl.createGLContext({}), /getContext/);

@@ -415,11 +415,11 @@ export default function () {
     assert.ok(errors.length >= 1);
   }
 
-  // --- Sin WebGL: fail explícito, sin lanzar ---
+  // --- Sin WebGL2: fail explícito, sin lanzar ---
   {
     const { attrs, errors } = runMain({ search: '?probe=5', withGL: false });
     assert.equal(attrs['data-ready'], '0');
-    assert.ok(errors.length >= 1 && /WebGL no disponible/.test(errors[0]));
+    assert.ok(errors.length >= 1 && /WebGL2 no disponible/.test(errors[0]));
   }
 
   // --- T4.3: canvas escalable — DPR cap + mínimos 1 px (frameSize cableado) ---

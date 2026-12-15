@@ -76,19 +76,23 @@ import { parseProbeQuery } from './hooks.js';
     '    float ring = uRingGain * exp(-max(0.0, minR - uPhotonR) / uRingWidth);',
     '    color += vec3(1.0) * ring;',
     '  }',
-    '  gl_FragColor = vec4(color, 1.0);',
+    '  outColor = vec4(color, 1.0);',
     '}',
   ].join('\n');
 
   const VS_SOURCE = [
-    'attribute vec2 aPos;',
+    '#version 300 es',
+    'in vec2 aPos;',
     'void main() {',
     '  gl_Position = vec4(aPos, 0.0, 1.0);',
     '}',
   ].join('\n');
 
   const FS_SOURCE = [
+    // WebGL2 / GLSL ES 3.00 (T13.1): #version debe ser la primera línea exacta del fuente.
+    '#version 300 es',
     'precision highp float;',
+    'out vec4 outColor;',
     uniformDecls,
     HASH_GLSL,
     STAR_GLSL,
@@ -157,7 +161,7 @@ import { parseProbeQuery } from './hooks.js';
   try {
     gl = createGLContext(canvas, contextAttrs);
   } catch {
-    fail('contexto WebGL no disponible');
+    fail('contexto WebGL2 no disponible');
     return;
   }
 
