@@ -319,11 +319,23 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
   oráculo 12/212 (pines config_units/hud); gate exit 0 con métricas bit-idénticas (sin
   cambio de shader: frac=0.0401, borde [324,455], disco=0.5316). Commit `T15.3`.
 
-- [ ] **T15.4** **Estrellas realistas y fondo HDR.** Población estelar con distribución de
+- [x] **T15.4** (2026-12-15) **CERRADO.** **Estrellas realistas y fondo HDR.** Población estelar con distribución de
   magnitudes y color por temperatura (B-V/Planck), densidad escasa tipo `Example.webp`; sin
   parpadeo arbitrario (o toggle físico). Todo lensado; banda galáctica opcional y apagada por
   defecto si se usa. **CA:** verify verde; gate exit 0; captura de campo estelar negro con
   estrellas de color sutil. `src`: `shaders.js`, `config.js`.
+  Implementación: `starLayer` reescrita con visibilidad normalizada `u ∈ [0,1]` (hash por
+  celda): umbral `STAR_VIS_MIN=0.62` (38% de celdas encendidas, escasez), radio por brillo
+  `STAR_SIZE_MAX−(MAX−MIN)·u` (brillantes compactas 0.022–0.09 celdas), flujo
+  `STAR_AMP_MIN+(1−MIN)·u` (tenues tenues), clase espectral por `u`: M roja → K → G blanca
+  → A → B azul (cadena mix/smoothstep). Retirado el centelleo `tw` de T11.4: en vacío no hay
+  centelleo atmosférico (Hito 15: sin parpadeo arbitrario); sin pines que lo exigieran.
+  Constantes en `config.js` inyectadas compile-time (`toFixed`) — A4/A3 intactos, 20 uniforms.
+  Pines `shaders.test`: umbral/radio/clases M-B/sin `sin(uTime`.
+  **Evidencia:** verify 24 suites + oráculo 12/212; gate 780×580 exit 0 con métricas
+  bit-idénticas (sombra frac=0.0401 borde [324,455], bg-max=1.0000, disco=0.5316);
+  captura `.browser-tmp/shot.png`: campo negro con estrellas escasas y color sutil
+  (punto anaranjado M a la izquierda, azulado B a la derecha). Commit `T15.4`.
 
 - [ ] **T15.5** **Antialiasing y calidad de imagen.** Jitter/supersampling determinista
   (p. ej. 2×2 o TAA sin ghosting) en `main.js`/`render.js`; preservar capturas reproducibles
@@ -360,7 +372,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.4** estrellas realistas y fondo HDR (magnitudes/color, densidad escasa); T15.3 cerrado 2026-12-15 (unidades de display con anclas sympy/EHT).
+- **Siguiente tarea:** **T15.5** antialiasing/jitter determinista; T15.4 cerrado 2026-12-15 (estrellas espectrales M→B sin centelleo).
 - **Bloqueos:** ninguno.
 - **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406; 1080p: frac=0.0347, borde [819,1100]).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.

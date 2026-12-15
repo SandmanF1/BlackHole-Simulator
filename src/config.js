@@ -49,6 +49,10 @@ export const DISK_KAPPA = 3.0;        // opacidad por unidad de longitud del vol
 export const DISK_VOL_SAMPLES = 6;    // sub-muestras del segmento dentro del slab, T15.2a
 export const DISK_ZMAX = DISK_H_SCALE * Math.sqrt(DISK_OUTER_R / DISK_INNER_R) * 3.5; // cota |z| del slab: dens(3.5·H(rOut)) ~ 2e-11, T15.2a
 export const STAR_DENSITY = 14;        // rejilla del campo estelar por unidad de dirección (T3.4)
+export const STAR_VIS_MIN = 0.62;      // umbral de visibilidad: 38% de celdas con estrella (T15.4)
+export const STAR_SIZE_MIN = 0.022;    // radio angular mínimo en unidades de celda (T15.4)
+export const STAR_SIZE_MAX = 0.09;     // radio angular máximo en unidades de celda (T15.4)
+export const STAR_AMP_MIN = 0.3;       // piso de amplitud para estrellas tenues (T15.4)
 
 // --- Fondo estelar + nebula (T5.2 → T15.1: negro real, sin parallax) ---
 export const STAR_BG_DENSITY = 7;      // rejilla de la segunda capa estelar (más espaciada que STAR_DENSITY)

@@ -65,6 +65,10 @@
     const DISK_VOL_SAMPLES = 6;    // sub-muestras del segmento dentro del slab, T15.2a
     const DISK_ZMAX = DISK_H_SCALE * Math.sqrt(DISK_OUTER_R / DISK_INNER_R) * 3.5; // cota |z| del slab: dens(3.5·H(rOut)) ~ 2e-11, T15.2a
     const STAR_DENSITY = 14;        // rejilla del campo estelar por unidad de dirección (T3.4)
+    const STAR_VIS_MIN = 0.62;      // umbral de visibilidad: 38% de celdas con estrella (T15.4)
+    const STAR_SIZE_MIN = 0.022;    // radio angular mínimo en unidades de celda (T15.4)
+    const STAR_SIZE_MAX = 0.09;     // radio angular máximo en unidades de celda (T15.4)
+    const STAR_AMP_MIN = 0.3;       // piso de amplitud para estrellas tenues (T15.4)
 
     // --- Fondo estelar + nebula (T5.2 → T15.1: negro real, sin parallax) ---
     const STAR_BG_DENSITY = 7;      // rejilla de la segunda capa estelar (más espaciada que STAR_DENSITY)
@@ -154,6 +158,10 @@
     __exports["DISK_VOL_SAMPLES"] = DISK_VOL_SAMPLES;
     __exports["DISK_ZMAX"] = DISK_ZMAX;
     __exports["STAR_DENSITY"] = STAR_DENSITY;
+    __exports["STAR_VIS_MIN"] = STAR_VIS_MIN;
+    __exports["STAR_SIZE_MIN"] = STAR_SIZE_MIN;
+    __exports["STAR_SIZE_MAX"] = STAR_SIZE_MAX;
+    __exports["STAR_AMP_MIN"] = STAR_AMP_MIN;
     __exports["STAR_BG_DENSITY"] = STAR_BG_DENSITY;
     __exports["STAR_BG_GAIN"] = STAR_BG_GAIN;
     __exports["NEBULA_STRENGTH"] = NEBULA_STRENGTH;
@@ -2795,6 +2803,7 @@
   __modules["shaders.js"] = function (__req, __exports) {
     "use strict";
     // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
+    const { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN } = __req('config.js');
 
     const HASH_GLSL = `
     float hash13(vec3 p) {
@@ -2805,6 +2814,8 @@
     `;
 
     // Capa de estrellas por celda: una candidata por celda de la rejilla esférica; devolución lineal.
+    // T15.4: magnitud espectral (vis → clase M..B), radio/flujo por brillo, sin centelleo
+    // (en vacío no hay centelleo atmosférico). Constantes inyectadas compile-time.
     const STAR_GLSL = `
     vec3 starLayer(vec3 dir, float density) {
       vec3 p = dir * density;
@@ -2812,15 +2823,19 @@
       vec3 f = p - cell;
       vec3 sp = vec3(hash13(cell + 11.0), hash13(cell + 27.0), hash13(cell + 43.0));
       float d = length(f - sp);
-      float rad = 0.06 + 0.06 * hash13(cell + 7.0);
+      float vis = hash13(cell + 3.0); // visibilidad 0..1: tenue M -> brillante B
+      float on = step(${STAR_VIS_MIN.toFixed(3)}, vis);
+      float u = (vis - ${STAR_VIS_MIN.toFixed(3)}) / ${(1 - STAR_VIS_MIN).toFixed(3)}; // 0 tenue -> 1 brillante
+      float rad = ${STAR_SIZE_MAX.toFixed(4)} - (${STAR_SIZE_MAX.toFixed(4)} - ${STAR_SIZE_MIN.toFixed(4)}) * u;
       float core = 1.0 - smoothstep(0.0, rad, d);
-      float mag = hash13(cell + 3.0);
-      float on = step(0.78, mag); // escasez estelar (T15.1): 22% de celdas encendidas
-      vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.88, 0.72), hash13(cell + 5.0));
-      // Scintillation sutil (T11.4): fase y frecuencia por celda, modulación ±18% sobre uTime.
-      float phase = 6.2831 * hash13(cell + 91.0);
-      float tw = 0.82 + 0.18 * sin(uTime * (1.2 + 2.4 * hash13(cell + 53.0)) + phase);
-      return on * core * core * tint * (0.6 + 0.8 * mag) * tw;
+      // Clase espectral por visibilidad normalizada: M roja -> K -> G blanca -> A -> B azul.
+      vec3 tint = mix(vec3(1.00, 0.55, 0.35), vec3(1.00, 0.78, 0.55), smoothstep(0.00, 0.25, u));
+      tint = mix(tint, vec3(1.00, 0.95, 0.85), smoothstep(0.25, 0.50, u));
+      tint = mix(tint, vec3(0.88, 0.93, 1.00), smoothstep(0.50, 0.75, u));
+      tint = mix(tint, vec3(0.72, 0.82, 1.00), smoothstep(0.75, 1.00, u));
+      // Flujo ∝ brillo: las tenues son más tenues y más grandes (superficie brillante menor).
+      float amp = ${STAR_AMP_MIN.toFixed(3)} + ${(1 - STAR_AMP_MIN).toFixed(3)} * u;
+      return on * core * core * tint * amp;
     }
     `;
 

@@ -126,6 +126,14 @@ export default function shadersTests() {
     assert.ok(DISK_GLSL.includes('atan(p.y, p.x)'), 'fase espiral en marco inercial (T15.2c)');
     assert.ok(!mainSrc.includes('min(diskAcc, vec3(0.96))'), 'sin recorte duro de diskAcc (T15.2c)');
     assert.ok(!DISK_GLSL.includes('min(em, vec3(0.96))'), 'sin recorte duro de emisión (T15.2c)');
+    // T15.4: estrellas realistas — magnitud espectral (vis → clase M..B), radio y
+    // flujo por brillo, densidad escasa vía umbral de visibilidad, sin centelleo
+    // arbitrario (en vacío no hay centelleo atmosférico).
+    assert.ok(STAR_GLSL.includes('step(0.620, vis)'), 'umbral de visibilidad de config (T15.4)');
+    assert.ok(STAR_GLSL.includes('vec3(1.00, 0.55, 0.35)'), 'clase espectral M roja (T15.4)');
+    assert.ok(STAR_GLSL.includes('vec3(0.72, 0.82, 1.00)'), 'clase espectral B azul (T15.4)');
+    assert.ok(STAR_GLSL.includes('(0.0900 - 0.0220) * u'), 'radio por brillo (T15.4)');
+    assert.ok(!STAR_GLSL.includes('sin(uTime'), 'sin centelleo arbitrario (T15.4)');
     assert.ok(DISK_GLSL.includes('exp(-2.0 * x * x)'), 'densidad vertical gaussiana (T15.2a)');
     assert.ok(DISK_GLSL.includes('sqrt(max(r / rIn, 1.0))'), 'flaring H(r) = hScale·sqrt(r/rIn) (T15.2a)');
   }
