@@ -513,3 +513,8 @@
 - **Cambió:** `observables.js` += `escapeSpeedLocal`, `circAngMom`, `circEnergy`, `localSpeed` (exactas en Schwarzschild, dominios r>3M / r>2M / Ẽ²>f); tests con anclas sympy (Ẽ(4M)=1, Ẽ(6M)=√(8/9), v_loc(6M)=1/2, L_circ(6M)=2√3) + barrido v_loc(circ) vs v_esc (3M<r<4M = circulares no ligadas).
 - **Lección:** verificar anclas con sympy/MCP ANTES de codificar (el usuario exigió rigor científico); un helper de dominio hardcodeó M=1 y el propio test de dominios lo catchó → parametrizar por M siempre.
 - **Verificación:** verify verde; capa pura → sin gate.
+
+## 2026-12-14 — T12.3b (DTO L/Ẽ + filas orbitales en HUD — CERRADO)
+- **Cambió:** `sim.js` telemetry += `L`/`energy` (11 claves); `hud.js` filas `L`/`energy` en panel principal + `Ẽ`/ligadura, `v_esc` vs `v_loc`, `L / L_circ(r)` en panel de física; tests sim (forma + anclas en bucle 500 ticks) y hud (fake con anclas exactas, ligada/NO ligada/interior).
+- **Lección:** en los tests el DTO fake debe llevar las constantes CON las expresiones exactas (√(400/17), 18/√340), no redondeadas: el redondeo de Ẽ (0.9762) desplazaba v_loc a 0.2358 y el assert de 4 decimales lo catchó.
+- **Verificación:** verify verde; gate exit 0 baseline intacto; shot-t123b.png con v_esc 0.4472/v_loc 0.3536 exactos en 10M, 0 CONSOLE.

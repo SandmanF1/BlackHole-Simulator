@@ -433,9 +433,16 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 >     (ligadas r>4M / marginal 4M / NO ligadas 3M<r<4M). Bug propio corregido: dominio circular
 >     hardcodeaba M=1 → parametrizado por M. **Evidencia:** verify verde (24 suites + oráculo).
 >     Capa pura → sin gate. src: observables.js (1) ✓. Commit `T12.3a`.
->   - [ ] **T12.3b** DTO + HUD: `telemetry` += `L` y `energy` (recalculados con shipAngMom/shipEnergy);
->     `FIELD_SPECS` += filas v_esc / estado de ligadura (Ẽ vs 1) / L vs L_circ(r) con nota pedagógica;
->     tests hud+sim. DOM → gate. src: sim.js + hud.js (2) ✓. **CA:** verify verde; gate exit 0; commit `T12.3b`.
+>   - [x] **T12.3b** (2026-12-14) **CERRADO.** `sim.js`: telemetry += `L` (shipAngMom) y `energy`
+>     (shipEnergy) — Ẽ² = ṙ²+f(1+L²/r²) vale on-shell también dentro del horizonte (v = velocidad
+>     debida, ancla √(M/(r−3M))). `hud.js`: FIELD_SPECS += filas `L`/`energy` en el panel principal;
+>     formatPhysics += `Ẽ`+ligadura (tolerancia BIND_EPS=1e-12 documentada), `v_esc` vs `v_loc`
+>     (guard r>RS y Ẽ²>f) y `L / L_circ(r)` (guard r>3M). Tests: sim.test forma 9→11 claves (deriva
+>     reconocida, precedente T5.4a) + anclas L=√(100/7), Ẽ=8/√70 en el bucle de 500 ticks;
+>     hud.test fake con anclas exactas + filas orbitales (ligada/NO ligada/interior).
+>     **Evidencia:** verify verde; gate exit 0 baseline intacto; captura `shot-t123b.png`:
+>     v_esc 0.4472 c · v_loc 0.3536 c (=√(1/8) exacto en 10M), L/L_circ ×1.00, Ẽ 0.9562 ligada.
+>     src: sim.js + hud.js (2) ✓. Commit `T12.3b`.
 >   - [ ] **T12.3c** Cierre docs (items physics + changelog Hito 12). 0 src. Commit `T12.3c`.
 
 ---

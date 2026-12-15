@@ -8,6 +8,7 @@ import {
   isKnownPhase,
 } from './state.js';
 import { createShip, stepShip, shipConsumedEvent } from './ship.js';
+import { shipAngMom, shipEnergy } from './gravity.js';
 import { gravRedshift, timeDilation, tidalMagnitude } from './observables.js';
 
 const EMPTY_EVENTS = Object.freeze([]);
@@ -127,6 +128,10 @@ export function telemetry(sim) {
   const r = sim.obs.r;
   const v = Math.hypot(sim.ship.vel[0], sim.ship.vel[1], sim.ship.vel[2]);
   const dilation = r >= RS ? timeDilation(r, M) : 0;
+  // Constantes del movimiento (T12.3b): L y Ẽ recalculadas del estado; en on-shell
+  // (salida del integrador) Ẽ² = ṙ²+f(1+L²/r²) vale también dentro del horizonte.
+  const L = shipAngMom(sim.ship.pos, sim.ship.vel);
+  const energy = shipEnergy(sim.ship.pos, sim.ship.vel, L, M);
   return Object.freeze({
     r,
     v,
@@ -137,6 +142,8 @@ export function telemetry(sim) {
     phase: sim.state.phase,
     missionTime: sim.state.simTime,
     properTime: sim.ship.time,
+    L,
+    energy,
   });
 }
 

@@ -38,6 +38,16 @@ function findField(root, name) {
   return null;
 }
 
+// Panel de física (data-hud-phys=panel).
+function findPhys(root) {
+  if (root.attrs && root.attrs['data-hud-phys'] === 'panel') return root;
+  for (const c of root.children) {
+    const hit = findPhys(c);
+    if (hit !== null) return hit;
+  }
+  return null;
+}
+
 // Elemento del overlay de pantalla (data-hud-screen=title/body).
 function findScreen(root, name) {
   if (root.attrs && root.attrs['data-hud-screen'] === name) return root;
@@ -53,6 +63,8 @@ function fakeTelemetry(over = {}) {
   return {
     r: 10 * RS, v: 0.25, z_grav: 0.1, dilation: 0.9487, tidal: 2e-3,
     fuel: 372.5, phase: 'flying', missionTime: 12.5, properTime: 11.75,
+    // Constantes del movimiento (T12.3b): r = 20M en circular → L_circ = √(400/17), Ẽ = 18/√340.
+    L: Math.sqrt(400 / 17), energy: 18 / Math.sqrt(340),
     ...over,
   };
 }
@@ -345,4 +357,27 @@ test('hud: marcador de nave — posición, rotación, motor y ocultación', () =
     { u: 0.5, v: 0.5, angleRad: 0, thrust: 2, front: true }), /ship inválido/);
   assert.throws(() => hud.update(fakeTelemetry(), null, false,
     { u: 0.5, v: 0.5, angleRad: 0, thrust: 0 }), /ship inválido/);
+});
+
+// T12.3b: filas L/Ẽ en el panel principal + contexto orbital exacto en el panel de física.
+test('hud: filas orbitales exactas en paneles (T12.3b)', () => {
+  const doc = makeStubDoc();
+  const hud = createHud(doc);
+  // Panel principal: filas L y energy (r default = 10 rs = 20M, circular).
+  hud.update(fakeTelemetry());
+  assert.match(findField(hud.root, 'L').textContent, /4\.851 M/);
+  assert.match(findField(hud.root, 'energy').textContent, /0\.9762/);
+  // Panel de física (r = 20M): ligadura, v_esc/v_loc y L vs L_circ exactos.
+  hud.update(fakeTelemetry(), null, true);
+  const physText = findPhys(hud.root).textContent;
+  assert.match(physText, /Ẽ\s+0\.9762\s+ligada \(Ẽ<1\)/);
+  assert.match(physText, /v_esc\s+0\.3162 c\s+· v_loc 0\.2357 c/);
+  assert.match(physText, /L \/ L_circ\s+4\.851 M \/ 4\.851 M \(×1\.00\)/);
+  // NO ligada (Ẽ > 1) y horizonte interior (v_esc ≥ 1 c, sin circulares).
+  hud.update(fakeTelemetry({ energy: 1.2 }), null, true);
+  assert.match(findPhys(hud.root).textContent, /NO ligada \(Ẽ>1\)/);
+  hud.update(fakeTelemetry({ r: RS / 2 }), null, true);
+  const inner = findPhys(hud.root).textContent;
+  assert.match(inner, /v_esc\s+≥ 1 c \(horizonte: sin escape\)/);
+  assert.match(inner, /— \(r ≤ 3M: sin circulares\)/);
 });

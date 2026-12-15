@@ -1,5 +1,6 @@
 // HUD en pantalla (T4.4): capa de plataforma (DOM); se actualiza SOLO desde telemetry(sim), cero estado propio.
-import { RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO } from './config.js';
+import { M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO } from './config.js';
+import { escapeSpeedLocal, circAngMom, localSpeed } from './observables.js';
 import { geomToKm, geomToSeconds } from './units.js';
 import { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } from './state.js';
 
@@ -38,6 +39,8 @@ const FIELD_SPECS = Object.freeze({
   '1+z': { dto: 'z_grav', format: (t) => clampedZ(t).toFixed(4) },
   dilation: { dto: 'dilation', format: (t) => t.dilation.toFixed(4) },
   tidal: { dto: 'tidal', format: (t) => t.tidal.toExponential(2) },
+  L: { dto: 'L', format: (t) => `${t.L.toFixed(3)} M` },
+  energy: { dto: 'energy', format: (t) => `${t.energy.toFixed(4)}` },
   fuel: { dto: 'fuel', format: (t) => `${t.fuel.toFixed(1)} / ${FUEL_MAX_KG} kg` },
   t_mission: { dto: 'missionTime', format: (t) => formatDuration(t.missionTime) },
   t_proper: { dto: 'properTime', format: (t) => formatDuration(t.properTime) },
@@ -65,6 +68,23 @@ function formatPhysics(t) {
   const zone = t.r < RS ? 'dentro del horizonte'
     : t.r < PHOTON_SPHERE ? 'horizonte–fotones'
       : t.r < ISCO ? 'fotones–ISCO' : 'fuera del ISCO';
+  // Contexto orbital exacto (T12.3b): ligadura por Ẽ, escape local vs v_loc, L vs L_circ(r).
+  const BIND_EPS = 1e-12; // tolerancia numérica del caso marginal Ẽ = 1 (medida cero)
+  const bind = t.energy < 1 - BIND_EPS ? 'ligada (Ẽ<1)'
+    : t.energy > 1 + BIND_EPS ? 'NO ligada (Ẽ>1)' : 'marginal (Ẽ=1)';
+  let escLine;
+  if (t.r > RS) {
+    const f = 1 - RS / t.r;
+    const vloc = t.energy * t.energy > f ? localSpeed(t.energy, t.r, M) : null;
+    escLine = 'v_esc'.padEnd(12) + `${escapeSpeedLocal(t.r, M).toFixed(4)} c`
+      + (vloc === null ? '' : `  · v_loc ${vloc.toFixed(4)} c`);
+  } else {
+    escLine = 'v_esc'.padEnd(12) + '≥ 1 c (horizonte: sin escape)';
+  }
+  const lc = t.r > 3 * M ? circAngMom(t.r, M) : null;
+  const lcLine = 'L / L_circ'.padEnd(12) + `${t.L.toFixed(3)} M`
+    + (lc === null ? ' / — (r ≤ 3M: sin circulares)'
+      : ` / ${lc.toFixed(3)} M (×${(t.L / lc).toFixed(2)})`);
   return [
     ref('horizonte', RS),
     ref('fotones', PHOTON_SPHERE),
@@ -74,6 +94,9 @@ function formatPhysics(t) {
     ratio('×fotones', PHOTON_SPHERE),
     ratio('×ISCO', ISCO),
     'zona'.padEnd(12) + zone,
+    'Ẽ'.padEnd(12) + `${t.energy.toFixed(4)}  ${bind}`,
+    escLine,
+    lcLine,
   ].join('\n');
 }
 

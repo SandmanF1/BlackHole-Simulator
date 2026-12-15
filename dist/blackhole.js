@@ -1153,6 +1153,7 @@
       isKnownPhase,
     } = __req('state.js');
     const { createShip, stepShip, shipConsumedEvent } = __req('ship.js');
+    const { shipAngMom, shipEnergy } = __req('gravity.js');
     const { gravRedshift, timeDilation, tidalMagnitude } = __req('observables.js');
 
     const EMPTY_EVENTS = Object.freeze([]);
@@ -1272,6 +1273,10 @@
       const r = sim.obs.r;
       const v = Math.hypot(sim.ship.vel[0], sim.ship.vel[1], sim.ship.vel[2]);
       const dilation = r >= RS ? timeDilation(r, M) : 0;
+      // Constantes del movimiento (T12.3b): L y Ẽ recalculadas del estado; en on-shell
+      // (salida del integrador) Ẽ² = ṙ²+f(1+L²/r²) vale también dentro del horizonte.
+      const L = shipAngMom(sim.ship.pos, sim.ship.vel);
+      const energy = shipEnergy(sim.ship.pos, sim.ship.vel, L, M);
       return Object.freeze({
         r,
         v,
@@ -1282,6 +1287,8 @@
         phase: sim.state.phase,
         missionTime: sim.state.simTime,
         properTime: sim.ship.time,
+        L,
+        energy,
       });
     }
 
@@ -1799,7 +1806,8 @@
   __modules["hud.js"] = function (__req, __exports) {
     "use strict";
     // HUD en pantalla (T4.4): capa de plataforma (DOM); se actualiza SOLO desde telemetry(sim), cero estado propio.
-    const { RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO } = __req('config.js');
+    const { M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO } = __req('config.js');
+    const { escapeSpeedLocal, circAngMom, localSpeed } = __req('observables.js');
     const { geomToKm, geomToSeconds } = __req('units.js');
     const { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } = __req('state.js');
 
@@ -1838,6 +1846,8 @@
       '1+z': { dto: 'z_grav', format: (t) => clampedZ(t).toFixed(4) },
       dilation: { dto: 'dilation', format: (t) => t.dilation.toFixed(4) },
       tidal: { dto: 'tidal', format: (t) => t.tidal.toExponential(2) },
+      L: { dto: 'L', format: (t) => `${t.L.toFixed(3)} M` },
+      energy: { dto: 'energy', format: (t) => `${t.energy.toFixed(4)}` },
       fuel: { dto: 'fuel', format: (t) => `${t.fuel.toFixed(1)} / ${FUEL_MAX_KG} kg` },
       t_mission: { dto: 'missionTime', format: (t) => formatDuration(t.missionTime) },
       t_proper: { dto: 'properTime', format: (t) => formatDuration(t.properTime) },
@@ -1865,6 +1875,23 @@
       const zone = t.r < RS ? 'dentro del horizonte'
         : t.r < PHOTON_SPHERE ? 'horizonte–fotones'
           : t.r < ISCO ? 'fotones–ISCO' : 'fuera del ISCO';
+      // Contexto orbital exacto (T12.3b): ligadura por Ẽ, escape local vs v_loc, L vs L_circ(r).
+      const BIND_EPS = 1e-12; // tolerancia numérica del caso marginal Ẽ = 1 (medida cero)
+      const bind = t.energy < 1 - BIND_EPS ? 'ligada (Ẽ<1)'
+        : t.energy > 1 + BIND_EPS ? 'NO ligada (Ẽ>1)' : 'marginal (Ẽ=1)';
+      let escLine;
+      if (t.r > RS) {
+        const f = 1 - RS / t.r;
+        const vloc = t.energy * t.energy > f ? localSpeed(t.energy, t.r, M) : null;
+        escLine = 'v_esc'.padEnd(12) + `${escapeSpeedLocal(t.r, M).toFixed(4)} c`
+          + (vloc === null ? '' : `  · v_loc ${vloc.toFixed(4)} c`);
+      } else {
+        escLine = 'v_esc'.padEnd(12) + '≥ 1 c (horizonte: sin escape)';
+      }
+      const lc = t.r > 3 * M ? circAngMom(t.r, M) : null;
+      const lcLine = 'L / L_circ'.padEnd(12) + `${t.L.toFixed(3)} M`
+        + (lc === null ? ' / — (r ≤ 3M: sin circulares)'
+          : ` / ${lc.toFixed(3)} M (×${(t.L / lc).toFixed(2)})`);
       return [
         ref('horizonte', RS),
         ref('fotones', PHOTON_SPHERE),
@@ -1874,6 +1901,9 @@
         ratio('×fotones', PHOTON_SPHERE),
         ratio('×ISCO', ISCO),
         'zona'.padEnd(12) + zone,
+        'Ẽ'.padEnd(12) + `${t.energy.toFixed(4)}  ${bind}`,
+        escLine,
+        lcLine,
       ].join('\n');
     }
 

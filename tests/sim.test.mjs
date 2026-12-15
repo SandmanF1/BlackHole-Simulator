@@ -197,6 +197,12 @@ export default function () {
       assert.ok(Math.abs(t.dilation - dAnchor) < 1e-12, `dilation = ${t.dilation} vs ${dAnchor}`);
       assert.ok(Math.abs(t.tidal - tAnchor) < 1e-15, `tidal = ${t.tidal} vs ${tAnchor}`);
       assert.ok(Math.abs(t.v - vAnchor) < 1e-9, `v = ${t.v} vs ${vAnchor}`);
+      // Anclas exactas de constantes del movimiento en la circular r = 10 (T12.3b):
+      // L = L_circ(10) = √(M r²/(r−3M)) = √(100/7); Ẽ = Ẽ_circ(10) = 8/√70.
+      const lAnchor = Math.sqrt(100 / 7);
+      const eAnchor = 8 / Math.sqrt(70);
+      assert.ok(Math.abs(t.L - lAnchor) < 1e-9, `L = ${t.L} vs ${lAnchor}`);
+      assert.ok(Math.abs(t.energy - eAnchor) < 1e-9, `energy = ${t.energy} vs ${eAnchor}`);
       assert.equal(t.fuel, FUEL_MAX_KG);
       assert.equal(t.phase, 'flying');
       assert.equal(t.missionTime, s.state.simTime);
@@ -210,10 +216,11 @@ export default function () {
       const rt = JSON.parse(JSON.stringify(t));
       assert.deepEqual(rt, { ...t });
     }
-    // Forma exacta: 9 claves del CA.
+    // Forma exacta: 11 claves del CA (9 originales + L/energy de T12.3b — deriva reconocida
+    // del contrato DTO con justificación escrita, precedente T5.4a).
     assert.deepEqual(
       Object.keys(sim.telemetry(s)).sort(),
-      ['dilation', 'fuel', 'missionTime', 'phase', 'properTime', 'r', 'tidal', 'v', 'z_grav'],
+      ['L', 'dilation', 'energy', 'fuel', 'missionTime', 'phase', 'properTime', 'r', 'tidal', 'v', 'z_grav'],
     );
     // El snapshot incluye la telemetría (misma composición, congelada).
     const snap = sim.simSnapshot(s);
