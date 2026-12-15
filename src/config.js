@@ -120,3 +120,11 @@ export const DISK_T_REF_MASS_SUN = 10;               // masa de ancla para T ∝
 export const H_PLANCK = 6.62607015e-34;              // J·s
 export const C_LIGHT = 2.99792458e8;                 // m/s
 export const K_BOLTZ = 1.380649e-23;                 // J/K
+
+// --- Banda visible y cuadratura Planck-GLSL (T16.2) ---
+export const VIS_BAND_MIN_NM = 380;                  // banda visible (frontera azul), cmf CIE
+export const VIS_BAND_MAX_NM = 780;                  // banda visible (frontera roja), cmf CIE
+export const PLANCK_QUAD_N = 32;                     // intervalos Simpson de la cuadratura GLSL (calibrada: err máx 5.6e-3 vs referencia N=400, T∈[500,30000] K)
+export const PLANCK_T_FLOOR = 200;                   // K: piso de T_obs (guard numérico; mismo piso que el planckRGB anterior)
+export const PLANCK_X_CLAMP = 80;                    // clamp de hc/λkT: float32-safe (exp(80) < 3.4e38); sin clamp para T ≥ 468 K a 380 nm
+export const PLANCK_NORM_FLOOR = 1e-30;              // piso de normalización de hue (anti 0/0; el clamp x garantiza xyz > 0)

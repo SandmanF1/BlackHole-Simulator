@@ -549,12 +549,24 @@ es una aproximación de 3 muestras.
   (Simpson N=400) reproduce las anclas a 4 decimales. verify 25 suites + oráculo 12/212
   exit 0. No toca DOM/render ⇒ sin gate.
 
-- [ ] **T16.2** **GLSL band-integrado reemplaza `planckRGB`.** `src/shaders.js`: nueva
+- [x] **T16.2** **GLSL band-integrado reemplaza `planckRGB`.** `src/shaders.js`: nueva
   integración de banda (misma cuadratura que la referencia, coeficientes compile-time)
   conservando el contrato de color (hue+intensidad fuera) o migrando a cromaticidad·Y;
   `diskEmit` consume el nuevo color con el factor g ya presente. Test: `shaders.test` pinea
   la nueva forma; gates con sombra bit-idéntica (geometría intacta) y disco en rango.
   **CA:** verify+gates verdes; captura con color físico; commit `T16.2`.
+  **Evidencia:** `planckBand(T)` en `DISK_GLSL`: Simpson N=32 horneado (33 nodos 380–780 nm,
+  `C2L[33]` = (hc/k)/λ_i, `KL[99]` = w_i·cmf_c·2hc²/λ_i⁵ aplaneado — ES 3.00 sin arrays de
+  arrays), matriz sRGB D65 y guards `max(T,200)` + `min(x,80)` + piso de normalización;
+  `diskEmit` consume `planckBand(g*temp)*I` (contrato hue normalizado intacto). Mirror
+  `planckBandJS` (float64) vs referencia `spectrum.planckBandRGB(T,400)`: maxErr 5.6e-3
+  (T∈[500,30000], tol ±0.01). Constantes en `config.js` (banda, N, piso T, clamp, piso norm).
+  `shaders.test` pinea forma GLSL + ancla numérica + monotonía 3000→10000 + fronteras;
+  `bundle.test` actualizado (21 módulos: `spectrum.js` entra al grafo runtime vía shaders).
+  verify 25 suites + oráculo 12/212 exit 0. Gates: 780×580 sombra frac=0.0401 borde
+  [324,455] ≈ analítico, disco=0.5320; 1080p frac=0.0347 borde [819,1100], disco=0.5052;
+  `data-glsl-log=""`. Captura `.browser-tmp/shot-disk.png`: disco interior blanco
+  (T_obs alta) → exterior ámbar (T baja), color físico plausible.
 
 - [ ] **T16.3** **Multi-temperatura por radio/volumen.** Refinar T(r): distribución de T
   dentro del elemento resuelto (sub-muestreo de T o perfil NT más fiel) integrada con el
@@ -583,8 +595,8 @@ es una aproximación de 3 muestras.
 ## Estado actual
 
 - **Fase activa:** **HITO 15 CERRADO** (2026-12-15, T15.1–T15.7 + T15.8/T15.9; formalizado por petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–15 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T16.2** (GLSL band-integrado reemplaza `planckRGB`, anclado a la referencia `src/spectrum.js`; Hito 16 alcance ESPECTRAL primero confirmado por el usuario 2026-12-15; polarización/path tracer CPU para hito posterior, EXPANSIONS §7.3). T16.1 cerrada 2026-12-15.
+- **Siguiente tarea:** **T16.3** (multi-temperatura por radio/volumen, ancla analítica; Hito 16 alcance ESPECTRAL confirmado por el usuario 2026-12-15; polarización/path tracer CPU para hito posterior, EXPANSIONS §7.3; propuesta §7.10 nubes nítidas en cola). T16.2 cerrada 2026-12-15.
 - **Bloqueos:** ninguno.
-- **Última verificación:** T16.1 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; sin gate por no tocar DOM/render). Gates de la pasada T15.9b: 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, borde ≈ analítico ±3 px, disco=0.5321/0.5052, `data-glsl-log=""`.
+- **Última verificación:** T16.2 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos). Gates T16.2: 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, borde ≈ analítico ±3 px, disco=0.5320/0.5052, `data-glsl-log=""`.
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 74 items y 18 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas).
 - **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

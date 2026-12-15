@@ -1,5 +1,5 @@
 // dist/blackhole.js — generado por tools/bundle.mjs (T4.5). NO editar.
-// Entrada: main.js — 20 módulo(s), orden topológico (dependientes primero).
+// Entrada: main.js — 21 módulo(s), orden topológico (dependientes primero).
 (function () {
   var __modules = Object.create(null);
   var __cache = Object.create(null);
@@ -137,6 +137,14 @@
     const C_LIGHT = 2.99792458e8;                 // m/s
     const K_BOLTZ = 1.380649e-23;                 // J/K
 
+    // --- Banda visible y cuadratura Planck-GLSL (T16.2) ---
+    const VIS_BAND_MIN_NM = 380;                  // banda visible (frontera azul), cmf CIE
+    const VIS_BAND_MAX_NM = 780;                  // banda visible (frontera roja), cmf CIE
+    const PLANCK_QUAD_N = 32;                     // intervalos Simpson de la cuadratura GLSL (calibrada: err máx 5.6e-3 vs referencia N=400, T∈[500,30000] K)
+    const PLANCK_T_FLOOR = 200;                   // K: piso de T_obs (guard numérico; mismo piso que el planckRGB anterior)
+    const PLANCK_X_CLAMP = 80;                    // clamp de hc/λkT: float32-safe (exp(80) < 3.4e38); sin clamp para T ≥ 468 K a 380 nm
+    const PLANCK_NORM_FLOOR = 1e-30;              // piso de normalización de hue (anti 0/0; el clamp x garantiza xyz > 0)
+
     __exports["M"] = M;
     __exports["RS"] = RS;
     __exports["PHOTON_SPHERE"] = PHOTON_SPHERE;
@@ -220,6 +228,12 @@
     __exports["H_PLANCK"] = H_PLANCK;
     __exports["C_LIGHT"] = C_LIGHT;
     __exports["K_BOLTZ"] = K_BOLTZ;
+    __exports["VIS_BAND_MIN_NM"] = VIS_BAND_MIN_NM;
+    __exports["VIS_BAND_MAX_NM"] = VIS_BAND_MAX_NM;
+    __exports["PLANCK_QUAD_N"] = PLANCK_QUAD_N;
+    __exports["PLANCK_T_FLOOR"] = PLANCK_T_FLOOR;
+    __exports["PLANCK_X_CLAMP"] = PLANCK_X_CLAMP;
+    __exports["PLANCK_NORM_FLOOR"] = PLANCK_NORM_FLOOR;
   };
   __modules["checks.js"] = function (__req, __exports) {
     "use strict";
@@ -3162,10 +3176,103 @@
     __exports["buildFrame"] = buildFrame;
     __exports["toShipCommands"] = toShipCommands;
   };
+  __modules["spectrum.js"] = function (__req, __exports) {
+    "use strict";
+    // Referencia física de color de cuerpo negro por banda visible (T16.1): integra B_λ(T)
+    // contra las funciones de matching CIE (aprox. Wyman et al. 2013) → XYZ → sRGB lineal.
+    // Módulo puro (A1/A3); ancla numérica de la versión GLSL barata (shaders.js, T16.2).
+    const { H_PLANCK, C_LIGHT, K_BOLTZ, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM } = __req('config.js');
+
+    // B_λ(T) [W·sr⁻¹·m⁻³]; λ entrada en nm (práctica), exp clampeado contra desborda.
+    function planckSpectralRadiance(lambdaNm, T) {
+      const l = lambdaNm * 1e-9;
+      const x = (H_PLANCK * C_LIGHT) / (l * K_BOLTZ * Math.max(T, 1));
+      return (2 * H_PLANCK * C_LIGHT * C_LIGHT) / (l * l * l * l * l) / (Math.exp(Math.min(x, 700)) - 1);
+    }
+
+    // Gaussiana troceada de Wyman et al. (2013): σ distinto a izquierda/derecha de μ.
+    function wg(x, mu, s1, s2) {
+      const s = x < mu ? s1 : s2;
+      const t = (x - mu) / s;
+      return Math.exp(-0.5 * t * t);
+    }
+
+    // Funciones de matching CIE 1931 (aprox. Wyman), λ en nm.
+    function cieX(lambdaNm) {
+      return 1.056 * wg(lambdaNm, 599.8, 37.9, 31.0)
+        + 0.362 * wg(lambdaNm, 442.0, 16.0, 26.7)
+        - 0.065 * wg(lambdaNm, 501.1, 20.4, 26.2);
+    }
+    function cieY(lambdaNm) {
+      return 0.821 * wg(lambdaNm, 568.8, 46.9, 40.5)
+        + 0.286 * wg(lambdaNm, 530.9, 16.3, 31.1);
+    }
+    function cieZ(lambdaNm) {
+      return 1.217 * wg(lambdaNm, 437.0, 11.8, 36.0)
+        + 0.681 * wg(lambdaNm, 459.0, 26.0, 13.8);
+    }
+
+    // XYZ = ∫ B_λ(T)·cmf(λ) dλ sobre la banda visible (Simpson, N intervalo par). Ancla de T16.1.
+    function planckBandXYZ(T, N = 400) {
+      const a = VIS_BAND_MIN_NM;
+      const b = VIS_BAND_MAX_NM;
+      const step = (b - a) / N;
+      let X = 0;
+      let Y = 0;
+      let Z = 0;
+      for (let i = 0; i <= N; i += 1) {
+        const l = a + i * step;
+        const w = i === 0 || i === N ? 1 : (i % 2 ? 4 : 2);
+        const B = planckSpectralRadiance(l, T);
+        X += w * B * cieX(l);
+        Y += w * B * cieY(l);
+        Z += w * B * cieZ(l);
+      }
+      const s = step / 3;
+      return [X * s, Y * s, Z * s];
+    }
+
+    // Matriz XYZ → sRGB lineal (D65 estándar); fuente única consumida también por
+    // la generación GLSL de shaders.js (T16.2).
+    const SRGB_MATRIX_D65 = Object.freeze([
+      Object.freeze([3.2404542, -1.5371385, -0.4985314]),
+      Object.freeze([-0.9692660, 1.8760108, 0.0415560]),
+      Object.freeze([0.0556434, -0.2040259, 1.0572252]),
+    ]);
+
+    // XYZ → sRGB lineal.
+    function xyzToLinearSRGB(xyz) {
+      const X = xyz[0];
+      const Y = xyz[1];
+      const Z = xyz[2];
+      const m = SRGB_MATRIX_D65;
+      return [
+        m[0][0] * X + m[0][1] * Y + m[0][2] * Z,
+        m[1][0] * X + m[1][1] * Y + m[1][2] * Z,
+        m[2][0] * X + m[2][1] * Y + m[2][2] * Z,
+      ];
+    }
+
+    // sRGB lineal normalizado por el máximo (contrato de hue; la intensidad se escala fuera).
+    function planckBandRGB(T, N = 400) {
+      const rgb = xyzToLinearSRGB(planckBandXYZ(T, N));
+      const m = Math.max(rgb[0], rgb[1], rgb[2], 1e-12);
+      return [rgb[0] / m, rgb[1] / m, rgb[2] / m];
+    }
+    __exports["planckSpectralRadiance"] = planckSpectralRadiance;
+    __exports["cieX"] = cieX;
+    __exports["cieY"] = cieY;
+    __exports["cieZ"] = cieZ;
+    __exports["planckBandXYZ"] = planckBandXYZ;
+    __exports["SRGB_MATRIX_D65"] = SRGB_MATRIX_D65;
+    __exports["xyzToLinearSRGB"] = xyzToLinearSRGB;
+    __exports["planckBandRGB"] = planckBandRGB;
+  };
   __modules["shaders.js"] = function (__req, __exports) {
     "use strict";
     // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
-    const { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP } = __req('config.js');
+    const { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, H_PLANCK, C_LIGHT, K_BOLTZ } = __req('config.js');
+    const { cieX, cieY, cieZ, SRGB_MATRIX_D65 } = __req('spectrum.js');
 
     const HASH_GLSL = `
     float hash13(vec3 p) {
@@ -3245,8 +3352,108 @@
     }
     `;
 
+    // --- T16.2: cuadratura de la banda visible de Planck (Simpson, cmf plegada) ---
+
+    // 2hc² por nm (λ en nm) y hc/k en nm·K: derivados de las CODATA de config.js.
+    const PLANCK_C1_PER_NM = 2 * H_PLANCK * C_LIGHT * C_LIGHT * 1e36;
+    const PLANCK_C2_NM_K = (H_PLANCK * C_LIGHT) / K_BOLTZ * 1e9;
+
+    // Nodos λ_i de Simpson sobre la banda visible y coeficientes plegados
+    // K[c][i] = w_i·cmf_c(λ_i)·2hc²/λ_i⁵ (float64 en carga; cmf y matriz desde
+    // spectrum.js — fuente única). C2L[i] = (hc/k)/λ_i para el argumento de Planck.
+    const PLANCK_QUAD = (() => {
+      const N = PLANCK_QUAD_N;
+      const step = (VIS_BAND_MAX_NM - VIS_BAND_MIN_NM) / N;
+      const lam = [];
+      const c2l = [];
+      const K = [[], [], []];
+      const cmfs = [cieX, cieY, cieZ];
+      for (let i = 0; i <= N; i += 1) {
+        const l = VIS_BAND_MIN_NM + i * step;
+        const w = (i === 0 || i === N ? 1 : (i % 2 ? 4 : 2)) * step / 3;
+        lam.push(l);
+        c2l.push(PLANCK_C2_NM_K / l);
+        for (let c = 0; c < 3; c += 1) K[c].push(w * cmfs[c](l) * PLANCK_C1_PER_NM / l ** 5);
+      }
+      return Object.freeze({
+        lam: Object.freeze(lam),
+        c2l: Object.freeze(c2l),
+        K: Object.freeze(K.map((row) => Object.freeze(row))),
+      });
+    })();
+
+    // Literal GLSL en notación exponencial (float64 completo → float32 más próximo).
+    const glslNum = (v) => v.toExponential(9);
+
+    // Fuente GLSL de planckBand: arrays de coeficientes compile-time + bucle fijo
+    // (sin allocations). Guards: piso de T_obs y clamp de exp (float32-safe); el
+    // dominio sin clamp es T ≥ 468 K (x(380 nm, 468 K) = 80).
+    const PLANCK_BAND_GLSL = (() => {
+      const N = PLANCK_QUAD_N;
+      const c2lRows = [];
+      for (let i = 0; i <= N; i += 4) c2lRows.push('  ' + PLANCK_QUAD.c2l.slice(i, i + 4).map(glslNum).join(', '));
+      // KL aplaneado (GLSL ES 3.00 no admite arrays de arrays): fila i*3+c por canal.
+      const klRows = [];
+      for (let i = 0; i <= N; i += 1) {
+        klRows.push(`  ${glslNum(PLANCK_QUAD.K[0][i])}, ${glslNum(PLANCK_QUAD.K[1][i])}, ${glslNum(PLANCK_QUAD.K[2][i])},`);
+      }
+      // Cierre de constructor en la última línea de datos (el pin de fuente única
+      // excluye solo `}`/vacías: sin líneas `);` sueltas en el GLSL generado).
+      c2lRows[c2lRows.length - 1] += ');';
+      klRows[klRows.length - 1] = klRows[klRows.length - 1].replace(/,$/, ');');
+      const m = SRGB_MATRIX_D65;
+      return `const float C2L[${N + 1}] = float[${N + 1}](
+    ${c2lRows.join(',\n')}
+
+    const float KL[${3 * (N + 1)}] = float[${3 * (N + 1)}](
+    ${klRows.join('\n')}
+
+    vec3 planckBand(float T) {
+      float t = max(T, ${PLANCK_T_FLOOR.toFixed(1)});
+      float invT = 1.0 / t;
+      vec3 xyz = vec3(0.0);
+      for (int i = 0; i <= ${N}; i++) {
+        float x = min(C2L[i] * invT, ${PLANCK_X_CLAMP.toFixed(1)});
+        float b = 1.0 / (exp(x) - 1.0);
+        xyz += vec3(KL[i * 3], KL[i * 3 + 1], KL[i * 3 + 2]) * b;
+      }
+      vec3 srgb = vec3(
+        ${glslNum(m[0][0])} * xyz.x + ${glslNum(m[0][1])} * xyz.y + ${glslNum(m[0][2])} * xyz.z,
+        ${glslNum(m[1][0])} * xyz.x + ${glslNum(m[1][1])} * xyz.y + ${glslNum(m[1][2])} * xyz.z,
+        ${glslNum(m[2][0])} * xyz.x + ${glslNum(m[2][1])} * xyz.y + ${glslNum(m[2][2])} * xyz.z);
+      return srgb / max(max(srgb.r, max(srgb.g, srgb.b)), ${glslNum(PLANCK_NORM_FLOOR)});
+    }
+    `;
+    })();
+
+    // Mirror JS de planckBand (float64; NO bit-exacto con float32): misma cuadratura
+    // horneada y mismos guards (piso T, clamp x, piso de normalización). Ancla de tests.
+    function planckBandJS(T) {
+      const t = Math.max(T, PLANCK_T_FLOOR);
+      const invT = 1 / t;
+      let X = 0;
+      let Y = 0;
+      let Z = 0;
+      for (let i = 0; i < PLANCK_QUAD.c2l.length; i += 1) {
+        const x = Math.min(PLANCK_QUAD.c2l[i] * invT, PLANCK_X_CLAMP);
+        const b = 1 / (Math.exp(x) - 1);
+        X += PLANCK_QUAD.K[0][i] * b;
+        Y += PLANCK_QUAD.K[1][i] * b;
+        Z += PLANCK_QUAD.K[2][i] * b;
+      }
+      const m = SRGB_MATRIX_D65;
+      const rgb = [
+        m[0][0] * X + m[0][1] * Y + m[0][2] * Z,
+        m[1][0] * X + m[1][1] * Y + m[1][2] * Z,
+        m[2][0] * X + m[2][1] * Y + m[2][2] * Z,
+      ];
+      const mx = Math.max(rgb[0], rgb[1], rgb[2], PLANCK_NORM_FLOOR);
+      return [rgb[0] / mx, rgb[1] / mx, rgb[2] / mx];
+    }
+
     // Emisión del disco (T11.3): ruido valor suave + fbm + diskEmit con advección kepleriana.
     // T15.9: grumos discretos en rejilla hash co-rotante (constantes inyectadas de config).
+    // T16.2: color por integración de banda Planck (planckBand) en vez de 3 muestras.
     const DISK_GLSL = `
     // Ruido valor 2D suave (interp. smoothstep bilineal): base de filamentos sin celdas (T11.3).
     float vnoise2(vec2 p) {
@@ -3292,15 +3499,9 @@
       return (vnoise3(p) + 0.5 * vnoise3(p * 2.03 + 17.1)) / 1.5;
     }
 
-    // Planck→RGB aproximado (determinista): muestreo de B_lambda(T) en 3 longitudes
-    // (constante de Wien c2 = 14387 µm·K); hue normalizado, la intensidad la escala fuera.
-    vec3 planckRGB(float T) {
-      vec3 lam = vec3(0.65, 0.55, 0.47);
-      vec3 x = 14387.0 / (lam * max(T, 200.0));
-      vec3 v = pow(lam, vec3(-5.0)) / (exp(min(x, vec3(60.0))) - 1.0);
-      return v / max(max(v.r, max(v.g, v.b)), 1e-12);
-    }
-
+    // Integración de banda Planck→RGB (T16.2): coeficientes generados de config.js
+    // y spectrum.js (cuadratura Simpson + cmf plegados, compile-time).
+    ${PLANCK_BAND_GLSL}
     // Densidad vertical del slab (T15.2a): gaussiana exp(−2(z/H)²) con H flaring
     // H(r) = hScale·sqrt(r/rIn) — densidad → 0 en los bordes (corte suave vertical).
     float slabDensity(float z, float r, float rIn, float hScale) {
@@ -3362,7 +3563,7 @@
       float t = (r - rIn) / (rOut - rIn);
       float outer = 1.0 - smoothstep(0.72, 1.0, t); // cutoff suave del borde exterior
       float I = g * g * g * g * (shape / shapePeak) * (turb + ${PARTICLE_AMP.toFixed(2)} * pk) * outer * gain; // I_obs = g^4 I_em
-      vec3 em = planckRGB(g * temp) * I; // T_obs = g·T(r)
+      vec3 em = planckBand(g * temp) * I; // T_obs = g·T(r); color por banda visible (T16.2)
       return em; // sin recorte duro: el tone mapping ACES del compose comprime (T15.2c)
     }
     `;
@@ -3432,6 +3633,7 @@
     __exports["STAR_GLSL"] = STAR_GLSL;
     __exports["NEBULA_GLSL"] = NEBULA_GLSL;
     __exports["CAPTURE_GLSL"] = CAPTURE_GLSL;
+    __exports["planckBandJS"] = planckBandJS;
     __exports["DISK_GLSL"] = DISK_GLSL;
     __exports["hashStarJS"] = hashStarJS;
     __exports["nebulaJS"] = nebulaJS;

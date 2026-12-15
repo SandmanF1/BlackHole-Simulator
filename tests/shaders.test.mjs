@@ -9,7 +9,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL, hashStarJS, nebulaJS } from '../src/shaders.js';
+import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL, hashStarJS, nebulaJS, planckBandJS } from '../src/shaders.js';
+import * as spectrum from '../src/spectrum.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -200,5 +201,53 @@ export default function shadersTests() {
     // NEBULA_GLSL no usa smoothstep() con edge0 > edge1 (misma regla que T3.4).
     assert.ok(!/smoothstep\(/.test(NEBULA_GLSL) || !/smoothstep\(\s*[0-9.]+\s*,\s*0\.0\s*,/.test(NEBULA_GLSL),
       'sin smoothstep con edge0 > edge1 en NEBULA_GLSL');
+  }
+
+  // --- (5) T16.2: integración de banda Planck (planckBand) ---
+  {
+    // Fuente GLSL: fuera planckRGB (3 muestras discretas); dentro planckBand con
+    // cuadratura Simpson horneada (33 nodos en [380,780] nm, cmf plegado en K)
+    // y guards float32 (piso de T_obs, clamp de exp).
+    assert.ok(!DISK_GLSL.includes('planckRGB'), 'planckRGB retirado (T16.2)');
+    assert.ok(DISK_GLSL.includes('vec3 planckBand(float T)'), 'planckBand en DISK_GLSL (T16.2)');
+    assert.ok(DISK_GLSL.includes('planckBand(g * temp)'), 'diskEmit consume planckBand(g·T) (T16.2)');
+    assert.ok(DISK_GLSL.includes('for (int i = 0; i <= 32; i++)'), 'cuadratura Simpson N=32 (T16.2)');
+    assert.ok(DISK_GLSL.includes('const float C2L[33] = float[33]('), 'array de nodos C2L (T16.2)');
+    assert.ok(DISK_GLSL.includes('const float KL[99] = float[99]('), 'array aplaneado de coeficientes plegados KL (T16.2; ES 3.00 sin arrays de arrays)');
+    assert.ok(DISK_GLSL.includes('vec3(KL[i * 3], KL[i * 3 + 1], KL[i * 3 + 2])'), 'indexación KL[i*3+c] (T16.2)');
+    assert.ok(DISK_GLSL.includes('max(T, 200.0)'), 'piso de T_obs (T16.2)');
+    assert.ok(DISK_GLSL.includes('min(C2L[i] * invT, 80.0)'), 'clamp de exp float32-safe (T16.2)');
+    assert.ok(DISK_GLSL.includes('exp(x) - 1.0'), 'denominador de Planck B_λ (T16.2)');
+
+    // Mirror vs referencia independiente (spectrum.js, Simpson N=400, anclas numpy
+    // T16.1): mismo contrato ±0.01 en sRGB normalizado. Dominio sin clamp: T ≥ 500 K.
+    const TOL = 0.01;
+    for (const T of [500, 1000, 2000, 3000, 4000, 5800, 8000, 10000, 15000, 20000, 30000]) {
+      const ref = spectrum.planckBandRGB(T, 400);
+      const got = planckBandJS(T);
+      for (let c = 0; c < 3; c += 1) {
+        assert.ok(Math.abs(ref[c] - got[c]) <= TOL,
+          `planckBandJS(${T})[${c}]=${got[c].toFixed(4)} ≈ ref ${ref[c].toFixed(4)} ±${TOL}`);
+      }
+      for (const v of got) assert.ok(Number.isFinite(v), `planckBandJS(${T}) finito`);
+      assert.ok(Math.abs(Math.max(got[0], got[1], got[2]) - 1) <= 1e-9, `hue normalizado max==1 (T=${T})`);
+    }
+
+    // Monotonía espectral (contrato establecido: 3000→10000, R↓ y B↑).
+    const warm = planckBandJS(3000);
+    const cool = planckBandJS(10000);
+    assert.ok(cool[0] < warm[0], 'componente R decrece con T');
+    assert.ok(cool[2] > warm[2], 'componente B crece con T');
+
+    // Fronteras: piso de T (color determinista bajo el piso, sin NaN) y extremos.
+    for (const T of [0, 1, -5, 200]) {
+      for (const v of planckBandJS(T)) assert.ok(Number.isFinite(v), `planckBandJS(${T}) finito`);
+    }
+    assert.deepEqual(planckBandJS(0), planckBandJS(1), 'piso de T: mismo color bajo 200 K');
+    for (const T of [1e6, 1e9]) {
+      for (const v of planckBandJS(T)) assert.ok(Number.isFinite(v), `planckBandJS(${T}) finito`);
+    }
+    // Determinismo estricto.
+    assert.deepEqual(planckBandJS(5800), planckBandJS(5800), 'determinismo estricto');
   }
 }

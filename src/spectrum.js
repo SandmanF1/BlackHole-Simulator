@@ -1,7 +1,7 @@
 // Referencia física de color de cuerpo negro por banda visible (T16.1): integra B_λ(T)
 // contra las funciones de matching CIE (aprox. Wyman et al. 2013) → XYZ → sRGB lineal.
 // Módulo puro (A1/A3); ancla numérica de la versión GLSL barata (shaders.js, T16.2).
-import { H_PLANCK, C_LIGHT, K_BOLTZ } from './config.js';
+import { H_PLANCK, C_LIGHT, K_BOLTZ, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM } from './config.js';
 
 // B_λ(T) [W·sr⁻¹·m⁻³]; λ entrada en nm (práctica), exp clampeado contra desborda.
 export function planckSpectralRadiance(lambdaNm, T) {
@@ -32,10 +32,10 @@ export function cieZ(lambdaNm) {
     + 0.681 * wg(lambdaNm, 459.0, 26.0, 13.8);
 }
 
-// XYZ = ∫ B_λ(T)·cmf(λ) dλ sobre 380–780 nm (Simpson, N intervalo par). Ancla de T16.1.
+// XYZ = ∫ B_λ(T)·cmf(λ) dλ sobre la banda visible (Simpson, N intervalo par). Ancla de T16.1.
 export function planckBandXYZ(T, N = 400) {
-  const a = 380;
-  const b = 780;
+  const a = VIS_BAND_MIN_NM;
+  const b = VIS_BAND_MAX_NM;
   const step = (b - a) / N;
   let X = 0;
   let Y = 0;
@@ -52,15 +52,24 @@ export function planckBandXYZ(T, N = 400) {
   return [X * s, Y * s, Z * s];
 }
 
-// XYZ → sRGB lineal (matriz D65 estándar).
+// Matriz XYZ → sRGB lineal (D65 estándar); fuente única consumida también por
+// la generación GLSL de shaders.js (T16.2).
+export const SRGB_MATRIX_D65 = Object.freeze([
+  Object.freeze([3.2404542, -1.5371385, -0.4985314]),
+  Object.freeze([-0.9692660, 1.8760108, 0.0415560]),
+  Object.freeze([0.0556434, -0.2040259, 1.0572252]),
+]);
+
+// XYZ → sRGB lineal.
 export function xyzToLinearSRGB(xyz) {
   const X = xyz[0];
   const Y = xyz[1];
   const Z = xyz[2];
+  const m = SRGB_MATRIX_D65;
   return [
-    3.2404542 * X - 1.5371385 * Y - 0.4985314 * Z,
-    -0.9692660 * X + 1.8760108 * Y + 0.0415560 * Z,
-    0.0556434 * X - 0.2040259 * Y + 1.0572252 * Z,
+    m[0][0] * X + m[0][1] * Y + m[0][2] * Z,
+    m[1][0] * X + m[1][1] * Y + m[1][2] * Z,
+    m[2][0] * X + m[2][1] * Y + m[2][2] * Z,
   ];
 }
 
