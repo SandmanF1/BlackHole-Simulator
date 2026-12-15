@@ -337,11 +337,19 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
   captura `.browser-tmp/shot.png`: campo negro con estrellas escasas y color sutil
   (punto anaranjado M a la izquierda, azulado B a la derecha). Commit `T15.4`.
 
-- [ ] **T15.5** **Antialiasing y calidad de imagen.** Jitter/supersampling determinista
-  (p. ej. 2×2 o TAA sin ghosting) en `main.js`/`render.js`; preservar capturas reproducibles
-  del gate y medir costo; suavizar bordes de sombra/disco sin difuminar la física; preset de
-  calidad si el costo es alto. **CA:** verify verde; gate exit 0 con métricas recalibradas;
-  captura 1080p sin banding. `src`: `main.js`, `render.js`.
+- [~] **T15.5** **Antialiasing y calidad de imagen.** **Subdividida 2026-12-15** (presupuesto
+  anti-compaction: supersampling 2×2 exige medir coste + posible recalibración del gate; el
+  dither de banding es independiente y seguro):
+  - [~] **T15.5a** **Dither determinista contra banding** en `COMPOSITE_FS` (ruido
+    interleaved-gradient ±0.5/255 tras ACES, antes de la cuantización 8 bits; sin tiempo →
+    capturas reproducibles). **CA:** verify verde; gate exit 0; captura 1080p sin banding en
+    gradientes suaves (halo del disco). `src`: `main.js`.
+  - [ ] **T15.5b** **Supersampling 2×2 con preset de calidad** en `main.js`/`render.js`
+    (jitter determinista del rayo por sub-muestra o FBO 2× con downsample en compose; medir
+    coste de frame y preset si el costo es alto; preservar bordes de sombra/disco sin
+    difuminar la física; recalibrar gate documentando antes/después si las métricas se
+    mueven). **CA:** verify verde; gate exit 0; coste medido y documentado. `src`:
+    `main.js`, `render.js`, `config.js`.
 
 - [ ] **T15.6** **Laboratorio pedagógico y comparativas.** Overlays sobre canvas: `r_s`,
   esfera de fotones 3M, ISCO 6M, bordes del disco, sombra y barra de escala (toggle on/off);
