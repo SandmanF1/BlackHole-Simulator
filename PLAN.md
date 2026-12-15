@@ -119,12 +119,17 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
   periastron ≈ 3M que escapan tras windings), sin fuente emisora falsificada. **Evidencia:** verify
   verde; gate exit 0 SIN recalibración (borde [195,584] ±3 px, frac=0.3456 idéntico, disco=0.3076,
   bg-max=1.0 — las estrellas sostienen el fondo). Commit `T14.3`.
-- [ ] **T14.4** Disco físicamente basado (`shaders.js` + `config.js`): perfil Novikov-Thorne con
-  caída en ISCO 6M (T⁴ ∝ (r²)⁻¹(1−√(r_in/r)), par de caída ṁ), factor relativista completo
-  g = √(1−3M/r)/(1+Ω·b_φ) — **derivar/validar con sympy (MCP math-physics) ANTES de codificar** —,
-  I_obs = g⁴·I_em, T_obs = g·T(r) mapeado a color de cuerpo negro (Planck→RGB aproximado
-  determinista). Advección kepleriana y turbulencia actuales se conservan como textura de flujo.
-  src: shaders.js + config.js (2). Gate recalibración. **CA:** verify verde; gate exit 0; commit `T14.4`.
+- [x] **T14.4** (2026-12-15) **CERRADO.** Disco físicamente basado (`shaders.js` + `config.js` +
+  `render.js` + `main.js`): perfil Novikov-Thorne `T⁴ ∝ r⁻³(1−√(rIn/r))` (cero en ISCO, pico en
+  (49/36)rIn — validado sympy); factor g completo `√(1−3M/r)/(1−Ω·b)` con b firmado desde la
+  condición nula `E² = v_r² + f(h_z/r)²` (validado sympy + límite estático r→∞ → 1); `I_obs = g⁴I_em`;
+  `T_obs = g·T(r)` → color Planck→RGB por muestreo de 3 longitudes (determinista). Advección
+  kepleriana + turbulencia conservadas como modulación. `uBeaming` fuera; `uDiskTemp`/`uDiskGain`
+  entran (21 uniforms; `DISK_T_PEAK = 6500 K`, `DISK_GAIN = 0.85`). **Signo de b:** el rayo se
+  integra cámara→disco ⇒ `h = x×v_shader = −L_fotón` ⇒ `b = −h_z/E` (el primer intento dejaba el
+  lado recesante brillante; corregido y verificado en `shot-t144b.png`: aproximante
+  azul-blanco brillante, recesante cálido oscuro). **Evidencia:** verify verde; gate exit 0 sin
+  recalibración (borde ±3 px, frac=0.3456, disco=0.2952, bg-max=1.0). Commit `T14.4`.
 - [ ] **T14.5** Cielo 100% lensado: `starLayerPar`/`nebula` consumen la dirección lensada final
   (`normalize(vel)` al escape), no `dir0`. src: main.js (1). Gate recalibración. **CA:** verify
   verde; gate exit 0; commit `T14.5`.
@@ -164,7 +169,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **Hito 14 — Rigor relativista del render + física de disco/nave** (formalizado 2026-12-15; bugs + sugerencias del usuario; recalibración del gate aprobada). Hitos 0–6, 8 y 10–13 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T14.4** disco físicamente basado (NT + g⁴ + cuerpo negro). Orden: T14.4 → T14.5 → T14.6 → T14.7 → T14.8 → T14.9.
+- **Siguiente tarea:** **T14.5** cielo 100% lensado. Orden: T14.5 → T14.6 → T14.7 → T14.8 → T14.9.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T13.2 (ver arriba).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 58 items y 16 hitos de changelog.

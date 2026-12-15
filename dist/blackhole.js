@@ -56,7 +56,8 @@
     const RENDER_DPR_CAP = 2;       // tope de devicePixelRatio
     const DISK_INNER_R = 3 * RS;    // disco de acreción: radio interior
     const DISK_OUTER_R = 12 * RS;   // disco de acreción: radio exterior
-    const BEAMING_STRENGTH = 0.6;   // intensidad del beaming doppler (uniform)
+    const DISK_T_PEAK = 6500;      // T efectiva (K) en el pico del perfil NT (r = 49/36 rIn), T14.4
+    const DISK_GAIN = 0.85;        // escala de intensidad del disco (I_obs = g^4 I_em), T14.4
     const STAR_DENSITY = 14;        // rejilla del campo estelar por unidad de dirección (T3.4)
 
     // --- Fondo no lensado + nebula (T5.2) ---
@@ -129,7 +130,8 @@
     __exports["RENDER_DPR_CAP"] = RENDER_DPR_CAP;
     __exports["DISK_INNER_R"] = DISK_INNER_R;
     __exports["DISK_OUTER_R"] = DISK_OUTER_R;
-    __exports["BEAMING_STRENGTH"] = BEAMING_STRENGTH;
+    __exports["DISK_T_PEAK"] = DISK_T_PEAK;
+    __exports["DISK_GAIN"] = DISK_GAIN;
     __exports["STAR_DENSITY"] = STAR_DENSITY;
     __exports["STAR_BG_DENSITY"] = STAR_BG_DENSITY;
     __exports["STAR_BG_GAIN"] = STAR_BG_GAIN;
@@ -1536,7 +1538,7 @@
 
     const {
       M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R,
-      RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, BEAMING_STRENGTH,
+      RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_GAIN,
       STAR_BG_DENSITY, STAR_BG_GAIN, STAR_BG_DEPTH, NEBULA_STRENGTH,
       CAM_POS, CAM_WORLD_UP,
     } = __req('config.js');
@@ -1563,8 +1565,9 @@
       uStretch: 'f1',
       uDiskIn: 'f1',
       uDiskOut: 'f1',
-      uBeaming: 'f1',
       uDiskView: 'f1',
+      uDiskTemp: 'f1',
+      uDiskGain: 'f1',
       uTime: 'f1',
     });
 
@@ -1687,8 +1690,9 @@
       pipeline.set('uStretch', stretch);
       pipeline.set('uDiskIn', DISK_INNER_R);
       pipeline.set('uDiskOut', DISK_OUTER_R);
-      pipeline.set('uBeaming', BEAMING_STRENGTH);
       pipeline.set('uDiskView', diskView);
+      pipeline.set('uDiskTemp', DISK_T_PEAK);
+      pipeline.set('uDiskGain', DISK_GAIN);
       // Tiempo de escena (T11.3): advección del disco; 0 = patrón estático.
       pipeline.set('uTime', time);
     }
@@ -2651,16 +2655,36 @@
       return sum / norm;
     }
 
-    // Emisión del disco en el cruce del plano ecuatorial (T11.3): annulus suave con
-    // advección kepleriana diferencial (marco co-rotante q = rot(-Ω·t)·p.xy, Ω ∝ r^-3/2),
-    // estiramiento anisotrópico local (tangencial/radial) => filamentos; rampa
-    // crema→ámbar→cobre; beaming doppler con shift de color (lado aproximante más
-    // frío/blanco). Ancla física conservada: T ∝ r^-3/4 y beaming sobre phiHat·rayDir.
-    vec3 diskEmit(vec3 p, vec3 rayDir, float M, float rIn, float rOut, float beamK, float time) {
+    // Planck→RGB aproximado (determinista): muestreo de B_lambda(T) en 3 longitudes
+    // (constante de Wien c2 = 14387 µm·K); hue normalizado, la intensidad la escala fuera.
+    vec3 planckRGB(float T) {
+      vec3 lam = vec3(0.65, 0.55, 0.47);
+      vec3 x = 14387.0 / (lam * max(T, 200.0));
+      vec3 v = pow(lam, vec3(-5.0)) / (exp(min(x, vec3(60.0))) - 1.0);
+      return v / max(max(v.r, max(v.g, v.b)), 1e-12);
+    }
+
+    // Emisión del disco en el cruce del plano ecuatorial (T14.4): perfil Novikov-Thorne
+    // T^4 ∝ r^-3 (1 - sqrt(rIn/r)) — cero en ISCO, pico en (49/36)·rIn; factor
+    // relativista completo g = sqrt(1-3M/r)/(1-Om·b) con b = h_z/E el parámetro de
+    // impacto firmado (b>0 lado aproximante) desde la condición nula E^2 = v_r^2 + f (h_z/r)^2;
+    // I_obs = g^4 I_em con I_em ∝ T(r)^4 y T_obs = g·T(r) (el espectro Planck se conserva).
+    // Textura de flujo (advección kepleriana + estiramiento anisotrópico) se conserva como modulación.
+    vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain) {
       float r = length(p.xy);
       if (r < rIn || r > rOut) return vec3(0.0);
-      float t = (r - rIn) / (rOut - rIn);
-      float temp = pow(rIn / r, 0.75);
+      float f = 1.0 - 2.0 * M / r;
+      vec3 rhat = p / max(length(p), 1e-6);
+      float vr = dot(vel, rhat);
+      float vt = hz / r;
+      float E2 = max(vr * vr + f * vt * vt, 1e-12);
+      // El rayo se integra cámara→disco: h = x×v_shader = −L_fotón => b = −h_z/E.
+      float b = -hz / sqrt(E2);
+      float Om = sqrt(M / (r * r * r)); // Ω kepleriana exacta (Schwarzschild)
+      float g = sqrt(max(1.0 - 3.0 * M / r, 0.0)) / max(1.0 - Om * b, 0.2);
+      float shape = pow(rIn / r, 3.0) * (1.0 - sqrt(rIn / r));
+      float shapePeak = pow(36.0 / 49.0, 3.0) * (1.0 / 7.0); // valor de shape en r = (49/36) rIn
+      float temp = tPeak * pow(shape / shapePeak, 0.25);     // T(r) efectiva
       float ang = 6.0 * pow(r, -1.5) * time; // Ω kepleriana × escala visual de advección
       float ca = cos(ang);
       float sa = sin(ang);
@@ -2672,17 +2696,10 @@
       float fil = smoothstep(0.25, 0.75, 0.6 * swirl + 0.4 * fine);
       float bands = 0.85 + 0.15 * sin(3.0 * log(r) + 2.5 * swirl);
       float turb = (0.35 + 1.15 * fil) * bands;
-      float edge = smoothstep(0.0, 0.10, t) * (1.0 - smoothstep(0.72, 1.0, t));
-      vec3 hot = vec3(1.00, 0.95, 0.86);
-      vec3 mid = vec3(0.95, 0.60, 0.26);
-      vec3 cool = vec3(0.40, 0.15, 0.07);
-      vec3 col = mix(mix(hot, mid, smoothstep(0.0, 0.5, t)), cool, smoothstep(0.5, 1.0, t));
-      vec3 phiHat = vec3(-p.y, p.x, 0.0) / r;
-      float beam = 1.0 - beamK * dot(phiHat, rayDir);
-      float shift = clamp((beam - 1.0) * 1.5 + 0.5, 0.0, 1.0);
-      vec3 beamTint = mix(vec3(1.00, 0.78, 0.60), vec3(0.92, 0.96, 1.05), shift);
-      float inner = 1.0 + 0.5 * (1.0 - smoothstep(0.0, 0.30, t)); // núcleo crema brillante
-      vec3 em = col * (temp * temp) * turb * edge * beam * beamTint * 0.80 * inner;
+      float t = (r - rIn) / (rOut - rIn);
+      float outer = 1.0 - smoothstep(0.72, 1.0, t); // cutoff suave del borde exterior
+      float I = g * g * g * g * (shape / shapePeak) * turb * outer * gain; // I_obs = g^4 I_em
+      vec3 em = planckRGB(g * temp) * I; // T_obs = g·T(r)
       return min(em, vec3(0.96));
     }
     `;
@@ -2874,7 +2891,7 @@
         '      vec3 hit = pPrev + (pos - pPrev) * (pz / (pz - pos.z));',
         '      float hr = length(hit.xy);',
         '      if (hr >= uDiskIn && hr <= uDiskOut) {', // acumula solo cruces reales dentro del anillo (T14.1)
-        '        vec3 em = diskEmit(hit, normalize(vel), uM, uDiskIn, uDiskOut, uBeaming, uTime);',
+        '        vec3 em = diskEmit(hit, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain);',
         '        diskAcc += em * max(0.0, 1.0 - diskSeen);',
         '        diskSeen = min(1.0, diskSeen + 0.6);',
         '      }',

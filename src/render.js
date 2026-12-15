@@ -2,7 +2,7 @@
 
 import {
   M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R,
-  RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, BEAMING_STRENGTH,
+  RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_GAIN,
   STAR_BG_DENSITY, STAR_BG_GAIN, STAR_BG_DEPTH, NEBULA_STRENGTH,
   CAM_POS, CAM_WORLD_UP,
 } from './config.js';
@@ -29,8 +29,9 @@ export const SCENE_UNIFORMS = Object.freeze({
   uStretch: 'f1',
   uDiskIn: 'f1',
   uDiskOut: 'f1',
-  uBeaming: 'f1',
   uDiskView: 'f1',
+  uDiskTemp: 'f1',
+  uDiskGain: 'f1',
   uTime: 'f1',
 });
 
@@ -153,8 +154,9 @@ export function drawFrame(pipeline, view) {
   pipeline.set('uStretch', stretch);
   pipeline.set('uDiskIn', DISK_INNER_R);
   pipeline.set('uDiskOut', DISK_OUTER_R);
-  pipeline.set('uBeaming', BEAMING_STRENGTH);
   pipeline.set('uDiskView', diskView);
+  pipeline.set('uDiskTemp', DISK_T_PEAK);
+  pipeline.set('uDiskGain', DISK_GAIN);
   // Tiempo de escena (T11.3): advección del disco; 0 = patrón estático.
   pipeline.set('uTime', time);
 }

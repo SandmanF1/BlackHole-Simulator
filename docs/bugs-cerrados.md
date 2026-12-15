@@ -208,3 +208,8 @@
 - **Problema:** `vel += acc*uDt; pos += vel*uDt` con `uDt = 0.0625` fijo (`main.js`): cerca de r = 3M la aceleración escala como r⁻⁵ y pierde precisión. Para compensar, el anillo de fotones se emitía con una exponencial blanca sintética (`uRingGain * exp(-(minR−3M)/0.3)`), que brillaba aunque no hubiera fuente emisora física.
 - **Corrección (T14.2 + T14.3, 2026-12-15):** RK4 de 4 etapas con paso adaptativo `dt = clamp(0.04·r, 0.01, 0.5)` (`main.js` + `nullAccel`); retirada la emisión sintética y sus uniforms (`main.js`/`config.js`/`render.js`). El anillo n=1 emerge de la geodésica real (periastron ≈ 3M): anulote delgado en `shot-t143.png`.
 - **Estado:** cerrado en `src/main.js` + `src/config.js` + `src/render.js` (pins tests).
+
+### B14 — Disco con Doppler heurístico lineal, T² y sin redshift gravitacional
+- **Problema:** `beam = 1 − beamK·dot(phiHat, rayDir)` (lineal) en vez del factor relativista g = √(1−3M/r)/(1−Ω·b); I_em ∝ T² en vez de T⁴ / espectro de cuerpo negro; falta el redshift gravitacional del disco según r (`shaders.js` diskEmit).
+- **Corrección (T14.4, 2026-12-15):** perfil Novikov-Thorne (cero en ISCO, pico (49/36)rIn), g completo con b firmado desde la condición nula (signo: b = −h_z/E porque el rayo se integra cámara→disco), I_obs = g⁴I_em, T_obs = g·T(r) con color Planck→RGB de 3 longitudes. Fórmulas validadas con sympy (MCP math-physics) antes de codificar.
+- **Estado:** cerrado en `src/shaders.js` + `src/config.js` + `src/render.js` + `src/main.js` (pins tests).

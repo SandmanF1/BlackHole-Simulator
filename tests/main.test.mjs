@@ -174,7 +174,8 @@ export default function () {
     assert.equal(find('uniform1f', 'uStarDensity')[2], 14, 'densidad estelar = STAR_DENSITY');
     assert.equal(find('uniform1f', 'uDiskIn')[2], 6, 'disco interior = DISK_INNER_R');
     assert.equal(find('uniform1f', 'uDiskOut')[2], 24, 'disco exterior = DISK_OUTER_R');
-    assert.equal(find('uniform1f', 'uBeaming')[2], 0.6, 'beaming = BEAMING_STRENGTH');
+    assert.equal(find('uniform1f', 'uDiskTemp')[2], 6500, 'T pico perfil NT = DISK_T_PEAK (T14.4)');
+    assert.equal(find('uniform1f', 'uDiskGain')[2], 0.85, 'gain del disco = DISK_GAIN (T14.4)');
     assert.equal(find('uniform1f', 'uDiskView')[2], 0, 'vista disco apagada por defecto');
   }
 

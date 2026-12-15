@@ -31,6 +31,9 @@ export default function () {
   assert.ok(cfg.RENDER_DT_COEFF > 0, `RENDER_DT_COEFF inválido: ${cfg.RENDER_DT_COEFF}`);
   assert.ok(cfg.RENDER_DT_MIN > 0 && cfg.RENDER_DT_MIN <= cfg.RENDER_DT_MAX,
     `RENDER_DT_MIN/MAX inválidos: ${cfg.RENDER_DT_MIN}/${cfg.RENDER_DT_MAX}`);
+  // T14.4: dominio de la escala física del disco NT.
+  assert.ok(cfg.DISK_T_PEAK > 0 && Number.isFinite(cfg.DISK_T_PEAK), `DISK_T_PEAK inválido: ${cfg.DISK_T_PEAK}`);
+  assert.ok(cfg.DISK_GAIN > 0 && cfg.DISK_GAIN <= 1, `DISK_GAIN fuera de (0,1]: ${cfg.DISK_GAIN}`);
   // T11.2a: tasa de cámara por tecla (px-equivalente/s) finita y positiva.
   assert.ok(Number.isFinite(cfg.CAM_KEY_RATE) && cfg.CAM_KEY_RATE > 0, `CAM_KEY_RATE inválido: ${cfg.CAM_KEY_RATE}`);
 

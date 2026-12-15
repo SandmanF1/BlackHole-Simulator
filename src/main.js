@@ -71,7 +71,7 @@ vec3 nullAccel(vec3 p, float h2) {
     '      vec3 hit = pPrev + (pos - pPrev) * (pz / (pz - pos.z));',
     '      float hr = length(hit.xy);',
     '      if (hr >= uDiskIn && hr <= uDiskOut) {', // acumula solo cruces reales dentro del anillo (T14.1)
-    '        vec3 em = diskEmit(hit, normalize(vel), uM, uDiskIn, uDiskOut, uBeaming, uTime);',
+    '        vec3 em = diskEmit(hit, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain);',
     '        diskAcc += em * max(0.0, 1.0 - diskSeen);',
     '        diskSeen = min(1.0, diskSeen + 0.6);',
     '      }',

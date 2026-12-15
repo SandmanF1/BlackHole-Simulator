@@ -40,7 +40,8 @@ export const RENDER_ESCAPE_R = 45 * M; // radio de escape de la máscara de somb
 export const RENDER_DPR_CAP = 2;       // tope de devicePixelRatio
 export const DISK_INNER_R = 3 * RS;    // disco de acreción: radio interior
 export const DISK_OUTER_R = 12 * RS;   // disco de acreción: radio exterior
-export const BEAMING_STRENGTH = 0.6;   // intensidad del beaming doppler (uniform)
+export const DISK_T_PEAK = 6500;      // T efectiva (K) en el pico del perfil NT (r = 49/36 rIn), T14.4
+export const DISK_GAIN = 0.85;        // escala de intensidad del disco (I_obs = g^4 I_em), T14.4
 export const STAR_DENSITY = 14;        // rejilla del campo estelar por unidad de dirección (T3.4)
 
 // --- Fondo no lensado + nebula (T5.2) ---

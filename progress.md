@@ -24,3 +24,4 @@
 - **Deviación:** T14.1+T14.2 commitean juntos (mismo archivo `main.js`, sin commit intermedio posible); T14.1 verificada de forma independiente antes de T14.2.
 - **Recalibración del gate:** APROBADA por el usuario (2026-12-15) para T14.3+; borde de sombra queda anclado analítico ±3 px.
 - **T14.3 CERRADO:** anillo sintético retirado (uniforms 23→20; `RING_GAIN/RING_WIDTH_M` fuera de config); anillo n=1 emergente de la geodésica (shot-t143.png). Gate sin recalibración: frac idéntico 0.3456, bg-max 1.0 (estrellas), disco 0.3076.
+- **T14.4 CERRADO:** disco NT + g⁴ + cuerpo negro (uBeaming→uDiskTemp/uDiskGain; 21 uniforms). Lección: el signo de b depende de la convención de integración del rayo (cámara→disco ⇒ b = −h_z/E); verificar el lado brillante contra la dirección de advección, no contra la intuición. Gate sin recalibración (disco 0.2952).
