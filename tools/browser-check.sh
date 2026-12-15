@@ -105,6 +105,11 @@ check_console
 # Antes: frac ∈ [0.15, 0.40], baseline 0.3456. Ahora: frac ∈ [0.02, 0.10],
 # baseline medido 0.0401 (radio angular del borde ∝ b_crit/r_obs; el borde
 # analítico ±3 px sigue anclado y mide ±0.5 px: [324,455] vs [323.5,455.5]).
+# T15.1 (2026-12-15): la medición pasa de "píxeles casi negros del canvas" a la
+# alpha de máscara del FBO de escena — el fondo es negro puro (fidelity a
+# Example.webp) y el color ya no distingue sombra de cielo. UMBRALES SIN
+# CAMBIOS: la máscara reproduce el baseline bit a bit (780×580: frac=0.0401,
+# borde [324,455]; 1080p: frac=0.0347, borde [819,1100]).
 FRAC=$(attr "$DOM" black-frac)
 [ -n "$FRAC" ] || fail "canvas sin data-black-frac"
 awk -v f="$FRAC" 'BEGIN { exit !(f >= 0.02 && f <= 0.10) }' || fail "fracción de sombra $FRAC fuera de [0.02, 0.10]"

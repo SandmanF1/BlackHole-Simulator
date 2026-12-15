@@ -19,19 +19,12 @@ vec3 starLayer(vec3 dir, float density) {
   float rad = 0.06 + 0.06 * hash13(cell + 7.0);
   float core = 1.0 - smoothstep(0.0, rad, d);
   float mag = hash13(cell + 3.0);
-  float on = step(0.65, mag);
+  float on = step(0.78, mag); // escasez estelar (T15.1): 22% de celdas encendidas
   vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.88, 0.72), hash13(cell + 5.0));
   // Scintillation sutil (T11.4): fase y frecuencia por celda, modulación ±18% sobre uTime.
   float phase = 6.2831 * hash13(cell + 91.0);
   float tw = 0.82 + 0.18 * sin(uTime * (1.2 + 2.4 * hash13(cell + 53.0)) + phase);
   return on * core * core * tint * (0.6 + 0.8 * mag) * tw;
-}
-
-// Variante con parallax (T5.2): la rejilla de celdas se desplaza por
-// camPos/depth — la traslación de cámara deriva las estrellas (parallax de
-// profundidad); la rotación solo cambia dir. depth ~ distancia del sky sphere.
-vec3 starLayerPar(vec3 dir, float density, vec3 camPos, float depth) {
-  return starLayer(dir + camPos / depth, density);
 }
 `;
 

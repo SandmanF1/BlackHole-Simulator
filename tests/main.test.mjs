@@ -211,10 +211,16 @@ export default function () {
   }
 
   // --- T3.3a: sonda de máscara (readPixels + data-black-frac/cx/cy) ---
+  // T15.1: la sombra se mide por la alpha del FBO de escena (máscara exacta),
+  // no por color del canvas — el fondo es negro puro (fidelity a Example.webp).
   {
-    // Fill 255 (ningún píxel negro): fracción 0, centroide 0, bg-max 1.
+    // Fill 255 (sin sombra ni píxel oscuro): fracción 0, centroide 0, bg-max 1.
     const bright = runMain({ search: '?probe=1' });
     assert.deepEqual(bright.calls.find((c) => c[0] === 'readPixels'), ['readPixels', 0, 0, 1280, 720, 6408, 5121]);
+    // Segunda lectura: máscara de sombra en el FBO de escena (FLOAT si RGBA16F; stub FLOAT=7).
+    const reads = bright.calls.filter((c) => c[0] === 'readPixels');
+    assert.equal(reads.length, 2, 'canvas (RGB) + FBO de escena (alpha de máscara)');
+    assert.deepEqual(reads[1], ['readPixels', 0, 0, 1280, 720, 6408, 7], 'máscara: FLOAT sobre el FBO de escena');
     assert.equal(bright.attrs['data-black-frac'], '0.0000');
     assert.equal(bright.attrs['data-black-cx'], '0');
     assert.equal(bright.attrs['data-black-cy'], '0');

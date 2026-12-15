@@ -62,14 +62,13 @@
     const DISK_GAIN = 0.85;        // escala de intensidad del disco (I_obs = g^4 I_em), T14.4
     const STAR_DENSITY = 14;        // rejilla del campo estelar por unidad de dirección (T3.4)
 
-    // --- Fondo no lensado + nebula (T5.2) ---
-    const STAR_BG_DENSITY = 7;      // rejilla de la capa no lensada (más espaciada que STAR_DENSITY)
-    const STAR_BG_GAIN = 0.6;       // atenuación lineal de la capa no lensada
-    const STAR_BG_DEPTH = 200;      // profundidad del sky sphere: celdas desplazadas por camPos/depth (parallax)
-    const NEBULA_STRENGTH = 0.045;  // intensidad lineal de la nebula (sutil; no toca la máscara de sombra)
+    // --- Fondo estelar + nebula (T5.2 → T15.1: negro real, sin parallax) ---
+    const STAR_BG_DENSITY = 7;      // rejilla de la segunda capa estelar (más espaciada que STAR_DENSITY)
+    const STAR_BG_GAIN = 0.6;       // atenuación lineal de la segunda capa
+    const NEBULA_STRENGTH = 0.0;    // apagada por defecto (T15.1/B3: sin fondo azul); GLSL reservado para banda galáctica futura
 
     // --- HDR + bloom + ACES (T14.8) ---
-    const HDR_BLOOM_THRESHOLD = 0.75; // extracción de bloom: pico de luminancia (estrellas ~1.4, disco 0.96; cielo ~0.06)
+    const HDR_BLOOM_THRESHOLD = 0.75; // extracción de bloom: pico de luminancia (estrellas ~1.4, disco 0.96; fondo negro)
     const HDR_BLOOM_KNEE = 0.35;      // rodilla suave de la extracción (smoothstep)
     const HDR_BLOOM_STRENGTH = 0.55;  // adición del bloom en el compose (suprimido dentro de la sombra por la alpha)
     const HDR_BLOOM_SCALE = 2;        // downsample de bright/blur (resolución media)
@@ -146,7 +145,6 @@
     __exports["STAR_DENSITY"] = STAR_DENSITY;
     __exports["STAR_BG_DENSITY"] = STAR_BG_DENSITY;
     __exports["STAR_BG_GAIN"] = STAR_BG_GAIN;
-    __exports["STAR_BG_DEPTH"] = STAR_BG_DEPTH;
     __exports["NEBULA_STRENGTH"] = NEBULA_STRENGTH;
     __exports["HDR_BLOOM_THRESHOLD"] = HDR_BLOOM_THRESHOLD;
     __exports["HDR_BLOOM_KNEE"] = HDR_BLOOM_KNEE;
@@ -1693,7 +1691,7 @@
     const {
       M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R,
       RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_GAIN,
-      STAR_BG_DENSITY, STAR_BG_GAIN, STAR_BG_DEPTH, NEBULA_STRENGTH,
+      STAR_BG_DENSITY, STAR_BG_GAIN, NEBULA_STRENGTH,
       CAM_POS, CAM_WORLD_UP,
     } = __req('config.js');
     const { assertVec3 } = __req('checks.js');
@@ -1713,7 +1711,6 @@
       uStarDensity: 'f1',
       uStarBgDensity: 'f1',
       uStarBgGain: 'f1',
-      uStarBgDepth: 'f1',
       uNebula: 'f1',
       uRedshift: 'f1',
       uStretch: 'f1',
@@ -1835,10 +1832,9 @@
       pipeline.set('uSteps', steps);
       pipeline.set('uResolution', [width, height]);
       pipeline.set('uStarDensity', STAR_DENSITY);
-      // Fondo no lensado + nebula (T5.2): densidad/ganancia/profundidad de la capa con parallax.
+      // Fondo estelar + nebula (T5.2 → T15.1): densidad/ganancia de las dos capas; nebula apagada por defecto.
       pipeline.set('uStarBgDensity', STAR_BG_DENSITY);
       pipeline.set('uStarBgGain', STAR_BG_GAIN);
-      pipeline.set('uStarBgDepth', STAR_BG_DEPTH);
       pipeline.set('uNebula', NEBULA_STRENGTH);
       pipeline.set('uRedshift', redshift);
       pipeline.set('uStretch', stretch);
@@ -2721,19 +2717,12 @@
       float rad = 0.06 + 0.06 * hash13(cell + 7.0);
       float core = 1.0 - smoothstep(0.0, rad, d);
       float mag = hash13(cell + 3.0);
-      float on = step(0.65, mag);
+      float on = step(0.78, mag); // escasez estelar (T15.1): 22% de celdas encendidas
       vec3 tint = mix(vec3(0.75, 0.82, 1.0), vec3(1.0, 0.88, 0.72), hash13(cell + 5.0));
       // Scintillation sutil (T11.4): fase y frecuencia por celda, modulación ±18% sobre uTime.
       float phase = 6.2831 * hash13(cell + 91.0);
       float tw = 0.82 + 0.18 * sin(uTime * (1.2 + 2.4 * hash13(cell + 53.0)) + phase);
       return on * core * core * tint * (0.6 + 0.8 * mag) * tw;
-    }
-
-    // Variante con parallax (T5.2): la rejilla de celdas se desplaza por
-    // camPos/depth — la traslación de cámara deriva las estrellas (parallax de
-    // profundidad); la rotación solo cambia dir. depth ~ distancia del sky sphere.
-    vec3 starLayerPar(vec3 dir, float density, vec3 camPos, float depth) {
-      return starLayer(dir + camPos / depth, density);
     }
     `;
 
@@ -3059,9 +3048,10 @@
         '  } else if (captured > 0.5) {',
         '    color = vec3(0.0);', // captura: negro puro (mascara de sombra)
         '  } else {',
-        // Fondo 100% lensado (T14.5): las tres capas consumen la dirección final del rayo.
-        '    color = vec3(0.02, 0.024, 0.06) + starLayer(normalize(vel), uStarDensity)',
-        '      + starLayerPar(normalize(vel), uStarBgDensity, uCamPos, uStarBgDepth) * uStarBgGain',
+        // Fondo negro puro (T15.1) + dos capas estelares solo-directionales (T14.5 lensado;
+        // sin parallax: las estrellas son lejanísimas). La nebula entra con fuerza 0 por config.
+        '    color = starLayer(normalize(vel), uStarDensity)',
+        '      + starLayer(normalize(vel), uStarBgDensity) * uStarBgGain',
         '      + nebula(normalize(vel)) * uNebula + redshiftDisk(diskAcc, uRedshift);',
         '  }',
         '  outColor = vec4(color, captured > 0.5 ? 0.0 : 1.0);', // alpha = máscara de sombra (T14.8): el compose suprime bloom dentro de la sombra
@@ -3357,45 +3347,55 @@
         return Object.freeze({ u: p1.u, v: p1.v, angleRad: angle, thrust, front: true });
       };
 
-      // Sonda de máscara: readPixels + fracción/centroide de píxeles negros; solo modo sonda (asignación una vez por carga).
+      // Sonda de máscara (T3.3a/T3.3b; T15.1): la sombra se mide por la ALPHA del FBO
+      // de escena (máscara exacta captured?0:1) — el fondo es negro puro y el color del
+      // canvas ya no la distingue. bg-max/disk-lit salen del canvas post-compose.
       const publishMask = () => {
         const w = canvas.width;
         const h = canvas.height;
-        const buf = new Uint8Array(w * h * 4);
+        const n = w * h;
+        const buf = new Uint8Array(n * 4);
         gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-        let black = 0;
-        let cx = 0;
-        let cy = 0;
         let lit = 0; // píxeles con emisión (solo modo vista-disco)
         let bgMax = 0; // luminancia máxima (canal RGB máx / 255): proxy de "hay estrellas"
+        for (let i = 0; i < n; i += 1) {
+          const o = i * 4;
+          const m = Math.max(buf[o], buf[o + 1], buf[o + 2]);
+          if (m > bgMax) bgMax = m;
+          if (diskViewValue !== 0 && m > 8) lit += 1;
+        }
+        canvas.setAttribute('data-bg-max', (bgMax / 255).toFixed(4));
+        if (diskViewValue !== 0) {
+          canvas.setAttribute('data-disk-frac', (lit / n).toFixed(4));
+        }
+        // Máscara de sombra: alpha del FBO de escena (FLOAT si RGBA16F; UNSIGNED_BYTE en fallback).
+        const hdr = fboScene.hdr;
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene.fb);
+        const mask = hdr ? new Float32Array(n * 4) : new Uint8Array(n * 4);
+        gl.readPixels(0, 0, w, h, gl.RGBA, hdr ? gl.FLOAT : gl.UNSIGNED_BYTE, mask);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        const isShadow = (o) => (hdr ? mask[o + 3] < 0.5 : mask[o + 3] < 128);
+        let shadow = 0;
+        let cx = 0;
+        let cy = 0;
         for (let y = 0; y < h; y += 1) {
           for (let x = 0; x < w; x += 1) {
-            const o = (y * w + x) * 4;
-            const m = Math.max(buf[o], buf[o + 1], buf[o + 2]);
-            if (m > bgMax) bgMax = m;
-            if (diskViewValue !== 0 && m > 8) lit += 1;
-            if (buf[o] < 4 && buf[o + 1] < 4 && buf[o + 2] < 4) {
-              black += 1;
+            if (isShadow((y * w + x) * 4)) {
+              shadow += 1;
               cx += x;
               cy += y;
             }
           }
         }
-        const n = w * h;
-        canvas.setAttribute('data-black-frac', (black / n).toFixed(4));
-        canvas.setAttribute('data-black-cx', black === 0 ? '0' : ((cx / black / w) * 2 - 1).toFixed(4));
-        canvas.setAttribute('data-black-cy', black === 0 ? '0' : ((cy / black / h) * 2 - 1).toFixed(4));
-        canvas.setAttribute('data-bg-max', (bgMax / 255).toFixed(4));
-        if (diskViewValue !== 0) {
-          canvas.setAttribute('data-disk-frac', (lit / n).toFixed(4));
-        }
-        // Fila de referencia (T3.3b): fila central, primer/último píxel negro; convención de índice [k, k+1).
+        canvas.setAttribute('data-black-frac', (shadow / n).toFixed(4));
+        canvas.setAttribute('data-black-cx', shadow === 0 ? '0' : ((cx / shadow / w) * 2 - 1).toFixed(4));
+        canvas.setAttribute('data-black-cy', shadow === 0 ? '0' : ((cy / shadow / h) * 2 - 1).toFixed(4));
+        // Fila de referencia (T3.3b): fila central, primer/último píxel de sombra; convención de índice [k, k+1).
         const py = h >> 1;
         let shadowLeft = -1;
         let shadowRight = -1;
         for (let x = 0; x < w; x += 1) {
-          const o = (py * w + x) * 4;
-          if (buf[o] < 4 && buf[o + 1] < 4 && buf[o + 2] < 4) {
+          if (isShadow((py * w + x) * 4)) {
             if (shadowLeft === -1) shadowLeft = x;
             shadowRight = x;
           }

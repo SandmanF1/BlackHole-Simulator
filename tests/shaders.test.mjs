@@ -107,6 +107,9 @@ export default function shadersTests() {
     // GLSL canónico: sin smoothstep con edge0 > edge1 (undefined en GLSL ES 1.0).
     assert.ok(!/smoothstep\(\s*[0-9.]+\s*,\s*0\.0\s*,/.test(STAR_GLSL), 'smoothstep con edge0 > edge1');
     assert.ok(STAR_GLSL.includes('1.0 - smoothstep(0.0, rad, d)'), 'forma correcta del núcleo');
+    // T15.1/B2+B3: fondo negro real — sin lift constante ni capa con parallax en fsMain.
+    assert.ok(!mainSrc.includes('0.02, 0.024, 0.06'), 'sin lift azul de fondo (T15.1)');
+    assert.ok(!mainSrc.includes('starLayerPar('), 'fsMain sin capa con parallax (T15.1)');
   }
 
   // --- (4) T5.2a: nebula procedural (mirror JS) + deriva de mirror GLSL ---
@@ -140,15 +143,15 @@ export default function shadersTests() {
     }
     assert.deepEqual(nebulaJS(-0, 0, 0), nebulaJS(0, 0, 0), '-0 y 0 idénticos');
     // Deriva de mirror: constantes estructurales presentes en el GLSL
-    // (offset 71.0, factor de frecuencia 2.0/0.5 del decay, smoothstep por eje)
-    // y firma de starLayerPar — si el GLSL cambia y el mirror no, estos
-    // asserts fuerzan la sincronía.
+    // (offset 71.0, factor de frecuencia 2.0/0.5 del decay, smoothstep por eje).
     for (const needle of ['+ 71.0', 'amp *= 0.5', 'freq *= 2.0', '3.0 - 2.0 * f']) {
       assert.ok(NEBULA_GLSL.includes(needle), `NEBULA_GLSL contiene "${needle}"`);
     }
-    assert.ok(STAR_GLSL.includes('vec3 starLayerPar(vec3 dir, float density, vec3 camPos, float depth)'),
-      'firma starLayerPar presente en STAR_GLSL');
-    assert.ok(STAR_GLSL.includes('camPos / depth'), 'parallax por camPos/depth');
+    // T15.1/B2: parallax falso retirado — estrellas a distancia infinita no tienen
+    // parallax observable; la segunda capa es starLayer puro en fsMain (deriva
+    // reconocida del contrato T5.2, solicitada por el usuario).
+    assert.ok(!STAR_GLSL.includes('starLayerPar'), 'starLayerPar eliminada (T15.1)');
+    assert.ok(!STAR_GLSL.includes('camPos / depth'), 'sin offset camPos/depth (T15.1)');
     // NEBULA_GLSL no usa smoothstep() con edge0 > edge1 (misma regla que T3.4).
     assert.ok(!/smoothstep\(/.test(NEBULA_GLSL) || !/smoothstep\(\s*[0-9.]+\s*,\s*0\.0\s*,/.test(NEBULA_GLSL),
       'sin smoothstep con edge0 > edge1 en NEBULA_GLSL');

@@ -221,13 +221,25 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 > completa/polarización, path tracer CPU de referencia, variabilidad temporal/hotspots y
 > anillos n≥2.
 
-- [ ] **T15.1** **Fondo negro real y cielo lensado sin parallax falso.** Quitar el lift
-  constante `vec3(0.02,0.024,0.06)` de `main.js` (fondo base negro); `starLayerPar` deja de
-  sumar `camPos/depth` (parallax no observable a distancia estelar — solo dirección lensada);
-  nebulosa apagada por defecto (constante en `config.js`, hook de depuración opcional);
-  estrellas escasas y nítidas. **CA:** `./verify.sh` verde; gate exit 0 con baseline
-  recalibrado y documentado (borde ±3 px intacto); captura con fondo negro y estrellas;
-  0 CONSOLE. `src`: `main.js`, `shaders.js`, `config.js`. Gate browser obligatorio.
+- [x] **T15.1** (2026-12-15) **CERRADO.** Fondo negro real y cielo lensado sin parallax falso.
+  `main.js`: fuera el lift `vec3(0.02,0.024,0.06)` (fondo negro puro); `publishMask` pasa a
+  medir la sombra por la **alpha de máscara del FBO de escena** (FLOAT en RGBA16F,
+  UNSIGNED_BYTE en fallback) — el proxy de color "píxeles casi negros" queda inválido con
+  cielo negro; bg-max/disk-lit siguen del canvas post-compose. `shaders.js`: fuera
+  `starLayerPar` (parallax falso — estrellas a distancia infinita no tienen parallax
+  observable, auditoría B2); escasez estelar `step(0.78, mag)` (22% de celdas). `config.js`:
+  `NEBULA_STRENGTH = 0.0` (apagada, B3), `STAR_BG_DEPTH` fuera. `render.js`: `uStarBgDepth`
+  fuera del pipeline (20 uniforms). **Desviación de presupuesto documentada:** 4 src
+  (main/shaders/config/render) vs 3 del CA — retirar el parallax invalida atómicamente
+  `uStarBgDepth` (uniform declarado-sin-uso ⇒ localización null ⇒ `set()` aborta en
+  runtime); no hay subdivisión commiteable posible. Tests: `shaders.test` pinea el nuevo
+  contrato (sin lift/parallax), `render.test` 20 uniforms, `main.test` pinea la 2ª lectura
+  (readPixels FLOAT del FBO). **Evidencia:** verify 24 suites + oráculo 12/212; gate
+  780×580 exit 0 SIN recalibración (frac=0.0401, borde [324,455] ≈ analítico ±0.5 px,
+  bg-max=0.9490, disco=0.5406, steps=1 frac=0.0000 — la máscara reproduce el baseline
+  bit a bit) y 1080p exit 0 (frac=0.0347, borde [819,1100], disco=0.5115); captura
+  `.browser-tmp/shot.png`: fondo negro + estrellas escasas + asimetría Doppler.
+  Commit `T15.1`.
 
 - [ ] **T15.2** **Disco volumétrico 3D (fin de la banda pintada)** — subdivide en a/b/c si
   hace falta; el disco debe tener grosor, estructura vertical y transferencia radiativa, no
@@ -297,7 +309,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.1** fondo negro real + cielo lensado sin parallax falso (gate obligatorio, recalibración permitida documentada).
+- **Siguiente tarea:** **T15.2a** slab/volumen del disco con grosor finito (H(r) flaring + densidad vertical); T15.1 cerrado 2026-12-15 (gate sin recalibración, máscara por alpha del FBO).
 - **Bloqueos:** ninguno.
 - **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406; 1080p: frac=0.0347, borde [819,1100]).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.

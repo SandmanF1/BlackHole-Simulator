@@ -1,7 +1,7 @@
 // T3.6 — src/render.js: composición de escena por frame.
 // Contrato: los uniforms despachados coinciden con el snapshot/la vista
 // (camPos = posición de la nave en modo 'ship'), el orden es exacto
-// (use → 21 uniforms), el budget de steps se clampea al bound compile-time,
+// (use → 20 uniforms), el budget de steps se clampea al bound compile-time,
 // y el render NO muta el sim (el snapshot sale idéntico byte a byte).
 // Pipeline real de gl.js sobre stub grabador de llamadas (homólogo a
 // tests/gl.test.mjs).
@@ -16,7 +16,7 @@ import { simSnapshot } from '../src/sim.js';
 import {
   M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R,
   RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_GAIN,
-  STAR_BG_DENSITY, STAR_BG_GAIN, STAR_BG_DEPTH, NEBULA_STRENGTH,
+  STAR_BG_DENSITY, STAR_BG_GAIN, NEBULA_STRENGTH,
   CAM_POS,
 } from '../src/config.js';
 
@@ -64,18 +64,20 @@ const BASIS_EXPECTED = basisOf(CAM_POS);
 // T14.3 (Hito 14): -3 uniforms del anillo sintético (uRingGain/uRingWidth/uPhotonR) —
 // deriva reconocida del contrato (bug B13: emisión blanca falsificada; el anillo n=1
 // ahora emerge de la geodésica real). Deriva T11.3: +1 uTime al final.
-test('render: spec de uniforms completa (21, espejo de main.js)', () => {
+// T15.1 (Hito 15): -1 uStarBgDepth — retirado el parallax falso de starLayerPar
+// (deriva reconocida del contrato T5.2; las estrellas no tienen parallax observable).
+test('render: spec de uniforms completa (20, espejo de main.js)', () => {
   const names = Object.keys(render.SCENE_UNIFORMS);
-  assert.equal(names.length, 21);
+  assert.equal(names.length, 20);
   for (const required of ['uCamPos', 'uCamBasis', 'uM', 'uHorizonR', 'uFocal', 'uEscapeR',
     'uSteps', 'uResolution', 'uStarDensity', 'uStarBgDensity', 'uStarBgGain',
-    'uStarBgDepth', 'uNebula', 'uRedshift', 'uStretch', 'uDiskIn', 'uDiskOut', 'uDiskView', 'uDiskTemp', 'uDiskGain', 'uTime']) {
+    'uNebula', 'uRedshift', 'uStretch', 'uDiskIn', 'uDiskOut', 'uDiskView', 'uDiskTemp', 'uDiskGain', 'uTime']) {
     assert.ok(names.includes(required), `falta ${required}`);
   }
   assert.ok(Object.isFrozen(render.SCENE_UNIFORMS));
 });
 
-test('render: drawFrame despacha use + 21 uniforms en orden exacto', () => {
+test('render: drawFrame despacha use + 20 uniforms en orden exacto', () => {
   const { pipeline, calls } = makeRecordingPipeline();
   render.drawFrame(pipeline, { camPos: CAM_POS, width: 780, height: 443 });
   assert.deepEqual(calls, [
@@ -91,7 +93,6 @@ test('render: drawFrame despacha use + 21 uniforms en orden exacto', () => {
     ['set', 'uStarDensity', STAR_DENSITY],
     ['set', 'uStarBgDensity', STAR_BG_DENSITY],
     ['set', 'uStarBgGain', STAR_BG_GAIN],
-    ['set', 'uStarBgDepth', STAR_BG_DEPTH],
     ['set', 'uNebula', NEBULA_STRENGTH],
     ['set', 'uRedshift', 0],
     ['set', 'uStretch', 0],
@@ -196,7 +197,7 @@ test('render: integración con el pipeline real de gl.js — uniforms wire-level
   assert.deepEqual(get('uniform1i', 'uSteps'), ['uniform1i', 'uSteps', RENDER_STEPS]);
   assert.deepEqual(get('uniform2fv', 'uResolution'), ['uniform2fv', 'uResolution', [780, 443]]);
   assert.deepEqual(get('uniform1f', 'uDiskView'), ['uniform1f', 'uDiskView', 1]);
-  assert.equal(calls.length, 22, '1 useProgram + 21 uniforms (T14.4: -uBeaming +uDiskTemp/uDiskGain), sin llamadas extra');
+  assert.equal(calls.length, 21, '1 useProgram + 20 uniforms (T15.1: -uStarBgDepth), sin llamadas extra');
 });
 
 test('render: cero mutación del sim — snapshot idéntico byte a byte tras drawFrame', () => {

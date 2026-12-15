@@ -85,9 +85,10 @@ vec3 nullAccel(vec3 p, float h2) {
     '  } else if (captured > 0.5) {',
     '    color = vec3(0.0);', // captura: negro puro (mascara de sombra)
     '  } else {',
-    // Fondo 100% lensado (T14.5): las tres capas consumen la dirección final del rayo.
-    '    color = vec3(0.02, 0.024, 0.06) + starLayer(normalize(vel), uStarDensity)',
-    '      + starLayerPar(normalize(vel), uStarBgDensity, uCamPos, uStarBgDepth) * uStarBgGain',
+    // Fondo negro puro (T15.1) + dos capas estelares solo-directionales (T14.5 lensado;
+    // sin parallax: las estrellas son lejanísimas). La nebula entra con fuerza 0 por config.
+    '    color = starLayer(normalize(vel), uStarDensity)',
+    '      + starLayer(normalize(vel), uStarBgDensity) * uStarBgGain',
     '      + nebula(normalize(vel)) * uNebula + redshiftDisk(diskAcc, uRedshift);',
     '  }',
     '  outColor = vec4(color, captured > 0.5 ? 0.0 : 1.0);', // alpha = máscara de sombra (T14.8): el compose suprime bloom dentro de la sombra
@@ -383,45 +384,55 @@ vec3 nullAccel(vec3 p, float h2) {
     return Object.freeze({ u: p1.u, v: p1.v, angleRad: angle, thrust, front: true });
   };
 
-  // Sonda de máscara: readPixels + fracción/centroide de píxeles negros; solo modo sonda (asignación una vez por carga).
+  // Sonda de máscara (T3.3a/T3.3b; T15.1): la sombra se mide por la ALPHA del FBO
+  // de escena (máscara exacta captured?0:1) — el fondo es negro puro y el color del
+  // canvas ya no la distingue. bg-max/disk-lit salen del canvas post-compose.
   const publishMask = () => {
     const w = canvas.width;
     const h = canvas.height;
-    const buf = new Uint8Array(w * h * 4);
+    const n = w * h;
+    const buf = new Uint8Array(n * 4);
     gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
-    let black = 0;
-    let cx = 0;
-    let cy = 0;
     let lit = 0; // píxeles con emisión (solo modo vista-disco)
     let bgMax = 0; // luminancia máxima (canal RGB máx / 255): proxy de "hay estrellas"
+    for (let i = 0; i < n; i += 1) {
+      const o = i * 4;
+      const m = Math.max(buf[o], buf[o + 1], buf[o + 2]);
+      if (m > bgMax) bgMax = m;
+      if (diskViewValue !== 0 && m > 8) lit += 1;
+    }
+    canvas.setAttribute('data-bg-max', (bgMax / 255).toFixed(4));
+    if (diskViewValue !== 0) {
+      canvas.setAttribute('data-disk-frac', (lit / n).toFixed(4));
+    }
+    // Máscara de sombra: alpha del FBO de escena (FLOAT si RGBA16F; UNSIGNED_BYTE en fallback).
+    const hdr = fboScene.hdr;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene.fb);
+    const mask = hdr ? new Float32Array(n * 4) : new Uint8Array(n * 4);
+    gl.readPixels(0, 0, w, h, gl.RGBA, hdr ? gl.FLOAT : gl.UNSIGNED_BYTE, mask);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const isShadow = (o) => (hdr ? mask[o + 3] < 0.5 : mask[o + 3] < 128);
+    let shadow = 0;
+    let cx = 0;
+    let cy = 0;
     for (let y = 0; y < h; y += 1) {
       for (let x = 0; x < w; x += 1) {
-        const o = (y * w + x) * 4;
-        const m = Math.max(buf[o], buf[o + 1], buf[o + 2]);
-        if (m > bgMax) bgMax = m;
-        if (diskViewValue !== 0 && m > 8) lit += 1;
-        if (buf[o] < 4 && buf[o + 1] < 4 && buf[o + 2] < 4) {
-          black += 1;
+        if (isShadow((y * w + x) * 4)) {
+          shadow += 1;
           cx += x;
           cy += y;
         }
       }
     }
-    const n = w * h;
-    canvas.setAttribute('data-black-frac', (black / n).toFixed(4));
-    canvas.setAttribute('data-black-cx', black === 0 ? '0' : ((cx / black / w) * 2 - 1).toFixed(4));
-    canvas.setAttribute('data-black-cy', black === 0 ? '0' : ((cy / black / h) * 2 - 1).toFixed(4));
-    canvas.setAttribute('data-bg-max', (bgMax / 255).toFixed(4));
-    if (diskViewValue !== 0) {
-      canvas.setAttribute('data-disk-frac', (lit / n).toFixed(4));
-    }
-    // Fila de referencia (T3.3b): fila central, primer/último píxel negro; convención de índice [k, k+1).
+    canvas.setAttribute('data-black-frac', (shadow / n).toFixed(4));
+    canvas.setAttribute('data-black-cx', shadow === 0 ? '0' : ((cx / shadow / w) * 2 - 1).toFixed(4));
+    canvas.setAttribute('data-black-cy', shadow === 0 ? '0' : ((cy / shadow / h) * 2 - 1).toFixed(4));
+    // Fila de referencia (T3.3b): fila central, primer/último píxel de sombra; convención de índice [k, k+1).
     const py = h >> 1;
     let shadowLeft = -1;
     let shadowRight = -1;
     for (let x = 0; x < w; x += 1) {
-      const o = (py * w + x) * 4;
-      if (buf[o] < 4 && buf[o + 1] < 4 && buf[o + 2] < 4) {
+      if (isShadow((py * w + x) * 4)) {
         if (shadowLeft === -1) shadowLeft = x;
         shadowRight = x;
       }

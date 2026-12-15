@@ -46,14 +46,13 @@ export const DISK_T_PEAK = 6500;      // T efectiva (K) en el pico del perfil NT
 export const DISK_GAIN = 0.85;        // escala de intensidad del disco (I_obs = g^4 I_em), T14.4
 export const STAR_DENSITY = 14;        // rejilla del campo estelar por unidad de dirección (T3.4)
 
-// --- Fondo no lensado + nebula (T5.2) ---
-export const STAR_BG_DENSITY = 7;      // rejilla de la capa no lensada (más espaciada que STAR_DENSITY)
-export const STAR_BG_GAIN = 0.6;       // atenuación lineal de la capa no lensada
-export const STAR_BG_DEPTH = 200;      // profundidad del sky sphere: celdas desplazadas por camPos/depth (parallax)
-export const NEBULA_STRENGTH = 0.045;  // intensidad lineal de la nebula (sutil; no toca la máscara de sombra)
+// --- Fondo estelar + nebula (T5.2 → T15.1: negro real, sin parallax) ---
+export const STAR_BG_DENSITY = 7;      // rejilla de la segunda capa estelar (más espaciada que STAR_DENSITY)
+export const STAR_BG_GAIN = 0.6;       // atenuación lineal de la segunda capa
+export const NEBULA_STRENGTH = 0.0;    // apagada por defecto (T15.1/B3: sin fondo azul); GLSL reservado para banda galáctica futura
 
 // --- HDR + bloom + ACES (T14.8) ---
-export const HDR_BLOOM_THRESHOLD = 0.75; // extracción de bloom: pico de luminancia (estrellas ~1.4, disco 0.96; cielo ~0.06)
+export const HDR_BLOOM_THRESHOLD = 0.75; // extracción de bloom: pico de luminancia (estrellas ~1.4, disco 0.96; fondo negro)
 export const HDR_BLOOM_KNEE = 0.35;      // rodilla suave de la extracción (smoothstep)
 export const HDR_BLOOM_STRENGTH = 0.55;  // adición del bloom en el compose (suprimido dentro de la sombra por la alpha)
 export const HDR_BLOOM_SCALE = 2;        // downsample de bright/blur (resolución media)
