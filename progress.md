@@ -473,3 +473,8 @@
 - **Cambió:** `main.js` click→`requestPointerLock` + `pointerlockchange`→`data-mouse-lock`; `hud.js` hint de boot. Tests: stubs de pointer lock en main.test + bloque nuevo (click/change/Esc).
 - **Lección:** el ratón usaba `movementX/Y` sin lock → limitado a los bordes de pantalla; el patrón estándar es click→lock con fallback a deltas cuando no hay lock (convive con el modo sonda, que no dispara click).
 - **Verificación:** verify verde; browser-check exit 0 sin tocar el script (baseline intacto).
+
+## 2026-12-14 — T11.2a/T11.2b (flechas = cámara — CERRADO)
+- **Cambió:** flechas salen de THRUST_KEYS → CAM_KEY_BINDINGS (camYaw/camPitch en espacio de deltas del ratón); buildFrame emite niveles [-1,1]; camera.js integra ∝ CAM_KEY_RATE·dt; CAMERA_NEUTRAL_FRAME y hud/AGENTS alineados.
+- **Lección:** `thrustLeft` se clampea [0,1] (S/D solos inertes por contrato) — un pin que espere −1 rompe; los tests de cámara pinean la forma COMPLETA del frame (makeFrame), así que un campo nuevo de validación exige actualizar stubs y neutral frame en el mismo commit.
+- **Verificación:** verify verde; browser-check exit 0 baseline intacto.

@@ -1,6 +1,7 @@
 // Cámara dinámica pura (T4.7a): estado congelado {mode, pos, basis}; updateCamera -> estado nuevo. Capa pura (A1).
 import {
   CAM_POS, CAM_WORLD_UP, CAM_FOLLOW_DIST, CAM_DAMP, CAM_MOVE_SPEED, CAM_MOUSE_SENS,
+  CAM_KEY_RATE,
 } from './config.js';
 import { PHASE_FLYING } from './state.js';
 import { assertVec3 } from './checks.js';
@@ -87,7 +88,8 @@ export function updateCamera(state, frame, snapshot, dt) {
   if (frame === null || typeof frame !== 'object') {
     throw new Error(`updateCamera: frame inválido (use buildFrame), recibido: ${String(frame)}`);
   }
-  for (const key of ['thrustForward', 'thrustLeft', 'thrustUp', 'mouseDX', 'mouseDY']) {
+  for (const key of ['thrustForward', 'thrustLeft', 'thrustUp', 'mouseDX', 'mouseDY',
+    'camYaw', 'camPitch']) {
     if (!(typeof frame[key] === 'number' && Number.isFinite(frame[key]))) {
       throw new Error(`updateCamera: frame.${key} no finito: ${String(frame[key])}`);
     }
@@ -127,8 +129,12 @@ export function updateCamera(state, frame, snapshot, dt) {
     return Object.freeze({ mode, pos: Object.freeze(pos), basis: lookAt(pos, shipPos) });
   }
 
-  // Modo libre: rotación por ratón (independiente de dt) + traslación ∝ dt.
-  const basis = rotateBasis(state.basis, frame.mouseDX, frame.mouseDY);
+  // Modo libre: rotación por ratón (independiente de dt) + flechas (T11.2a/b:
+  // camYaw/camPitch integran como px-equivalente·dt en el mismo espacio de
+  // deltas) + traslación ∝ dt.
+  const dx = frame.mouseDX + frame.camYaw * CAM_KEY_RATE * dt;
+  const dy = frame.mouseDY + frame.camPitch * CAM_KEY_RATE * dt;
+  const basis = rotateBasis(state.basis, dx, dy);
   const right = col(basis, 0);
   const up = col(basis, 1);
   const fwd = col(basis, 2);

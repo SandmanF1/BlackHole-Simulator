@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createCamera, updateCamera, lookAt } from '../src/camera.js';
-import { CAM_POS, CAM_FOLLOW_DIST } from '../src/config.js';
+import { CAM_POS, CAM_FOLLOW_DIST, CAM_KEY_RATE } from '../src/config.js';
 
 const ORTHO_EPS = 1e-9;
 
@@ -37,6 +37,7 @@ function makeFrame(over = {}) {
     thrustForward: 0, thrustLeft: 0, thrustUp: 0, brake: 0,
     cameraToggle: false, pause: false, confirm: false,
     mouseDX: 0, mouseDY: 0, mouseButtons: Object.freeze([]),
+    camYaw: 0, camPitch: 0,
     ...over,
   };
 }
@@ -143,6 +144,39 @@ test('camera: modo free — traslación ∝ dt; dt=0 sólo rota', () => {
   const rotated = updateCamera(state, makeFrame({ thrustForward: 1, mouseDX: 50 }), makeSnapshot(), 0);
   assert.deepEqual([...rotated.pos], [...state.pos], 'dt=0: sin traslación');
   assert.notDeepEqual([...rotated.basis], [...state.basis], 'dt=0: la rotación sí aplica');
+});
+
+// T11.2b: flechas = cámara en modo free. Mismo espacio de deltas que el ratón:
+// camYaw>0 gira fwd hacia +right; camPitch<0 (arriba) gira fwd hacia +up;
+// dt=0 no rota; ortonormalidad sostenida; fail-fast de campos no finitos.
+test('camera: flechas rotan la base (T11.2b)', () => {
+  const cam = createCamera();
+  const right0 = col(cam.basis, 0);
+  const up0 = col(cam.basis, 1);
+  // Flecha derecha (camYaw=+1): fwd gira hacia +right.
+  const yr = updateCamera(cam, makeFrame({ camYaw: 1 }), makeSnapshot(), 1 / 60);
+  assertOrthonormal(yr.basis, 'flecha derecha');
+  assert.ok(dot(col(yr.basis, 2), right0) > dot(col(cam.basis, 2), right0),
+    'camYaw>0 acerca fwd a +right');
+  // Flecha arriba (camPitch=-1): fwd gira hacia +up.
+  const yu = updateCamera(cam, makeFrame({ camPitch: -1 }), makeSnapshot(), 1 / 60);
+  assertOrthonormal(yu.basis, 'flecha arriba');
+  assert.ok(dot(col(yu.basis, 2), up0) > dot(col(cam.basis, 2), up0),
+    'camPitch<0 acerca fwd a +up');
+  // dt=0: ni rotación (las flechas integran ∝ dt, a diferencia del ratón).
+  const y0 = updateCamera(cam, makeFrame({ camYaw: 1, camPitch: -1 }), makeSnapshot(), 0);
+  assert.deepEqual([...y0.basis], [...cam.basis], 'dt=0 no rota con flechas');
+  // Equivalencia de magnitud: 1 s de flecha a full ≅ CAM_KEY_RATE px de ratón.
+  const oneSec = updateCamera(cam, makeFrame({ camYaw: 1 }), makeSnapshot(), 1);
+  const mouseEq = updateCamera(cam, makeFrame({ mouseDX: CAM_KEY_RATE }), makeSnapshot(), 0);
+  for (let i = 0; i < 9; i += 1) {
+    assert.ok(Math.abs(oneSec.basis[i] - mouseEq.basis[i]) < 1e-9,
+      `flecha 1 s ≅ ${CAM_KEY_RATE} px de ratón (componente ${i})`);
+  }
+  // Fail-fast: campos de cámara no finitos.
+  const snap = makeSnapshot();
+  assert.throws(() => updateCamera(cam, makeFrame({ camYaw: NaN }), snap, 1), /camYaw no finito/);
+  assert.throws(() => updateCamera(cam, makeFrame({ camPitch: Infinity }), snap, 1), /camPitch no finito/);
 });
 
 test('camera: fail-fast de state/frame/snapshot/dt', () => {

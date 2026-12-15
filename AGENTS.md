@@ -36,7 +36,7 @@ tests/run.mjs oracle.mjs harness.mjs bench.mjs *.test.mjs
 - Antes de cerrar cambios de docs: `node --check docs/*.js` + DOC_VERIFY-equivalente (0 ids duplicados, 0 refs rotas related/changelog, 0 viewIds/grupos huérfanos).
 
 ## Controles
-WASD + flechas = propulsores · ratón = orientar · Shift = freno · C = cámara (nave/libre) · P = pausa · Enter = confirmar/reiniciar · 1–4 = presets de órbita · F = panel de física · M = mute audio. (F12 = fotografía era T7.2 del Hito 7: OMITIDO por decisión del usuario.)
+WASD/Space = propulsores · flechas = cámara (modo libre; redundancia del ratón) · click = capturar ratón (pointer lock) / Esc = soltar · Shift = freno · C = cámara (nave/libre) · P = pausa · Enter = confirmar/reiniciar · 1–4 = presets de órbita · F = panel de física · M = mute audio. (F12 = fotografía era T7.2 del Hito 7: OMITIDO por decisión del usuario.)
 
 ## Reglas de arquitectura (no negociables, detalle en PLAN.md §0)
 - **A1.** Física/simulación = módulos puros sin DOM/WebGL; render solo consume estado (solo lectura).

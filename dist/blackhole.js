@@ -1880,7 +1880,7 @@
       const screens = {
         [PHASE_BOOT]: {
           title: 'ALONE',
-          body: 'agujero negro Schwarzschild — simulación navegable\n\nPULSE ENTER — iniciar\nWASD propulsores · Shift freno · C cámara · P pausa\nCLICK = capturar ratón · Esc = soltar',
+          body: 'agujero negro Schwarzschild — simulación navegable\n\nPULSE ENTER — iniciar\nWASD propulsores · flechas cámara · Shift freno · C cámara · P pausa\nCLICK = capturar ratón · Esc = soltar',
         },
         [PHASE_CAPTURED]: {
           title: 'NAVE CAPTURADA',
@@ -2026,6 +2026,7 @@
     // Cámara dinámica pura (T4.7a): estado congelado {mode, pos, basis}; updateCamera -> estado nuevo. Capa pura (A1).
     const {
       CAM_POS, CAM_WORLD_UP, CAM_FOLLOW_DIST, CAM_DAMP, CAM_MOVE_SPEED, CAM_MOUSE_SENS,
+      CAM_KEY_RATE,
     } = __req('config.js');
     const { PHASE_FLYING } = __req('state.js');
     const { assertVec3 } = __req('checks.js');
@@ -2112,7 +2113,8 @@
       if (frame === null || typeof frame !== 'object') {
         throw new Error(`updateCamera: frame inválido (use buildFrame), recibido: ${String(frame)}`);
       }
-      for (const key of ['thrustForward', 'thrustLeft', 'thrustUp', 'mouseDX', 'mouseDY']) {
+      for (const key of ['thrustForward', 'thrustLeft', 'thrustUp', 'mouseDX', 'mouseDY',
+        'camYaw', 'camPitch']) {
         if (!(typeof frame[key] === 'number' && Number.isFinite(frame[key]))) {
           throw new Error(`updateCamera: frame.${key} no finito: ${String(frame[key])}`);
         }
@@ -2152,8 +2154,12 @@
         return Object.freeze({ mode, pos: Object.freeze(pos), basis: lookAt(pos, shipPos) });
       }
 
-      // Modo libre: rotación por ratón (independiente de dt) + traslación ∝ dt.
-      const basis = rotateBasis(state.basis, frame.mouseDX, frame.mouseDY);
+      // Modo libre: rotación por ratón (independiente de dt) + flechas (T11.2a/b:
+      // camYaw/camPitch integran como px-equivalente·dt en el mismo espacio de
+      // deltas) + traslación ∝ dt.
+      const dx = frame.mouseDX + frame.camYaw * CAM_KEY_RATE * dt;
+      const dy = frame.mouseDY + frame.camPitch * CAM_KEY_RATE * dt;
+      const basis = rotateBasis(state.basis, dx, dy);
       const right = col(basis, 0);
       const up = col(basis, 1);
       const fwd = col(basis, 2);
@@ -2705,6 +2711,7 @@
         thrustForward: 0, thrustLeft: 0, thrustUp: 0, brake: 0,
         cameraToggle: false, pause: false, confirm: false,
         mouseDX: 0, mouseDY: 0, mouseButtons: Object.freeze([]),
+        camYaw: 0, camPitch: 0,
       });
 
       // Tamaño inicial del framebuffer: CSS × DPR con tope (enteros ≥ 1).

@@ -137,6 +137,7 @@ import { parseProbeQuery } from './hooks.js';
     thrustForward: 0, thrustLeft: 0, thrustUp: 0, brake: 0,
     cameraToggle: false, pause: false, confirm: false,
     mouseDX: 0, mouseDY: 0, mouseButtons: Object.freeze([]),
+    camYaw: 0, camPitch: 0,
   });
 
   // Tamaño inicial del framebuffer: CSS × DPR con tope (enteros ≥ 1).
