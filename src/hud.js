@@ -1,7 +1,7 @@
 // HUD en pantalla (T4.4): capa de plataforma (DOM); se actualiza SOLO desde telemetry(sim), cero estado propio.
 import { M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO } from './config.js';
 import { escapeSpeedLocal, circAngMom, localSpeed } from './observables.js';
-import { geomToKm, geomToSeconds } from './units.js';
+import { geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit } from './units.js';
 import { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } from './state.js';
 
 // Valida el DTO de telemetry(sim): números finitos + fase conocida; claves derivadas de FIELD_SPECS (B8/T6.3c).
@@ -61,8 +61,31 @@ function formatFields(t) {
   return out;
 }
 
+// Formateo adaptativo de longitudes (km) y duraciones de display (T15.3).
+const fmtKm = (x) => (x >= 1e6 ? x.toExponential(3) : x.toFixed(3)) + ' km';
+function fmtSeconds(s) {
+  if (s >= 1) return `${s.toFixed(3)} s`;
+  if (s >= 1e-3) return `${(s / 1e-3).toFixed(3)} ms`;
+  return `${(s / 1e-6).toFixed(3)} µs`;
+}
+const fmtUas = (x) => (x >= 0.01 ? x.toFixed(2) : x.toExponential(2)) + ' µas';
+
+// Bloque de unidades físicas (T15.3, solo display): escala de masa, r_s, GM/c³,
+// T del disco (∝ M^-1/4), diámetro angular de la sombra y marcos de referencia.
+function formatUnitsBlock(m) {
+  return [
+    '-- unidades físicas (display; interno M=1) --',
+    'masa'.padEnd(12) + `${m.label} · d ${m.distKpc} kpc`,
+    'r_s'.padEnd(12) + fmtKm(rsKm(m.mSolar)),
+    'GM/c³'.padEnd(12) + fmtSeconds(secondsPerGeomUnit(m.mSolar)),
+    'T disco'.padEnd(12) + `${diskTempK(m.mSolar).toFixed(1)} K (∝ M^-1/4)`,
+    'sombra ∅'.padEnd(12) + fmtUas(shadowDiamUas(m.mSolar, m.distKpc)),
+    'marcos'.padEnd(12) + 'coordenado (r,t∞) · local (estático) · observado (g)',
+  ];
+}
+
 // Contenido del panel de física (T5.5): radios de referencia de config.js + r actual contra cada uno y su región.
-function formatPhysics(t) {
+function formatPhysics(t, mass) {
   const ref = (label, x) => `${label}`.padEnd(12) + `${(x / RS).toFixed(3)} rs  (${geomToKm(x, 1).toFixed(2)} km)`;
   const ratio = (label, x) => `${label}`.padEnd(12) + `×${(t.r / x).toFixed(2)}`;
   const zone = t.r < RS ? 'dentro del horizonte'
@@ -97,6 +120,7 @@ function formatPhysics(t) {
     'Ẽ'.padEnd(12) + `${t.energy.toFixed(4)}  ${bind}`,
     escLine,
     lcLine,
+    ...(mass === null || mass === undefined ? [] : formatUnitsBlock(mass)),
   ].join('\n');
 }
 
@@ -175,6 +199,27 @@ export function createHud(doc) {
   });
   root.appendChild(shipEl);
 
+  // Selector de masa (T15.3, solo display): click cicla presets; el estado
+  // físico no cambia (contrato interno M=1). pointerEvents auto sobre root none.
+  const massEl = makeEl(doc, 'div');
+  massEl.setAttribute('data-hud-mass', 'selector');
+  Object.assign(massEl.style, {
+    position: 'absolute', left: '12px', bottom: '10px', pointerEvents: 'auto',
+    cursor: 'pointer', padding: '4px 8px', border: '1px solid #3a4668',
+    background: 'rgba(0, 0, 0, 0.55)', whiteSpace: 'pre',
+  });
+  let massIdx = 0;
+  const renderMass = () => {
+    const p = MASS_PRESETS[massIdx];
+    massEl.textContent = `masa: ${p.label} · d ${p.distKpc} kpc — click cicla`;
+  };
+  massEl.onclick = () => {
+    massIdx = (massIdx + 1) % MASS_PRESETS.length;
+    renderMass();
+  };
+  renderMass();
+  root.appendChild(massEl);
+
   // Overlay de pantallas: centrado, tamaño acotado (sin solapar el panel).
   const screen = makeEl(doc, 'div');
   Object.assign(screen.style, {
@@ -233,7 +278,7 @@ export function createHud(doc) {
     fieldEls.preset.textContent = 'preset'.padEnd(9) + (label ?? '—');
     // Panel de física (T5.5): visible solo con physics=true; contenido desde el DTO + config.js (formatPhysics).
     physPanel.style.display = physics ? 'block' : 'none';
-    if (physics) physPanel.textContent = formatPhysics(t);
+    if (physics) physPanel.textContent = formatPhysics(t, MASS_PRESETS[massIdx]);
     // Badge de zona (T12.1/C3): visible solo en flying; color + nota pedagógica por nivel.
     const danger = dangerInfo(t);
     if (t.phase === PHASE_FLYING) {

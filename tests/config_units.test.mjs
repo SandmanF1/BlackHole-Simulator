@@ -49,8 +49,9 @@ export default function () {
     const unitsSrc = readFileSync(join(srcDir, 'units.js'), 'utf8');
     const exported = [...unitsSrc.matchAll(/^export function ([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]).sort();
     assert.deepEqual(exported, [
-      'convert', 'geomToKm', 'geomToSeconds', 'kmPerGeomUnit',
-      'kmToGeom', 'makePixelScale', 'secondsPerGeomUnit', 'secondsToGeom',
+      'convert', 'diskTempK', 'geomToKm', 'geomToSeconds', 'kmPerGeomUnit',
+      'kmToGeom', 'makePixelScale', 'rsKm', 'secondsPerGeomUnit',
+      'secondsToGeom', 'shadowDiamUas',
     ], 'superficie de exports de units.js diverge del contrato (B7/T6.3b)');
   }
 
@@ -66,6 +67,29 @@ export default function () {
   // Escala de píxeles: ida y vuelta exacta en potencia de 2.
   const scale = units.makePixelScale(64);
   assert.equal(scale.toPx(scale.fromPx(123.5)), 123.5);
+
+  // T15.3: unidades físicas de display — anclas validadas con sympy (CODATA 2018)
+  // antes de codificar: r_s(Sun) = 2.953250077 km; sombra Sgr A* ≈ 53 µas
+  // (EHT 48.7±7), M87* ≈ 40 µas; T ∝ M^-1/4 anclada al pico NT en 10 M☉.
+  {
+    assert.equal(units.MASS_PRESETS.length, 3);
+    assert.ok(Object.isFrozen(units.MASS_PRESETS));
+    for (const p of units.MASS_PRESETS) {
+      assert.ok(Object.isFrozen(p) && p.mSolar > 0 && p.distKpc > 0, `preset inválido ${p.id}`);
+    }
+    assert.ok(Math.abs(units.rsKm(1) - 2.953250077) < 1e-6, `rsKm(1): ${units.rsKm(1)}`);
+    assert.equal(units.diskTempK(10), cfg.DISK_T_PEAK, 'ancla T en 10 M☉');
+    assert.ok(Math.abs(units.diskTempK(4.3e6) - 253.8) < 0.5, `T Sgr A*: ${units.diskTempK(4.3e6)}`);
+    assert.ok(Math.abs(units.diskTempK(6.5e9) - 40.7) < 0.5, `T M87*: ${units.diskTempK(6.5e9)}`);
+    const uSgra = units.shadowDiamUas(4.3e6, 8.28);
+    assert.ok(uSgra > 45 && uSgra < 60, `sombra Sgr A* ${uSgra} µas fuera de EHT±error`);
+    const uM87 = units.shadowDiamUas(6.5e9, 1.68e4);
+    assert.ok(uM87 > 35 && uM87 < 48, `sombra M87* ${uM87} µas`);
+    assert.ok(uSgra > units.shadowDiamUas(10, 8.28), 'monótona en masa');
+    assert.throws(() => units.shadowDiamUas(10, 0), /> 0/);
+    assert.throws(() => units.shadowDiamUas(10, Number.NaN), /finito/);
+    assert.throws(() => units.rsKm(-1), /massSun/);
+  }
 
   // Fail-fast: unidades desconocidas, dimensiones incompatibles, valores/masas inválidos.
   assert.throws(() => units.convert(1, 'geom', 'parsec'), /desconocida/);

@@ -48,6 +48,16 @@ function findPhys(root) {
   return null;
 }
 
+// Selector de masa (data-hud-mass=selector, T15.3).
+function findMass(root) {
+  if (root.attrs && root.attrs['data-hud-mass'] === 'selector') return root;
+  for (const c of root.children) {
+    const hit = findMass(c);
+    if (hit !== null) return hit;
+  }
+  return null;
+}
+
 // Elemento del overlay de pantalla (data-hud-screen=title/body).
 function findScreen(root, name) {
   if (root.attrs && root.attrs['data-hud-screen'] === name) return root;
@@ -380,4 +390,34 @@ test('hud: filas orbitales exactas en paneles (T12.3b)', () => {
   const inner = findPhys(hud.root).textContent;
   assert.match(inner, /v_esc\s+≥ 1 c \(horizonte: sin escape\)/);
   assert.match(inner, /— \(r ≤ 3M: sin circulares\)/);
+});
+
+// T15.3: selector de masa (solo display) cicla presets y el panel de física
+// lleva el bloque de unidades físicas (r_s, GM/c³, T ∝ M^-1/4, sombra en µas).
+test('hud: selector de masa cicla y panel de física lleva unidades (T15.3)', () => {
+  const doc = makeStubDoc();
+  const hud = createHud(doc);
+  const massEl = findMass(hud.root);
+  assert.ok(massEl !== null, 'selector de masa presente');
+  assert.match(massEl.textContent, /10 M☉ estelar/);
+  massEl.onclick();
+  assert.match(massEl.textContent, /Sgr A\* 4\.3e6 M☉/);
+  massEl.onclick();
+  assert.match(massEl.textContent, /M87\* 6\.5e9 M☉/);
+  massEl.onclick();
+  assert.match(massEl.textContent, /10 M☉ estelar/, 'ciclo modular');
+  hud.update(fakeTelemetry(), null, true);
+  const phys = findPhys(hud.root).textContent;
+  assert.match(phys, /masa\s+10 M☉ estelar · d 2\.4 kpc/);
+  assert.match(phys, /r_s\s+29\.533 km/);
+  assert.match(phys, /GM\/c³\s+49\.255 µs/);
+  assert.match(phys, /T disco\s+6500\.0 K/);
+  assert.match(phys, /sombra ∅\s+4\.27e-4 µas/);
+  assert.match(phys, /marcos\s+coordenado \(r,t∞\) · local \(estático\) · observado \(g\)/);
+  // Ciclo a Sgr A*: r_s y sombra angular se actualizan (ancla EHT ~53 µas).
+  massEl.onclick();
+  hud.update(fakeTelemetry(), null, true);
+  const phys2 = findPhys(hud.root).textContent;
+  assert.match(phys2, /r_s\s+1\.270e\+7 km/);
+  assert.match(phys2, /sombra ∅\s+53\.27 µas/);
 });

@@ -100,3 +100,6 @@ export const DEFAULT_SEED = 0x414C4F4E; // "ALON" en ASCII; semilla por defecto 
 // --- Conversión geométricas ↔ display (CODATA; consumidas por units.js) ---
 export const GEO_KM_PER_SOLAR_MASS = 1.4766250385;   // GM_sun/c² en km
 export const GEO_S_PER_SOLAR_MASS = 4.925490947e-6;  // GM_sun/c³ en s
+export const UAS_PER_RAD = 2.06264806247e11;         // µas por radián (206264.806247″ × 1e6), T15.3
+export const KPC_KM = 3.0856775814913673e16;         // km por kpc, T15.3
+export const DISK_T_REF_MASS_SUN = 10;               // masa de ancla para T ∝ M^-1/4 (display Eddington), T15.3

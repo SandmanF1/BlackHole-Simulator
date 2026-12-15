@@ -116,6 +116,9 @@
     // --- Conversión geométricas ↔ display (CODATA; consumidas por units.js) ---
     const GEO_KM_PER_SOLAR_MASS = 1.4766250385;   // GM_sun/c² en km
     const GEO_S_PER_SOLAR_MASS = 4.925490947e-6;  // GM_sun/c³ en s
+    const UAS_PER_RAD = 2.06264806247e11;         // µas por radián (206264.806247″ × 1e6), T15.3
+    const KPC_KM = 3.0856775814913673e16;         // km por kpc, T15.3
+    const DISK_T_REF_MASS_SUN = 10;               // masa de ancla para T ∝ M^-1/4 (display Eddington), T15.3
 
     __exports["M"] = M;
     __exports["RS"] = RS;
@@ -183,6 +186,9 @@
     __exports["DEFAULT_SEED"] = DEFAULT_SEED;
     __exports["GEO_KM_PER_SOLAR_MASS"] = GEO_KM_PER_SOLAR_MASS;
     __exports["GEO_S_PER_SOLAR_MASS"] = GEO_S_PER_SOLAR_MASS;
+    __exports["UAS_PER_RAD"] = UAS_PER_RAD;
+    __exports["KPC_KM"] = KPC_KM;
+    __exports["DISK_T_REF_MASS_SUN"] = DISK_T_REF_MASS_SUN;
   };
   __modules["checks.js"] = function (__req, __exports) {
     "use strict";
@@ -1864,7 +1870,10 @@
   __modules["units.js"] = function (__req, __exports) {
     "use strict";
     // Conversión de unidades geométricas (G=c=1) ↔ display: ÚNICA fuente de conversión del proyecto; contrato de superficie B7/T6.3b pineado por tests.
-    const { GEO_KM_PER_SOLAR_MASS, GEO_S_PER_SOLAR_MASS } = __req('config.js');
+    const {
+      GEO_KM_PER_SOLAR_MASS, GEO_S_PER_SOLAR_MASS,
+      UAS_PER_RAD, KPC_KM, DISK_T_PEAK, DISK_T_REF_MASS_SUN,
+    } = __req('config.js');
     const { assertFinite } = __req('checks.js');
 
     // Dimensiones soportadas y su unidad base geométrica.
@@ -1943,6 +1952,38 @@
       };
     }
 
+    // Presets de masa SOLO de display (T15.3): el contrato interno M=1 no cambia; aquí
+    // sólo metadata física para unidades visibles. Distancias de literatura: Sgr A*
+    // 8.28 kpc (GRAVITY), M87* 16.8 Mpc (EHT), estelar de 10 M☉ ~2.4 kpc.
+    const MASS_PRESETS = Object.freeze([
+      Object.freeze({ id: 'stellar10', label: '10 M☉ estelar', mSolar: 10, distKpc: 2.4 }),
+      Object.freeze({ id: 'sgra', label: 'Sgr A* 4.3e6 M☉', mSolar: 4.3e6, distKpc: 8.28 }),
+      Object.freeze({ id: 'm87', label: 'M87* 6.5e9 M☉', mSolar: 6.5e9, distKpc: 1.68e4 }),
+    ]);
+
+    // Radio de Schwarzschild en km para la masa dada (r_s = 2·GM/c²).
+    function rsKm(massSun = 1) {
+      assertMass(massSun);
+      return 2 * kmPerGeomUnit(massSun);
+    }
+
+    // T efectiva del disco bajo T ∝ M^-1/4 (régimen Eddington) anclada al pico NT
+    // visual (DISK_T_PEAK) en DISK_T_REF_MASS_SUN.
+    function diskTempK(massSun) {
+      assertMass(massSun);
+      return DISK_T_PEAK * (DISK_T_REF_MASS_SUN / massSun) ** 0.25;
+    }
+
+    // Diámetro angular de la sombra en µas: ∅ = √27·r_s (Schwarzschild) a distKpc.
+    // Ancla física: Sgr A* ≈ 53 µas (EHT mide 48.7±7), M87* ≈ 40 µas.
+    function shadowDiamUas(massSun, distKpc) {
+      assertMass(massSun);
+      assertFinite(distKpc, 'distKpc');
+      if (distKpc <= 0) throw new Error(`distKpc debe ser > 0, recibido: ${distKpc}`);
+      const diamKm = Math.sqrt(27) * rsKm(massSun);
+      return (diamKm / (distKpc * KPC_KM)) * UAS_PER_RAD;
+    }
+
     __exports["kmPerGeomUnit"] = kmPerGeomUnit;
     __exports["secondsPerGeomUnit"] = secondsPerGeomUnit;
     __exports["geomToKm"] = geomToKm;
@@ -1951,13 +1992,17 @@
     __exports["secondsToGeom"] = secondsToGeom;
     __exports["convert"] = convert;
     __exports["makePixelScale"] = makePixelScale;
+    __exports["MASS_PRESETS"] = MASS_PRESETS;
+    __exports["rsKm"] = rsKm;
+    __exports["diskTempK"] = diskTempK;
+    __exports["shadowDiamUas"] = shadowDiamUas;
   };
   __modules["hud.js"] = function (__req, __exports) {
     "use strict";
     // HUD en pantalla (T4.4): capa de plataforma (DOM); se actualiza SOLO desde telemetry(sim), cero estado propio.
     const { M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO } = __req('config.js');
     const { escapeSpeedLocal, circAngMom, localSpeed } = __req('observables.js');
-    const { geomToKm, geomToSeconds } = __req('units.js');
+    const { geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit } = __req('units.js');
     const { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } = __req('state.js');
 
     // Valida el DTO de telemetry(sim): números finitos + fase conocida; claves derivadas de FIELD_SPECS (B8/T6.3c).
@@ -2017,8 +2062,31 @@
       return out;
     }
 
+    // Formateo adaptativo de longitudes (km) y duraciones de display (T15.3).
+    const fmtKm = (x) => (x >= 1e6 ? x.toExponential(3) : x.toFixed(3)) + ' km';
+    function fmtSeconds(s) {
+      if (s >= 1) return `${s.toFixed(3)} s`;
+      if (s >= 1e-3) return `${(s / 1e-3).toFixed(3)} ms`;
+      return `${(s / 1e-6).toFixed(3)} µs`;
+    }
+    const fmtUas = (x) => (x >= 0.01 ? x.toFixed(2) : x.toExponential(2)) + ' µas';
+
+    // Bloque de unidades físicas (T15.3, solo display): escala de masa, r_s, GM/c³,
+    // T del disco (∝ M^-1/4), diámetro angular de la sombra y marcos de referencia.
+    function formatUnitsBlock(m) {
+      return [
+        '-- unidades físicas (display; interno M=1) --',
+        'masa'.padEnd(12) + `${m.label} · d ${m.distKpc} kpc`,
+        'r_s'.padEnd(12) + fmtKm(rsKm(m.mSolar)),
+        'GM/c³'.padEnd(12) + fmtSeconds(secondsPerGeomUnit(m.mSolar)),
+        'T disco'.padEnd(12) + `${diskTempK(m.mSolar).toFixed(1)} K (∝ M^-1/4)`,
+        'sombra ∅'.padEnd(12) + fmtUas(shadowDiamUas(m.mSolar, m.distKpc)),
+        'marcos'.padEnd(12) + 'coordenado (r,t∞) · local (estático) · observado (g)',
+      ];
+    }
+
     // Contenido del panel de física (T5.5): radios de referencia de config.js + r actual contra cada uno y su región.
-    function formatPhysics(t) {
+    function formatPhysics(t, mass) {
       const ref = (label, x) => `${label}`.padEnd(12) + `${(x / RS).toFixed(3)} rs  (${geomToKm(x, 1).toFixed(2)} km)`;
       const ratio = (label, x) => `${label}`.padEnd(12) + `×${(t.r / x).toFixed(2)}`;
       const zone = t.r < RS ? 'dentro del horizonte'
@@ -2053,6 +2121,7 @@
         'Ẽ'.padEnd(12) + `${t.energy.toFixed(4)}  ${bind}`,
         escLine,
         lcLine,
+        ...(mass === null || mass === undefined ? [] : formatUnitsBlock(mass)),
       ].join('\n');
     }
 
@@ -2131,6 +2200,27 @@
       });
       root.appendChild(shipEl);
 
+      // Selector de masa (T15.3, solo display): click cicla presets; el estado
+      // físico no cambia (contrato interno M=1). pointerEvents auto sobre root none.
+      const massEl = makeEl(doc, 'div');
+      massEl.setAttribute('data-hud-mass', 'selector');
+      Object.assign(massEl.style, {
+        position: 'absolute', left: '12px', bottom: '10px', pointerEvents: 'auto',
+        cursor: 'pointer', padding: '4px 8px', border: '1px solid #3a4668',
+        background: 'rgba(0, 0, 0, 0.55)', whiteSpace: 'pre',
+      });
+      let massIdx = 0;
+      const renderMass = () => {
+        const p = MASS_PRESETS[massIdx];
+        massEl.textContent = `masa: ${p.label} · d ${p.distKpc} kpc — click cicla`;
+      };
+      massEl.onclick = () => {
+        massIdx = (massIdx + 1) % MASS_PRESETS.length;
+        renderMass();
+      };
+      renderMass();
+      root.appendChild(massEl);
+
       // Overlay de pantallas: centrado, tamaño acotado (sin solapar el panel).
       const screen = makeEl(doc, 'div');
       Object.assign(screen.style, {
@@ -2189,7 +2279,7 @@
         fieldEls.preset.textContent = 'preset'.padEnd(9) + (label ?? '—');
         // Panel de física (T5.5): visible solo con physics=true; contenido desde el DTO + config.js (formatPhysics).
         physPanel.style.display = physics ? 'block' : 'none';
-        if (physics) physPanel.textContent = formatPhysics(t);
+        if (physics) physPanel.textContent = formatPhysics(t, MASS_PRESETS[massIdx]);
         // Badge de zona (T12.1/C3): visible solo en flying; color + nota pedagógica por nivel.
         const danger = dangerInfo(t);
         if (t.phase === PHASE_FLYING) {

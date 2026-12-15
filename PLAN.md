@@ -298,13 +298,26 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
     cálido a la derecha — comparación visual contra `Example.webp` satisfecha.
     Commit `T15.2c`.
 
-- [ ] **T15.3** **Factor de escala y unidades físicas visibles.** Selector de masa SOLO de
+- [x] **T15.3** (2026-12-15) **CERRADO.** **Factor de escala y unidades físicas visibles.** Selector de masa SOLO de
   display (presets M☉: 10, Sgr A* 4.3e6, M87* 6.5e9) sin romper el contrato interno `M=1`:
   escalar longitudes/tiempos/temperaturas en `units.js`/HUD (`r_s` km, `GM/c²`, `GM/c³`,
   tamaño angular µas, `T ∝ M^{-1/4}`); barra de escala y distancias en `r_s`/km; etiquetas
   observado vs coordenado vs local. **CA:** tests de unidades/HUD verdes; `./verify.sh`
   verde; sin gate si no cambia shader. `src`: `units.js`, `hud.js`, `config.js`
   (+`index.html` solo si hace falta un control).
+  Implementación: `units.js` += `MASS_PRESETS` (frozen; masa solar + distancia de
+  literatura: Sgr A* 8.28 kpc GRAVITY, M87* 16.8 Mpc EHT, estelar ~2.4 kpc), `rsKm`,
+  `diskTempK` (T ∝ M^-1/4 anclada al pico NT en 10 M☉), `shadowDiamUas` (∅ = √27·r_s).
+  `config.js` += `UAS_PER_RAD`, `KPC_KM`, `DISK_T_REF_MASS_SUN` (T de ancla reusa
+  `DISK_T_PEAK`, sin duplicar 6500). `hud.js`: selector botón abajo-izquierda
+  (`data-hud-mass`, pointerEvents auto sobre root none, click cicla — sin tocar
+  main.js/index.html) + bloque de unidades en el panel de física (masa/d, r_s, GM/c³,
+  T disco, sombra ∅ µas, marcos coordenado/local/observado). Contratos: superficie de
+  exports pineada (B7), lint A1 intacto. **Anclas validadas con sympy (CODATA 2018)
+  antes de codificar:** r_s(Sun) = 2.953250077 km (constantes de config), Sgr A* 53.27 µas
+  (EHT 48.7±7), M87* 39.69 µas, T = 6500/253.8/40.5 K. **Evidencia:** verify 24 suites +
+  oráculo 12/212 (pines config_units/hud); gate exit 0 con métricas bit-idénticas (sin
+  cambio de shader: frac=0.0401, borde [324,455], disco=0.5316). Commit `T15.3`.
 
 - [ ] **T15.4** **Estrellas realistas y fondo HDR.** Población estelar con distribución de
   magnitudes y color por temperatura (B-V/Planck), densidad escasa tipo `Example.webp`; sin
@@ -347,7 +360,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.3** factor de escala y unidades físicas visibles (presets de masa solo-display, contrato M=1 intacto); Hito 15: T15.1/T15.2 cerrados 2026-12-15.
+- **Siguiente tarea:** **T15.4** estrellas realistas y fondo HDR (magnitudes/color, densidad escasa); T15.3 cerrado 2026-12-15 (unidades de display con anclas sympy/EHT).
 - **Bloqueos:** ninguno.
 - **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406; 1080p: frac=0.0347, borde [819,1100]).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.
