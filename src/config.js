@@ -56,6 +56,8 @@ export const CLOUD_LO = 0.35;                     // umbral inferior del smooths
 export const CLOUD_HI = 0.7;                      // umbral superior del smoothstep de contraste, T17.1
 export const CLOUD_RHO_FLOOR = 0.15;              // fracción mínima de gas en voids (opacidad residual), T17.2
 export const CLOUD_EMIT_NORM = 1.85;              // compensación de luminancia media por ρ_cloud (1/0.54), T17.2
+export const DISK_ADV_RC = 49 / 36;               // radio de referencia de la advección (pico NT) en unidades de rIn, T17.3
+export const DISK_ADV_WCAP = Math.PI;             // cota suave de la fase diferencial (radianes), T17.3
 export const DISK_ZMAX = DISK_H_SCALE * Math.sqrt(DISK_OUTER_R / DISK_INNER_R) * 3.5; // cota |z| del slab: dens(3.5·H(rOut)) ~ 2e-11, T15.2a
 // T15.9: grumos discretos en rejilla hash co-rotante del disco (emisión delgada).
 export const PARTICLE_SCALE = 2.5;    // densidad de rejilla en el marco co-rotante q (celdas/M); T15.9b rejilla fina

@@ -1,5 +1,5 @@
 // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
-import { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, CLOUD_FREQ, CLOUD_WARP, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, H_PLANCK, C_LIGHT, K_BOLTZ } from './config.js';
+import { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, CLOUD_FREQ, CLOUD_WARP, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, H_PLANCK, C_LIGHT, K_BOLTZ } from './config.js';
 import { cieX, cieY, cieZ, SRGB_MATRIX_D65 } from './spectrum.js';
 
 export const HASH_GLSL = `
@@ -307,12 +307,22 @@ float cloudOpacity(float rho) {
   return ${CLOUD_RHO_FLOOR.toFixed(2)} + (1.0 - ${CLOUD_RHO_FLOOR.toFixed(2)}) * rho;
 }
 
+// Fase de advección co-rotante con cota de enrollado (T17.3): rotación rígida en
+// rC = DISK_ADV_RC·rIn (sin cizalla) + parte diferencial que satura suave (tanh)
+// a ±WCAP radianes; el límite t→0 reproduce la fase kepleriana 6·r^-3/2·t.
+float diskAdvPhase(float r, float rIn, float time) {
+  float rc = ${DISK_ADV_RC.toFixed(6)} * rIn;
+  float rigid = 6.0 * pow(rc, -1.5) * time;
+  float diff = 6.0 * (pow(r, -1.5) - pow(rc, -1.5)) * time;
+  return rigid + ${DISK_ADV_WCAP.toFixed(6)} * tanh(diff / ${DISK_ADV_WCAP.toFixed(6)});
+}
+
 // Densidad de nube en el marco co-rotante para un punto del raymarch (T17.2):
 // 0 fuera del anillo; la cizalla kepleriana reproduce la de diskEmit.
 float diskCloudRho(vec3 p, float rIn, float rOut, float time) {
   float r = length(p.xy);
   if (r < rIn || r > rOut) return 0.0;
-  float ang = 6.0 * pow(r, -1.5) * time;
+  float ang = diskAdvPhase(r, rIn, time);
   float ca = cos(ang);
   float sa = sin(ang);
   vec2 q = vec2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
@@ -370,7 +380,7 @@ vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float 
     float tempQ = tPeak * pow(shapeQ / shapePeak, 0.25);
     emT += GW3[q] * (shapeQ / shapePeak) * planckBand(g * tempQ);
   }
-  float ang = 6.0 * pow(r, -1.5) * time; // Ω kepleriana × escala visual de advección
+  float ang = diskAdvPhase(r, rIn, time); // advección co-rotante con cota (T17.3)
   float ca = cos(ang);
   float sa = sin(ang);
   vec2 q = vec2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
@@ -396,7 +406,9 @@ vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float 
   // Ondas espirales con cizalla kepleriana diferencial: el patrón gira a Ω(r) ∝ r^-3/2
   // (inner más rápido ⇒ los brazos se enrollan con el tiempo); 5·ln r fija el enrollado.
   float phi = atan(p.y, p.x);
-  float spir = 0.5 + 0.5 * sin(2.0 * phi - 12.0 * pow(r, -1.5) * time + 5.0 * log(r));
+  // Espirales con la misma fase acotada (T17.3): 2×diskAdvPhase conserva el
+  // límite t→0 (12·r^-3/2·t) y la cota de enrollado en el diferencial.
+  float spir = 0.5 + 0.5 * sin(2.0 * phi - 2.0 * diskAdvPhase(r, rIn, time) + 5.0 * log(r));
   float bands = 0.85 + 0.15 * sin(3.0 * log(r) + 2.5 * swirl);
   float turb = (0.35 + 1.15 * fil) * bands * (0.72 + 0.56 * spir);
   float t = (r - rIn) / (rOut - rIn);

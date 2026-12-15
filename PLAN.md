@@ -642,9 +642,18 @@ El plan GRMHD (EXPANSIONS §8) queda **renumerado a Hito 18**.
   coste 8.3 s/35.9 s real en budget. Captura: grumos/voids/filamentos reconocibles con
   lanes oscuros de auto-oclusión (banda oscura cruzando el anillo superior).
 
-- [ ] **T17.3 — Cota de enrollado:** fase = rígida en rC=(49/36)rIn + diferencial con
+- [x] **T17.3 — Cota de enrollado:** fase = rígida en rC=(49/36)rIn + diferencial con
   saturación `tanh` a W_max (`DISK_ADV_WCAP`); límite t→0 conserva la diferencial actual.
   Tests de acotación + límite. **CA:** verify+gates verdes; commit `T17.3`.
+  **Evidencia:** `diskAdvPhase(r,rIn,time)` en `DISK_GLSL`: rígida `6·rc^-3/2·t` +
+  diferencial `6·(r^-3/2−rc^-3/2)·t` saturada `WCAP·tanh(diff/WCAP)` (`DISK_ADV_RC=49/36`,
+  `DISK_ADV_WCAP=π` en config); consumida por `diskEmit` (q), `diskCloudRho` y espirales
+  (`2·fase`, conserva límite 12·r^-3/2·t); eliminada la fase kepleriana sin cota. Test
+  bloque (9): pins (firma, tanh inyectado, ≥2 consumos, espirales, ausencia de fase vieja)
+  + réplica JS: |diferencial| ≤ π para t∈{1..1e6} en grilla r, límite t→0 ≡ 6·r^-3/2·t
+  ≤1e-12, diferencial nulo en rC exacto. verify 25 suites + oráculo 12/212 exit 0. Gates:
+  780×580 y 1080p exit 0, sombra bit-idéntica, disco=0.5383/0.5153 (idéntico a T17.2:
+  t del probe pequeño ⇒ tanh lineal + rotación rígida global).
 
 - [ ] **T17.4 — Muestreo/banding:** jitter determinista `hash13(gl_FragCoord)` en sub-muestras
   y/o `DISK_VOL_SAMPLES` 6→8 según budget. **CA:** verify+gates 780×580 y 1080p en budget,
@@ -675,7 +684,7 @@ El plan GRMHD (EXPANSIONS §8) queda **renumerado a Hito 18**.
 ## Estado actual
 
 - **Fase activa:** **HITO 17 — NUBES DE GAS NÍTIDAS** (elegido por el usuario 2026-12-15; plan: `docs/plans/2026-12-15-hito17-nubes.md`; diagnóstico/propuesta: `EXPANSIONS.md` §7.10). Hitos 0–6, 8, 10–16 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8).
-- **Siguiente tarea:** **T17.3** (cota de enrollado de la cizalla: fase = rígida en rC + diferencial con saturación tanh a W_max; tests de acotación + límite t→0). T17.2 cerrada 2026-12-15. Variabilidad temporal del disco (EXPANSIONS §7.2) y polarización/path tracer (§7.3) siguen en cola.
+- **Siguiente tarea:** **T17.4** (muestreo/banding: jitter determinista hash13(gl_FragCoord) en sub-muestras y/o DISK_VOL_SAMPLES 6→8 según budget). T17.3 cerrada 2026-12-15. Variabilidad temporal del disco (EXPANSIONS §7.2) y polarización/path tracer (§7.3) siguen en cola.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T16.4 docs (DOC_VERIFY node independiente: 9 secciones/77 items/19 changelog, 0 duplicados/0 refs rotas; Brave `file://` 0 errores de consola). Última verificación de código: T16.3 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5320/0.5052).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 77 items y 19 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas).

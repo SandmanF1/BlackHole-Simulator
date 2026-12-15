@@ -11,7 +11,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL, hashStarJS, nebulaJS, planckBandJS, cloudDensityJS } from '../src/shaders.js';
 import * as spectrum from '../src/spectrum.js';
-import { DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_KAPPA, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM } from '../src/config.js';
+import { DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_KAPPA, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP } from '../src/config.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -430,5 +430,50 @@ export default function shadersTests() {
       'trans(ρ≡1) = exp(−Σκ·dens·ds) exacto (T15.2b)');
     assert.ok(trans(tau(0.5)) > trans(tau(1)), 'monotonía: menor ρ ⇒ mayor transmitancia (T17.2)');
     assert.ok(trans(tau(0)) > 0.5, 'voids puros (ρ=0) apenas absorben en 5 celdas');
+  }
+
+  // --- (9) T17.3: fase de advección con cota de enrollado ---
+  {
+    // Pins GLSL: helper, saturación tanh con WCAP inyectado, consumo en diskEmit
+    // y diskCloudRho (misma fase) y espirales 2×fase.
+    assert.ok(DISK_GLSL.includes('float diskAdvPhase(float r, float rIn, float time)'),
+      'diskAdvPhase firma (T17.3)');
+    assert.ok(DISK_GLSL.includes(
+      `${DISK_ADV_WCAP.toFixed(6)} * tanh(diff / ${DISK_ADV_WCAP.toFixed(6)})`),
+      'saturación tanh con WCAP inyectado (T17.3)');
+    const uses = DISK_GLSL.split('float ang = diskAdvPhase(r, rIn, time);').length - 1;
+    assert.ok(uses >= 2, `diskAdvPhase consumida en diskEmit y diskCloudRho (${uses} ≥ 2, T17.3)`);
+    assert.ok(DISK_GLSL.includes('2.0 * diskAdvPhase(r, rIn, time)'),
+      'espirales con la fase acotada (T17.3)');
+    assert.ok(!DISK_GLSL.includes('6.0 * pow(r, -1.5) * time'),
+      'sin fase kepleriana sin cota (T17.3)');
+
+    // Réplica JS: acotación del diferencial, límite t→0 y diferencial nulo en rC.
+    const phase = (r, rIn, t) => {
+      const rc = DISK_ADV_RC * rIn;
+      const rigid = 6 * Math.pow(rc, -1.5) * t;
+      const diff = 6 * (Math.pow(r, -1.5) - Math.pow(rc, -1.5)) * t;
+      return rigid + DISK_ADV_WCAP * Math.tanh(diff / DISK_ADV_WCAP);
+    };
+    const rc = DISK_ADV_RC * DISK_INNER_R;
+    for (const t of [1, 10, 100, 1e4, 1e6]) {
+      for (let i = 0; i <= 20; i += 1) {
+        const r = DISK_INNER_R + (DISK_OUTER_R - DISK_INNER_R) * (i / 20);
+        const rigid = 6 * Math.pow(rc, -1.5) * t;
+        const d = Math.abs(phase(r, DISK_INNER_R, t) - rigid);
+        assert.ok(d <= DISK_ADV_WCAP + 1e-9, `diferencial acotado t=${t} r=${r}: ${d} ≤ ${DISK_ADV_WCAP}`);
+      }
+    }
+    // Límite t→0: fase ≈ kepleriana 6·r^-3/2·t (tanh lineal).
+    for (const r of [DISK_INNER_R, 8, 12, DISK_OUTER_R]) {
+      const got = phase(r, DISK_INNER_R, 1e-7);
+      const ref = 6 * Math.pow(r, -1.5) * 1e-7;
+      assert.ok(Math.abs(got - ref) <= 1e-12, `límite t→0 r=${r}: ${got} ≈ ${ref}`);
+    }
+    // Diferencial nulo en rC: la fase coincide con la rígida para todo t.
+    for (const t of [0, 1, 1e6]) {
+      assert.ok(Math.abs(phase(rc, DISK_INNER_R, t) - 6 * Math.pow(rc, -1.5) * t) <= 1e-12,
+        `rC sin cizalla t=${t}`);
+    }
   }
 }
