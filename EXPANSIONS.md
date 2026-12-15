@@ -210,9 +210,29 @@ el usuario eligió **radiación espectral/polarización** como dirección del hi
 9. **[P3 — percepción] Calidad adaptativa y bloom por dispositivo:** presupuesto de pasos
    adaptativo por FPS/VRAM, superseampling selectivo en bordes, bloom HDR opcional; validar
    costo en gate 780×580 y 1080p (E3/§5).
+10. **[P1 — imagen] Nubes de gas arremolinadas nítidas (el disco se ve borroso):**
+    diagnóstico en `src/shaders.js` `diskEmit` + `src/config.js` + `src/main.js`:
+    (a) `turb` sólo modula **brillo** con ruido suave de baja frecuencia (`swirl3` a 0.35,
+    `fine` a 1.6) sin umbrales/contraste de nube; (b) la absorción `w=κ·dens·ds` usa solo la
+    densidad gaussiana del slab, no una densidad turbulenta, así que no hay oclusión,
+    sombras ni huecos de gas; (c) `ang = 6·r^-1.5·time` enrolla la textura con cizalla
+    kepleriana hasta volverla estrías radiales (aliasing con `DISK_VOL_SAMPLES=6` y
+    `dt` adaptativo grande); (d) `HDR_BLOOM_STRENGTH=0.55` + `HDR_EXPOSURE=2.0` + ACES
+    saturan el disco interno y difuminan el detalle.
+    Propuesta: campo de densidad 3D multi-octava con domain-warp/ridged fbm y `smoothstep`
+    (grumos/voids/filamentos), usar `rho` tanto en emisión como en `κ·rho·ds` para
+    auto-oclusión y lanes oscuros; limitar/renormalizar la fase de cizalla para evitar
+    winding excesivo; subir muestreo volumétrico adaptativo; bajar bloom/exposición o
+    umbral de bloom para que solo brillen los picos; conservar motas T15.9b. **CA:**
+    verify+gate verdes, captura con nubes/filamentos reconocibles y contraste, sin banding;
+    ~2–3 `src/` + tests de shader; commit `T16.x` o `T15.10`.
 
----
+## 8. Plan de implementación GRMHD (propuesta, 2026-12-15)
 
-*Fin del registro. Para retomar cualquiera de estos: proponer en el `Backlog` del Hito 9 de
-`PLAN.md` → formalizar como hito nuevo → implementar con el contrato anti-compaction
-(≤3 src, ≤1 test nuevo, ~250 líneas netas).*
+Plan detallado: `docs/plans/2026-12-15-plan-grmhd.md`. Resumen para la cola (al final, sin reordenar lo anterior):
+
+- **Ruta recomendada:** GRMHD **offline precomputado** con código externo (HARM3D o Athena++ GRMHD como primera opción; BHAC/BHAC-rad o IllinoisGRMHD si se escala a Kerr/3D) → exportar snapshots 3D compactos (ρ, T/ε, 4-velocidad, B) → empaquetar como asset JS `file://` (cero fetch/CDN) → muestrear textura 3D en el raymarching WebGL2 a lo largo de la geodésica. Código externo solo dev/offline, documentando versión/licencia.
+- **Física:** GRMHD ideal conservativo en Schwarzschild (`M=1`, `a*=0`) inicialmente; toro Fishbone–Moncrief magnetizado, EOS `p=(Γ−1)ρε`, `∇·B≈0`; extensión Kerr posterior. Emisión/absorción post-procesada (Planck por banda con `spectrum.js` de Hito 16 + `g` desde 4-velocidad del fluido, `g⁴`, opacidad κ; sincrotrón/polarización como fase posterior).
+- **Runtime:** toggle GRMHD ↔ disco NT analítico; integración volumétrica con densidad GRMHD para auto-oclusión, grumos, embudos y plumas reales; múltiples imágenes/anillo n=1 de la geodésica; interpolación temporal de 8–16 snapshots; presupuesto de textura/muestreo y fallback al NT.
+- **Validación:** equilibrio de toro, conservación masa/energía/`∇·B`, convergencia, límite NT en toro ópticamente grueso, sombra intacta, tests de loader/gate; documentar límites (sin radiación acoplada/electrones no térmicos; no es GRMHD en vivo).
+- **Hito 17 propuesto (T17.1–T17.8):** receta externa → exportador/snapshot canónico → loader/textura 3D → raymarch volumétrico → transporte relativista → tiempo/variabilidad → Kerr/B-lines opcional → cierre docs. Cada tarea bajo presupuesto anti-compaction; reutiliza `spectrum.js` del Hito 16. T15.10 (nubes procedurales) queda como parche visual intermedio.
