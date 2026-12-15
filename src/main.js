@@ -85,8 +85,10 @@ vec3 nullAccel(vec3 p, float h2) {
     '        if (hr < uDiskIn || hr > uDiskOut) continue;', // el anillo acota la emisión (diskEmit lo reitera)
     '        float dens = slabDensity(sp.z, hr, uDiskIn, ' + DISK_H_SCALE.toFixed(2) + ');',
     '        if (dens < 0.02) continue;', // densidad despreciable: salto de coste
-    '        vec3 em = diskEmit(sp, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain, ds);',
-    '        float w = ' + DISK_KAPPA.toFixed(1) + ' * dens * ds;', // profundidad óptica del sub-paso
+    // T17.2: ρ de nube del sub-paso — la misma densidad modula emisión y absorción.
+    '        float rho = diskCloudRho(sp, uDiskIn, uDiskOut, uTime);',
+    '        vec3 em = diskEmit(sp, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain, ds, rho);',
+    '        float w = ' + DISK_KAPPA.toFixed(1) + ' * dens * cloudOpacity(rho) * ds;', // profundidad óptica del sub-paso
     '        diskAcc += em * w * trans;', // transferencia: I += S·dτ·e^-τ (T15.2b)
     '        trans *= exp(-w);',          // absorbancia del sub-paso: el disco frontal oculta el trasero
     '      }',

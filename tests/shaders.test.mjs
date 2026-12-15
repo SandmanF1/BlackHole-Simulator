@@ -11,7 +11,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL, hashStarJS, nebulaJS, planckBandJS, cloudDensityJS } from '../src/shaders.js';
 import * as spectrum from '../src/spectrum.js';
-import { DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, CLOUD_LO, CLOUD_HI } from '../src/config.js';
+import { DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_KAPPA, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM } from '../src/config.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -153,7 +153,8 @@ export default function shadersTests() {
     assert.ok(DISK_GLSL.includes('step(hash13(vec3(c, 11.3)), 0.060)'), 'ocupación escasa vía hash (T15.9b)');
     assert.ok(DISK_GLSL.includes('smoothstep(0.42, 0.0, length(pq - (c + off)))'), 'kernel de soporte compacto (T15.9b)');
     assert.ok(DISK_GLSL.includes('for (int k = 0; k < 9; k++)'), 'vecindario 3×3 de celdas (T15.9b)');
-    assert.ok(DISK_GLSL.includes('(turb + 0.80 * pk)'), 'intensidad aditiva de motas (T15.9b)');
+    assert.ok(DISK_GLSL.includes(' + 0.80 * pk) * outer * gain;'),
+      'intensidad aditiva de motas (T15.9b; turb modular por nube T17.2)');
     assert.ok(!DISK_GLSL.includes('vec3 cp = vec3(q, p.z)'), 'sin rejilla 3D con capa en z (T15.9b)');
     assert.ok(DISK_GLSL.includes('exp(-2.0 * x * x)'), 'densidad vertical gaussiana (T15.2a)');
     assert.ok(DISK_GLSL.includes('sqrt(max(r / rIn, 1.0))'), 'flaring H(r) = hScale·sqrt(r/rIn) (T15.2a)');
@@ -257,8 +258,8 @@ export default function shadersTests() {
     // Fuente GLSL: firma con ds, elemento radial clippeado al anillo, 3 nodos
     // Gauss–Legendre inyectados de config, planckBand por nodo ponderado T^4.
     assert.ok(DISK_GLSL.includes(
-      'vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds)'),
-      'diskEmit acepta ds (T16.3)');
+      'vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds, float rho)'),
+      'diskEmit acepta ds (T16.3) + rho (T17.2)');
     assert.ok(DISK_GLSL.includes('max(r - 0.5 * ds, rIn)'), 'clip interior del elemento al anillo (T16.3)');
     assert.ok(DISK_GLSL.includes('min(r + 0.5 * ds, rOut)'), 'clip exterior del elemento al anillo (T16.3)');
     assert.ok(DISK_GLSL.includes('for (int q = 0; q < 3; q++)'), 'Gauss–Legendre 3 puntos (T16.3)');
@@ -379,5 +380,55 @@ export default function shadersTests() {
     assert.ok(pq(0.99) - pq(0.5) >= 0.45, `nitidez p99−p50 T17.1: ${(pq(0.99) - pq(0.5)).toFixed(3)} ≥ 0.45`);
     assert.ok(vals.filter((v) => v < 0.05).length / vals.length >= 0.2, 'voids ≥ 20% (T17.1)');
     assert.ok(vals.filter((v) => v > 0.7).length / vals.length >= 0.28, 'grumos ≥ 28% (T17.1)');
+  }
+
+  // --- (8) T17.2: acople emisión/absorción a la densidad de nube ---
+  {
+    // Pins GLSL: opacidad efectiva con piso inyectado, rho del marco co-rotante
+    // (0 fuera del anillo) y emisión modulada por la misma opacidad.
+    assert.ok(DISK_GLSL.includes('float cloudOpacity(float rho)'), 'cloudOpacity firma (T17.2)');
+    assert.ok(DISK_GLSL.includes(
+      `${CLOUD_RHO_FLOOR.toFixed(2)} + (1.0 - ${CLOUD_RHO_FLOOR.toFixed(2)}) * rho`),
+      'piso de opacidad inyectado (T17.2)');
+    assert.ok(DISK_GLSL.includes('float diskCloudRho(vec3 p, float rIn, float rOut, float time)'),
+      'diskCloudRho firma (T17.2)');
+    assert.ok(DISK_GLSL.includes('if (r < rIn || r > rOut) return 0.0;'),
+      'diskCloudRho 0 fuera del anillo (T17.2)');
+    assert.ok(DISK_GLSL.includes(
+      `turb * cloudOpacity(rho) * ${CLOUD_EMIT_NORM.toFixed(2)}`),
+      'emisión modulada por opacidad de nube (T17.2)');
+
+    // Pin del loop volumétrico (fuente main.js): rho del sub-paso alimentando
+    // diskEmit y la profundidad óptica κ·dens·cloudOpacity(ρ)·ds.
+    const mainSrc = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+    assert.ok(mainSrc.includes("'        float rho = diskCloudRho(sp, uDiskIn, uDiskOut, uTime);'"),
+      'loop: rho del sub-paso (T17.2)');
+    assert.ok(mainSrc.includes("' * dens * cloudOpacity(rho) * ds;'"),
+      'loop: absorción con opacidad de nube (T17.2)');
+    assert.ok(mainSrc.includes('uDiskGain, ds, rho);'),
+      'loop: diskEmit recibe rho (T17.2)');
+
+    // Ancla analítica: op(ρ) = floor + (1−floor)·ρ.
+    const op = (r) => CLOUD_RHO_FLOOR + (1 - CLOUD_RHO_FLOOR) * r;
+    assert.equal(op(1), 1, 'ρ=1 ⇒ opacidad 1 exacta (compositing T15.2b intacto)');
+    assert.equal(op(0), CLOUD_RHO_FLOOR, 'ρ=0 ⇒ piso exacto');
+    let prev = -1;
+    for (let i = 0; i <= 100; i += 1) {
+      const r = i / 100;
+      const v = op(r);
+      assert.ok(v >= prev && v >= CLOUD_RHO_FLOOR && v <= 1, `monotonía/rango op T17.2 ρ=${r}`);
+      prev = v;
+    }
+
+    // Ancla de compositing: con ρ≡1 la transmitancia del loop reproduce
+    // trans = exp(−Σ κ·dens·ds) (T15.2b); con ρ<1 decae más (auto-oclusión).
+    const ds = 0.05;
+    const densSeq = [0.9, 0.6, 0.3, 0.1, 0.05];
+    const tau = (rho) => densSeq.reduce((a, d) => a + DISK_KAPPA * d * op(rho) * ds, 0);
+    const trans = (t) => Math.exp(-t);
+    assert.ok(Math.abs(trans(tau(1)) - Math.exp(-densSeq.reduce((a, d) => a + DISK_KAPPA * d * ds, 0))) < 1e-15,
+      'trans(ρ≡1) = exp(−Σκ·dens·ds) exacto (T15.2b)');
+    assert.ok(trans(tau(0.5)) > trans(tau(1)), 'monotonía: menor ρ ⇒ mayor transmitancia (T17.2)');
+    assert.ok(trans(tau(0)) > 0.5, 'voids puros (ρ=0) apenas absorben en 5 celdas');
   }
 }

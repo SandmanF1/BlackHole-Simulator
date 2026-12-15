@@ -624,10 +624,23 @@ El plan GRMHD (EXPANSIONS §8) queda **renumerado a Hito 18**.
   Gate 780×580 exit 0 con métricas bit-idénticas a T16.3 (frac=0.0401, disco=0.5320):
   el campo compila y aún no se consume (acople en T17.2).
 
-- [ ] **T17.2 — Acople emisión/absorción a la nube:** `main.js` usa `w = κ·dens·ρc·ds` y la
+- [x] **T17.2 — Acople emisión/absorción a la nube:** `main.js` usa `w = κ·dens·ρc·ds` y la
   emisión modulada por la misma `ρ_cloud` (piso `ρ_floor` en config; `pk`/espirales intactos).
   Anclas: `ρ≡1` ⇒ compositing T15.2b; `trans=exp(−Σw)`; monotonía en ρ. **CA:** verify+gates
   verdes, sombra bit-idéntica, disco ∈ [0.30,0.85], captura con lanes; commit `T17.2`.
+  **Evidencia:** `cloudOpacity(ρ) = 0.15 + 0.85·ρ` (`CLOUD_RHO_FLOOR`, ρ=1 ⇒ 1 exacto) y
+  `diskCloudRho(p,rIn,rOut,time)` (marco co-rotante, 0 fuera del anillo) en `DISK_GLSL`;
+  loop de `main.js`: `rho` del sub-paso → `w = κ·dens·cloudOpacity(ρ)·ds` y `diskEmit(…,
+  rho)`; emisión `turb·cloudOpacity(ρ)·1.85` (`CLOUD_EMIT_NORM` = compensación de luminancia
+  media calibrada 1/0.54), motas `pk` aditivas intactas. Test bloque (8): pins GLSL+fuentes
+  (opacidad, rho, firma, 0 fuera del anillo, emisión modulada, loop) + anclas analíticas
+  (op(1)=1 exacto ⇒ compositing T15.2b, op(0)=piso, monotonía/rango, trans(ρ≡1)=exp(−Σκ·dens·ds)
+  <1e-15, monotonicidad de transmitancia, voids puros apenas absorben). Pins T15.9b/T16.3
+  actualizados a las formas nuevas (contrato de firma, sin relajar). verify 25 suites +
+  oráculo 12/212 exit 0. Gates: 780×580 frac=0.0401 borde [324,455] bit-idéntico,
+  disco=0.5383; 1080p frac=0.0347 borde [819,1100], disco=0.5153 (ambos ∈[0.30,0.85]);
+  coste 8.3 s/35.9 s real en budget. Captura: grumos/voids/filamentos reconocibles con
+  lanes oscuros de auto-oclusión (banda oscura cruzando el anillo superior).
 
 - [ ] **T17.3 — Cota de enrollado:** fase = rígida en rC=(49/36)rIn + diferencial con
   saturación `tanh` a W_max (`DISK_ADV_WCAP`); límite t→0 conserva la diferencial actual.
@@ -662,7 +675,7 @@ El plan GRMHD (EXPANSIONS §8) queda **renumerado a Hito 18**.
 ## Estado actual
 
 - **Fase activa:** **HITO 17 — NUBES DE GAS NÍTIDAS** (elegido por el usuario 2026-12-15; plan: `docs/plans/2026-12-15-hito17-nubes.md`; diagnóstico/propuesta: `EXPANSIONS.md` §7.10). Hitos 0–6, 8, 10–16 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8).
-- **Siguiente tarea:** **T17.2** (acople emisión/absorción a la nube: `w=κ·dens·ρc·ds` + emisión modulada por ρ_cloud, piso ρ_floor; anclas ρ≡1/trans/monotonía; gates con sombra bit-idéntica y disco ∈[0.30,0.85]). T17.1 cerrada 2026-12-15. Variabilidad temporal del disco (EXPANSIONS §7.2) y polarización/path tracer (§7.3) siguen en cola.
+- **Siguiente tarea:** **T17.3** (cota de enrollado de la cizalla: fase = rígida en rC + diferencial con saturación tanh a W_max; tests de acotación + límite t→0). T17.2 cerrada 2026-12-15. Variabilidad temporal del disco (EXPANSIONS §7.2) y polarización/path tracer (§7.3) siguen en cola.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T16.4 docs (DOC_VERIFY node independiente: 9 secciones/77 items/19 changelog, 0 duplicados/0 refs rotas; Brave `file://` 0 errores de consola). Última verificación de código: T16.3 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5320/0.5052).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 77 items y 19 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas).

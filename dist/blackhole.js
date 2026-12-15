@@ -70,6 +70,8 @@
     const CLOUD_WARP = 0.7;                    // amplitud del domain-warp, T17.1
     const CLOUD_LO = 0.35;                     // umbral inferior del smoothstep de contraste, T17.1
     const CLOUD_HI = 0.7;                      // umbral superior del smoothstep de contraste, T17.1
+    const CLOUD_RHO_FLOOR = 0.15;              // fracción mínima de gas en voids (opacidad residual), T17.2
+    const CLOUD_EMIT_NORM = 1.85;              // compensación de luminancia media por ρ_cloud (1/0.54), T17.2
     const DISK_ZMAX = DISK_H_SCALE * Math.sqrt(DISK_OUTER_R / DISK_INNER_R) * 3.5; // cota |z| del slab: dens(3.5·H(rOut)) ~ 2e-11, T15.2a
     // T15.9: grumos discretos en rejilla hash co-rotante del disco (emisión delgada).
     const PARTICLE_SCALE = 2.5;    // densidad de rejilla en el marco co-rotante q (celdas/M); T15.9b rejilla fina
@@ -191,6 +193,8 @@
     __exports["CLOUD_WARP"] = CLOUD_WARP;
     __exports["CLOUD_LO"] = CLOUD_LO;
     __exports["CLOUD_HI"] = CLOUD_HI;
+    __exports["CLOUD_RHO_FLOOR"] = CLOUD_RHO_FLOOR;
+    __exports["CLOUD_EMIT_NORM"] = CLOUD_EMIT_NORM;
     __exports["DISK_ZMAX"] = DISK_ZMAX;
     __exports["PARTICLE_SCALE"] = PARTICLE_SCALE;
     __exports["PARTICLE_OCC"] = PARTICLE_OCC;
@@ -3285,7 +3289,7 @@
   __modules["shaders.js"] = function (__req, __exports) {
     "use strict";
     // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
-    const { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, CLOUD_FREQ, CLOUD_WARP, CLOUD_LO, CLOUD_HI, H_PLANCK, C_LIGHT, K_BOLTZ } = __req('config.js');
+    const { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, CLOUD_FREQ, CLOUD_WARP, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, H_PLANCK, C_LIGHT, K_BOLTZ } = __req('config.js');
     const { cieX, cieY, cieZ, SRGB_MATRIX_D65 } = __req('spectrum.js');
 
     const HASH_GLSL = `
@@ -3587,6 +3591,24 @@
       return smoothstep(${CLOUD_LO.toFixed(2)}, ${CLOUD_HI.toFixed(2)}, sum / norm);
     }
 
+    // Opacidad efectiva del gas (T17.2): piso + (1−piso)·ρ ⇒ ρ=1 da 1 exacto
+    // (compositing T15.2b intacto) y ρ=0 da el piso (voids apenas absorben).
+    float cloudOpacity(float rho) {
+      return ${CLOUD_RHO_FLOOR.toFixed(2)} + (1.0 - ${CLOUD_RHO_FLOOR.toFixed(2)}) * rho;
+    }
+
+    // Densidad de nube en el marco co-rotante para un punto del raymarch (T17.2):
+    // 0 fuera del anillo; la cizalla kepleriana reproduce la de diskEmit.
+    float diskCloudRho(vec3 p, float rIn, float rOut, float time) {
+      float r = length(p.xy);
+      if (r < rIn || r > rOut) return 0.0;
+      float ang = 6.0 * pow(r, -1.5) * time;
+      float ca = cos(ang);
+      float sa = sin(ang);
+      vec2 q = vec2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
+      return cloudDensity(vec3(q, p.z));
+    }
+
     // Integración de banda Planck→RGB (T16.2): coeficientes generados de config.js
     // y spectrum.js (cuadratura Simpson + cmf plegados, compile-time).
     ${PLANCK_BAND_GLSL}
@@ -3611,7 +3633,9 @@
     // I_obs = g^4 I_em y T_obs = g·T(r) (el espectro Planck se conserva); g y la
     // textura de flujo (advección kepleriana + estiramiento anisotrópico) se conservan
     // puntuales. Calibrado T16.3: err ≤ 7e-4 vs Simpson N=400 (ds ∈ [0.04, 0.5]).
-    vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds) {
+    // T17.2: rho = densidad de nube del sub-paso (diskCloudRho) modula el brillo de
+    // turbulencia con la misma opacidad que absorbe en el loop (auto-oclusión).
+    vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds, float rho) {
       float r = length(p.xy);
       if (r < rIn || r > rOut) return vec3(0.0);
       float f = 1.0 - 2.0 * M / r;
@@ -3667,7 +3691,9 @@
       float turb = (0.35 + 1.15 * fil) * bands * (0.72 + 0.56 * spir);
       float t = (r - rIn) / (rOut - rIn);
       float outer = 1.0 - smoothstep(0.72, 1.0, t); // cutoff suave del borde exterior
-      float I = g * g * g * g * (turb + ${PARTICLE_AMP.toFixed(2)} * pk) * outer * gain; // I_obs = g^4 I_em
+      // T17.2: el brillo de turbulencia se modula por la opacidad de nube (emisividad ∝
+      // opacidad del gas, media preservada por CLOUD_EMIT_NORM); motas T15.9b intactas.
+      float I = g * g * g * g * (turb * cloudOpacity(rho) * ${CLOUD_EMIT_NORM.toFixed(2)} + ${PARTICLE_AMP.toFixed(2)} * pk) * outer * gain; // I_obs = g^4 I_em
       vec3 em = emT * I; // hue ponderado por T^4 sobre el elemento (T16.2/T16.3)
       return em; // sin recorte duro: el tone mapping ACES del compose comprime (T15.2c)
     }
@@ -3883,8 +3909,10 @@
         '        if (hr < uDiskIn || hr > uDiskOut) continue;', // el anillo acota la emisión (diskEmit lo reitera)
         '        float dens = slabDensity(sp.z, hr, uDiskIn, ' + DISK_H_SCALE.toFixed(2) + ');',
         '        if (dens < 0.02) continue;', // densidad despreciable: salto de coste
-        '        vec3 em = diskEmit(sp, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain, ds);',
-        '        float w = ' + DISK_KAPPA.toFixed(1) + ' * dens * ds;', // profundidad óptica del sub-paso
+        // T17.2: ρ de nube del sub-paso — la misma densidad modula emisión y absorción.
+        '        float rho = diskCloudRho(sp, uDiskIn, uDiskOut, uTime);',
+        '        vec3 em = diskEmit(sp, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain, ds, rho);',
+        '        float w = ' + DISK_KAPPA.toFixed(1) + ' * dens * cloudOpacity(rho) * ds;', // profundidad óptica del sub-paso
         '        diskAcc += em * w * trans;', // transferencia: I += S·dτ·e^-τ (T15.2b)
         '        trans *= exp(-w);',          // absorbancia del sub-paso: el disco frontal oculta el trasero
         '      }',
