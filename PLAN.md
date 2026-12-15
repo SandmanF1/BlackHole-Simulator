@@ -95,15 +95,22 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 > sin integrar dt/dτ = Ẽ/f.
 > **Presupuesto:** cada tarea ≤3 src / ~250 líneas; subdivisión commiteada antes de implementar.
 
-- [ ] **T14.1** Bugs de geometría/acumulación del shader: `RENDER_ESCAPE_R` 12M→45M (`config.js`)
-  y `diskSeen`/`diskAcc` solo cuando el cruce cae dentro del anillo `[uDiskIn, uDiskOut]`
-  (`main.js`). Gate: medir baseline y recalibrar rangos si procede (aprobación 2026-12-15).
-  src: config.js + main.js (2). **CA:** verify verde; gate exit 0; commit `T14.1`.
-- [ ] **T14.2** Integrador RK4 + paso adaptativo en el shader: `dt = clamp(0.04·r, 0.01, 0.5)` por
-  iteración (4 evaluaciones de aceleración; `RENDER_DT` pasa a ser escala del paso); reemplaza el
-  Euler semi-implícito. El anillo sintético se QUEDA por ahora (se retira en T14.3 para aislar el
-  efecto). Costo: medir runtime del gate. src: main.js (1). **CA:** verify verde; gate exit 0
-  (borde analítico ±3 px); commit `T14.2`.
+- [x] **T14.1** (2026-12-15) **CERRADO.** `config.js`: `RENDER_ESCAPE_R = 45 * M` (B11); `main.js`:
+  acumulación de disco gated por anillo `hr ∈ [uDiskIn, uDiskOut]` (B12). Pin `uEscapeR` 12→45 en
+  `main.test.mjs` (deriva reconocida, bug del usuario). Bugs B11/B12 archivados en
+  `docs/bugs-cerrados.md` (regla nueva: bugs.md solo abiertos). **Evidencia:** verify verde; gate
+  exit 0 con rangos viejos aún válidos (borde [195,584], frac=0.3456, disco=0.2875, bg-max=1.0);
+  captura `shot-t141.png` disco completo (loop exterior + arco superior). Commit `T14.1`.
+- [x] **T14.2** (2026-12-15) **CERRADO.** `main.js`: RK4 de 4 etapas con `nullAccel` en helper puro
+  (h² congelado, contrato gravity.js) y paso adaptativo `dt = clamp(0.04·r, 0.01, 0.5)`; reemplaza el
+  Euler semi-implícito. `config.js`: `RENDER_DT` → `RENDER_DT_COEFF/MIN/MAX`; uniform `uDt` retirado de
+  `render.js` (24→23 uniforms; pins actualizados en `main.test.mjs`/`render.test.mjs` — derivas
+  reconocidas del contrato). El anillo sintético SE QUEDA (se retira en T14.3 para aislar el efecto).
+  **Evidencia:** verify verde; gate exit 0 — borde [195,584] ±3 px, frac=0.3456 (idéntico al baseline:
+  la máscara de captura no cambia), disco=0.3076, bg-max=1.0; runtime gate 1.85 s (RK4 no penaliza).
+  **Deviación registrada:** T14.1+T14.2 commitean juntos (mismo archivo, no hubo commit intermedio);
+  T14.1 quedó verificada de forma independiente antes de tocar el integrador (verify + gate +
+  `shot-t141.png` con disco completo). Commit `T14.1+T14.2`.
 - [ ] **T14.3** Anillo de fotones emergente: retirar la emisión blanca sintética (`main.js` +
   `RING_GAIN`/`RING_WIDTH_M` en `config.js`); el anillo n=1 debe emerger de la geodésica real
   (periastron ≈ 3M). Verificar que borde analítico sigue ±3 px. src: main.js + config.js (2).
@@ -153,7 +160,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **Hito 14 — Rigor relativista del render + física de disco/nave** (formalizado 2026-12-15; bugs + sugerencias del usuario; recalibración del gate aprobada). Hitos 0–6, 8 y 10–13 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T14.1** bugs de geometría/acumulación del shader (escape radius + diskSeen). Orden: T14.1 → T14.2 → T14.3 → T14.4 → T14.5 → T14.6 → T14.7 → T14.8 → T14.9.
+- **Siguiente tarea:** **T14.3** anillo de fotones emergente (retirar emisión sintética). Orden: T14.3 → T14.4 → T14.5 → T14.6 → T14.7 → T14.8 → T14.9.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T13.2 (ver arriba).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 58 items y 16 hitos de changelog.

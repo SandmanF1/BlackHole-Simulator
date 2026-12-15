@@ -33,8 +33,10 @@ export const RENDER_STEPS = 384;       // pasos de raymarching por píxel (budge
 export const RENDER_STEPS_CAP = 512;   // tope del loop GLSL (bound compile-time)
 export const PROBE_CAP = 100000;       // tope de ?probe=N (B9): drivea el loop de ticks; sin tope, ?probe=1e9 cuelga el gate hasta timeout
 export const RENDER_FOCAL = 1.5;       // focal de cámara (unidades NDC-y; FOV vertical ≈ 67°)
-export const RENDER_DT = 0.0625;       // paso de integración del fotón (parámetro λ; error leapfrog ~ dt·camino)
-export const RENDER_ESCAPE_R = 12 * M; // radio de escape de la máscara de sombra
+export const RENDER_DT_COEFF = 0.04;    // paso adaptativo del fotón (T14.2): dt = clamp(COEFF·r, MIN, MAX)
+export const RENDER_DT_MIN = 0.01;
+export const RENDER_DT_MAX = 0.5;
+export const RENDER_ESCAPE_R = 45 * M; // radio de escape de la máscara de sombra (T14.1: ≥ disco exterior 24M para no cortar el rayo antes del swing/arcos)
 export const RENDER_DPR_CAP = 2;       // tope de devicePixelRatio
 export const DISK_INNER_R = 3 * RS;    // disco de acreción: radio interior
 export const DISK_OUTER_R = 12 * RS;   // disco de acreción: radio exterior

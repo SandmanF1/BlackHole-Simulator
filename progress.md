@@ -16,3 +16,10 @@
 - **Anti reward hacking:** nunca relajar tests/oráculo; sabotajes bilaterales solo en `tmp-sabotage/` dentro del repo, borrada tras la prueba.
 - **Presupuesto anti-compaction:** tareas ≤3 `src/`, ≤1 test nuevo, ~250 líneas, ≤4 lecturas; subdividir antes de exceder.
 - **Trazabilidad:** `Documentación.html` + `docs/changelog.js` con `source: { file, lines, symbols }` a líneas originales previas a la purga.
+
+## Hito 14 — en curso (2026-12-15)
+- **Regla nueva del usuario (2026-12-15):** `bugs.md` solo bugs ABIERTOS; los cerrados se archivan en `docs/bugs-cerrados.md`. Aplicado: B11/B12 archivados; B13–B16 abiertos (integrador+anillo sintético, disco Doppler/T², cielo sin lensing, nave no relativista).
+- **T14.1 CERRADO:** `RENDER_ESCAPE_R` 12M→45M (disco completo 12–24M + arcos); `diskSeen`/`diskAcc` gated por anillo `[uDiskIn, uDiskOut]`. Evidencia: verify verde, gate exit 0 (disco 0.2875), `shot-t141.png` con loop exterior + arco superior.
+- **T14.2 CERRADO:** RK4 4 etapas (`nullAccel` puro, h² congelado) + paso adaptativo `clamp(0.04·r, 0.01, 0.5)`; `uDt` retirado (24→23 uniforms, pins actualizados). Evidencia: verify verde, gate exit 0 (borde ±3 px, frac idéntico 0.3456, disco 0.3076), 1.85 s.
+- **Deviación:** T14.1+T14.2 commitean juntos (mismo archivo `main.js`, sin commit intermedio posible); T14.1 verificada de forma independiente antes de T14.2.
+- **Recalibración del gate:** APROBADA por el usuario (2026-12-15) para T14.3+; borde de sombra queda anclado analítico ±3 px.

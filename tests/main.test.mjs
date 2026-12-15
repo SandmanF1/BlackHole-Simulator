@@ -169,8 +169,7 @@ export default function () {
     assert.equal(find('uniform1f', 'uM')[2], 1);
     assert.equal(find('uniform1f', 'uHorizonR')[2], 2);
     assert.equal(find('uniform1f', 'uFocal')[2], 1.5);
-    assert.equal(find('uniform1f', 'uEscapeR')[2], 12);
-    assert.equal(find('uniform1f', 'uDt')[2], 0.0625);
+    assert.equal(find('uniform1f', 'uEscapeR')[2], 45, 'escape radius = 45M (T14.1: disco completo)');
     assert.equal(find('uniform1i', 'uSteps')[2], 384, 'budget por defecto = RENDER_STEPS');
     assert.equal(find('uniform1f', 'uStarDensity')[2], 14, 'densidad estelar = STAR_DENSITY');
     assert.equal(find('uniform1f', 'uDiskIn')[2], 6, 'disco interior = DISK_INNER_R');

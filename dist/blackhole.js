@@ -49,8 +49,10 @@
     const RENDER_STEPS_CAP = 512;   // tope del loop GLSL (bound compile-time)
     const PROBE_CAP = 100000;       // tope de ?probe=N (B9): drivea el loop de ticks; sin tope, ?probe=1e9 cuelga el gate hasta timeout
     const RENDER_FOCAL = 1.5;       // focal de cámara (unidades NDC-y; FOV vertical ≈ 67°)
-    const RENDER_DT = 0.0625;       // paso de integración del fotón (parámetro λ; error leapfrog ~ dt·camino)
-    const RENDER_ESCAPE_R = 12 * M; // radio de escape de la máscara de sombra
+    const RENDER_DT_COEFF = 0.04;    // paso adaptativo del fotón (T14.2): dt = clamp(COEFF·r, MIN, MAX)
+    const RENDER_DT_MIN = 0.01;
+    const RENDER_DT_MAX = 0.5;
+    const RENDER_ESCAPE_R = 45 * M; // radio de escape de la máscara de sombra (T14.1: ≥ disco exterior 24M para no cortar el rayo antes del swing/arcos)
     const RENDER_DPR_CAP = 2;       // tope de devicePixelRatio
     const DISK_INNER_R = 3 * RS;    // disco de acreción: radio interior
     const DISK_OUTER_R = 12 * RS;   // disco de acreción: radio exterior
@@ -124,7 +126,9 @@
     __exports["RENDER_STEPS_CAP"] = RENDER_STEPS_CAP;
     __exports["PROBE_CAP"] = PROBE_CAP;
     __exports["RENDER_FOCAL"] = RENDER_FOCAL;
-    __exports["RENDER_DT"] = RENDER_DT;
+    __exports["RENDER_DT_COEFF"] = RENDER_DT_COEFF;
+    __exports["RENDER_DT_MIN"] = RENDER_DT_MIN;
+    __exports["RENDER_DT_MAX"] = RENDER_DT_MAX;
     __exports["RENDER_ESCAPE_R"] = RENDER_ESCAPE_R;
     __exports["RENDER_DPR_CAP"] = RENDER_DPR_CAP;
     __exports["DISK_INNER_R"] = DISK_INNER_R;
@@ -1537,7 +1541,7 @@
     // Composición de escena (T3.6): render por frame desde snapshot de solo lectura; cero estado de juego (A1), sin DOM.
 
     const {
-      M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_DT, RENDER_ESCAPE_R,
+      M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R,
       RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, BEAMING_STRENGTH,
       STAR_BG_DENSITY, STAR_BG_GAIN, STAR_BG_DEPTH, NEBULA_STRENGTH,
       RING_GAIN, RING_WIDTH_M, PHOTON_SPHERE,
@@ -1555,7 +1559,6 @@
       uHorizonR: 'f1',
       uFocal: 'f1',
       uEscapeR: 'f1',
-      uDt: 'f1',
       uSteps: 'i1',
       uResolution: 'v2',
       uStarDensity: 'f1',
@@ -1682,7 +1685,6 @@
       pipeline.set('uHorizonR', RS);
       pipeline.set('uFocal', RENDER_FOCAL);
       pipeline.set('uEscapeR', RENDER_ESCAPE_R);
-      pipeline.set('uDt', RENDER_DT);
       pipeline.set('uSteps', steps);
       pipeline.set('uResolution', [width, height]);
       pipeline.set('uStarDensity', STAR_DENSITY);
@@ -2818,6 +2820,7 @@
       DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
       HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
       ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL,
+      RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX,
     } = __req('config.js');
     const { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } = __req('sim.js');
     const { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline } = __req('gl.js');
@@ -2842,7 +2845,15 @@
         .map(([name, type]) => `uniform ${GLSL_TYPE[type]} ${name};`)
         .join('\n');
 
-      // Raymarching null: bound compile-time (GLSL ES 1.0); budget efectivo por uSteps con break.
+      // Raymarching null con RK4 + paso adaptativo (T14.2): bound compile-time del loop; budget por uSteps.
+      // Aceleración null en helper puro (h² congelado al inicio del rayo, contrato gravity.js).
+      const NULL_ACCEL_GLSL = `
+    vec3 nullAccel(vec3 p, float h2) {
+      float r2 = dot(p, p);
+      return -3.0 * uM * h2 * p / (r2 * r2 * sqrt(r2));
+    }
+    `;
+
       const fsMain = [
         'void main() {',
         '  vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;',
@@ -2863,17 +2874,26 @@
         '    minR = min(minR, r);',
         '    if (r < uHorizonR) { captured = 1.0; break; }',
         '    if (r > uEscapeR && dot(pos, vel) > 0.0) break;',
-        '    float r2 = r * r;',
-        '    vec3 acc = -3.0 * uM * h2 * pos / (r2 * r2 * r);',
+        '    float dt = clamp(' + RENDER_DT_COEFF + ' * r, ' + RENDER_DT_MIN + ', ' + RENDER_DT_MAX + ');',
         '    vec3 pPrev = pos;',
         '    float pz = pos.z;',
-        '    vel += acc * uDt;',
-        '    pos += vel * uDt;',
+        '    vec3 a1 = nullAccel(pos, h2);',
+        '    vec3 a2 = nullAccel(pos + 0.5 * dt * vel, h2);',
+        '    vec3 v2 = vel + 0.5 * dt * a1;',
+        '    vec3 a3 = nullAccel(pos + 0.5 * dt * v2, h2);',
+        '    vec3 v3 = vel + 0.5 * dt * a2;',
+        '    vec3 a4 = nullAccel(pos + dt * v3, h2);',
+        '    vec3 v4 = vel + dt * a3;',
+        '    pos = pos + (dt / 6.0) * (vel + 2.0 * v2 + 2.0 * v3 + v4);',
+        '    vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);',
         '    if (pz * pos.z < 0.0 && diskSeen < 0.999) {', // cruce del plano ecuatorial
         '      vec3 hit = pPrev + (pos - pPrev) * (pz / (pz - pos.z));',
-        '      vec3 em = diskEmit(hit, normalize(vel), uM, uDiskIn, uDiskOut, uBeaming, uTime);',
-        '      diskAcc += em * max(0.0, 1.0 - diskSeen);',
-        '      diskSeen = min(1.0, diskSeen + 0.6);',
+        '      float hr = length(hit.xy);',
+        '      if (hr >= uDiskIn && hr <= uDiskOut) {', // acumula solo cruces reales dentro del anillo (T14.1)
+        '        vec3 em = diskEmit(hit, normalize(vel), uM, uDiskIn, uDiskOut, uBeaming, uTime);',
+        '        diskAcc += em * max(0.0, 1.0 - diskSeen);',
+        '        diskSeen = min(1.0, diskSeen + 0.6);',
+        '      }',
         '    }',
         '  }',
         '  diskAcc = min(diskAcc, vec3(0.96)); // tope anti-saturación (acumulación de cruces; gate bg-max)',
@@ -2914,6 +2934,7 @@
         NEBULA_GLSL,
         CAPTURE_GLSL,
         DISK_GLSL,
+        NULL_ACCEL_GLSL,
         fsMain,
       ].join('\n');
 

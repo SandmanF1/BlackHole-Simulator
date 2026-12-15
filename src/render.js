@@ -1,7 +1,7 @@
 // Composición de escena (T3.6): render por frame desde snapshot de solo lectura; cero estado de juego (A1), sin DOM.
 
 import {
-  M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_DT, RENDER_ESCAPE_R,
+  M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R,
   RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, BEAMING_STRENGTH,
   STAR_BG_DENSITY, STAR_BG_GAIN, STAR_BG_DEPTH, NEBULA_STRENGTH,
   RING_GAIN, RING_WIDTH_M, PHOTON_SPHERE,
@@ -19,7 +19,6 @@ export const SCENE_UNIFORMS = Object.freeze({
   uHorizonR: 'f1',
   uFocal: 'f1',
   uEscapeR: 'f1',
-  uDt: 'f1',
   uSteps: 'i1',
   uResolution: 'v2',
   uStarDensity: 'f1',
@@ -146,7 +145,6 @@ export function drawFrame(pipeline, view) {
   pipeline.set('uHorizonR', RS);
   pipeline.set('uFocal', RENDER_FOCAL);
   pipeline.set('uEscapeR', RENDER_ESCAPE_R);
-  pipeline.set('uDt', RENDER_DT);
   pipeline.set('uSteps', steps);
   pipeline.set('uResolution', [width, height]);
   pipeline.set('uStarDensity', STAR_DENSITY);

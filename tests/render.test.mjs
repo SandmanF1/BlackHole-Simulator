@@ -14,7 +14,7 @@ import * as gl from '../src/gl.js';
 import { createSim } from '../src/sim.js';
 import { simSnapshot } from '../src/sim.js';
 import {
-  M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_DT, RENDER_ESCAPE_R,
+  M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R,
   RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, BEAMING_STRENGTH,
   STAR_BG_DENSITY, STAR_BG_GAIN, STAR_BG_DEPTH, NEBULA_STRENGTH,
   RING_GAIN, RING_WIDTH_M, PHOTON_SPHERE,
@@ -59,9 +59,9 @@ const BASIS_EXPECTED = [0, 1, 0, -0.6, 0, 0.8, -0.8, 0, -0.6];
 // T11.3: +1 uniform uTime (advección del disco) al final; los 23 anteriores intactos.
 test('render: spec de uniforms completa (24, espejo de main.js)', () => {
   const names = Object.keys(render.SCENE_UNIFORMS);
-  assert.equal(names.length, 24);
+  assert.equal(names.length, 23);
   for (const required of ['uCamPos', 'uCamBasis', 'uM', 'uHorizonR', 'uFocal', 'uEscapeR',
-    'uDt', 'uSteps', 'uResolution', 'uStarDensity', 'uStarBgDensity', 'uStarBgGain',
+    'uSteps', 'uResolution', 'uStarDensity', 'uStarBgDensity', 'uStarBgGain',
     'uStarBgDepth', 'uNebula', 'uRedshift', 'uStretch', 'uDiskIn', 'uDiskOut', 'uBeaming', 'uDiskView',
     'uRingGain', 'uRingWidth', 'uPhotonR', 'uTime']) {
     assert.ok(names.includes(required), `falta ${required}`);
@@ -69,7 +69,7 @@ test('render: spec de uniforms completa (24, espejo de main.js)', () => {
   assert.ok(Object.isFrozen(render.SCENE_UNIFORMS));
 });
 
-test('render: drawFrame despacha use + 24 uniforms en orden exacto', () => {
+test('render: drawFrame despacha use + 23 uniforms en orden exacto', () => {
   const { pipeline, calls } = makeRecordingPipeline();
   render.drawFrame(pipeline, { camPos: CAM_POS, width: 780, height: 443 });
   assert.deepEqual(calls, [
@@ -80,7 +80,6 @@ test('render: drawFrame despacha use + 24 uniforms en orden exacto', () => {
     ['set', 'uHorizonR', RS],
     ['set', 'uFocal', RENDER_FOCAL],
     ['set', 'uEscapeR', RENDER_ESCAPE_R],
-    ['set', 'uDt', RENDER_DT],
     ['set', 'uSteps', RENDER_STEPS],
     ['set', 'uResolution', [780, 443]],
     ['set', 'uStarDensity', STAR_DENSITY],
@@ -194,7 +193,7 @@ test('render: integración con el pipeline real de gl.js — uniforms wire-level
   assert.deepEqual(get('uniform1i', 'uSteps'), ['uniform1i', 'uSteps', RENDER_STEPS]);
   assert.deepEqual(get('uniform2fv', 'uResolution'), ['uniform2fv', 'uResolution', [780, 443]]);
   assert.deepEqual(get('uniform1f', 'uDiskView'), ['uniform1f', 'uDiskView', 1]);
-  assert.equal(calls.length, 25, '1 useProgram + 24 uniforms (T11.3: +1 uTime), sin llamadas extra');
+  assert.equal(calls.length, 24, '1 useProgram + 23 uniforms (T14.2: -uDt), sin llamadas extra');
 });
 
 test('render: cero mutación del sim — snapshot idéntico byte a byte tras drawFrame', () => {

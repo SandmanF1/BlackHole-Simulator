@@ -3,6 +3,7 @@ import {
   DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
   HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
   ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL,
+  RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX,
 } from './config.js';
 import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } from './sim.js';
 import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline } from './gl.js';
@@ -27,7 +28,15 @@ import { parseProbeQuery } from './hooks.js';
     .map(([name, type]) => `uniform ${GLSL_TYPE[type]} ${name};`)
     .join('\n');
 
-  // Raymarching null: bound compile-time (GLSL ES 1.0); budget efectivo por uSteps con break.
+  // Raymarching null con RK4 + paso adaptativo (T14.2): bound compile-time del loop; budget por uSteps.
+  // Aceleración null en helper puro (h² congelado al inicio del rayo, contrato gravity.js).
+  const NULL_ACCEL_GLSL = `
+vec3 nullAccel(vec3 p, float h2) {
+  float r2 = dot(p, p);
+  return -3.0 * uM * h2 * p / (r2 * r2 * sqrt(r2));
+}
+`;
+
   const fsMain = [
     'void main() {',
     '  vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;',
@@ -48,17 +57,26 @@ import { parseProbeQuery } from './hooks.js';
     '    minR = min(minR, r);',
     '    if (r < uHorizonR) { captured = 1.0; break; }',
     '    if (r > uEscapeR && dot(pos, vel) > 0.0) break;',
-    '    float r2 = r * r;',
-    '    vec3 acc = -3.0 * uM * h2 * pos / (r2 * r2 * r);',
+    '    float dt = clamp(' + RENDER_DT_COEFF + ' * r, ' + RENDER_DT_MIN + ', ' + RENDER_DT_MAX + ');',
     '    vec3 pPrev = pos;',
     '    float pz = pos.z;',
-    '    vel += acc * uDt;',
-    '    pos += vel * uDt;',
+    '    vec3 a1 = nullAccel(pos, h2);',
+    '    vec3 a2 = nullAccel(pos + 0.5 * dt * vel, h2);',
+    '    vec3 v2 = vel + 0.5 * dt * a1;',
+    '    vec3 a3 = nullAccel(pos + 0.5 * dt * v2, h2);',
+    '    vec3 v3 = vel + 0.5 * dt * a2;',
+    '    vec3 a4 = nullAccel(pos + dt * v3, h2);',
+    '    vec3 v4 = vel + dt * a3;',
+    '    pos = pos + (dt / 6.0) * (vel + 2.0 * v2 + 2.0 * v3 + v4);',
+    '    vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);',
     '    if (pz * pos.z < 0.0 && diskSeen < 0.999) {', // cruce del plano ecuatorial
     '      vec3 hit = pPrev + (pos - pPrev) * (pz / (pz - pos.z));',
-    '      vec3 em = diskEmit(hit, normalize(vel), uM, uDiskIn, uDiskOut, uBeaming, uTime);',
-    '      diskAcc += em * max(0.0, 1.0 - diskSeen);',
-    '      diskSeen = min(1.0, diskSeen + 0.6);',
+    '      float hr = length(hit.xy);',
+    '      if (hr >= uDiskIn && hr <= uDiskOut) {', // acumula solo cruces reales dentro del anillo (T14.1)
+    '        vec3 em = diskEmit(hit, normalize(vel), uM, uDiskIn, uDiskOut, uBeaming, uTime);',
+    '        diskAcc += em * max(0.0, 1.0 - diskSeen);',
+    '        diskSeen = min(1.0, diskSeen + 0.6);',
+    '      }',
     '    }',
     '  }',
     '  diskAcc = min(diskAcc, vec3(0.96)); // tope anti-saturación (acumulación de cruces; gate bg-max)',
@@ -99,6 +117,7 @@ import { parseProbeQuery } from './hooks.js';
     NEBULA_GLSL,
     CAPTURE_GLSL,
     DISK_GLSL,
+    NULL_ACCEL_GLSL,
     fsMain,
   ].join('\n');
 
