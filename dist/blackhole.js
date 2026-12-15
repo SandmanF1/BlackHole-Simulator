@@ -2611,7 +2611,7 @@
       const screens = {
         [PHASE_BOOT]: {
           title: 'ALONE',
-          body: 'agujero negro Schwarzschild — simulación navegable\n\nPULSE ENTER — iniciar\nWASD/Space/X propulsores (firmados) · flechas/ratón rotación · Shift freno · C cámara · O overlays · P pausa\nCLICK = capturar ratón · Esc = soltar',
+          body: 'agujero negro Schwarzschild — simulación navegable\n\nPULSE ENTER — iniciar\nWASD/Space/X propulsores (firmados) · flechas/ratón rotación · Shift freno · C cámara · P pausa\nO overlays · L cielo lensado/rectilíneo · G gravedad GR/newtoniana\nCLICK = capturar ratón · Esc = soltar',
         },
         [PHASE_CAPTURED]: {
           title: 'NAVE CAPTURADA',
@@ -3310,7 +3310,7 @@
   };
   __modules["hooks.js"] = function (__req, __exports) {
     "use strict";
-    // Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 9 hooks del gate headless.
+    // Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 12 hooks del gate headless.
     const { RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP } = __req('config.js');
 
     // Hook entero `nombre=<dígitos>`; null si no hay match (fronteras ?/&).
@@ -3337,6 +3337,9 @@
       const shotRaw = intHook(query, 'shot');
       const diskRaw = intHook(query, 'disk');
       const physRaw = intHook(query, 'phys');
+      const overlayRaw = intHook(query, 'overlay');
+      const lensRaw = intHook(query, 'lens');
+      const gravRaw = intHook(query, 'grav');
       return Object.freeze({
         probe: probeRaw === null ? null : Math.min(probeRaw, PROBE_CAP),
         steps: stepsRaw === null ? RENDER_STEPS : Math.min(Math.max(stepsRaw, 1), RENDER_STEPS_CAP),
@@ -3347,6 +3350,10 @@
         flash: flashRaw === null ? null : Math.min(flashRaw, FLASH_CAP),
         phys: physRaw,
         preset: presetMatch === null ? null : Number(presetMatch[1]),
+        // Modos de comparación y overlays (T15.6c1): 0/1 estrictos vía intHook; null = default.
+        overlay: overlayRaw === null ? null : (overlayRaw !== 0 ? 1 : 0),
+        lens: lensRaw === null ? null : (lensRaw !== 0 ? 1 : 0),
+        grav: gravRaw === null ? null : (gravRaw !== 0 ? 1 : 0),
       });
     }
     __exports["parseProbeQuery"] = parseProbeQuery;
@@ -3528,6 +3535,9 @@
       const flashValue = hooks.flash;       // &flash=K (nivel de flash; tope FLASH_CAP)
       const physValue = hooks.phys;         // &phys: panel de física (!== null && !== 0)
       const presetValue = hooks.preset;     // &preset=N (1–4)
+      const overlayHook = hooks.overlay;    // &overlay=1: capa geométrica en sonda (T15.6c1)
+      const lensHook = hooks.lens;          // &lens=0/1: cielo rectilíneo/lensado (T15.6c1)
+      const gravHook = hooks.grav;          // &grav=0/1: newtoniana/GR (T15.6c1)
       // Preset de calidad SS (T15.5b): &aa=2 activa el FBO de escena 2×2; default 1 (gate-safe).
       const aaMatch = /(?:^|[?&])aa=(\d+)(?:&|$)/.exec(query);
       const aaScale = aaMatch === null ? AA_SUPERSAMPLE_DEFAULT
@@ -3806,6 +3816,7 @@
         if (!overlaysOn || phase !== PHASE_FLYING) return null;
         const w = canvas.width;
         const h = Math.max(1, canvas.height);
+        if (!(w > 0)) return null; // canvas sin tamaño (init/oculto): capa oculta
         const aspect = w / h;
         const circles = OVERLAY_CIRCLES.map((c) => projectCircle(
           cam.pos, cam.basis, RENDER_FOCAL, aspect, c.r,
@@ -3883,12 +3894,15 @@
       // --- Simulación ---
       let sim = createSim(DEFAULT_SEED);
       let cam = createCamera();
-      // Modos de comparación (T15.6b): declarados antes del path de sonda (render único
-      // en init) y del loop; 1 = comportamiento canónico (cielo lensado + GR).
-      let lensMode = 1; // 0 = cielo rectilíneo (dirección inicial del rayo)
-      let gravMode = 1; // 0 = gravedad newtoniana/Soldner (rama del shader)
-      canvas.setAttribute('data-lens', '1');
-      canvas.setAttribute('data-grav', '1');
+      // Modos de comparación y overlays (T15.6b/T15.6c1): inicializables por hook de
+      // sonda; declarados antes del path de sonda (render único en init → TDZ).
+      // 1 = comportamiento canónico (cielo lensado + GR; overlays apagados).
+      let lensMode = lensHook === null ? 1 : lensHook;
+      let gravMode = gravHook === null ? 1 : gravHook;
+      let overlaysOn = overlayHook !== null && overlayHook !== 0;
+      canvas.setAttribute('data-lens', String(lensMode));
+      canvas.setAttribute('data-grav', String(gravMode));
+      canvas.setAttribute('data-overlay', overlaysOn ? '1' : '0');
 
       if (probe !== null) {
         // Simula exactamente probe ticks sin rAF: el tick de arranque cuenta como el primero; lotes con clamp anti-backlog.
@@ -3928,6 +3942,8 @@
         const probeFlash = flashValue === null ? 0 : captureFlashLevel(flashValue);
         renderFrame(cam, probeFlash);
         canvas.setAttribute('data-flash', probeFlash.toFixed(3));
+        // Overlays (T15.6c1): el path de sonda no corre el loop; refresco único de la capa.
+        hud.updateOverlays(computeOverlays(cam, sim.state.phase));
         // Panel de física (T5.5): en sonda lo abre &phys=1 (evidencia visual).
         hud.update(telemetry(sim), presetLabel, physValue !== null && physValue !== 0,
           computeShipMarker(cam, simSnapshot(sim), CAMERA_NEUTRAL_FRAME));
@@ -3985,11 +4001,9 @@
       let paused = false;
       let captureFrames = null; // frames renderizados desde la captura (T5.3b); null = sin captura
       let physPanel = false; // panel de física (T5.5): visible con el flanco F
-      let overlaysOn = false; // overlays geométricos (T15.6a): conmuta el flanco O
       canvas.setAttribute('data-seed', String(sim.state.seed));
       canvas.setAttribute('data-muted', '0');
       canvas.setAttribute('data-physics', '0');
-      canvas.setAttribute('data-overlay', '0');
       const loop = (now) => {
         const frame = buildFrame(input);
         if (frame.pause && sim.state.phase === PHASE_FLYING) paused = !paused;

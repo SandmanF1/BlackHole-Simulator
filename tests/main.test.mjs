@@ -477,6 +477,30 @@ export default function () {
     assert.deepEqual(errors, [], 'sin errores de consola');
   }
 
+  // --- Hooks de sonda (T15.6c1): &overlay/&lens/&grav inicializan estado y la
+  // capa se refresca en el render único de la sonda (sin rAF) ---
+  {
+    const hook = runMain({ search: '?probe=1&overlay=1&lens=0&grav=0' });
+    assert.equal(hook.attrs['data-overlay'], '1', '&overlay=1 enciende la capa');
+    assert.equal(hook.attrs['data-lens'], '0', '&lens=0 cielo rectilíneo');
+    assert.equal(hook.attrs['data-grav'], '0', '&grav=0 newtoniana');
+    const findOverlay = (root, key) => {
+      if (root.attrs && root.attrs['data-hud-overlay'] === key) return root;
+      for (const c of root.children) {
+        const hit = findOverlay(c, key);
+        if (hit !== null) return hit;
+      }
+      return null;
+    };
+    const svg = findOverlay(hook.body, 'svg');
+    assert.ok(svg !== null && svg.style.display === 'block', 'capa visible tras el render de sonda');
+    const plain = runMain({ search: '?probe=1' });
+    assert.equal(plain.attrs['data-overlay'], '0', 'default: capa apagada');
+    assert.equal(plain.attrs['data-lens'], '1', 'default: cielo lensado');
+    assert.equal(plain.attrs['data-grav'], '1', 'default: GR');
+    assert.deepEqual(hook.errors, [], 'sin errores de consola en sonda');
+  }
+
   // --- Compilación GLSL inválida: data-ready=0, log del driver publicado ---
   {
     const { attrs, errors, calls } = runMain({ search: '?probe=5', glOpts: { compileOk: false } });

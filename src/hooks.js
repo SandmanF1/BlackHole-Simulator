@@ -1,4 +1,4 @@
-// Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 9 hooks del gate headless.
+// Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 12 hooks del gate headless.
 import { RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP } from './config.js';
 
 // Hook entero `nombre=<dígitos>`; null si no hay match (fronteras ?/&).
@@ -25,6 +25,9 @@ export function parseProbeQuery(query) {
   const shotRaw = intHook(query, 'shot');
   const diskRaw = intHook(query, 'disk');
   const physRaw = intHook(query, 'phys');
+  const overlayRaw = intHook(query, 'overlay');
+  const lensRaw = intHook(query, 'lens');
+  const gravRaw = intHook(query, 'grav');
   return Object.freeze({
     probe: probeRaw === null ? null : Math.min(probeRaw, PROBE_CAP),
     steps: stepsRaw === null ? RENDER_STEPS : Math.min(Math.max(stepsRaw, 1), RENDER_STEPS_CAP),
@@ -35,5 +38,9 @@ export function parseProbeQuery(query) {
     flash: flashRaw === null ? null : Math.min(flashRaw, FLASH_CAP),
     phys: physRaw,
     preset: presetMatch === null ? null : Number(presetMatch[1]),
+    // Modos de comparación y overlays (T15.6c1): 0/1 estrictos vía intHook; null = default.
+    overlay: overlayRaw === null ? null : (overlayRaw !== 0 ? 1 : 0),
+    lens: lensRaw === null ? null : (lensRaw !== 0 ? 1 : 0),
+    grav: gravRaw === null ? null : (gravRaw !== 0 ? 1 : 0),
   });
 }

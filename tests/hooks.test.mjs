@@ -31,12 +31,15 @@ export default function () {
     assert.equal(h.flash, null);
     assert.equal(h.phys, null);
     assert.equal(h.preset, null);
+    assert.equal(h.overlay, null);
+    assert.equal(h.lens, null);
+    assert.equal(h.grav, null);
     assert.ok(Object.isFrozen(h), 'resultado congelado');
   }
 
   // --- Parse completo válido (semántica pre-refactor preservada) ---
   {
-    const h = parseProbeQuery('?probe=5&steps=64&shot=1&disk=1&cam=ship&campos=1,-2.5,3&flash=10&phys=1&preset=2');
+    const h = parseProbeQuery('?probe=5&steps=64&shot=1&disk=1&cam=ship&campos=1,-2.5,3&flash=10&phys=1&preset=2&overlay=1&lens=0&grav=0');
     assert.equal(h.probe, 5);
     assert.equal(h.steps, 64);
     assert.equal(h.shot, 1);
@@ -46,6 +49,17 @@ export default function () {
     assert.equal(h.flash, 10);
     assert.equal(h.phys, 1);
     assert.equal(h.preset, 2);
+    // T15.6c1: modos de comparación y overlays — 0/1 vía intHook.
+    assert.equal(h.overlay, 1);
+    assert.equal(h.lens, 0);
+    assert.equal(h.grav, 0);
+  }
+
+  // --- T15.6c1: overlay/lens/grav — no entero => null; no cero => 1 ---
+  {
+    assert.equal(parseProbeQuery('?lens=abc').lens, null, 'no entero => null');
+    assert.equal(parseProbeQuery('?overlay=7').overlay, 1, 'no cero => 1');
+    assert.equal(parseProbeQuery('?grav=0').grav, 0);
   }
 
   // --- Topes (el corazón de B9): clamp en el parse, sin ejecutar ticks ---

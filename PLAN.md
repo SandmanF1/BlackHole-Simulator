@@ -441,13 +441,19 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
     ≤3 src: main/input/render ya usados; T15.6c toca hud.js/hooks/main de todos modos).
   - [~] **T15.6c** **Panel de medición al puntero + export.** **Subdividida 2026-12-15**
     (panel + export + items diferidos de a/b excede ~250 líneas netas / 3 src):
-    - [ ] **T15.6c1** **Hooks de sonda + ayuda HUD + evidencia runtime de a/b.**
-      `hooks.js`: `&overlay=1`, `&lens=0/1`, `&grav=0/1` (mismos dominios que los toggles);
-      `main.js`: inicializa `overlaysOn`/`lensMode`/`gravMode` desde hooks y el path de sonda
-      refresca overlays (no corre el loop). `hud.js`: ayuda boot con `L`/`G`/`O`. Evidencia:
-      verify verde; gates bit-idénticos (defaults intactos); capturas `--screenshot` manuales
-      con `?probe=1&overlay=1` (círculos+barra visibles) y `&lens=0`/`&grav=0` (ramas alternas
-      renderizan sin errores). **CA:** verify verde; gates exit 0. `src`: `hooks.js`, `main.js`, `hud.js`.
+    - [x] **T15.6c1** (2026-12-15) **CERRADO.** **Hooks de sonda + ayuda HUD + evidencia
+      runtime de a/b.** `hooks.js`: `&overlay=1`, `&lens=0/1`, `&grav=0/1` (intHook, no-cero
+      ⇒ 1, no entero ⇒ null; spec 9→12 hooks). `main.js`: `overlaysOn`/`lensMode`/`gravMode`
+      inicializables por hook (declarados antes del path de sonda — TDZ) + guard
+      `canvas.width > 0`; el path de sonda refresca la capa una vez (`updateOverlays`, sin
+      loop). `hud.js`: ayuda boot con `O`/`L`/`G`. Pines: `hooks.test` (defaults null, parse
+      completo 1/0/0, `lens=abc`⇒null, `overlay=7`⇒1), `main.test` (E2E sonda: atributos +
+      capa visible tras render único; default apagado). **Evidencia:** verify 24 suites +
+      oráculo 12/212; gates 780×580 y 1080p exit 0 bit-idénticos; capturas `--screenshot`
+      1280×720: `?probe=1&overlay=1` muestra círculos concéntricos (r_s/fotones/ISCO) +
+      arco 24M + barra `2 r_s = 4 M` + leyenda; `?probe=1&lens=0&grav=0` vs base: sombra
+      newtoniana menor y desaparece el enrollado superior del disco (ramas runtime activas,
+      0 errores de consola).
     - [ ] **T15.6c2** **Panel de medición al puntero.** Rayo recto del puntero → plano del
       disco z=0 (etiquetado como aprox. sin lensar): panel HUD con r, T_obs (Planck local +
       desplazamiento), g, v_orbital y tiempos desde `observables.js`/`units.js`; solo flying.
@@ -478,7 +484,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.6c** panel de medición al puntero + export (incluir runtime de modos alternos, ayuda HUD L/G/O y hooks de sonda); T15.6b cerrada 2026-12-15 (uLens/uGrav render-only).
+- **Siguiente tarea:** **T15.6c2** panel de medición al puntero (rayo recto → plano del disco, etiquetas de aprox. sin lensar); T15.6c1 cerrada 2026-12-15 (hooks + ayuda + evidencia runtime a/b).
 - **Bloqueos:** ninguno.
 - **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406; 1080p: frac=0.0347, borde [819,1100]).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.
