@@ -9,8 +9,9 @@
 // alimenta update sin error (contrato telemetry <-> hud).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createHud, dangerInfo, projectCircle, scaleBarData, OVERLAY_CIRCLES } from '../src/hud.js';
-import { RS, FUEL_MAX_KG, HUD_Z_CLAMP, DEFAULT_SEED, PHOTON_SPHERE, ISCO } from '../src/config.js';
+import { createHud, dangerInfo, projectCircle, scaleBarData, OVERLAY_CIRCLES, pointerProbe } from '../src/hud.js';
+import { RS, FUEL_MAX_KG, HUD_Z_CLAMP, DEFAULT_SEED, PHOTON_SPHERE, ISCO, M, CAM_POS, DISK_INNER_R, DISK_T_PEAK, RENDER_FOCAL } from '../src/config.js';
+import { cameraBasis } from '../src/render.js';
 import { createSim, stepSim, telemetry } from '../src/sim.js';
 
 // Stub DOM mínimo homólogo al de main.test.mjs: elementos con attrs/style/
@@ -506,4 +507,81 @@ test('overlays: projectCircle/scaleBarData/updateOverlays (T15.6a)', () => {
   assert.equal(barLine.style.display, 'none', 'barra oculta con bar=null');
   hud.updateOverlays(null);
   assert.equal(svg.style.display, 'none', 'null vuelve a ocultar todo');
+});
+
+test('hud: pointerProbe — observables exactos en la anilla; null fuera de dominio (T15.6c2)', () => {
+  // Geometría anclada al CAM_POS del gate ([26, 0, 5] mirando al origen). El rayo
+  // CAM_POS → (12, 0, 0) (r = 12M, dentro de la anilla [6M, 24M]) tiene forma cerrada:
+  // b = 0 (rayo en el plano xz ⇒ sin Doppler), g = √(1−3M/r), T(r) del perfil NT.
+  const basis = cameraBasis(CAM_POS);
+  const W = 800, H = 600;
+  const dot = (a, b2) => a[0] * b2[0] + a[1] * b2[1] + a[2] * b2[2];
+  const right = [basis[0], basis[1], basis[2]];
+  const up = [basis[3], basis[4], basis[5]];
+  const fwd = [basis[6], basis[7], basis[8]];
+  const aspect = W / H;
+  // Base ortonormal: ndc = focal·(d·right, d·up)/(d·fwd); mapeo inverso a píxel.
+  const pixelFor = (target) => {
+    const d = [target[0] - CAM_POS[0], target[1] - CAM_POS[1], target[2] - CAM_POS[2]];
+    const dl = Math.hypot(d[0], d[1], d[2]);
+    const u = d.map((x) => x / dl);
+    const nx = RENDER_FOCAL * dot(u, right) / dot(u, fwd);
+    const ny = RENDER_FOCAL * dot(u, up) / dot(u, fwd);
+    return [((nx / aspect) + 1) / 2 * W, (1 - ny) / 2 * H];
+  };
+  const [px, py] = pixelFor([12, 0, 0]);
+  const probe = pointerProbe(CAM_POS, basis, px, py, W, H);
+  assert.ok(probe !== null, 'el rayo cruza la anilla');
+  assert.ok(Math.abs(probe.r - 12) < 1e-9);
+  assert.ok(Math.abs(probe.b) < 1e-9, 'b = 0: rayo en el plano xz');
+  assert.ok(Math.abs(probe.g - Math.sqrt(1 - 3 / 12)) < 1e-9, 'g = √(1−3M/r) con b = 0');
+  const shapePeak = (36 / 49) ** 3 * (1 / 7);
+  const shape = (DISK_INNER_R / 12) ** 3 * (1 - Math.sqrt(DISK_INNER_R / 12));
+  const tExpected = DISK_T_PEAK * (shape / shapePeak) ** 0.25;
+  assert.ok(Math.abs(probe.tLocal - tExpected) < 1e-6, 'T_local espeja el perfil NT');
+  assert.ok(Math.abs(probe.tObs - probe.g * probe.tLocal) < 1e-9, 'T_obs = g·T_local');
+  assert.ok(Math.abs(probe.vOrb - Math.sqrt(M / (12 * M - 2 * M))) < 1e-12, 'v_orb = √(M/(r−2M))');
+  assert.ok(Math.abs(probe.z1p - 1 / Math.sqrt(1 - 2 / 12)) < 1e-12, '1+z = 1/√(1−r_s/r)');
+  assert.ok(Math.abs(probe.periodGeom - 2 * Math.PI * Math.sqrt(12 ** 3)) < 1e-9, 'P∞ = 2π√(r³/M)');
+  // Rayo central: pasa por el origen (r = 0, fuera de la anilla) => null.
+  assert.equal(pointerProbe(CAM_POS, basis, W / 2, H / 2, W, H), null);
+  // Fuera de la anilla: r = 3M (bajo ISCO) y r = 30M (bajo 24M) => null.
+  assert.equal(pointerProbe(CAM_POS, basis, ...pixelFor([3, 0, 0]), W, H), null);
+  assert.equal(pointerProbe(CAM_POS, basis, ...pixelFor([30, 0, 0]), W, H), null);
+  // Cámara mirando en sentido contrario al plano (fwd = +z): cruce detrás => null.
+  assert.equal(pointerProbe([0, 0, 10], [1, 0, 0, 0, 1, 0, 0, 0, 1], W / 2, H / 2, W, H), null);
+  // Fail-fast: basis inválida / px no finito.
+  assert.throws(() => pointerProbe(CAM_POS, [1, 0, 0], W / 2, H / 2, W, H), /basis/);
+  assert.throws(() => pointerProbe(CAM_POS, basis, Number.NaN, 0, W, H), /px/);
+});
+
+test('hud: updatePointerProbe — mostrar/ocultar, volteo en bordes, fail-fast (T15.6c2)', () => {
+  const doc = makeStubDoc();
+  const hud = createHud(doc);
+  const findPointer = (root) => {
+    if (root.attrs && root.attrs['data-hud-pointer'] === 'panel') return root;
+    for (const c of root.children) {
+      const hit = findPointer(c);
+      if (hit !== null) return hit;
+    }
+    return null;
+  };
+  const el = findPointer(doc.body);
+  assert.ok(el !== null, 'panel montado');
+  assert.equal(el.style.display, 'none', 'oculto por defecto');
+  hud.updatePointerProbe(null);
+  assert.equal(el.style.display, 'none');
+  const probe = { r: 12, b: 0, g: 0.866, tLocal: 5828, tObs: 5047, vOrb: 0.316, periodGeom: 261.2, z1p: 1.095 };
+  hud.updatePointerProbe({ probe, u: 0.5, v: 0.4 });
+  assert.equal(el.style.display, 'block');
+  assert.equal(el.style.left, '50.00%');
+  assert.equal(el.style.top, '40.00%');
+  assert.equal(el.style.transform, 'translate(14px, 14px)', 'offset abajo-derecha lejos de bordes');
+  assert.match(el.textContent, /medición al puntero \(aprox\. sin lensar\)/, 'aprox. etiquetada');
+  hud.updatePointerProbe({ probe, u: 0.9, v: 0.9 });
+  assert.equal(el.style.transform, 'translate(calc(-100% - 14px), calc(-100% - 14px))', 'voltea cerca de bordes');
+  hud.updatePointerProbe(null);
+  assert.equal(el.style.display, 'none');
+  assert.throws(() => hud.updatePointerProbe({ probe, u: 2, v: 0.5 }), /pointer probe/);
+  assert.throws(() => hud.updatePointerProbe({ probe: { r: Number.NaN }, u: 0.5, v: 0.5 }), /probe\.probe/);
 });

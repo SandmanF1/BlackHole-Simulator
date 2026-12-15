@@ -454,10 +454,23 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
       arco 24M + barra `2 r_s = 4 M` + leyenda; `?probe=1&lens=0&grav=0` vs base: sombra
       newtoniana menor y desaparece el enrollado superior del disco (ramas runtime activas,
       0 errores de consola).
-    - [ ] **T15.6c2** **Panel de medición al puntero.** Rayo recto del puntero → plano del
-      disco z=0 (etiquetado como aprox. sin lensar): panel HUD con r, T_obs (Planck local +
-      desplazamiento), g, v_orbital y tiempos desde `observables.js`/`units.js`; solo flying.
-      **CA:** verify verde; gate exit 0. `src`: `hud.js`, `main.js`.
+    - [x] **T15.6c2** (2026-12-15) **CERRADO.** **Panel de medición al puntero.**
+      `hud.js`: `pointerProbe(camPos, basis, px, py, w, h)` puro — NDC idéntico al shader
+      (y bottom-up, aspect), rayo recto (aprox. SIN lensar, etiquetado en el panel) →
+      cruce con plano z=0; si el cruce cae en la anilla [DISK_INNER_R, DISK_OUTER_R]
+      devuelve observables espejo de `diskEmit` (b, g Doppler+grav., T_local del perfil NT,
+      T_obs = g·T_local) + exactos: v_orb = √(M/(r−2M)) (observador estático),
+      P∞ = 2π√(r³/M), 1+z vía `gravRedshift`; null fuera de dominio (centro/origen,
+      r=3M, r=30M, paralelo al plano, cruce detrás). `updatePointerProbe({probe,u,v}|null)`
+      con volteo cerca de bordes y fail-fast. `main.js`: listeners `pointermove`/
+      `pointerleave` (px CSS), cálculo por frame solo en flying, `data-pointer` al canvas.
+      Pines: `hud.test` (ancla cerrada r=12M: b=0 en plano xz, g=√(1−3M/r), T NT, v_orb,
+      1+z, P∞; nulls de dominio; fail-fast; mostrar/ocultar/volteo), `main.test` (E2E
+      data-pointer 0→1→0 + pointerleave). **Evidencia:** verify 24 suites + oráculo 12/212;
+      gates 780×580 y 1080p exit 0 bit-idénticos (panel oculto sin puntero); navegador real
+      vía CDP: dispatch mouseMoved en (640,443) con viewport 1280×**583** → panel con
+      r=17.338 M **idéntico** al pointerProbe de Node con el innerWidth/innerHeight reales
+      de la página (captura `/tmp/c2-pointer.png`: r, b, T_local, g/T_obs, 1+z, v_orb, P∞).
     - [ ] **T15.6c3** **Export.** Telemetría como JSON (descarga via blob/ancla o atributo
       `data-export`) y captura reusando el mecanismo `data-shot`. **CA:** verify verde; gate exit 0.
       `src`: `hud.js`, `main.js`.
@@ -484,7 +497,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **HITO 15 — Fidelidad a `Example.webp` y rigor científico** (formalizado 2026-12-15, petición del usuario; propuesta: `docs/plans/2026-12-15-hito15-propuesta.md`; auditoría: `docs/plans/2026-12-15-mejoras-referencia-rigor.md`). Hitos 0–6, 8, 10–14 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T15.6c2** panel de medición al puntero (rayo recto → plano del disco, etiquetas de aprox. sin lensar); T15.6c1 cerrada 2026-12-15 (hooks + ayuda + evidencia runtime a/b).
+- **Siguiente tarea:** **T15.6c3** export (telemetría JSON + captura reusando `data-shot`); T15.6c2 cerrada 2026-12-15 (panel al puntero, observables exactos etiquetados sin lensar).
 - **Bloqueos:** ninguno.
 - **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580: sombra frac=0.0401, borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406; 1080p: frac=0.0347, borde [819,1100]).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.

@@ -16,6 +16,8 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildBundle } from '../tools/bundle.mjs';
+import { cameraBasis } from '../src/render.js';
+import { CAM_POS, RENDER_FOCAL } from '../src/config.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -499,6 +501,34 @@ export default function () {
     assert.equal(plain.attrs['data-lens'], '1', 'default: cielo lensado');
     assert.equal(plain.attrs['data-grav'], '1', 'default: GR');
     assert.deepEqual(hook.errors, [], 'sin errores de consola en sonda');
+  }
+
+  // --- Panel al puntero (T15.6c2): pointermove en vuelo mide el rayo recto contra
+  // el plano del disco; data-pointer refleja el estado del panel ---
+  {
+    const { attrs, raf, canvasListeners, errors } = runMain({ search: '' });
+    for (let t = 0; t <= 16; t += 16) raf[0](t); // auto-arranque => flying
+    assert.equal(attrs['data-pointer'], '0', 'sin puntero: panel oculto');
+    // Píxel del rayo recto CAM_POS → (12, 0, 0) (r = 12M, dentro de la anilla).
+    const W = 1280, H = 720; // defaults del stub runMain
+    const basis = cameraBasis(CAM_POS);
+    const dot = (a, b) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    const d = [12 - CAM_POS[0], -CAM_POS[1], -CAM_POS[2]];
+    const dl = Math.hypot(d[0], d[1], d[2]);
+    const u = d.map((x) => x / dl);
+    const aspect = W / H;
+    const nx = RENDER_FOCAL * dot(u, [basis[0], basis[1], basis[2]]) / dot(u, [basis[6], basis[7], basis[8]]);
+    const ny = RENDER_FOCAL * dot(u, [basis[3], basis[4], basis[5]]) / dot(u, [basis[6], basis[7], basis[8]]);
+    canvasListeners.pointermove[0]({ clientX: ((nx / aspect) + 1) / 2 * W, clientY: (1 - ny) / 2 * H });
+    raf[0](32);
+    assert.equal(attrs['data-pointer'], '1', 'rayo en la anilla: panel visible');
+    canvasListeners.pointermove[0]({ clientX: W / 2, clientY: H / 2 }); // centro: r = 0
+    raf[0](48);
+    assert.equal(attrs['data-pointer'], '0', 'rayo central (origen): fuera de la anilla');
+    canvasListeners.pointerleave[0]();
+    raf[0](64);
+    assert.equal(attrs['data-pointer'], '0', 'pointerleave oculta el panel');
+    assert.deepEqual(errors, [], 'sin errores de consola');
   }
 
   // --- Compilación GLSL inválida: data-ready=0, log del driver publicado ---

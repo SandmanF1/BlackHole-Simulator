@@ -2263,9 +2263,9 @@
   __modules["hud.js"] = function (__req, __exports) {
     "use strict";
     // HUD en pantalla (T4.4): capa de plataforma (DOM); se actualiza SOLO desde telemetry(sim), cero estado propio.
-    const { M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO, DISK_OUTER_R } = __req('config.js');
+    const { M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, RENDER_FOCAL } = __req('config.js');
     const { projectToScreen } = __req('camera.js');
-    const { escapeSpeedLocal, circAngMom, localSpeed } = __req('observables.js');
+    const { escapeSpeedLocal, circAngMom, localSpeed, gravRedshift } = __req('observables.js');
     const { geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit } = __req('units.js');
     const { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } = __req('state.js');
 
@@ -2389,6 +2389,21 @@
       ].join('\n');
     }
 
+    // Contenido del panel al puntero (T15.6c2): observables en el cruce del rayo recto
+    // del puntero con el plano del disco; la aprox. sin lensar va etiquetada.
+    function formatPointerProbe(d) {
+      return [
+        '-- medición al puntero (aprox. sin lensar) --',
+        'r'.padEnd(10) + `${(d.r / M).toFixed(3)} M  (${geomToKm(d.r, 1).toFixed(2)} km)`,
+        'b'.padEnd(10) + `${d.b.toFixed(3)} M`,
+        'T_local'.padEnd(10) + `${d.tLocal.toFixed(0)} K`,
+        'g / T_obs'.padEnd(10) + `${d.g.toFixed(4)}  ·  ${d.tObs.toFixed(0)} K`,
+        '1+z'.padEnd(10) + d.z1p.toFixed(4),
+        'v_orb'.padEnd(10) + `${d.vOrb.toFixed(4)} c`,
+        'P∞'.padEnd(10) + formatDuration(d.periodGeom),
+      ].join('\n');
+    }
+
     // Estado de zona pedagógico (T12.1/C3): nivel 0 estable / 1 bajo ISCO / 2 esfera de fotones o
     // dentro; homogéneo con las zonas de formatPhysics (fronteras exactas r = RS/3M/6M).
     function dangerInfo(t) {
@@ -2448,6 +2463,66 @@
       return Object.freeze({
         u1: p1.u, v1: p1.v, u2: p2.u, v2: p2.v,
         label: `2 r_s = ${(2 * RS / M).toFixed(0)} M`,
+      });
+    }
+
+    // T15.6c2: valor de la forma del perfil NT en el pico (espejo de diskEmit en shaders.js):
+    // shape((49/36)·rIn) = (36/49)³ · (1/7).
+    const DISK_SHAPE_PEAK = (36 / 49) ** 3 * (1 / 7);
+
+    // Medición al puntero (T15.6c2): rayo rectilíneo píxel→mundo (aprox. sin lensar —
+    // no integra geodésicas) y cruce con el plano del disco z=0. Si el cruce cae en la
+    // anilla [DISK_INNER_R, DISK_OUTER_R] devuelve observables de Schwarzschild exactos
+    // (espejo de diskEmit con velocidad del rayo recto); si no, null.
+    // px/py en px CSS; w/h el viewport (el NDC coincide con la proporción del shader).
+    // Puro: sin DOM.
+    function pointerProbe(camPos, basis, px, py, w, h) {
+      if (!Array.isArray(basis) || basis.length !== 9
+          || !basis.every((n) => typeof n === 'number' && Number.isFinite(n))) {
+        throw new Error('hud: pointerProbe basis inválida (mat3 de 9 finitos)');
+      }
+      if (!Array.isArray(camPos) || camPos.length !== 3
+          || !camPos.every((n) => typeof n === 'number' && Number.isFinite(n))) {
+        throw new Error(`hud: pointerProbe camPos inválida: ${String(camPos)}`);
+      }
+      if (![px, py, w, h].every((v) => typeof v === 'number' && Number.isFinite(v)) || !(w > 0 && h > 0)) {
+        throw new Error(`hud: pointerProbe px/py/w/h inválidos: ${String(px)}, ${String(py)}, ${String(w)}, ${String(h)}`);
+      }
+      // NDC como fsMain (y bottom-up); dir = basis·(ndc, focal), base column-major right|up|fwd.
+      const aspect = w / h;
+      const nx = ((px / w) * 2 - 1) * aspect;
+      const ny = 1 - (py / h) * 2;
+      let dx = basis[0] * nx + basis[3] * ny + basis[6] * RENDER_FOCAL;
+      let dy = basis[1] * nx + basis[4] * ny + basis[7] * RENDER_FOCAL;
+      let dz = basis[2] * nx + basis[5] * ny + basis[8] * RENDER_FOCAL;
+      const dn = Math.sqrt(dx * dx + dy * dy + dz * dz);
+      if (!(dn > 0)) return null; // rayo degenerado
+      dx /= dn; dy /= dn; dz /= dn;
+      if (Math.abs(dz) < 1e-12) return null; // rayo paralelo al plano
+      const t = -camPos[2] / dz;
+      if (!(t > 0)) return null; // cruce detrás de la cámara
+      const x = camPos[0] + t * dx;
+      const y = camPos[1] + t * dy; // z = 0 por construcción
+      const r = Math.hypot(x, y);
+      if (!(r >= DISK_INNER_R && r <= DISK_OUTER_R)) return null; // fuera de la anilla del disco
+      // Espejo de diskEmit (shaders.js): b (parámetro de impacto), g (Doppler+gravitatorio), T(r).
+      const f = 1 - RS / r;
+      const vr = (dx * x + dy * y) / r; // v̂·r̂, con r̂ = p/r
+      const hz = x * dy - y * dx; // (p × v̂)_z
+      const vt = hz / r;
+      const E2 = Math.max(vr * vr + f * vt * vt, 1e-12);
+      const b = -hz / Math.sqrt(E2);
+      const om = Math.sqrt(M / (r * r * r)); // Ω kepleriana (exacta en Schwarzschild)
+      const g = Math.sqrt(Math.max(1 - 3 * M / r, 0)) / Math.max(1 - om * b, 0.2);
+      const shape = (DISK_INNER_R / r) ** 3 * (1 - Math.sqrt(DISK_INNER_R / r));
+      const tLocal = DISK_T_PEAK * (shape / DISK_SHAPE_PEAK) ** 0.25;
+      return Object.freeze({
+        x, y, r, b, g,
+        tLocal,
+        tObs: g * tLocal,
+        vOrb: Math.sqrt(M / (r - 2 * M)), // velocidad orbital local (observador estático)
+        periodGeom: 2 * Math.PI * Math.sqrt((r * r * r) / M), // P∞ = 2π/Ω (tiempo coordenado)
+        z1p: 1 + gravRedshift(r, M), // 1 + corrimiento gravitatorio
       });
     }
 
@@ -2587,6 +2662,16 @@
         legend.appendChild(line);
       }
       root.appendChild(legend);
+
+      // Panel al puntero (T15.6c2): sigue al puntero (voltea cerca de los bordes para
+      // no salir de pantalla); solo visible en flying con cruce en la anilla del disco.
+      const probeEl = makeEl(doc, 'div');
+      probeEl.setAttribute('data-hud-pointer', 'panel');
+      Object.assign(probeEl.style, {
+        position: 'absolute', whiteSpace: 'pre', display: 'none',
+        padding: '4px 8px', border: '1px solid #3a4668', background: 'rgba(0, 0, 0, 0.55)',
+      });
+      root.appendChild(probeEl);
 
       // Overlay de pantallas: centrado, tamaño acotado (sin solapar el panel).
       const screen = makeEl(doc, 'div');
@@ -2750,12 +2835,39 @@
         legend.style.display = 'block';
       }
 
-      return Object.freeze({ root, update, updateOverlays });
+      // Panel al puntero (T15.6c2): data = { probe, u, v } | null; u/v son fracciones del
+      // viewport (posición del puntero). null oculta; voltea a arriba-izquierda cerca de bordes.
+      function updatePointerProbe(data) {
+        if (data === null || data === undefined) {
+          probeEl.style.display = 'none';
+          return;
+        }
+        if (typeof data !== 'object'
+            || !(Number.isFinite(data.u) && data.u >= 0 && data.u <= 1)
+            || !(Number.isFinite(data.v) && data.v >= 0 && data.v <= 1)) {
+          throw new Error(`hud: pointer probe inválida, recibido: ${String(data)}`);
+        }
+        const p = data.probe;
+        if (typeof p !== 'object' || p === null
+            || !['r', 'b', 'g', 'tLocal', 'tObs', 'vOrb', 'periodGeom', 'z1p']
+                .every((k) => typeof p[k] === 'number' && Number.isFinite(p[k]))) {
+          throw new Error(`hud: pointer probe.probe inválida: ${String(p)}`);
+        }
+        probeEl.textContent = formatPointerProbe(p);
+        probeEl.style.left = `${(data.u * 100).toFixed(2)}%`;
+        probeEl.style.top = `${(data.v * 100).toFixed(2)}%`;
+        probeEl.style.transform = `translate(${data.u > 0.62 ? 'calc(-100% - 14px)' : '14px'}, `
+          + `${data.v > 0.72 ? 'calc(-100% - 14px)' : '14px'})`;
+        probeEl.style.display = 'block';
+      }
+
+      return Object.freeze({ root, update, updateOverlays, updatePointerProbe });
     }
     __exports["dangerInfo"] = dangerInfo;
     __exports["OVERLAY_CIRCLES"] = OVERLAY_CIRCLES;
     __exports["projectCircle"] = projectCircle;
     __exports["scaleBarData"] = scaleBarData;
+    __exports["pointerProbe"] = pointerProbe;
     __exports["createHud"] = createHud;
   };
   __modules["audio.js"] = function (__req, __exports) {
@@ -3374,7 +3486,7 @@
     const { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } = __req('sim.js');
     const { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer } = __req('gl.js');
     const { SCENE_UNIFORMS, frameSize, drawFrame } = __req('render.js');
-    const { createHud, OVERLAY_CIRCLES, projectCircle, scaleBarData } = __req('hud.js');
+    const { createHud, OVERLAY_CIRCLES, projectCircle, scaleBarData, pointerProbe } = __req('hud.js');
     const { createAudio } = __req('audio.js');
     const { createCamera, updateCamera, projectToScreen } = __req('camera.js');
     const { deriveSeed } = __req('rng.js');
@@ -3903,6 +4015,7 @@
       canvas.setAttribute('data-lens', String(lensMode));
       canvas.setAttribute('data-grav', String(gravMode));
       canvas.setAttribute('data-overlay', overlaysOn ? '1' : '0');
+      canvas.setAttribute('data-pointer', '0');
 
       if (probe !== null) {
         // Simula exactamente probe ticks sin rAF: el tick de arranque cuenta como el primero; lotes con clamp anti-backlog.
@@ -3981,6 +4094,10 @@
       canvas.addEventListener('mousemove', (e) => mouseMove(input, e.movementX || 0, e.movementY || 0));
       canvas.addEventListener('mousedown', (e) => mousePress(input, e.button, true));
       canvas.addEventListener('mouseup', (e) => mousePress(input, e.button, false));
+      // Panel al puntero (T15.6c2): px CSS del puntero; null = fuera del canvas.
+      let pointerPx = null;
+      canvas.addEventListener('pointermove', (e) => { pointerPx = { x: e.clientX, y: e.clientY }; });
+      canvas.addEventListener('pointerleave', () => { pointerPx = null; });
 
       // --- Canvas escalable (T4.3/T14.8): resize -> frameSize + FBOs (escena completa, bright/blur media) + viewport ---
       window.addEventListener('resize', () => {
@@ -4094,6 +4211,14 @@
           hud.update(telemetry(sim), presetLabel, physPanel, computeShipMarker(cam, snapShip, frame));
           hudT = missionT;
         }
+        // Panel al puntero (T15.6c2): rayo recto → plano del disco; solo en flying y con
+        // cruce en la anilla. data-pointer expone el estado al gate.
+        const probe = pointerPx === null || snapShip.phase !== PHASE_FLYING ? null
+          : pointerProbe(cam.pos, cam.basis, pointerPx.x, pointerPx.y,
+              window.innerWidth, window.innerHeight);
+        hud.updatePointerProbe(probe === null ? null
+          : { probe, u: pointerPx.x / window.innerWidth, v: pointerPx.y / window.innerHeight });
+        canvas.setAttribute('data-pointer', probe === null ? '0' : '1');
         window.requestAnimationFrame(loop);
       };
       window.requestAnimationFrame(loop);

@@ -12,7 +12,7 @@ import {
 import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } from './sim.js';
 import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer } from './gl.js';
 import { SCENE_UNIFORMS, frameSize, drawFrame } from './render.js';
-import { createHud, OVERLAY_CIRCLES, projectCircle, scaleBarData } from './hud.js';
+import { createHud, OVERLAY_CIRCLES, projectCircle, scaleBarData, pointerProbe } from './hud.js';
 import { createAudio } from './audio.js';
 import { createCamera, updateCamera, projectToScreen } from './camera.js';
 import { deriveSeed } from './rng.js';
@@ -541,6 +541,7 @@ vec3 nullAccel(vec3 p, float h2) {
   canvas.setAttribute('data-lens', String(lensMode));
   canvas.setAttribute('data-grav', String(gravMode));
   canvas.setAttribute('data-overlay', overlaysOn ? '1' : '0');
+  canvas.setAttribute('data-pointer', '0');
 
   if (probe !== null) {
     // Simula exactamente probe ticks sin rAF: el tick de arranque cuenta como el primero; lotes con clamp anti-backlog.
@@ -619,6 +620,10 @@ vec3 nullAccel(vec3 p, float h2) {
   canvas.addEventListener('mousemove', (e) => mouseMove(input, e.movementX || 0, e.movementY || 0));
   canvas.addEventListener('mousedown', (e) => mousePress(input, e.button, true));
   canvas.addEventListener('mouseup', (e) => mousePress(input, e.button, false));
+  // Panel al puntero (T15.6c2): px CSS del puntero; null = fuera del canvas.
+  let pointerPx = null;
+  canvas.addEventListener('pointermove', (e) => { pointerPx = { x: e.clientX, y: e.clientY }; });
+  canvas.addEventListener('pointerleave', () => { pointerPx = null; });
 
   // --- Canvas escalable (T4.3/T14.8): resize -> frameSize + FBOs (escena completa, bright/blur media) + viewport ---
   window.addEventListener('resize', () => {
@@ -732,6 +737,14 @@ vec3 nullAccel(vec3 p, float h2) {
       hud.update(telemetry(sim), presetLabel, physPanel, computeShipMarker(cam, snapShip, frame));
       hudT = missionT;
     }
+    // Panel al puntero (T15.6c2): rayo recto → plano del disco; solo en flying y con
+    // cruce en la anilla. data-pointer expone el estado al gate.
+    const probe = pointerPx === null || snapShip.phase !== PHASE_FLYING ? null
+      : pointerProbe(cam.pos, cam.basis, pointerPx.x, pointerPx.y,
+          window.innerWidth, window.innerHeight);
+    hud.updatePointerProbe(probe === null ? null
+      : { probe, u: pointerPx.x / window.innerWidth, v: pointerPx.y / window.innerHeight });
+    canvas.setAttribute('data-pointer', probe === null ? '0' : '1');
     window.requestAnimationFrame(loop);
   };
   window.requestAnimationFrame(loop);
