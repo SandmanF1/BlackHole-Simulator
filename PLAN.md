@@ -404,12 +404,24 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
   `data-shot` decodificado del DOM): configuraciones de grumos distintas (t=0.25 s vs 10 s,
   enrollado diferencial visible). Capturas 1080p con grumos discretos sobre el disco.
 
-- [ ] **T15.6** **Laboratorio pedagógico y comparativas.** Overlays sobre canvas: `r_s`,
-  esfera de fotones 3M, ISCO 6M, bordes del disco, sombra y barra de escala (toggle on/off);
-  toggles cielo lensado vs no lensado y Newtoniano vs GR; mapa de `g`/temperatura; panel de
-  medición al puntero (r, T_obs, g, v_orbital, tiempos) y export de captura/telemetría.
-  **CA:** DOM/gate sin errores; verify verde. `src`: `hud.js`, `main.js`, `index.html`
-  (sin tocar física pura).
+- [~] **T15.6** **Laboratorio pedagógico y comparativas.** **Subdividida 2026-12-15**
+  (excede presupuesto anti-compaction: overlays + toggles + mapa + panel + export en un solo
+  paso es >3 src / >250 líneas):
+  - [ ] **T15.6a** **Overlays geométricos + barra de escala.** Polilíneas de los círculos
+    mundo r_s=2M, esfera de fotones 3M, ISCO 6M y bordes del disco (in/out) proyectadas con
+    `projectToScreen` (puro, ya existe); barra de escala en pantalla con etiqueta física;
+    toggle único `KeyO` + ayuda HUD. **CA:** verify verde; gate exit 0 (default sin overlays:
+    métricas bit-idénticas). `src`: `hud.js`, `main.js`.
+  - [ ] **T15.6b** **Toggles de comparación (render-only).** `uLens` (cielo lensado vs
+    rectilíneo) y modo gravedad Newtoniano vs GR como ramas del shader en `main.js` (nunca en
+    `gravity.js`/`sim.js` — oráculo intacto); defaults = comportamiento actual (métricas del
+    gate bit-idénticas en default); teclas `KeyL`/`KeyG` + atributos `data-lens`/`data-grav`.
+    **CA:** verify verde; gates exit 0 con métricas default bit-idénticas. `src`: `main.js`,
+    `config.js`, `hud.js` si hace falta.
+  - [ ] **T15.6c** **Panel de medición al puntero + export.** Rayo del puntero → cruce con el
+    plano del disco/observables: panel con r, T_obs, g, v_orbital y tiempos; export de
+    telemetría (JSON) y de captura (reusa el mecanismo `data-shot`). **CA:** verify verde;
+    gate exit 0. `src`: `hud.js`, `main.js`.
 
 - [ ] **T15.7** **Cierre de docs del Hito 15.** `docs/data-*.js` + `docs/changelog.js`
   (ítems con `source`), `EXPANSIONS.md` (lo consumido), `PLAN.md`/`progress.md` actualizados;
