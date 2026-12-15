@@ -667,8 +667,14 @@ El plan GRMHD (EXPANSIONS §8) queda **renumerado a Hito 18**.
   oráculo 12/212 exit 0; gates 780×580 y 1080p exit 0, sombra bit-idéntica,
   disco=0.5384/0.5153 ∈ rango.
 
-- [ ] **T17.5 — Bloom por picos:** `config.js` (umbral ↑ y/o strength/exposure ↓).
+- [x] **T17.5 — Bloom por picos:** `config.js` (umbral ↑ y/o strength/exposure ↓).
   **CA:** verify+gates verdes, detalle interno visible; commit `T17.5`.
+  **Evidencia:** `HDR_BLOOM_THRESHOLD` 0.75→0.90 (solo picos: el disco ~0.96 ya no
+  entera en el bright pass; estrellas ~1.0 conservan halo) y `HDR_BLOOM_STRENGTH`
+  0.55→0.40; exposición ACES intacta (2.0). Verify 25 suites + oráculo 12/212 exit 0;
+  gate 780×580 exit 0, sombra bit-idéntica (frac=0.0401, borde [324,455]), disco=0.5380
+  ∈ rango. Captura: grumos/voids/filamentos legibles con halo controlado (compare T17.2:
+  el difuminado del interior desaparece).
 
 - [ ] **T17.6 — Cierre visual + docs:** métrica de contraste aditiva en el gate, captura
   final, cierre docs (delegable a `general`). **CA:** DOC_VERIFY 0 duplicados/refs;
@@ -692,7 +698,7 @@ El plan GRMHD (EXPANSIONS §8) queda **renumerado a Hito 18**.
 ## Estado actual
 
 - **Fase activa:** **HITO 17 — NUBES DE GAS NÍTIDAS** (elegido por el usuario 2026-12-15; plan: `docs/plans/2026-12-15-hito17-nubes.md`; diagnóstico/propuesta: `EXPANSIONS.md` §7.10). Hitos 0–6, 8, 10–16 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8).
-- **Siguiente tarea:** **T17.5** (bloom por picos: `config.js` umbral ↑ y/o strength/exposure ↓; captura con detalle interno visible). T17.4 cerrada 2026-12-15. Variabilidad temporal del disco (EXPANSIONS §7.2) y polarización/path tracer (§7.3) siguen en cola.
+- **Siguiente tarea:** **T17.6** (cierre visual + docs Hito 17: métrica de contraste aditiva en el gate, captura final, cierre docs delegable a `general`). T17.5 cerrada 2026-12-15. Variabilidad temporal del disco (EXPANSIONS §7.2) y polarización/path tracer (§7.3) siguen en cola.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T16.4 docs (DOC_VERIFY node independiente: 9 secciones/77 items/19 changelog, 0 duplicados/0 refs rotas; Brave `file://` 0 errores de consola). Última verificación de código: T16.3 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5320/0.5052).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 77 items y 19 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas).

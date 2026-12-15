@@ -94,9 +94,9 @@
     const NEBULA_STRENGTH = 0.0;    // apagada por defecto (T15.1/B3: sin fondo azul); GLSL reservado para banda galáctica futura
 
     // --- HDR + bloom + ACES (T14.8) ---
-    const HDR_BLOOM_THRESHOLD = 0.75; // extracción de bloom: pico de luminancia (estrellas ~1.4, disco 0.96; fondo negro)
+    const HDR_BLOOM_THRESHOLD = 0.9;  // extracción de bloom: solo picos (T17.5: 0.75 difuminaba el detalle del disco)
     const HDR_BLOOM_KNEE = 0.35;      // rodilla suave de la extracción (smoothstep)
-    const HDR_BLOOM_STRENGTH = 0.55;  // adición del bloom en el compose (suprimido dentro de la sombra por la alpha)
+    const HDR_BLOOM_STRENGTH = 0.4;   // adición del bloom en el compose (suprimido dentro de la sombra por la alpha; T17.5: 0.55→0.4)
     const HDR_BLOOM_SCALE = 2;        // downsample de bright/blur (resolución media)
     const HDR_BLOOM_SIGMA = 2.2;      // sigma gaussiana del blur (texels de la resolución media)
     const HDR_EXPOSURE = 2.0;         // exposición previa a ACES (ACA(0)=0: la sombra sigue siendo negro puro)
@@ -3919,8 +3919,11 @@
         // cruza la cota |z| ≤ ZMAX (fuera del slab la densidad vertical es despreciable).
         '    if (min(pz, pos.z) < ' + DISK_ZMAX.toFixed(4) + ' && max(pz, pos.z) > -' + DISK_ZMAX.toFixed(4) + ' && trans > 0.001) {',
         '      float ds = length(pos - pPrev) / ' + DISK_VOL_SAMPLES + '.0;',
+        // T17.4: jitter estratificado determinista por píxel (hash13, A3): desplaza la
+        // fase de muestreo del segmento para romper banding entre píxeles vecinos.
+        '      float jit = hash13(vec3(gl_FragCoord.xy, 7.7));',
         '      for (int j = 0; j < ' + DISK_VOL_SAMPLES + '; j++) {',
-        '        vec3 sp = mix(pPrev, pos, (float(j) + 0.5) / ' + DISK_VOL_SAMPLES + '.0);',
+        '        vec3 sp = mix(pPrev, pos, (float(j) + jit) / ' + DISK_VOL_SAMPLES + '.0);',
         '        float hr = length(sp.xy);',
         '        if (hr < uDiskIn || hr > uDiskOut) continue;', // el anillo acota la emisión (diskEmit lo reitera)
         '        float dens = slabDensity(sp.z, hr, uDiskIn, ' + DISK_H_SCALE.toFixed(2) + ');',

@@ -78,9 +78,9 @@ export const STAR_BG_GAIN = 0.6;       // atenuación lineal de la segunda capa
 export const NEBULA_STRENGTH = 0.0;    // apagada por defecto (T15.1/B3: sin fondo azul); GLSL reservado para banda galáctica futura
 
 // --- HDR + bloom + ACES (T14.8) ---
-export const HDR_BLOOM_THRESHOLD = 0.75; // extracción de bloom: pico de luminancia (estrellas ~1.4, disco 0.96; fondo negro)
+export const HDR_BLOOM_THRESHOLD = 0.9;  // extracción de bloom: solo picos (T17.5: 0.75 difuminaba el detalle del disco)
 export const HDR_BLOOM_KNEE = 0.35;      // rodilla suave de la extracción (smoothstep)
-export const HDR_BLOOM_STRENGTH = 0.55;  // adición del bloom en el compose (suprimido dentro de la sombra por la alpha)
+export const HDR_BLOOM_STRENGTH = 0.4;   // adición del bloom en el compose (suprimido dentro de la sombra por la alpha; T17.5: 0.55→0.4)
 export const HDR_BLOOM_SCALE = 2;        // downsample de bright/blur (resolución media)
 export const HDR_BLOOM_SIGMA = 2.2;      // sigma gaussiana del blur (texels de la resolución media)
 export const HDR_EXPOSURE = 2.0;         // exposición previa a ACES (ACA(0)=0: la sombra sigue siendo negro puro)
