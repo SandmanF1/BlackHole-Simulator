@@ -508,3 +508,8 @@
 - **Cambió:** `hud.js` += elemento `data-hud-ship` (clip-path flecha, rotate por velocidad, brillo de motor) + validación del DTO ship; `main.js` += `computeShipMarker` (proyección pura con RENDER_FOCAL/aspect, ángulo por pos+vel·0.05) cableado en loop y sonda; docs `plat-main-wiring`/`plat-hud-module`/`cam-module` actualizados (líneas + symbols + bullets).
 - **Lección:** el modo de cámara default es `free` (createCamera()), así que en probe la nave proyecta descentrada — correcto, no es bug del marcador; para evidencia centrada usar `&cam=ship`.
 - **Verificación:** verify verde; gate exit 0 baseline intacto; captura shot-t122b.png con marcador + badge, 0 CONSOLE.
+
+## 2026-12-14 — T12.3a (observables exactos de circulares — CERRADO)
+- **Cambió:** `observables.js` += `escapeSpeedLocal`, `circAngMom`, `circEnergy`, `localSpeed` (exactas en Schwarzschild, dominios r>3M / r>2M / Ẽ²>f); tests con anclas sympy (Ẽ(4M)=1, Ẽ(6M)=√(8/9), v_loc(6M)=1/2, L_circ(6M)=2√3) + barrido v_loc(circ) vs v_esc (3M<r<4M = circulares no ligadas).
+- **Lección:** verificar anclas con sympy/MCP ANTES de codificar (el usuario exigió rigor científico); un helper de dominio hardcodeó M=1 y el propio test de dominios lo catchó → parametrizar por M siempre.
+- **Verificación:** verify verde; capa pura → sin gate.

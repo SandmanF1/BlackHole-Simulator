@@ -798,12 +798,65 @@
       assertPositiveM(M);
       return r < 3 * M;
     }
+
+    // Dominio de órbitas circulares: r > 3M (esfera de fotones). Dentro no existen circulares.
+    function assertCircularDomain(r, M, name) {
+      assertPositiveM(M);
+      assertRadius(r, name);
+      if (r <= 3 * M) {
+        throw new Error(`${name}: órbitas circulares exigen r > 3M = ${3 * M} (esfera de fotones), recibido r = ${r}`);
+      }
+    }
+
+    // Velocidad de escape local medida por observador estático: v_esc = √(r_s/r) (exacta en
+    // Schwarzschild; ≥ 1 en el horizonte = no escapable).
+    function escapeSpeedLocal(r, M) {
+      assertRadius(r, 'r');
+      assertPositiveM(M);
+      return Math.sqrt((2 * M) / r);
+    }
+
+    // Momento angular específico de una circular: L_circ = √(M r²/(r−3M)). Ancla: L_circ(6M) = 2√3 M.
+    function circAngMom(r, M) {
+      assertCircularDomain(r, M, 'r');
+      return Math.sqrt((M * r * r) / (r - 3 * M));
+    }
+
+    // Energía específica de una circular: Ẽ_circ = (r−2M)/√(r(r−3M)).
+    // Anclas: Ẽ(4M) = 1 (marginalmente ligada), Ẽ(6M) = 2√2/3 = √(8/9) (ISCO); Ẽ > 1 para 3M < r < 4M.
+    function circEnergy(r, M) {
+      assertCircularDomain(r, M, 'r');
+      return (r - 2 * M) / Math.sqrt(r * (r - 3 * M));
+    }
+
+    // Velocidad local de un observador estático en r dada Ẽ: v_loc = √(1 − f/Ẽ²) (exacta).
+    // Dominio: r > 2M (observador estático existe fuera del horizonte) y Ẽ² > f (órbita no evanescente).
+    function localSpeed(E, r, M) {
+      assertRadius(r, 'r');
+      assertPositiveM(M);
+      if (!(typeof E === 'number' && Number.isFinite(E) && E > 0)) {
+        throw new Error(`localSpeed: Ẽ debe ser finito > 0, recibido: ${String(E)}`);
+      }
+      if (r <= 2 * M) {
+        throw new Error(`localSpeed: observador estático exige r > r_s = ${2 * M}, recibido r = ${r}`);
+      }
+      const f = 1 - (2 * M) / r;
+      const e2 = E * E;
+      if (e2 <= f) {
+        throw new Error(`localSpeed: Ẽ² ≤ f (trayectoria evanescente en r), recibido Ẽ = ${E}, f = ${f}`);
+      }
+      return Math.sqrt(1 - f / e2);
+    }
     __exports["gravRedshift"] = gravRedshift;
     __exports["timeDilation"] = timeDilation;
     __exports["tidalMagnitude"] = tidalMagnitude;
     __exports["tidalWarning"] = tidalWarning;
     __exports["isInsideHorizon"] = isInsideHorizon;
     __exports["isInsidePhotonSphere"] = isInsidePhotonSphere;
+    __exports["escapeSpeedLocal"] = escapeSpeedLocal;
+    __exports["circAngMom"] = circAngMom;
+    __exports["circEnergy"] = circEnergy;
+    __exports["localSpeed"] = localSpeed;
   };
   __modules["ship.js"] = function (__req, __exports) {
     "use strict";

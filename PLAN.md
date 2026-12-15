@@ -425,15 +425,14 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 > - [~] **T12.3** Observables pedagógicos exactos — **subdividida 2026-12-14** (rigor: solo
 >   cantidades exactas de Schwarzschild validadas con sympy/MCP; las aproximaciones debiles-campo
 >   — elementos osculantes newtonianos, precesión 1er orden — quedan en `EXPANSIONS.md`, no aquí):
->   - [~] **T12.3a** Funciones puras en `observables.js` (G=c=1, convención Ẽ²=ṙ²+f(1+L²/r²) de
->     `gravity.js`): `escapeSpeedLocal(r,M)=√(2M/r)`; `circAngMom(r,M)=√(M r²/(r−3M))` y
->     `circEnergy(r,M)=(r−2M)/√(r(r−3M))`, dominio r>3M (aborta dentro de la esfera de fotones:
->     allí NO existen órbitas circulares); `localSpeed(E,r,M)=√(1−f/E²)` (velocidad estática local,
->     exacta; dominio r>2M, E²>f). Anclas sympy ya verificadas: Ẽ(4M)=1 (circular marginalmente
->     ligada), Ẽ(6M)=2√2/3=√(8/9) (ISCO), v_loc(circ,6M)=1/2, L_circ(6M)=2√3 M, L_circ→∞ al
->     3M⁺, v_loc²(circ)=M/(r−2M), E=1 solo en r=4M. Tests en `observables.test.mjs` (anclas +
->     dominios + consistencia v_loc vs v_esc en 3M<r<4M = circulares no ligadas). src: observables.js (1) ✓.
->     **CA:** verify verde; commit `T12.3a`.
+>   - [x] **T12.3a** (2026-12-14) **CERRADO.** `observables.js` += `escapeSpeedLocal` (√(r_s/r) exacta),
+>     `circAngMom` (√(M r²/(r−3M))), `circEnergy` ((r−2M)/√(r(r−3M))), `localSpeed` (√(1−f/Ẽ²)) con
+>     dominios exactos (circulares r>3M; estático r>2M; Ẽ²>f). Anclas sympy/MCP verificadas antes de
+>     codificar: Ẽ(4M)=1, Ẽ(6M)=2√2/3=√(8/9), v_loc(circ,6M)=1/2, L_circ(6M)=2√3, L_circ→∞ al 3M⁺.
+>     Tests `observables.test.mjs`: anclas + dominios + barrido de consistencia v_loc(circ) vs v_esc
+>     (ligadas r>4M / marginal 4M / NO ligadas 3M<r<4M). Bug propio corregido: dominio circular
+>     hardcodeaba M=1 → parametrizado por M. **Evidencia:** verify verde (24 suites + oráculo).
+>     Capa pura → sin gate. src: observables.js (1) ✓. Commit `T12.3a`.
 >   - [ ] **T12.3b** DTO + HUD: `telemetry` += `L` y `energy` (recalculados con shipAngMom/shipEnergy);
 >     `FIELD_SPECS` += filas v_esc / estado de ligadura (Ẽ vs 1) / L vs L_circ(r) con nota pedagógica;
 >     tests hud+sim. DOM → gate. src: sim.js + hud.js (2) ✓. **CA:** verify verde; gate exit 0; commit `T12.3b`.

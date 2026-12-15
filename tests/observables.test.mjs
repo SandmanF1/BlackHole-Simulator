@@ -185,6 +185,50 @@ export default function () {
     assert.throws(() => o.tidalWarning(6, M, { warnR: NaN }), /warnR/);
   }
 
+  // --- T12.3a: observables exactos de órbitas circulares (anclas sympy verificadas) ---
+  // v_esc local = √(r_s/r): exacta; 1 en el horizonte; monótona decreciente.
+  {
+    assert.ok(Math.abs(o.escapeSpeedLocal(4 * M, M) - Math.SQRT1_2) < 1e-12);
+    assert.ok(Math.abs(o.escapeSpeedLocal(2 * M, M) - 1) < 1e-12);
+    assert.ok(o.escapeSpeedLocal(4 * M, M) < o.escapeSpeedLocal(3 * M, M));
+    assert.throws(() => o.escapeSpeedLocal(0, M), /debe ser finito y > 0/);
+  }
+  // L_circ = √(M r²/(r−3M)): ancla ISCO 2√3 M; diverge al 3M⁺; aborta dentro de 3M.
+  {
+    assert.ok(Math.abs(o.circAngMom(6 * M, M) - 2 * Math.sqrt(3)) < 1e-12);
+    assert.ok(o.circAngMom(3 * M + 1e-6, M) > 1e3, 'L_circ → ∞ al 3M⁺');
+    assert.throws(() => o.circAngMom(3 * M, M), /esfera de fotones/);
+    assert.throws(() => o.circAngMom(2 * M, M), /esfera de fotones/);
+  }
+  // Ẽ_circ = (r−2M)/√(r(r−3M)): Ẽ(4M)=1 (marginal), Ẽ(6M)=2√2/3=√(8/9) (ISCO), >1 en 3M<r<4M.
+  {
+    assert.ok(Math.abs(o.circEnergy(4 * M, M) - 1) < 1e-12);
+    assert.ok(Math.abs(o.circEnergy(6 * M, M) - 2 * Math.SQRT2 / 3) < 1e-12);
+    assert.ok(Math.abs(o.circEnergy(6 * M, M) - Math.sqrt(8 / 9)) < 1e-12);
+    assert.ok(o.circEnergy(3.5 * M, M) > 1, 'circular en 3M<r<4M es NO ligada');
+    assert.throws(() => o.circEnergy(3 * M, M), /esfera de fotones/);
+  }
+  // v_loc = √(1−f/Ẽ²): v_loc(circ, 6M) = 1/2; coherencia Ẽ=1 en 4M con v_esc; dominios.
+  {
+    assert.ok(Math.abs(o.localSpeed(o.circEnergy(6 * M, M), 6 * M, M) - 0.5) < 1e-12);
+    assert.ok(Math.abs(o.localSpeed(1, 4 * M, M) - o.escapeSpeedLocal(4 * M, M)) < 1e-12);
+    assert.throws(() => o.localSpeed(Math.sqrt(2 / 3), 6 * M, M), /evanescente/); // Ẽ² = f exacto
+    assert.throws(() => o.localSpeed(0.9, 2 * M, M), /observador estático/);
+    assert.throws(() => o.localSpeed(NaN, 6 * M, M), /finito/);
+  }
+  // Consistencia pedagógica exacta: v_loc(circ) vs v_esc — ligadas r>4M, marginal r=4M,
+  // NO ligadas 3M<r<4M (las circulares de la zona son de energía > 1).
+  {
+    for (const rr of [3.5, 4, 5, 6, 8, 10, 30]) {
+      const r = rr * M;
+      const vloc = o.localSpeed(o.circEnergy(r, M), r, M);
+      const vesc = o.escapeSpeedLocal(r, M);
+      if (rr < 4) assert.ok(vloc > vesc, `r=${rr}: circular no ligada (v_loc > v_esc)`);
+      else if (rr === 4) assert.ok(Math.abs(vloc - vesc) < 1e-12, 'r=4: marginal');
+      else assert.ok(vloc < vesc, `r=${rr}: circular ligada (v_loc < v_esc)`);
+    }
+  }
+
   // --- Lint A1: sin identificadores DOM/WebGL en observables.js ---
   {
     const text = readFileSync(join(srcDir, 'observables.js'), 'utf8');
