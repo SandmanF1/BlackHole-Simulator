@@ -8,7 +8,7 @@
 // de traslación); (6) fail-fast de state/frame/snapshot/dt.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createCamera, updateCamera, lookAt } from '../src/camera.js';
+import { createCamera, updateCamera, lookAt, projectToScreen } from '../src/camera.js';
 import { CAM_POS, CAM_FOLLOW_DIST, CAM_KEY_RATE } from '../src/config.js';
 
 const ORTHO_EPS = 1e-9;
@@ -191,4 +191,49 @@ test('camera: fail-fast de state/frame/snapshot/dt', () => {
   assert.throws(() => updateCamera(cam, makeFrame(), { phase: 'flying', ship: { pos: [1, 2] } }, 1), /vec3/);
   assert.throws(() => updateCamera(cam, makeFrame(), snap, -1), /dt debe ser finito ≥ 0/);
   assert.throws(() => updateCamera(cam, makeFrame(), snap, NaN), /dt debe ser finito ≥ 0/);
+});
+
+// T12.2a: proyección mundo→pantalla (inversa exacta de la convención de fsMain).
+test('camera: projectToScreen — eje, signos, detrás y consistencia inversa', () => {
+  const camPos = [8, 0, 6];
+  const basis = lookAt(camPos, [0, 0, 0]);
+  const right = col(basis, 0);
+  const up = col(basis, 1);
+  const fwd = col(basis, 2);
+  const focal = 1.5;
+  const aspect = 780 / 580;
+  const add = (a, s, b) => [a[0] + s * b[0], a[1] + s * b[1], a[2] + s * b[2]];
+
+  // Punto en el eje de la cámara → centro de pantalla.
+  const onAxis = projectToScreen(add(camPos, 10, fwd), camPos, basis, focal, aspect);
+  assert.ok(onAxis.front);
+  assert.ok(Math.abs(onAxis.u - 0.5) < 1e-12);
+  assert.ok(Math.abs(onAxis.v - 0.5) < 1e-12);
+
+  // Desplazamiento a la derecha → u > 0.5; hacia arriba → v < 0.5 (y CSS hacia abajo).
+  const rgt = projectToScreen(add(add(camPos, 2, right), 10, fwd), camPos, basis, focal, aspect);
+  assert.ok(rgt.u > 0.5);
+  assert.ok(Math.abs(rgt.v - 0.5) < 1e-12);
+  const upp = projectToScreen(add(add(camPos, 2, up), 10, fwd), camPos, basis, focal, aspect);
+  assert.ok(upp.v < 0.5);
+
+  // Detrás de la cámara → front=false.
+  const behind = projectToScreen(add(camPos, -5, fwd), camPos, basis, focal, aspect);
+  assert.equal(behind.front, false);
+
+  // Consistencia inversa con el mapa directo del shader: ndc=(nx, ny) con
+  // vel = right·nx + up·ny + fwd·focal ⇒ u = (nx/aspect+1)/2, v = (1−ny)/2.
+  const nx = 0.7 * aspect;
+  const ny = -0.4;
+  const vel = add(add(add([0, 0, 0], nx, right), ny, up), focal, fwd);
+  const pt = projectToScreen(add(camPos, 3, vel), camPos, basis, focal, aspect);
+  assert.ok(pt.front);
+  assert.ok(Math.abs(pt.u - (nx / aspect + 1) / 2) < 1e-12);
+  assert.ok(Math.abs(pt.v - (1 - ny) / 2) < 1e-12);
+
+  // Fail-fast.
+  assert.throws(() => projectToScreen([0, 0, 0], camPos, basis, 0, aspect), /focal/);
+  assert.throws(() => projectToScreen([0, 0, 0], camPos, basis, focal, -1), /aspect/);
+  assert.throws(() => projectToScreen([0, 0, 0], camPos, basis.slice(0, 8), focal, aspect), /mat3/);
+  assert.throws(() => projectToScreen([0, 0, NaN], camPos, basis, focal, aspect), /pos/);
 });

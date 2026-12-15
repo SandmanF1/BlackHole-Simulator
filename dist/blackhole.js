@@ -2093,6 +2093,43 @@
       ]);
     }
 
+    // Proyección mundo→pantalla (T12.2a): misma convención que fsMain — el shader mapea
+    // vel ∝ right·ndc.x + up·ndc.y + fwd·focal con ndc.x ya escalado por aspect; la
+    // inversa exacta da u,v ∈ [0,1] (0,0 = esquina sup-izq) y front = cz > 0.
+    function projectToScreen(pos, camPos, basis, focal, aspect) {
+      assertVec3('projectToScreen: pos', pos);
+      assertVec3('projectToScreen: camPos', camPos);
+      if (!Array.isArray(basis) || basis.length !== 9) {
+        throw new Error('projectToScreen: basis debe ser mat3 (9 componentes)');
+      }
+      for (let i = 0; i < 9; i += 1) {
+        if (!(typeof basis[i] === 'number' && Number.isFinite(basis[i]))) {
+          throw new Error(`projectToScreen: basis[${i}] no finito: ${String(basis[i])}`);
+        }
+      }
+      if (!(typeof focal === 'number' && Number.isFinite(focal) && focal > 0)) {
+        throw new Error(`projectToScreen: focal debe ser finito > 0, recibido: ${String(focal)}`);
+      }
+      if (!(typeof aspect === 'number' && Number.isFinite(aspect) && aspect > 0)) {
+        throw new Error(`projectToScreen: aspect debe ser finito > 0, recibido: ${String(aspect)}`);
+      }
+      const right = col(basis, 0);
+      const up = col(basis, 1);
+      const fwd = col(basis, 2);
+      const d = vSub(pos, camPos);
+      const cx = vDot(d, right);
+      const cy = vDot(d, up);
+      const cz = vDot(d, fwd);
+      if (!(cz > 0)) return Object.freeze({ u: 0, v: 0, front: false });
+      const nx = focal * cx / cz; // ndc.x escalado por aspect (convención del shader)
+      const ny = focal * cy / cz;
+      return Object.freeze({
+        u: 0.5 + nx / (2 * aspect),
+        v: 0.5 - ny / 2,
+        front: true,
+      });
+    }
+
     // Columna i de la base (right=0, up=1, fwd=2).
     const col = (basis, i) => [basis[i * 3], basis[i * 3 + 1], basis[i * 3 + 2]];
 
@@ -2211,6 +2248,7 @@
     }
 
     __exports["lookAt"] = lookAt;
+    __exports["projectToScreen"] = projectToScreen;
     __exports["createCamera"] = createCamera;
     __exports["updateCamera"] = updateCamera;
   };

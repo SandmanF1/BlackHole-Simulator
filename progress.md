@@ -498,3 +498,8 @@
 - **Cambió:** `hud.js`: `dangerInfo` pura + badge `data-hud-danger` (color por nivel + nota física), solo en flying; docs `plat-hud-module` actualizado. Reencuadre del usuario: el proyecto es visualizador interactivo educativo, no juego (Hito 12).
 - **Lección:** en tests con unidades geométricas, `4 * RS` = 8 (≥ ISCO) no 4 — usar el valor en M directo para fronteras; el propio test de fronteras lo catchó.
 - **Verificación:** verify verde; gate exit 0 baseline intacto.
+
+## 2026-12-14 — T12.2a (proyección mundo→pantalla pura — CERRADO)
+- **Cambió:** `camera.js` += `projectToScreen` (inversa exacta de la convención ndc del shader); tests de consistencia inversa + fronteras + fail-fast.
+- **Lección:** los mensajes de `assertVec3` no contienen la literal "vec3" — los regex de fail-fast deben usar el fragmento real del mensaje (p. ej. /pos/).
+- **Verificación:** verify verde.
