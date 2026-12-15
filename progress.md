@@ -528,3 +528,8 @@
 - **Cambió:** `gl.js` contexto único `webgl2` fail-fast (sin fallback); `main.js` VS `in` + FS `#version 300 es`/`out vec4 outColor`; tests gl/main actualizados (stub + regex de mensaje).
 - **Lección:** el gate browser es el único que compila GLSL de verdad (A7); los tests con stub no validan la versión — por eso el gate con baseline bit a bit idéntico es la evidencia fuerte de que el algoritmo no cambió. El `--screenshot` manual añade stalls ReadPixels del driver (ruido, no app); el gate oficial usa --dump-dom y no los pinta.
 - **Verificación:** verify verde; gate exit 0 baseline idéntico (borde [195,584], frac=0.3456, disco=0.2857, bg-max=1.0000); shot-t131.png render intacto.
+
+## 2026-12-14 — T13.2 (cierre docs Hito 13 — CERRADO)
+- **Cambió:** docs HTML: `gl-module` reescrito (WebGL2/ES 3.00 + desbloqueos), changelog `chg-hito13`, EXPANSIONS header + entradas bloom (desbloqueado, gate = contrato) y lensing de nave. 0 src.
+- **Lección:** al migrar versión de GLSL, el gate con baseline bit a bit es la prueba de que el algoritmo no cambió; los tests stub nunca lo prueban.
+- **Verificación:** node --check 5 docs OK; DOC_VERIFY 9 secciones/58 items/16 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE.

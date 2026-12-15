@@ -1,10 +1,10 @@
 # EXPANSIONS.md — Características fuera del alcance del proyecto ALONE
 
 > Registro de todo lo que quedó **deliberadamente fuera** del alcance de la simulación
-> (Hitos 0–8 + Hitos 10–12), clasificado por tipo. Nada de esto es un bug: son expansiones
+> (Hitos 0–8 + Hitos 10–13), clasificado por tipo. Nada de esto es un bug: son expansiones
 > defendibles para una versión futura. Lo que SÍ está planificado pero pendiente vive en
-> `PLAN.md` — sin tareas abiertas tras el cierre del Hito 12 (2026-12-14); pedir dirección
-> al usuario antes de abrir Hito 13.
+> `PLAN.md` — sin tareas abiertas tras el cierre del Hito 13 (2026-12-14); pedir dirección
+> al usuario antes de abrir Hito 14.
 >
 > Estado del repo al escribir esto: `./verify.sh` verde (24 suites + oráculo 12 casos/212
 > semillas), `tools/browser-check.sh` exit 0, anillo de fotones gateado (T10.1).
@@ -53,8 +53,9 @@
 ## 2. Shaders / estética (hacerlo más vistoso)
 
 - **Bloom / tone mapping HDR:** el anillo de fotones y los núcleos estariales saturan a 1.0;
-  un pass de bloom (blur + add) daría el halo característico. Requiere framebuffer extra
-  (WebGL1: dos pasadas con texturas).
+  un pass de bloom (blur + add) daría el halo característico. **Desbloqueado por WebGL2
+  (T13.1):** cadena de FBOs/MRT al natural (antes, en WebGL1, exigía dos pasadas con
+  texturas + extensions). Pendiente: redefinición de métricas del gate (contrato).
 - **Aberración cromática + viñeta + grano de película:** post-proceso barato en el mismo
   fragment shader (offsets por canal radiales); look cinematográfico.
 - **Estrellas con temperatura de color:** hoy tinte frío/cálido por hash13 + scintillation
@@ -62,8 +63,8 @@
 - **Nebulosa fractal:** hoy `nebula()` es ruido hash; fbm/curl-noise daría filamentos.
 - **Anillos de fotones de orden superior (n=2, n=3):** ecos del anillo principal en
   `b_crit·(1 − c·e^{−πn})`; hoy solo se renderiza el n=1 (T10.1).
-- **Lensing de la propia nave:** la nave (cuando sea visible, C2) debería deformarse/redshift-
-  earse según su posición; hoy no se renderiza.
+- **Lensing de la propia nave:** la nave debería deformarse/redshift-earse según su posición;
+  hoy solo existe el marcador DOM proyectado (T12.2b), sin lensing en el shader.
 - **Lens flare / glare del disco:** T11.3 añadió shift de color del doppler (lado aproximante
   más frío/blanco); falta el lens flare/glare volumétrico del anillo.
 - **Anillos de Einstein de fuentes de fondo:** fuentes puntuales detrás del BH que se

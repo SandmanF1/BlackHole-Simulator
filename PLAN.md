@@ -454,7 +454,7 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ---
 
-## Hito 13 — Upgrade a WebGL2 (formalizado 2026-12-14, elección del usuario)
+## Hito 13 — Upgrade a WebGL2 (formalizado 2026-12-14, elección del usuario) — **CERRADO 2026-12-14 (T13.1–T13.2)**
 
 > **Dirección (petición del usuario):** migrar el contexto de `webgl` (WebGL1, GLSL ES 1.00) a
 > `webgl2` (GLSL ES 3.00). Beneficio buscado: desbloquear multi-pase limpio (MRT/FBO core),
@@ -480,10 +480,14 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
   disco=0.2857, bg-max=1.0000); captura `shot-t131.png` render intacto en WebGL2/SwiftShader
   (ruido único de driver: stalls ReadPixels del propio --screenshot, no de la app).
   src: gl.js + main.js (2) ✓. Commit `T13.1`.
-- [ ] **T13.2** Cierre docs: item `plat-gl-module`/actualización en `docs/data-platform.js`
-  (WebGL2 + ES 3.00 + qué desbloquea), `docs/changelog.js` += `chg-hito13`, header
-  `EXPANSIONS.md` (multi-pase/bucles dinámicos ya habilitados). 0 src.
-  node --check + DOC_VERIFY + Brave file:// 0 CONSOLE. Commit `T13.2`. **Hito 13 cerrado.**
+- [x] **T13.2** (2026-12-14) **CERRADO.** `docs/data-platform.js`: item `gl-module` reescrito
+  (WebGL2/ES 3.00, fail-fast sin fallback, qué desbloquea; líneas fuente 1-175) + título/desc de
+  sección; `docs/changelog.js` += `chg-hito13` (refactor, items gl-module/render-module);
+  `EXPANSIONS.md`: header Hitos 0–8+10–13, entrada bloom marcada como desbloqueada por WebGL2
+  (pendiente redefinición de métricas del gate = contrato) y entrada de lensing de nave
+  actualizada (marcador DOM T12.2b existe; lensing en shader sigue fuera). **Verificación:** node --check
+  5 docs OK; DOC_VERIFY 9 secciones/58 items/16 changelog, 0 duplicateIds/0 brokenChangelogRefs/
+  0 brokenRelatedRefs; Brave file:// 0 CONSOLE. 0 src. Commit `T13.2`. **Hito 13 cerrado.**
 
 ## Protocolo de sesión (para cada corrida con contexto limpio)
 
@@ -498,8 +502,8 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Estado actual
 
-- **Fase activa:** **Hito 13 — Upgrade a WebGL2** (formalizado 2026-12-14, elección del usuario; algoritmo de render idéntico, gate como contrato). Hitos 0–6 + 8 + 10–12 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T13.1** núcleo WebGL2 (`gl.js` + `main.js` + `gl.test.mjs`); luego T13.2 cierre docs. Ver `EXPANSIONS.md` para lo que el upgrade desbloquea.
+- **Fase activa:** **Hito 13 CERRADO** (T13.1–T13.2, 2026-12-14). Hitos 0–6 + 8 + 10–13 completos; Hito 7 OMITIDO.
+- **Siguiente tarea:** backlog abierto — ninguna tarea pendiente en PLAN.md; candidatos fuera de alcance en `EXPANSIONS.md` (multi-pase HDR/bloom desbloqueado por WebGL2 pero requiere redefinición de métricas del gate = aprobación del usuario; osculantes/newtonianos etiquetados como aproximación; Kerr, etc.). Pedir al usuario dirección antes de abrir Hito 14.
 - **Bloqueos:** ninguno.
 - **Decisión de alcance resuelta (T2.3, 2026-12-13):** captura implementada en `ship.js` con bucle pelado en tests (opción minimal elegida por el usuario); fase `captured` + eventos en `src/sim.js` (T2.5).
 - **Decisión de diseño resuelta (T2.5, 2026-12-13, opción a elegida por el usuario):** `state.ship` sigue siendo el vector de 6 números (contrato T1.9/oráculo intacto); el objeto de nave completo vive en `sim.ship`; puente `[...pos, ...vel]` sincronizado en la compactación (verificado en cada tick del doble replay).

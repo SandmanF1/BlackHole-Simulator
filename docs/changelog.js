@@ -197,4 +197,17 @@ window.DOC_CHANGELOG = [
     why: 'Petición del usuario (2026-12-14): "no es un juego, es un visualizador interactivo… simulación rigurosa, científica para mis alumnos de mi clase de astrofísica" — todo lo visible debe ser físicamente justificado y validable.',
     items: ['plat-hud-module', 'cam-module', 'phys-orbit-constants', 'plat-main-wiring'],
   },
+  {
+    id: 'chg-hito13',
+    version: 'Hito 13 (T13.1–T13.2)',
+    date: '2026-12-14',
+    commit: '1a916e5 … 078c1ce',
+    type: 'refactor',
+    category: 'Plataforma + GPU',
+    impact: 'Contexto webgl2 (GLSL ES 3.00) con fail-fast explícito y sin fallback WebGL1; algoritmo de render idéntico (métricas del gate bit a bit); desbloquea multi-pase/MRT, bucles dinámicos y textureLod para expansiones futuras',
+    title: 'Hito 13: upgrade a WebGL2',
+    what: 'T13.1 gl.js contexto único webgl2 + main.js VS `in` / FS `#version 300 es` + `out vec4 outColor`; tests gl/main actualizados; RENDER_STEPS/CAP intactos. T13.2 docs.',
+    why: 'Elección del usuario (2026-12-14): preparar la plataforma GPU para expansiones futuras (glare/HDR multi-pase, etc.) sin cambiar el algoritmo ni los contratos del gate.',
+    items: ['gl-module', 'render-module'],
+  },
 ];
