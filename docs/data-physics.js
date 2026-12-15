@@ -128,6 +128,22 @@ window.DOC_SITE.sections.push({
       ],
     },
     {
+      id: 'phys-orbit-constants',
+      title: 'Constantes orbitales exactas y observables del HUD (T12.3)',
+      tag: 'nave',
+      status: 'vigente',
+      source: { file: 'src/observables.js', lines: '84-129', symbols: ['escapeSpeedLocal', 'circAngMom', 'circEnergy', 'localSpeed'] },
+      formula: 'v_esc = √(2M/r)    L_circ = √(M·r²/(r−3M))    Ẽ_circ = (r−2M)/√(r(r−3M))    v_loc = √(1−f/Ẽ²)',
+      bullets: [
+        'Cantidades EXACTAS de Schwarzschild (unidades G=c=1), anclas verificadas con sympy (MCP math-physics) antes de codificar: Ẽ_circ(4M) = 1 (circular marginalmente ligada; Ẽ=1 solo en r=4M), Ẽ_circ(6M) = 2√2/3 = √(8/9) (ISCO), v_loc(circ,6M) = 1/2, L_circ(6M) = 2√3 M, L_circ → ∞ al 3M⁺, v_loc²(circ) = M/(r−2M).',
+        'Dominios exactos con abort: circulares exigen r > 3M (dentro de la esfera de fotones NO existen órbitas circulares); v_loc exige r > 2M (observador estático) y Ẽ² > f (no evanescente); v_esc = √(r_s/r) ≥ 1 en el horizonte = sin escape.',
+        'Consecuencia pedagógica exacta: las circulares 3M < r < 4M son NO ligadas (Ẽ > 1 ⇒ v_loc > v_esc); el HUD muestra ligadura (Ẽ vs 1), v_esc vs v_loc y L vs L_circ(r).',
+        'circAngMom es equivalente bit a bit a gravity.shipCircularL (misma fórmula en las capas física/observables; anclas compartidas en tests).',
+        'DTO: telemetry += L y energy (11 claves, T12.3b) recalculadas con shipAngMom/shipEnergy; on-shell (salida del integrador) Ẽ² = ṙ² + f(1+L²/r²) también dentro del horizonte porque v es velocidad debida (ancla √(M/(r−3M))).',
+      ],
+      related: ['phys-orbit-anchors', 'phys-ship-energy'],
+    },
+    {
       id: 'phys-ship-state',
       title: 'ship.js: estado de la nave y spawn',
       tag: 'nave',

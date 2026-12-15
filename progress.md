@@ -518,3 +518,8 @@
 - **Cambió:** `sim.js` telemetry += `L`/`energy` (11 claves); `hud.js` filas `L`/`energy` en panel principal + `Ẽ`/ligadura, `v_esc` vs `v_loc`, `L / L_circ(r)` en panel de física; tests sim (forma + anclas en bucle 500 ticks) y hud (fake con anclas exactas, ligada/NO ligada/interior).
 - **Lección:** en los tests el DTO fake debe llevar las constantes CON las expresiones exactas (√(400/17), 18/√340), no redondeadas: el redondeo de Ẽ (0.9762) desplazaba v_loc a 0.2358 y el assert de 4 decimales lo catchó.
 - **Verificación:** verify verde; gate exit 0 baseline intacto; shot-t123b.png con v_esc 0.4472/v_loc 0.3536 exactos en 10M, 0 CONSOLE.
+
+## 2026-12-14 — T12.3c (cierre docs Hito 12 — CERRADO)
+- **Cambió:** docs HTML: item nuevo `phys-orbit-constants` (fórmulas exactas + anclas sympy + dominios + equivalencia bit a bit con gravity.shipCircularL + DTO 11 claves); bullets plat-hud-module (filas orbitales) + líneas fuente; changelog `chg-hito12`. 0 src.
+- **Lección:** `circAngMom` (observables) y `shipCircularL` (gravity) comparten fórmula con anclas bit a bit idénticas — verificar la equivalencia numérica antes de documentarla como equivalente.
+- **Verificación:** node --check 5 docs OK; DOC_VERIFY 9 secciones/58 items/15 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE.

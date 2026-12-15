@@ -117,7 +117,7 @@ window.DOC_SITE.sections.push({
       title: 'hud.js: HUD en pantalla (T4.4)',
       tag: 'plataforma',
       status: 'vigente',
-      source: { file: 'src/hud.js', lines: '1-253', symbols: ['createHud', 'dangerInfo'] },
+      source: { file: 'src/hud.js', lines: '1-276', symbols: ['createHud', 'dangerInfo'] },
       bullets: [
         'Capa de plataforma (DOM) — allowlist de gl.test.mjs. Construye la estructura DOM (panel de telemetría + overlay de pantallas) y la actualiza SOLO desde telemetry(sim): cero estado propio del HUD, cero física. Excepción acotada: el nombre del preset de órbita activo (label de update, T5.1b) — dato de UI, no físico.',
         'Tipografía monospace; layout fijo (panel arriba-izquierda, overlay centrado con tamaño acotado) ⇒ sin solapamiento desde 720p.',
@@ -130,6 +130,7 @@ window.DOC_SITE.sections.push({
         'Badge de zona pedagógico (T12.1/C3, Hito 12): `dangerInfo(t)` pura (nivel 0 fuera del ISCO / 1 entre fotones e ISCO / 2 dentro de la esfera de fotones, fronteras exactas r = RS/3M/6M, homogéneo con formatPhysics) + elemento `data-hud-danger` centrado-arriba con color por nivel (verde/ámbar/rojo) y nota física de una línea; visible solo en fase flying. Pedagogía: el usuario definió el proyecto como visualizador interactivo educativo (2026-12-14).',
         'Elemento real del DOM: style/children los aporta el navegador (son getter-only en Element — asignarlos lanza TypeError en strict mode).',
         'Marcador de nave (T12.2b/C2): `data-hud-ship` — silueta clip-path (flecha) posicionada en % desde la proyección pura de camera.js; rotate() por el ángulo de la velocidad proyectada; gradiente con brillo de motor (cola naranja) cuando thrust > 0; oculto si !front o fase ≠ flying. Validación fail-fast del DTO {u, v, angleRad, thrust ∈ [0,1], front}.',
+        'Filas orbitales exactas (T12.3b, Hito 12): panel principal += `L` y `energy` (DTO 11 claves); panel de física += `Ẽ`+ligadura (tolerancia BIND_EPS=1e-12 para el marginal Ẽ=1), `v_esc` vs `v_loc` (guards r>RS y Ẽ²>f) y `L / L_circ(r)` (guard r>3M), todo desde observables.js exactos (phys-orbit-constants).',
         'createHud(doc): crea el HUD y lo monta en document.body. Devuelve { root, update(t, label, physics, ship) }. Update: SOLO desde el DTO de telemetry(sim) (fuente única). label (opcional, T5.1b): nombre del preset activo; null/undefined limpia el campo (—); fail-fast ante no string. physics (opcional, T5.5): booleano que conmuta el panel; undefined ⇒ false; fail-fast ante no booleano. ship (opcional, T12.2b): marcador proyectado o null; fail-fast ante forma inválida.',
         'Last message (T5.3c): estadísticas finales de la vida con el mismo formateo del panel (1+z clampeado vía clampedZ, tidal desde la tabla).',
       ],

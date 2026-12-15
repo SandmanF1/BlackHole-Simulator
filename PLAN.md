@@ -395,7 +395,7 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ---
 
-## Hito 12 — Visualizador interactivo educativo: más visible, más pedagógico (formalizado 2026-12-14, petición del usuario)
+## Hito 12 — Visualizador interactivo educativo: más visible, más pedagógico (formalizado 2026-12-14, petición del usuario) — **CERRADO 2026-12-14 (T12.1–T12.3)**
 
 > **Petición del usuario (2026-12-14):** "no es un juego, es un visualizador interactivo. Más
 > pedagógico que otra cosa y entre más verás mejor" + aclaración: "con 'verás' me refiero a
@@ -443,7 +443,14 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 >     **Evidencia:** verify verde; gate exit 0 baseline intacto; captura `shot-t123b.png`:
 >     v_esc 0.4472 c · v_loc 0.3536 c (=√(1/8) exacto en 10M), L/L_circ ×1.00, Ẽ 0.9562 ligada.
 >     src: sim.js + hud.js (2) ✓. Commit `T12.3b`.
->   - [ ] **T12.3c** Cierre docs (items physics + changelog Hito 12). 0 src. Commit `T12.3c`.
+>   - [x] **T12.3c** (2026-12-14) **CERRADO.** `docs/data-physics.js` += item `phys-orbit-constants`
+>     (fórmulas + anclas sympy + dominios + equivalencia bit a bit con `shipCircularL` + DTO 11
+>     claves; related phys-orbit-anchors/phys-ship-energy); `docs/data-platform.js`: bullets
+>     plat-hud-module (filas orbitales T12.3b) + líneas fuente actualizadas; `docs/changelog.js` +=
+>     `chg-hito12` (feat, 22adfa6…078e910, items phys-orbit-constants/plat-hud-module/cam-module/
+>     plat-main-wiring). **Verificación:** node --check 5 docs OK; DOC_VERIFY 9 secciones/58 items/
+>     15 changelog, 0 duplicateIds/0 brokenChangelogRefs/0 brokenRelatedRefs; Brave file:// 0 CONSOLE.
+>     0 src. Commit `T12.3c`. **Hito 12 cerrado.**
 
 ---
 
@@ -460,8 +467,8 @@ Unidades geométricas **G = c = 1**; masa del BH `M` (default `M = 1` → `r_s =
 
 ## Estado actual
 
-- **Fase activa:** **Hito 12 — Visualizador interactivo educativo** (formalizado 2026-12-14; petición del usuario: no es un juego, más pedagógico, entre más se vea mejor). Hitos 0–6 + 8 + 10 + 11 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T12.3** observables pedagógicos extra en el HUD (b vs b_crit, precesión, velocidad de escape — subdividir al implementar, con validación MCP math-physics por el rigor exigido). Ver `EXPANSIONS.md` para fuera de alcance.
+- **Fase activa:** **Hito 12 CERRADO** (T12.1–T12.3, 2026-12-14). Hitos 0–6 + 8 + 10 + 11 + 12 completos; Hito 7 OMITIDO.
+- **Siguiente tarea:** backlog abierto — ninguna tarea pendiente en PLAN.md; candidatos fuera de alcance en `EXPANSIONS.md` (elementos osculantes/newtonianos etiquetados como aproximación, Kerr, etc.). Pedir al usuario dirección antes de abrir Hito 13.
 - **Bloqueos:** ninguno.
 - **Decisión de alcance resuelta (T2.3, 2026-12-13):** captura implementada en `ship.js` con bucle pelado en tests (opción minimal elegida por el usuario); fase `captured` + eventos en `src/sim.js` (T2.5).
 - **Decisión de diseño resuelta (T2.5, 2026-12-13, opción a elegida por el usuario):** `state.ship` sigue siendo el vector de 6 números (contrato T1.9/oráculo intacto); el objeto de nave completo vive en `sim.ship`; puente `[...pos, ...vel]` sincronizado en la compactación (verificado en cada tick del doble replay).

@@ -184,4 +184,17 @@ window.DOC_CHANGELOG = [
     why: 'Pedido del usuario: vistoso sin perder rigor + movimiento determinista (A3); referencia visual Example.webp (Gargantua).',
     items: ['plat-main-wiring', 'plat-input-module', 'plat-hud-module', 'cam-module', 'render-module', 'shaders-module'],
   },
+  {
+    id: 'chg-hito12',
+    version: 'Hito 12 (T12.1–T12.3)',
+    date: '2026-12-14',
+    commit: '22adfa6 … 078e910',
+    type: 'feat',
+    category: 'Plataforma + Física',
+    impact: 'Visualizador educativo: badge de zona pedagógico con colores por nivel, marcador de nave proyectado (proyección inversa exacta del shader) y filas orbitales exactas en el HUD (ligadura Ẽ, v_esc vs v_loc, L vs L_circ); oráculo y gate intactos',
+    title: 'Hito 12: visualizador interactivo educativo con rigor científico',
+    what: 'T12.1 dangerInfo pura (0/1/2, fronteras exactas r=RS/3M/6M) + badge data-hud-danger centrado-arriba. T12.2a projectToScreen pura (inversa exacta de la convención ndc de fsMain, consistencia 1e-12). T12.2b marcador data-hud-ship (clip-path, rotate por velocidad, brillo de motor) + computeShipMarker en main.js. T12.3a observables exactos (escapeSpeedLocal, circAngMom, circEnergy, localSpeed) con anclas sympy. T12.3b DTO 11 claves (L/energy) + filas orbitales en paneles. T12.3c docs.',
+    why: 'Petición del usuario (2026-12-14): "no es un juego, es un visualizador interactivo… simulación rigurosa, científica para mis alumnos de mi clase de astrofísica" — todo lo visible debe ser físicamente justificado y validable.',
+    items: ['plat-hud-module', 'cam-module', 'phys-orbit-constants', 'plat-main-wiring'],
+  },
 ];
