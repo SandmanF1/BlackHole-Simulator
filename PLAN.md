@@ -377,6 +377,14 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
     intacto → oráculo verde). Pines camera/sim/main. **CA:** verify verde; gate exit 0.
     `src`: `camera.js`, `sim.js`, `main.js`, `input.js` si hace falta.
 
+- [ ] **T15.9** **Partículas en movimiento en el disco (petición de usuario 2026-12-15).**
+  Grumos discretos advectados con cizalla kepleriana dentro del slab volumétrico: rejilla
+  hash en marco co-rotante −Ω(r)·t, ocupación escasa, emisión aditiva con decaimiento
+  gaussiano hacia el centro del grumo. Sin WebGPU: el gate headless exige WebGL2 y WebGPU
+  no está disponible allí (descartada y documentada). **CA:** verify verde; gate exit 0;
+  captura con grumos discretos moviéndose a lo largo de órbitas. `src`: `shaders.js`,
+  `config.js`.
+
 - [ ] **T15.6** **Laboratorio pedagógico y comparativas.** Overlays sobre canvas: `r_s`,
   esfera de fotones 3M, ISCO 6M, bordes del disco, sombra y barra de escala (toggle on/off);
   toggles cielo lensado vs no lensado y Newtoniano vs GR; mapa de `g`/temperatura; panel de
