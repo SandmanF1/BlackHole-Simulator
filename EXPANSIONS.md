@@ -1,13 +1,14 @@
 # EXPANSIONS.md — Características fuera del alcance del proyecto ALONE
 
 > Registro de todo lo que quedó **deliberadamente fuera** del alcance de la simulación
-> (Hitos 0–8 + Hitos 10–13), clasificado por tipo. Nada de esto es un bug: son expansiones
+> (Hitos 0–8 + Hitos 10–14), clasificado por tipo. Nada de esto es un bug: son expansiones
 > defendibles para una versión futura. Lo que SÍ está planificado pero pendiente vive en
-> `PLAN.md` — sin tareas abiertas tras el cierre del Hito 13 (2026-12-14); pedir dirección
-> al usuario antes de abrir Hito 14.
+> `PLAN.md` — Hito 14 CERRADO (2026-12-15, T14.1–T14.9); sin tareas abiertas. Pedir
+> dirección al usuario antes de abrir un hito nuevo.
 >
 > Estado del repo al escribir esto: `./verify.sh` verde (24 suites + oráculo 12 casos/212
-> semillas), `tools/browser-check.sh` exit 0, anillo de fotones gateado (T10.1).
+> semillas), `tools/browser-check.sh` exit 0 en 780×580 y 1920×1080 (T14.8: sombra frac=0.0401,
+> borde [324,455] ≈ analítico ±0.5 px, bg-max=0.9647, disco=0.5406, `data-hdr="1"`).
 
 ## 1. Formalidad física (acercarse más a la realidad)
 
@@ -29,8 +30,9 @@
   chorro; la mecánica de marea ya existe (`tidalMagnitude ~ 2M/r³`, daño opt-in en `ship.js`)
   — faltaría el objeto "estrella" como partícula de prueba con su propia destrucción.
 - **Viscosidad del disco / arrastre Poynting–Robertson:** evolución temporal del disco de
-  acreción (acreción real, no estático); hoy `diskEmit` es emisión estacionaria T ∝ r^-3/4
-  (la advección visual de T11.3 es cinemática, no evolución de acreción).
+  acreción (acreción real, no estático); hoy `diskEmit` es emisión estacionaria con perfil
+  Novikov-Thorne T⁴ ∝ r⁻³(1−√(rIn/r)) + factor g (T14.4) — la advección visual de T11.3 es
+  cinemática, no evolución de acreción.
 - **Hotspots turbulentos del disco:** manchas de emisión variable que orbitan (imágenes tipo
   EHT de M87*); T11.3 añadió turbulencia fbm co-rotante con advección kepleriana, pero las
   manchas nombradas/orbitantes siguen pendientes.
@@ -52,17 +54,21 @@
 
 ## 2. Shaders / estética (hacerlo más vistoso)
 
-- **Bloom / tone mapping HDR:** el anillo de fotones y los núcleos estariales saturan a 1.0;
-  un pass de bloom (blur + add) daría el halo característico. **Desbloqueado por WebGL2
-  (T13.1):** cadena de FBOs/MRT al natural (antes, en WebGL1, exigía dos pasadas con
-  texturas + extensions). Pendiente: redefinición de métricas del gate (contrato).
+- **Bloom / tone mapping HDR — IMPLEMENTADO (T14.8, 2026-12-15):** cadena de FBOs RGBA16F
+  (gl.js `createFramebuffer`, fallback RGBA8 con `data-hdr`) → bright pass (umbral 0.75 +
+  rodilla) → blur gaussiano separable 9 taps (σ=2.2, media resolución) → compose ACES
+  (Narkowicz) + exposición 2.0. La alpha de la escena es la máscara de sombra: el compose
+  suprime el bloom dentro de la sombra ⇒ gates 780×580 y 1080p exit 0 SIN recalibración
+  (borde bit-idéntico). Pendiente opcional: bloom de calidad variable por dispositivo.
 - **Aberración cromática + viñeta + grano de película:** post-proceso barato en el mismo
   fragment shader (offsets por canal radiales); look cinematográfico.
 - **Estrellas con temperatura de color:** hoy tinte frío/cálido por hash13 + scintillation
   ∝ uTime (T11.4); falta muestrear color de cuerpo negro dependiente de masa/evolución.
 - **Nebulosa fractal:** hoy `nebula()` es ruido hash; fbm/curl-noise daría filamentos.
 - **Anillos de fotones de orden superior (n=2, n=3):** ecos del anillo principal en
-  `b_crit·(1 − c·e^{−πn})`; hoy solo se renderiza el n=1 (T10.1).
+  `b_crit·(1 − c·e^{−πn})`. Desde T14.3 el n=1 EMERGE de la geodésica real (sin fuente
+  sintética); los órdenes superiores seguirían requiriendo más windings por rayo (budget
+  uSteps) o una fuente semi-analítica justificada.
 - **Lensing de la propia nave:** la nave debería deformarse/redshift-earse según su posición;
   hoy solo existe el marcador DOM proyectado (T12.2b), sin lensing en el shader.
 - **Lens flare / glare del disco:** T11.3 añadió shift de color del doppler (lado aproximante
@@ -109,8 +115,9 @@
 
 ## 5. Ingeniería / render
 
-- **WebGL2 + compute/transform feedback:** hoy WebGL1 raymarch (contrato A8/file://);
-  WebGL2 permitiría raymarching con storage buffers y más steps a 4K.
+- **WebGL2 + compute/transform feedback:** el contexto WebGL2 ya existe (T13.1, Hito 13) y
+  lo consume el post-proceso HDR multi-pase (T14.8); falta storage buffers / transform
+  feedback para raymarching con buffers de estado y más steps a 4K.
 - **Renderer offline de referencia:** path tracer CPU/GPU que genere imágenes analíticas de
   referencia (comparación con el raymarcher en tests visuales).
 - **WASM para la física:** la capa pura (`gravity/ship/integrator`) migrable a WASM para

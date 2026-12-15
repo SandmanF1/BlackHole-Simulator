@@ -178,9 +178,26 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
   `data-hdr="1"` en SwiftShader; PNG decodificado (zlib nativo): sombra negro puro + estructura
   intacta. Pins: gl.test FBO (hdr/fallback/resize/incompleto), main.test 5 pasadas + uStep +
   resize de FBOs + fallback RGBA8. Commit `T14.8`.
-- [ ] **T14.9** Cierre docs: items física (factor g validado, NT, RK4 null, 4-aceleración, dt/dτ)
-  + `chg-hito14` + `EXPANSIONS.md` (lo consumido). 0 src. node --check + DOC_VERIFY + Brave
-  file:// 0 CONSOLE. Commit `T14.9`. **Hito 14 cerrado.**
+- [x] **T14.9** (2026-12-15) **CERRADO.** Cierre docs del Hito 14 (0 src). `docs/data-physics.js`:
+  5 items nuevos — `phys-null-rk4` (RK4 4 etapas + paso adaptativo clamp(0.04r, 0.01, 0.5), T14.2),
+  `phys-disk-g` (g = √(1−3M/r)/(1−Ω·b) firmado desde E² = v_r²+f(h_z/r)², sympy, T14.4),
+  `phys-disk-nt` (perfil NT T⁴ ∝ r⁻³(1−√(rIn/r)), pico (49/36)rIn, planckRGB Wien, T14.4),
+  `phys-thrust-4accel` (A⃗ = T+(γ_w−1)(T·ŵ)ŵ, γ_w = Ẽ/√f, A·U = 0, T14.7) y `phys-coord-clock`
+  (dt/dτ = Ẽ/f, estado 7D, anclas mpmath, T14.7); refresh de obsoletos: `phys-photon-ring`
+  (anillo emergente desde T14.3, emisor sintético archivado), `phys-propagate` (L por etapa +
+  boost + 7D), `sim-telemetry` (missionTime = t coordinado / properTime = τ), notas overflow-safe
+  T14.7 en `phys-ship-geodesic`/`phys-ship-energy`. `docs/data-platform.js`: gl-module + FBOs
+  (T14.8), render-module 24→21 uniforms + cielo lensado (T14.5), shaders-module DISK_GLSL
+  reescrito (T14.4) + FS_SOURCE con NULL_ACCEL_GLSL. `docs/data-core.js`: WebGL1→WebGL2
+  (pill/desc/catálogo) + **fix preexistente T8.1a**: pills como objetos {label} (el renderer
+  app.js espera .label; con strings salían chips vacíos — detectado al verificar este cierre).
+  `docs/changelog.js`: `chg-hito14` (14 items referenciados). `EXPANSIONS.md`: bloom/HDR
+  marcado IMPLEMENTADO (T14.8), anillo n=1 emergente (T14.3), WebGL2 ya existe (T13.1),
+  NT en la nota de viscosidad, cabecera al cierre del Hito 14. **Evidencia:** node --check
+  ×5 docs; DOC_VERIFY-equivalente node 9 secciones/63 items/17 changelog, 0 duplicados/0 refs
+  rotas/0 huérfanos; Brave file:// `Documentacion.html` (+`#sec-physics`, +`#changelog`) rc=0,
+  0 errores de consola, pills/textos/items/changelog renderizados; `./verify.sh` verde
+  (24 suites + oráculo 12/212). Commit `T14.9`. **Hito 14 cerrado.**
 
 ---
 
@@ -199,9 +216,9 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 
 ## Estado actual
 
-- **Fase activa:** **Hito 14 — Rigor relativista del render + física de disco/nave** (formalizado 2026-12-15; bugs + sugerencias del usuario; recalibración del gate aprobada). Hitos 0–6, 8 y 10–13 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T14.9** cierre de documentación (items física + `chg-hito14` + `EXPANSIONS.md`). Hito 14 cierra con T14.9.
+- **Fase activa:** ninguna — **HITO 14 CERRADO** (2026-12-15, T14.1–T14.9). Hitos 0–6, 8 y 10–14 completos; Hito 7 OMITIDO. Sin tareas abiertas en PLAN.md.
+- **Siguiente paso:** pedir dirección al usuario (nuevo hito o backlog de `EXPANSIONS.md`: bloom opcional por dispositivo, Kerr, anillos n≥2, hotspots del disco, cámara/timeline, etc.).
 - **Bloqueos:** ninguno.
-- **Última verificación:** T14.8 (verify 24 suites + oráculo 212 semillados, 0 fallos; gate 780×580 y 1920×1080 exit 0 sin recalibración).
-- **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 58 items y 16 hitos de changelog.
-- **Notas de diseño cerradas:** render WebGL2 raymarching; nave con mecánica orbital; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.
+- **Última verificación:** T14.9 (verify 24 suites + oráculo 212 semillados, 0 fallos; docs: DOC_VERIFY 9 secciones/63 items/17 changelog, 0 duplicados/0 refs rotas; Brave file:// 0 CONSOLE). Gate browser de referencia: T14.8 (780×580 y 1920×1080 exit 0 sin recalibración).
+- **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 63 items y 17 hitos de changelog.
+- **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

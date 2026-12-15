@@ -210,4 +210,17 @@ window.DOC_CHANGELOG = [
     why: 'Elección del usuario (2026-12-14): preparar la plataforma GPU para expansiones futuras (glare/HDR multi-pase, etc.) sin cambiar el algoritmo ni los contratos del gate.',
     items: ['gl-module', 'render-module'],
   },
+  {
+    id: 'chg-hito14',
+    version: 'Hito 14 (T14.1–T14.9)',
+    date: '2026-12-15',
+    commit: '3a0ed10 … efbdbed (+ T14.9)',
+    type: 'fix',
+    category: 'Render + Física',
+    impact: 'Rigor relativista completo: RK4 null adaptativo, anillo de fotones emergente (fuente sintética fuera), disco Novikov-Thorne con factor g y Planck, cielo 100% lensado, encuadre √701M, nave relativista (4-aceleración + reloj coordinado) y HDR/ACES/bloom con la máscara de sombra bit-idéntica',
+    title: 'Hito 14: rigor relativista del render + física de disco/nave',
+    what: 'T14.1 escape 45M + acumulación de disco gated por anillo (B11/B12). T14.2 RK4 de 4 etapas con b² congelado + paso adaptativo clamp(0.04·r, 0.01, 0.5) en el shader; uDt fuera. T14.3 retirada la emisión blanca sintética del anillo (B13): el n=1 emerge de la geodésica real (rayos con periastron ≈ 3M). T14.4 disco físicamente basado: perfil NT T⁴ ∝ r⁻³(1−√(rIn/r)) (pico en (49/36)rIn, sympy), g = √(1−3M/r)/(1−Ω·b) firmado desde E² = v_r²+f(h_z/r)², I_obs = g⁴I_em, T_obs = g·T → Planck→RGB (B14). T14.5 cielo 100% lensado: starLayerPar/nebula consumen la dirección final del rayo (B15). T14.6 encuadre CAM_POS = [26M, 0, 5M] (r_obs = √701M) + recalibración de gate aprobada y documentada (borde analítico recalculado por shadow-edge.mjs). T14.7 nave relativista: shipThrustBoost (boost lorentz al marco estático local, γ_w = Ẽ/√f, A·U = 0), L por etapa RK4, reloj coordinado dt/dτ = Ẽ/f (estado 7D), DTO missionTime = t / properTime = τ; formas overflow-safe (B16). T14.8 HDR: escena → FBO RGBA16F → bright (umbral 0.75) → blur gaussiano 9 taps σ=2.2 → compose ACES + exposición 2.0; alpha de escena = máscara de sombra (bloom suprimido dentro) — gates 780×580 y 1080p exit 0 SIN recalibración. T14.9 cierre docs.',
+    why: 'Petición del usuario (2026-12-15): seis bugs físico-visuales verificados contra el código + seis sugerencias. Recalibración del gate aprobada con antes/después documentado; el borde de sombra queda anclado al criterio analítico ±3 px.',
+    items: ['phys-null-rk4', 'phys-photon-ring', 'phys-disk-g', 'phys-disk-nt', 'phys-thrust-4accel', 'phys-coord-clock', 'phys-propagate', 'phys-ship-geodesic', 'phys-ship-energy', 'sim-telemetry', 'gl-module', 'render-module', 'shaders-module', 'cfg-module'],
+  },
 ];
