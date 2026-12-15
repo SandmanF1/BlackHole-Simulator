@@ -213,3 +213,8 @@
 - **Problema:** `beam = 1 − beamK·dot(phiHat, rayDir)` (lineal) en vez del factor relativista g = √(1−3M/r)/(1−Ω·b); I_em ∝ T² en vez de T⁴ / espectro de cuerpo negro; falta el redshift gravitacional del disco según r (`shaders.js` diskEmit).
 - **Corrección (T14.4, 2026-12-15):** perfil Novikov-Thorne (cero en ISCO, pico (49/36)rIn), g completo con b firmado desde la condición nula (signo: b = −h_z/E porque el rayo se integra cámara→disco), I_obs = g⁴I_em, T_obs = g·T(r) con color Planck→RGB de 3 longitudes. Fórmulas validadas con sympy (MCP math-physics) antes de codificar.
 - **Estado:** cerrado en `src/shaders.js` + `src/config.js` + `src/render.js` + `src/main.js` (pins tests).
+
+### B15 — Cielo parcialmente sin lensing
+- **Problema:** `starLayerPar(dir0)` y `nebula(dir0)` usaban la dirección inicial sin deflexión sobre el cielo lensado (`main.js`), rompiendo la coherencia de la lente gravitacional en el fondo.
+- **Corrección (T14.5, 2026-12-15):** las tres capas del fondo consumen `normalize(vel)` (dirección lensada final); `dir0` eliminado.
+- **Estado:** cerrado en `src/main.js`.

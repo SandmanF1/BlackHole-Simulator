@@ -130,9 +130,10 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
   lado recesante brillante; corregido y verificado en `shot-t144b.png`: aproximante
   azul-blanco brillante, recesante cálido oscuro). **Evidencia:** verify verde; gate exit 0 sin
   recalibración (borde ±3 px, frac=0.3456, disco=0.2952, bg-max=1.0). Commit `T14.4`.
-- [ ] **T14.5** Cielo 100% lensado: `starLayerPar`/`nebula` consumen la dirección lensada final
-  (`normalize(vel)` al escape), no `dir0`. src: main.js (1). Gate recalibración. **CA:** verify
-  verde; gate exit 0; commit `T14.5`.
+- [x] **T14.5** (2026-12-15) **CERRADO.** Cielo 100% lensado: `starLayerPar` y `nebula` consumen
+  `normalize(vel)` (dirección lensada final); `dir0` eliminado (`main.js`, 1 archivo). **Evidencia:**
+  verify verde; gate exit 0 sin recalibración (borde ±3 px, frac=0.3456, disco=0.2952, bg-max=1.0);
+  `shot-t145.png`: nebula/capas envuelven la sombra (coherencia de lente en el fondo). Commit `T14.5`.
 - [ ] **T14.6** Encuadre inicial: cámara default r ≈ 24–30M con elevación 8–12° (`config.js`
   `CAM_POS`; preservar presets/sonda). Ver disco completo + arcos superior/inferior + asimetría
   Doppler desde el primer frame. src: config.js (1) (+camera.js solo si hace falta). Gate
@@ -169,7 +170,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 ## Estado actual
 
 - **Fase activa:** **Hito 14 — Rigor relativista del render + física de disco/nave** (formalizado 2026-12-15; bugs + sugerencias del usuario; recalibración del gate aprobada). Hitos 0–6, 8 y 10–13 completos; Hito 7 OMITIDO.
-- **Siguiente tarea:** **T14.5** cielo 100% lensado. Orden: T14.5 → T14.6 → T14.7 → T14.8 → T14.9.
+- **Siguiente tarea:** **T14.6** encuadre inicial. Orden: T14.6 → T14.7 → T14.8 → T14.9.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T13.2 (ver arriba).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 58 items y 16 hitos de changelog.

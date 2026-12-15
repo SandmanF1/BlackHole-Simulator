@@ -43,7 +43,6 @@ vec3 nullAccel(vec3 p, float h2) {
     '  ndc.x *= uResolution.x / uResolution.y;',
     '  ndc = stretchNdc(ndc, uStretch);', // espaguetización (T5.3b; 0 en vuelo normal)
     '  vec3 vel = normalize(uCamBasis * vec3(ndc, uFocal));',
-    '  vec3 dir0 = vel;', // dirección inicial del rayo (fondo no lensado, T5.2)
     '  vec3 pos = uCamPos;',
     '  vec3 cv = cross(pos, vel);',
     '  float h2 = dot(cv, cv);', // b² congelado al inicio (contrato gravity.js)
@@ -84,10 +83,10 @@ vec3 nullAccel(vec3 p, float h2) {
     '  } else if (captured > 0.5) {',
     '    color = vec3(0.0);', // captura: negro puro (mascara de sombra)
     '  } else {',
-    // Fondo: capa lensada (T3.4) + capa no lensada con parallax (T5.2) + nebula; la máscara de sombra solo cuenta rayos capturados.
+    // Fondo 100% lensado (T14.5): las tres capas consumen la dirección final del rayo.
     '    color = vec3(0.02, 0.024, 0.06) + starLayer(normalize(vel), uStarDensity)',
-    '      + starLayerPar(dir0, uStarBgDensity, uCamPos, uStarBgDepth) * uStarBgGain',
-    '      + nebula(dir0) * uNebula + redshiftDisk(diskAcc, uRedshift);',
+    '      + starLayerPar(normalize(vel), uStarBgDensity, uCamPos, uStarBgDepth) * uStarBgGain',
+    '      + nebula(normalize(vel)) * uNebula + redshiftDisk(diskAcc, uRedshift);',
     '  }',
     '  outColor = vec4(color, 1.0);',
     '}',

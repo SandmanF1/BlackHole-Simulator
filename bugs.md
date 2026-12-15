@@ -4,10 +4,6 @@
 > 2026-12-15: evitar inflar el contexto). Formato: `B<n>` + descripción + reproducción + estado.
 > Las entradas históricas `S<n>` (especificaciones mal definidas) también viven en el archivo.
 
-## B15 — Cielo parcialmente sin lensing
-- **Problema:** `starLayerPar(dir0)` y `nebula(dir0)` usan la dirección inicial sin deflexión sobre el cielo lensado (`main.js`), rompiendo la coherencia de la lente gravitacional en el fondo.
-- **Estado:** abierto. Corrección planificada: T14.5 (capas consumen la dirección lensada final).
-
 ## B16 — Nave: L congelado entre etapas RK4, empuje no relativista y sin dt/dτ
 - **Problema:** `propagateShip` calcula L una vez antes del RK4 y suma el empuje como aceleración coordenada constante en las 4 etapas (`gravity.js`), sin proyectarlo como 4-aceleración; tampoco integra dt/dτ = Ẽ/(1−2M/r), así el reloj propio no diverge del coordenado bajo empuje ni coincide con la física relativista.
 - **Reproducción:** con empuje tangencial sostenido, L no cambia durante el paso; el tiempo propio acumulado iguala al coordenado (assert en `tests/sim.test.mjs`) aunque la métrica exija dτ/dt = f/Ẽ < 1.
