@@ -90,13 +90,9 @@ export const QUALITY_PRESETS = Object.freeze([
 ]);
 
 // Masa de display en M☉ para el selector (T22.6): la física usa unidades
-// geométricas M=1 inamovible; esto sólo escala el texto km/s del HUD.
+// geométricas M=1 inamovible; esto sólo escala el texto km/s del HUD. Los
+// presets de masa viven en units.js (MASS_PRESETS, fuente canónica con distKpc).
 export const DISPLAY_MASS_SUN = 1;       // masa de display por defecto (M☉): contrato HUD vigente
-export const MASS_PRESETS = Object.freeze([
-  Object.freeze({ id: 'estelar-10', label: 'Estelar 10 M☉', massSun: 10 }),
-  Object.freeze({ id: 'sgr-a', label: 'Sgr A* 4.3×10⁶ M☉', massSun: 4.3e6 }),
-  Object.freeze({ id: 'm87', label: 'M87* 6.5×10⁹ M☉', massSun: 6.5e9 }),
-]);
 
 // --- Fondo estelar + nebula (T5.2 → T15.1: negro real, sin parallax) ---
 export const STAR_BG_DENSITY = 7;      // rejilla de la segunda capa estelar (más espaciada que STAR_DENSITY)

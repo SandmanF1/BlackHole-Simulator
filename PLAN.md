@@ -971,7 +971,10 @@ Origen: EXPANSIONS §10 (pedido usuario 2026-12-16). Plan atómico:
   cerradas), `qualityPresetById`, `serializeSettings` determinista, `parseSettings`
   estricto, `loadSettings`/`saveSettings` best-effort (`alone.settings.v1`).
   Presets en `config.js` (A4): `QUALITY_PRESETS` (192/384/512 pasos, aa 1/1/2),
-  `MASS_PRESETS` (estelar-10, sgr-a 4.3e6, m87 6.5e9), `DISPLAY_MASS_SUN = 1`.
+  `DISPLAY_MASS_SUN = 1`. *(Dedupe 2026-12-16: el `MASS_PRESETS` añadido a
+  config.js duplicaba el canónico de `units.js` (T15.3, con `distKpc`, usado por
+  el HUD) — eliminado de config.js; `settings.test.mjs` re-apuntado a units.js,
+  conservando el invariante "default 1 M☉ no es preset".)*
   `tests/settings.test.mjs` nuevo (7 bloques). Nota: `settings.js` aún no está en
   el grafo del bundle (lo cablea T22.6); `config.js` sí (constantes inertes,
   dist +21 líneas). Verificación: 29 suites + oráculo 12/212 exit 0; gates

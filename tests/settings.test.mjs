@@ -2,14 +2,16 @@
 // (Schwarzschild a*=0, masa display 1 M☉, calidad 'media' = gate: RENDER_STEPS
 // pasos + SSAA 1); invariante cruzado bhModel 'schwarzschild' ⇒ spin === 0;
 // validación estricta de rangos/forma; serialización determinista round-trip;
-// persistencia inyectable best-effort (alone.settings.v1); contratos de los
-// presets de config (QUALITY_PRESETS/MASS_PRESETS). Sin DOM/WebGL.
+// persistencia inyectable best-effort (alone.settings.v1); contrato del preset de
+// calidad (QUALITY_PRESETS, config) y de los presets de masa (units.js, canónico).
+// Sin DOM/WebGL.
 import assert from 'node:assert/strict';
 import * as st from '../src/settings.js';
 import {
   KERR_A_STAR, KERR_A_STAR_MAX, DISPLAY_MASS_SUN, RENDER_STEPS, RENDER_STEPS_CAP,
-  AA_SUPERSAMPLE_DEFAULT, AA_SUPERSAMPLE_MAX, QUALITY_PRESETS, MASS_PRESETS,
+  AA_SUPERSAMPLE_DEFAULT, AA_SUPERSAMPLE_MAX, QUALITY_PRESETS,
 } from '../src/config.js';
+import { MASS_PRESETS } from '../src/units.js';
 
 export default function () {
   // --- 1. Defaults: contrato vigente + congelamiento profundo ---
@@ -129,20 +131,23 @@ export default function () {
     }
   }
 
-  // --- 7. Contrato MASS_PRESETS (display; la física usa M=1 geométrico) ---
+  // --- 7. Presets de masa canónicos (units.js): el default 1 M☉ no es uno ---
   {
-    assert.deepEqual(MASS_PRESETS.map((p) => p.id), ['estelar-10', 'sgr-a', 'm87']);
-    assert.deepEqual(MASS_PRESETS.map((p) => p.massSun), [10, 4.3e6, 6.5e9],
+    // La fuente canónica es units.js (la pinea config_units.test); settings.js no
+    // la consume, pero el selector de masa (T22.6) reutilizará estos presets.
+    assert.deepEqual(MASS_PRESETS.map((p) => p.id), ['stellar10', 'sgra', 'm87']);
+    assert.deepEqual(MASS_PRESETS.map((p) => p.mSolar), [10, 4.3e6, 6.5e9],
       'estelar 10 M☉, Sgr A*, M87*');
     const labels = new Set();
     for (const p of MASS_PRESETS) {
-      assert.ok(Number.isFinite(p.massSun) && p.massSun > 0, `massSun válido: ${p.id}`);
+      assert.ok(Number.isFinite(p.mSolar) && p.mSolar > 0, `mSolar válido: ${p.id}`);
+      assert.ok(Number.isFinite(p.distKpc) && p.distKpc > 0, `distKpc válido: ${p.id}`);
       assert.ok(typeof p.label === 'string' && p.label.length > 0, `label: ${p.id}`);
       assert.ok(!labels.has(p.label), `label único: ${p.label}`);
       labels.add(p.label);
     }
     // El default de display (1 M☉) no es un preset: es el contrato geométrico M=1.
-    assert.ok(!MASS_PRESETS.some((p) => p.massSun === DISPLAY_MASS_SUN),
+    assert.ok(!MASS_PRESETS.some((p) => p.mSolar === DISPLAY_MASS_SUN),
       'default 1 M☉ fuera de presets (contrato HUD vigente)');
   }
 }
