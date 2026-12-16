@@ -21,7 +21,7 @@ import { PHASE_FLYING, PHASE_CAPTURED } from './state.js';
 import {
   createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands,
 } from './input.js';
-import { loadKeymap } from './keymap.js';
+import { loadKeymap, saveKeymap, DEFAULT_KEYMAP } from './keymap.js';
 import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './shaders.js';
 import { parseProbeQuery } from './hooks.js';
 
@@ -748,8 +748,23 @@ float kerrPhid(float ri, float lam, float a) {
   const input = createInput(loadKeymap(window.localStorage));
   // Panel de control (T22.4b): F1 conmuta el overlay offline. Al conmutar se
   // libera el pointer lock (si estaba) y se limpia el input —teclas/flancos/
-  // deltas no cruzan al nuevo contexto (mismo patrón que T22.1)—.
-  const panel = createPanel(document, input.map);
+  // deltas no cruzan al nuevo contexto (mismo patrón que T22.1).
+  // Editor (T22.5): reasignación en vivo — swap atómico del mapa activo
+  // (validado en el origen: remapBinding / DEFAULT_KEYMAP), limpieza de input
+  // y persistencia best-effort.
+  const applyKeymap = (map) => {
+    input.map = map;
+    input.heldKeys.clear();
+    input.pendingEdges.clear();
+    input.mouseDX = 0;
+    input.mouseDY = 0;
+    try { saveKeymap(window.localStorage, map); } catch { /* best-effort */ }
+    hudT = Number.NaN;
+  };
+  const panel = createPanel(document, input.map, {
+    onRebind: applyKeymap,
+    onReset: () => applyKeymap(DEFAULT_KEYMAP),
+  });
   canvas.setAttribute('data-panel', '0');
   const togglePanel = () => {
     panel.toggle();
@@ -765,6 +780,12 @@ float kerrPhid(float ri, float lam, float a) {
   };
   window.addEventListener('keydown', (e) => {
     audio.ensureStarted();
+    // Editor (T22.5): en modo captura la tecla se asigna (Esc cancela) y no
+    // llega al input de simulación.
+    if (panel.isCapturing()) {
+      panel.captureKey(e.code);
+      return;
+    }
     // Esc cierra el panel abierto (cerrado, lo gestiona el navegador/pointer lock).
     if (panel.isOpen() && e.code === 'Escape') {
       togglePanel();

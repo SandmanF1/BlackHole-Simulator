@@ -4,7 +4,7 @@ import { projectToScreen } from './camera.js';
 import { escapeSpeedLocal, circAngMom, localSpeed, gravRedshift } from './observables.js';
 import { geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit } from './units.js';
 import { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } from './state.js';
-import { DEFAULT_KEYMAP } from './keymap.js';
+import { DEFAULT_KEYMAP, remapBinding } from './keymap.js';
 import { PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions } from './panel.js';
 
 // Valida el DTO de telemetry(sim): números finitos + fase conocida; claves derivadas de FIELD_SPECS (B8/T6.3c).
@@ -609,12 +609,27 @@ export function createHud(doc) {
 // panelToggle lo consume el loop (main.js); Esc cierra vía el listener único
 // de keydown de main.js. Cerrado no toca el canvas (gates bit-idénticos).
 // ---------------------------------------------------------------------------
-export function createPanel(doc, map = DEFAULT_KEYMAP) {
+export function createPanel(doc, map = DEFAULT_KEYMAP, hooks = {}) {
   if (doc === null || typeof doc !== 'object' || typeof doc.createElement !== 'function'
       || doc.body === null || typeof doc.body !== 'object') {
     throw new Error('createPanel: documento inválido (use document del navegador)');
   }
+  if (hooks === null || typeof hooks !== 'object') {
+    throw new Error('createPanel: hooks debe ser un objeto { onRebind, onReset }');
+  }
+  for (const name of ['onRebind', 'onReset']) {
+    if (hooks[name] !== undefined && typeof hooks[name] !== 'function') {
+      throw new Error(`createPanel: hooks.${name} debe ser función`);
+    }
+  }
   const rows = buildControlsTable(map); // valida el mapa (fail-fast)
+  // Editor (T22.5): el mapa activo puede reasignarse en vivo; los hooks avisan
+  // al cableador (main.js: swap de input.map + persistencia).
+  let currentMap = map;
+  let capturingId = null;
+  const rowEls = {};
+  const rowLabels = {};
+  for (const row of rows) rowLabels[row.id] = row.label;
 
   const root = makeEl(doc, 'div');
   root.setAttribute('id', 'control-panel');
@@ -685,15 +700,38 @@ export function createPanel(doc, map = DEFAULT_KEYMAP) {
   box.appendChild(tabs);
   for (const tab of PANEL_TABS) box.appendChild(panes[tab]);
 
-  // Pestaña Controles: una fila por acción del keymap activo (reasignadas
-  // incluidas; sin binding => '—').
+  // Pestaña Controles: línea de estado (captura/conflictos), una fila por
+  // acción del keymap activo (clicable => captura de tecla, T22.5) y botón de
+  // restablecer defaults.
+  const statusEl = makeEl(doc, 'div');
+  statusEl.setAttribute('data-panel-status', '1');
+  statusEl.textContent = '';
+  Object.assign(statusEl.style, { minHeight: '1.2em', marginBottom: '6px', color: '#ffd28a' });
+  panes.controles.appendChild(statusEl);
   for (const row of rows) {
     const line = makeEl(doc, 'div');
     line.setAttribute('data-panel-row', row.id);
     line.textContent = `${row.label}: ${row.keys}`;
-    Object.assign(line.style, { whiteSpace: 'pre', padding: '1px 0' });
+    Object.assign(line.style, { whiteSpace: 'pre', padding: '1px 0', cursor: 'pointer' });
+    line.addEventListener('click', () => startCapture(row.id));
     panes.controles.appendChild(line);
+    rowEls[row.id] = line;
   }
+  const resetBtn = makeEl(doc, 'button');
+  resetBtn.setAttribute('data-panel-reset', '1');
+  resetBtn.textContent = 'Restablecer defaults';
+  Object.assign(resetBtn.style, {
+    marginTop: '10px', background: 'none', border: '1px solid #2a3550',
+    borderRadius: '4px', color: '#cfd8ff', padding: '4px 10px', cursor: 'pointer',
+    fontFamily: 'inherit', fontSize: 'inherit',
+  });
+  resetBtn.addEventListener('click', () => {
+    currentMap = DEFAULT_KEYMAP;
+    refreshControls();
+    cancelCapture();
+    if (typeof hooks.onReset === 'function') hooks.onReset();
+  });
+  panes.controles.appendChild(resetBtn);
   // Pestaña Instrucciones: secciones de panel.js (título + cuerpo).
   for (const sec of buildInstructions()) {
     const h = makeEl(doc, 'div');
@@ -743,6 +781,53 @@ export function createPanel(doc, map = DEFAULT_KEYMAP) {
     if (panelOpen) close(); else open();
   }
 
+  // --- Editor de keybindings (T22.5) ---
+  // Refresca las filas desde el mapa activo (reasignación reflejada al instante).
+  function refreshControls() {
+    for (const row of buildControlsTable(currentMap)) {
+      const el = rowEls[row.id];
+      if (el !== undefined) el.textContent = `${row.label}: ${row.keys}`;
+    }
+  }
+  // Click en una fila => modo captura: la próxima tecla reasigna la acción.
+  function startCapture(actionId) {
+    if (!Object.hasOwn(rowLabels, actionId)) {
+      throw new Error(`createPanel: acción desconocida '${String(actionId)}'`);
+    }
+    capturingId = actionId;
+    for (const id of Object.keys(rowEls)) {
+      if (id === actionId) rowEls[id].setAttribute('data-capturing', '1');
+      else rowEls[id].removeAttribute('data-capturing');
+    }
+    statusEl.textContent = `Presiona una tecla para «${rowLabels[actionId]}»… (Esc cancela)`;
+  }
+  function cancelCapture() {
+    capturingId = null;
+    for (const id of Object.keys(rowEls)) rowEls[id].removeAttribute('data-capturing');
+    statusEl.textContent = '';
+  }
+  // Tecla capturada (el enrutamiento la hace main.js en modo captura): Escape
+  // cancela; el resto intenta la reasignación — conflicto => mensaje en la
+  // línea de estado y la captura sigue viva para probar otra tecla.
+  function captureKey(code) {
+    if (capturingId === null) return false;
+    if (code === 'Escape') {
+      cancelCapture();
+      return true;
+    }
+    try {
+      const next = remapBinding(currentMap, capturingId, code);
+      currentMap = next;
+      refreshControls();
+      cancelCapture();
+      if (typeof hooks.onRebind === 'function') hooks.onRebind(next);
+      return true;
+    } catch (err) {
+      statusEl.textContent = String(err.message ?? err);
+      return false;
+    }
+  }
+
   // Botón discreto (abajo-derecha): conmuta abrir/cerrar, siempre visible.
   const toggleBtn = makeEl(doc, 'button');
   toggleBtn.setAttribute('data-panel-toggle', '1');
@@ -760,7 +845,10 @@ export function createPanel(doc, map = DEFAULT_KEYMAP) {
 
   return Object.freeze({
     root, toggleBtn, open, close, toggle, showTab,
+    startCapture, cancelCapture, captureKey,
     isOpen: () => panelOpen,
+    isCapturing: () => capturingId,
     getActiveTab: () => activeTab,
+    getCurrentMap: () => currentMap,
   });
 }

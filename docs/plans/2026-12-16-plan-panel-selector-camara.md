@@ -217,3 +217,39 @@ cableado main.js + tests) excede ~250 => subdivisión reconocida en PLAN.md:
   [819,1100] disco=0.5154 — bit-idénticos (panel montado y cerrado no toca el
   canvas); bundle 24 módulos.
 - Pendientes: T22.5 (editor keybindings) → T22.6 (selector BH/params) → T22.7.
+
+### T22.5 — Editor de keybindings (HECHA 2026-12-16)
+- `src/keymap.js` += `remapBinding(map, actionId, code)` (puro): map NUEVO
+  congelado (original intacto); semántica por kind — axis: la acción queda
+  enlazada SOLO a `code` (se retiran los códigos del par axis+sign y el destino
+  si portaba otro binding); brake: lista=[code]; edge: `code` pasa a portar la
+  acción (si portaba otra, esa acción se queda sin ese código). Fail-fast:
+  acción/código inválidos o conflicto resultante (findConflicts) => throw.
+- `src/hud.js` createPanel += editor: filas de Controles clicables
+  (`startCapture(id)` => `data-capturing` en la fila + línea de estado
+  `data-panel-status` «Presiona una tecla para «label»… (Esc cancela)»),
+  `captureKey(code)` (Escape cancela; resto => remapBinding: éxito => refresh
+  de filas + `cancelCapture` + `hooks.onRebind(next)`; conflicto => mensaje en
+  la línea de estado y la captura SIGUE viva), botón `data-panel-reset`
+  («Restablecer defaults» => DEFAULT_KEYMAP + refresh + `hooks.onReset`),
+  API += startCapture/cancelCapture/captureKey/isCapturing/getCurrentMap;
+  firma `createPanel(doc, map, hooks)` con fail-fast de hooks.
+- `src/main.js`: `applyKeymap(map)` (swap atómico `input.map` —propiedad
+  escribible del state de createInput, mapa validado en el origen— + limpieza
+  heldKeys/pendingEdges/deltas + `saveKeymap(window.localStorage, map)`
+  best-effort + hudT=NaN) cableado como onRebind/onReset; listener keydown:
+  `panel.isCapturing()` enruta la tecla a `captureKey` ANTES que al input de
+  simulación (Esc cancela captura; Esc-cierra solo con panel abierto y sin
+  captura).
+- Tests (sin archivo nuevo): keymap.test bloque remapBinding (edge F1→KeyJ con
+  original intacto, axis W→Q gemela intacta, axis a código ocupado, brake,
+  conflicto edge→axes/brake, acción/código inválidos, no-op propio, round-trip
+  serialize/parse); hud.test editor (captura/cancela/éxito con fila+onRebind/
+  conflicto vivo/reset/no-op/fail-fast hooks); main.test vivo (F1 abre, click
+  fila, KeyJ reasigna —fila ': J'—, F1 deja de conmutar, KeyJ abre, Esc cierra);
+  stubs += removeAttribute.
+- Verificación: verify 30 suites + oráculo 12/212 exit 0; gates 780×580
+  frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde
+  [819,1100] disco=0.5154 — bit-idénticos; bundle 24 módulos (sin cambios de
+  grafo: keymap.js ya estaba).
+- Pendientes: T22.6 (selector BH/params) → T22.7 (cierre).

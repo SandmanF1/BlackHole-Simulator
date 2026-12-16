@@ -26,6 +26,7 @@ function makeStubDoc() {
     listeners: {},
     textContent: '',
     setAttribute(name, value) { this.attrs[name] = String(value); },
+    removeAttribute(name) { delete this.attrs[name]; },
     appendChild(child) { this.children.push(child); return child; },
     addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); },
   });
@@ -698,4 +699,61 @@ test('createPanel: shell DOM del panel de control (T22.4b)', () => {
   assert.throws(() => createPanel(null), /documento inválido/);
   assert.throws(() => createPanel(doc, null), /keymap/);
   assert.throws(() => createPanel(doc, { ...DEFAULT_KEYMAP, version: 99 }), /version/);
+});
+
+// ---------------------------------------------------------------------------
+// T22.5: editor de keybindings en el panel — click en fila => modo captura;
+// tecla reasigna (onRebind con el map nuevo + fila reflejada al instante);
+// Esc cancela; conflicto => mensaje en data-panel-status y captura viva;
+// reset => defaults + onReset; captureKey fuera de captura => no-op.
+// ---------------------------------------------------------------------------
+test('createPanel: editor de keybindings (T22.5)', () => {
+  const doc = makeStubDoc();
+  const rebinds = [];
+  const resets = [];
+  const panel = createPanel(doc, DEFAULT_KEYMAP, {
+    onRebind: (m) => rebinds.push(m),
+    onReset: () => resets.push(1),
+  });
+  const row = (id) => findByAttr(panel.root, 'data-panel-row', id);
+  const status = findByAttr(panel.root, 'data-panel-status', '1');
+  // Click en fila => modo captura con mensaje y marca en la fila.
+  row('panel').listeners.click[0]();
+  assert.equal(panel.isCapturing(), 'panel');
+  assert.match(status.textContent, /Presiona una tecla/);
+  assert.equal(row('panel').attrs['data-capturing'], '1');
+  // Esc cancela la captura.
+  assert.equal(panel.captureKey('Escape'), true);
+  assert.equal(panel.isCapturing(), null);
+  assert.equal(status.textContent, '');
+  assert.equal(row('panel').attrs['data-capturing'], undefined);
+  assert.equal(rebinds.length, 0);
+  // Captura exitosa: panelToggle F1 -> KeyJ; fila y mapa activo reflejados.
+  row('panel').listeners.click[0]();
+  assert.equal(panel.captureKey('KeyJ'), true);
+  assert.equal(panel.isCapturing(), null);
+  assert.equal(rebinds.length, 1);
+  assert.equal(rebinds[0].edges['KeyJ'], 'panelToggle');
+  assert.ok(!Object.hasOwn(rebinds[0].edges, 'F1'));
+  assert.equal(row('panel').textContent, 'Panel de control: J');
+  assert.equal(panel.getCurrentMap(), rebinds[0], 'mapa activo del panel = reasignado');
+  // Conflicto: edge a código de axes => mensaje, captura viva, sin onRebind.
+  row('panel').listeners.click[0]();
+  assert.equal(panel.captureKey('KeyW'), false);
+  assert.match(status.textContent, /conflicto/i);
+  assert.equal(panel.isCapturing(), 'panel', 'la captura sigue viva');
+  assert.equal(rebinds.length, 1, 'sin onRebind adicional');
+  panel.captureKey('Escape');
+  // Reset: defaults restaurados + onReset.
+  const resetBtn = findByAttr(panel.root, 'data-panel-reset', '1');
+  resetBtn.listeners.click[0]();
+  assert.equal(resets.length, 1);
+  assert.equal(row('panel').textContent, 'Panel de control: F1');
+  assert.deepEqual(panel.getCurrentMap(), DEFAULT_KEYMAP);
+  // captureKey fuera de captura => no-op; startCapture fail-fast.
+  assert.equal(panel.captureKey('KeyZ'), false);
+  assert.throws(() => panel.startCapture('nope'), /desconocida/);
+  // hooks inválidos => fail-fast.
+  assert.throws(() => createPanel(doc, DEFAULT_KEYMAP, { onRebind: 42 }), /onRebind/);
+  assert.throws(() => createPanel(doc, DEFAULT_KEYMAP, null), /hooks/);
 });

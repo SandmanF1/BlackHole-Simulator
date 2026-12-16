@@ -243,3 +243,57 @@ export function saveKeymap(storage, map) {
     return false;
   }
 }
+
+// Reasignación pura (T22.5): devuelve un map NUEVO congelado con la acción
+// reasignada al código dado; el original no se muta. Semántica por kind:
+// 'axis' => la acción queda enlazada SOLO a `code` (se retiran los códigos del
+// par axis+sign y el destino si portaba otro binding); 'brake' => la lista
+// brake queda enlazada solo a `code`; 'edge' => `code` pasa a portar la acción
+// (si portaba otra, esa acción se queda sin ese código). Acción/código
+// inválidos o conflicto resultante => throw (el editor lo muestra; saveKeymap
+// rechazaría persistirlo).
+export function remapBinding(map, actionId, code) {
+  validateKeymap(map, 'remapBinding');
+  if (typeof actionId !== 'string' || actionId.length === 0) {
+    throw new Error(`remapBinding: actionId debe ser string no vacío, recibido: ${String(actionId)}`);
+  }
+  if (typeof code !== 'string' || code.length === 0) {
+    throw new Error(`remapBinding: code debe ser string no vacío, recibido: ${String(code)}`);
+  }
+  const action = KEYMAP_ACTIONS.find((a) => a.id === actionId);
+  if (action === undefined) {
+    throw new Error(`remapBinding: acción desconocida '${actionId}'`);
+  }
+  const axes = {};
+  for (const [c, b] of Object.entries(map.axes)) axes[c] = { ...b };
+  const edges = { ...map.edges };
+  let brake = [...map.brake];
+  if (action.kind === 'axis') {
+    for (const c of Object.keys(axes)) {
+      if ((axes[c].axis === action.axis && axes[c].sign === action.sign) || c === code) {
+        delete axes[c];
+      }
+    }
+    axes[code] = { axis: action.axis, sign: action.sign };
+  } else if (action.kind === 'brake') {
+    brake = [code];
+  } else {
+    for (const c of Object.keys(edges)) {
+      if (edges[c] === action.action || c === code) delete edges[c];
+    }
+    edges[code] = action.action;
+  }
+  const next = Object.freeze({
+    version: KEYMAP_VERSION,
+    axes: Object.freeze(Object.fromEntries(Object.entries(axes).map(([c, b]) => [c, Object.freeze(b)]))),
+    brake: Object.freeze(brake),
+    edges: Object.freeze(edges),
+  });
+  validateKeymap(next, 'remapBinding');
+  const conflicts = findConflicts(next);
+  if (conflicts.length > 0) {
+    throw new Error(`remapBinding: conflicto al reasignar '${actionId}' a '${code}': `
+      + conflicts.map((c) => `${c.code} (${c.sections.join('/')})`).join('; '));
+  }
+  return next;
+}

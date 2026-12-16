@@ -139,4 +139,41 @@ export default function () {
     assert.throws(() => { km.DEFAULT_KEYMAP.brake.push('KeyZ'); }, TypeError);
     assert.throws(() => { km.DEFAULT_KEYMAP.edges['KeyZ'] = 'pause'; }, TypeError);
   }
+
+  // --- T22.5: remapBinding — reasignación pura (map nuevo congelado; el
+  // original intacto; conflicto/acción inválida => throw) ---
+  {
+    // edge: panelToggle de F1 a KeyJ (KeyJ libre en el default).
+    const m1 = km.remapBinding(km.DEFAULT_KEYMAP, 'panel', 'KeyJ');
+    assert.ok(Object.isFrozen(m1));
+    assert.equal(m1.edges['KeyJ'], 'panelToggle');
+    assert.ok(!Object.hasOwn(m1.edges, 'F1'), 'el código viejo deja de portar la acción');
+    assert.equal(km.DEFAULT_KEYMAP.edges['F1'], 'panelToggle', 'original intacto');
+    assert.deepEqual(km.findConflicts(m1), [], 'resultado sin conflictos');
+    // axis: thrust-forward de KeyW a KeyQ; la gemela (KeyS) intacta.
+    const m2 = km.remapBinding(km.DEFAULT_KEYMAP, 'thrust-forward', 'KeyQ');
+    assert.deepEqual(m2.axes['KeyQ'], { axis: 'thrustForward', sign: 1 });
+    assert.ok(!Object.hasOwn(m2.axes, 'KeyW'), 'el código viejo se retira');
+    assert.deepEqual(m2.axes['KeyS'], { axis: 'thrustForward', sign: -1 }, 'gemela intacta');
+    // axis a código ocupado: el destino cambia de binding (thrust-back queda libre).
+    const m3 = km.remapBinding(km.DEFAULT_KEYMAP, 'thrust-forward', 'KeyS');
+    assert.deepEqual(m3.axes['KeyS'], { axis: 'thrustForward', sign: 1 });
+    assert.ok(!Object.hasOwn(m3.axes, 'KeyW'));
+    // brake: la lista queda enlazada solo al código capturado.
+    const m4 = km.remapBinding(km.DEFAULT_KEYMAP, 'brake', 'KeyB');
+    assert.deepEqual([...m4.brake], ['KeyB']);
+    // edge a código de axes / brake => conflicto cross-sección => throw.
+    assert.throws(() => km.remapBinding(km.DEFAULT_KEYMAP, 'panel', 'KeyW'), /conflicto/);
+    assert.throws(() => km.remapBinding(km.DEFAULT_KEYMAP, 'panel', 'ShiftLeft'), /conflicto/);
+    // acción/código inválidos => throw.
+    assert.throws(() => km.remapBinding(km.DEFAULT_KEYMAP, 'nope', 'KeyJ'), /desconocida/);
+    assert.throws(() => km.remapBinding(km.DEFAULT_KEYMAP, 'panel', ''), /string no vacío/);
+    assert.throws(() => km.remapBinding(km.DEFAULT_KEYMAP, 'panel', null), /string no vacío/);
+    // no-op: reasignar la acción a su propio código.
+    const m5 = km.remapBinding(km.DEFAULT_KEYMAP, 'panel', 'F1');
+    assert.equal(m5.edges['F1'], 'panelToggle');
+    assert.deepEqual(km.findConflicts(m5), []);
+    // round-trip de serialización del mapa reasignado.
+    assert.deepEqual(km.parseKeymap(km.serializeKeymap(m1)), m1);
+  }
 }

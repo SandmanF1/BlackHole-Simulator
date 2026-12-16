@@ -116,6 +116,7 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
     listeners: {},
     textContent: '',
     setAttribute(name, value) { this.attrs[name] = String(value); },
+    removeAttribute(name) { delete this.attrs[name]; },
     appendChild(child) { this.children.push(child); return child; },
     addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); },
   });
@@ -813,5 +814,44 @@ export default function () {
     // Reanuda: la sim avanza de nuevo (W quedó limpiado al cerrar).
     for (let t = 320; t <= 448; t += 16) raf[0](t);
     assert.notEqual(hudText('t_mission'), tOpen, 'cerrado: t_mission avanza de nuevo');
+  }
+
+  // --- T22.5: editor en vivo — reasignar panelToggle de F1 a KeyJ desde el
+  // panel (fila reflejada); F1 deja de conmutar y KeyJ abre el panel ---
+  {
+    const { raf, winListeners, body, attrs } = runMain({ search: '' });
+    const findRow = (id) => {
+      const walk = (el) => {
+        if (el.attrs && el.attrs['data-panel-row'] === id) return el;
+        for (const c of el.children) {
+          const r = walk(c);
+          if (r !== null) return r;
+        }
+        return null;
+      };
+      return walk(body);
+    };
+    for (let t = 0; t <= 16; t += 16) raf[0](t);
+    winListeners.keydown[0]({ code: 'F1' });
+    raf[0](32);
+    assert.equal(attrs['data-panel'], '1', 'panel abierto con F1');
+    // Click en la fila del panel => captura; KeyJ reasigna (swap en main.js).
+    findRow('panel').listeners.click[0]();
+    winListeners.keydown[0]({ code: 'KeyJ' });
+    assert.match(findRow('panel').textContent, /: J$/, 'fila refleja KeyJ');
+    // Esc cierra; F1 ya no conmuta (dejó de portar panelToggle).
+    winListeners.keydown[0]({ code: 'Escape' });
+    raf[0](48);
+    assert.equal(attrs['data-panel'], '0', 'Esc cierra');
+    winListeners.keydown[0]({ code: 'F1' });
+    raf[0](64);
+    assert.equal(attrs['data-panel'], '0', 'F1 ya no conmuta');
+    // KeyJ (nuevo binding) abre el panel; Esc cierra de nuevo.
+    winListeners.keydown[0]({ code: 'KeyJ' });
+    raf[0](80);
+    assert.equal(attrs['data-panel'], '1', 'KeyJ reasignado abre el panel');
+    winListeners.keydown[0]({ code: 'Escape' });
+    raf[0](96);
+    assert.equal(attrs['data-panel'], '0', 'Esc cierra de nuevo');
   }
 }

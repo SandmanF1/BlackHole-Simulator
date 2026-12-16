@@ -2809,6 +2809,60 @@
         return false;
       }
     }
+
+    // Reasignación pura (T22.5): devuelve un map NUEVO congelado con la acción
+    // reasignada al código dado; el original no se muta. Semántica por kind:
+    // 'axis' => la acción queda enlazada SOLO a `code` (se retiran los códigos del
+    // par axis+sign y el destino si portaba otro binding); 'brake' => la lista
+    // brake queda enlazada solo a `code`; 'edge' => `code` pasa a portar la acción
+    // (si portaba otra, esa acción se queda sin ese código). Acción/código
+    // inválidos o conflicto resultante => throw (el editor lo muestra; saveKeymap
+    // rechazaría persistirlo).
+    function remapBinding(map, actionId, code) {
+      validateKeymap(map, 'remapBinding');
+      if (typeof actionId !== 'string' || actionId.length === 0) {
+        throw new Error(`remapBinding: actionId debe ser string no vacío, recibido: ${String(actionId)}`);
+      }
+      if (typeof code !== 'string' || code.length === 0) {
+        throw new Error(`remapBinding: code debe ser string no vacío, recibido: ${String(code)}`);
+      }
+      const action = KEYMAP_ACTIONS.find((a) => a.id === actionId);
+      if (action === undefined) {
+        throw new Error(`remapBinding: acción desconocida '${actionId}'`);
+      }
+      const axes = {};
+      for (const [c, b] of Object.entries(map.axes)) axes[c] = { ...b };
+      const edges = { ...map.edges };
+      let brake = [...map.brake];
+      if (action.kind === 'axis') {
+        for (const c of Object.keys(axes)) {
+          if ((axes[c].axis === action.axis && axes[c].sign === action.sign) || c === code) {
+            delete axes[c];
+          }
+        }
+        axes[code] = { axis: action.axis, sign: action.sign };
+      } else if (action.kind === 'brake') {
+        brake = [code];
+      } else {
+        for (const c of Object.keys(edges)) {
+          if (edges[c] === action.action || c === code) delete edges[c];
+        }
+        edges[code] = action.action;
+      }
+      const next = Object.freeze({
+        version: KEYMAP_VERSION,
+        axes: Object.freeze(Object.fromEntries(Object.entries(axes).map(([c, b]) => [c, Object.freeze(b)]))),
+        brake: Object.freeze(brake),
+        edges: Object.freeze(edges),
+      });
+      validateKeymap(next, 'remapBinding');
+      const conflicts = findConflicts(next);
+      if (conflicts.length > 0) {
+        throw new Error(`remapBinding: conflicto al reasignar '${actionId}' a '${code}': `
+          + conflicts.map((c) => `${c.code} (${c.sections.join('/')})`).join('; '));
+      }
+      return next;
+    }
     __exports["KEYMAP_VERSION"] = KEYMAP_VERSION;
     __exports["KEYMAP_STORAGE_KEY"] = KEYMAP_STORAGE_KEY;
     __exports["THRUST_KEYS"] = THRUST_KEYS;
@@ -2823,6 +2877,7 @@
     __exports["parseKeymap"] = parseKeymap;
     __exports["loadKeymap"] = loadKeymap;
     __exports["saveKeymap"] = saveKeymap;
+    __exports["remapBinding"] = remapBinding;
   };
   __modules["panel.js"] = function (__req, __exports) {
     "use strict";
@@ -2976,7 +3031,7 @@
     const {escapeSpeedLocal, circAngMom, localSpeed, gravRedshift} = __req('observables.js');
     const {geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit} = __req('units.js');
     const {PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase} = __req('state.js');
-    const {DEFAULT_KEYMAP} = __req('keymap.js');
+    const {DEFAULT_KEYMAP, remapBinding} = __req('keymap.js');
     const {PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions} = __req('panel.js');
 
     // Valida el DTO de telemetry(sim): números finitos + fase conocida; claves derivadas de FIELD_SPECS (B8/T6.3c).
@@ -3581,12 +3636,27 @@
     // panelToggle lo consume el loop (main.js); Esc cierra vía el listener único
     // de keydown de main.js. Cerrado no toca el canvas (gates bit-idénticos).
     // ---------------------------------------------------------------------------
-    function createPanel(doc, map = DEFAULT_KEYMAP) {
+    function createPanel(doc, map = DEFAULT_KEYMAP, hooks = {}) {
       if (doc === null || typeof doc !== 'object' || typeof doc.createElement !== 'function'
           || doc.body === null || typeof doc.body !== 'object') {
         throw new Error('createPanel: documento inválido (use document del navegador)');
       }
+      if (hooks === null || typeof hooks !== 'object') {
+        throw new Error('createPanel: hooks debe ser un objeto { onRebind, onReset }');
+      }
+      for (const name of ['onRebind', 'onReset']) {
+        if (hooks[name] !== undefined && typeof hooks[name] !== 'function') {
+          throw new Error(`createPanel: hooks.${name} debe ser función`);
+        }
+      }
       const rows = buildControlsTable(map); // valida el mapa (fail-fast)
+      // Editor (T22.5): el mapa activo puede reasignarse en vivo; los hooks avisan
+      // al cableador (main.js: swap de input.map + persistencia).
+      let currentMap = map;
+      let capturingId = null;
+      const rowEls = {};
+      const rowLabels = {};
+      for (const row of rows) rowLabels[row.id] = row.label;
 
       const root = makeEl(doc, 'div');
       root.setAttribute('id', 'control-panel');
@@ -3657,15 +3727,38 @@
       box.appendChild(tabs);
       for (const tab of PANEL_TABS) box.appendChild(panes[tab]);
 
-      // Pestaña Controles: una fila por acción del keymap activo (reasignadas
-      // incluidas; sin binding => '—').
+      // Pestaña Controles: línea de estado (captura/conflictos), una fila por
+      // acción del keymap activo (clicable => captura de tecla, T22.5) y botón de
+      // restablecer defaults.
+      const statusEl = makeEl(doc, 'div');
+      statusEl.setAttribute('data-panel-status', '1');
+      statusEl.textContent = '';
+      Object.assign(statusEl.style, { minHeight: '1.2em', marginBottom: '6px', color: '#ffd28a' });
+      panes.controles.appendChild(statusEl);
       for (const row of rows) {
         const line = makeEl(doc, 'div');
         line.setAttribute('data-panel-row', row.id);
         line.textContent = `${row.label}: ${row.keys}`;
-        Object.assign(line.style, { whiteSpace: 'pre', padding: '1px 0' });
+        Object.assign(line.style, { whiteSpace: 'pre', padding: '1px 0', cursor: 'pointer' });
+        line.addEventListener('click', () => startCapture(row.id));
         panes.controles.appendChild(line);
+        rowEls[row.id] = line;
       }
+      const resetBtn = makeEl(doc, 'button');
+      resetBtn.setAttribute('data-panel-reset', '1');
+      resetBtn.textContent = 'Restablecer defaults';
+      Object.assign(resetBtn.style, {
+        marginTop: '10px', background: 'none', border: '1px solid #2a3550',
+        borderRadius: '4px', color: '#cfd8ff', padding: '4px 10px', cursor: 'pointer',
+        fontFamily: 'inherit', fontSize: 'inherit',
+      });
+      resetBtn.addEventListener('click', () => {
+        currentMap = DEFAULT_KEYMAP;
+        refreshControls();
+        cancelCapture();
+        if (typeof hooks.onReset === 'function') hooks.onReset();
+      });
+      panes.controles.appendChild(resetBtn);
       // Pestaña Instrucciones: secciones de panel.js (título + cuerpo).
       for (const sec of buildInstructions()) {
         const h = makeEl(doc, 'div');
@@ -3715,6 +3808,53 @@
         if (panelOpen) close(); else open();
       }
 
+      // --- Editor de keybindings (T22.5) ---
+      // Refresca las filas desde el mapa activo (reasignación reflejada al instante).
+      function refreshControls() {
+        for (const row of buildControlsTable(currentMap)) {
+          const el = rowEls[row.id];
+          if (el !== undefined) el.textContent = `${row.label}: ${row.keys}`;
+        }
+      }
+      // Click en una fila => modo captura: la próxima tecla reasigna la acción.
+      function startCapture(actionId) {
+        if (!Object.hasOwn(rowLabels, actionId)) {
+          throw new Error(`createPanel: acción desconocida '${String(actionId)}'`);
+        }
+        capturingId = actionId;
+        for (const id of Object.keys(rowEls)) {
+          if (id === actionId) rowEls[id].setAttribute('data-capturing', '1');
+          else rowEls[id].removeAttribute('data-capturing');
+        }
+        statusEl.textContent = `Presiona una tecla para «${rowLabels[actionId]}»… (Esc cancela)`;
+      }
+      function cancelCapture() {
+        capturingId = null;
+        for (const id of Object.keys(rowEls)) rowEls[id].removeAttribute('data-capturing');
+        statusEl.textContent = '';
+      }
+      // Tecla capturada (el enrutamiento la hace main.js en modo captura): Escape
+      // cancela; el resto intenta la reasignación — conflicto => mensaje en la
+      // línea de estado y la captura sigue viva para probar otra tecla.
+      function captureKey(code) {
+        if (capturingId === null) return false;
+        if (code === 'Escape') {
+          cancelCapture();
+          return true;
+        }
+        try {
+          const next = remapBinding(currentMap, capturingId, code);
+          currentMap = next;
+          refreshControls();
+          cancelCapture();
+          if (typeof hooks.onRebind === 'function') hooks.onRebind(next);
+          return true;
+        } catch (err) {
+          statusEl.textContent = String(err.message ?? err);
+          return false;
+        }
+      }
+
       // Botón discreto (abajo-derecha): conmuta abrir/cerrar, siempre visible.
       const toggleBtn = makeEl(doc, 'button');
       toggleBtn.setAttribute('data-panel-toggle', '1');
@@ -3732,8 +3872,11 @@
 
       return Object.freeze({
         root, toggleBtn, open, close, toggle, showTab,
+        startCapture, cancelCapture, captureKey,
         isOpen: () => panelOpen,
+        isCapturing: () => capturingId,
         getActiveTab: () => activeTab,
+        getCurrentMap: () => currentMap,
       });
     }
     __exports["dangerInfo"] = dangerInfo;
@@ -4753,7 +4896,7 @@
     const {deriveSeed} = __req('rng.js');
     const {PHASE_FLYING, PHASE_CAPTURED} = __req('state.js');
     const {createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands} = __req('input.js');
-    const {loadKeymap} = __req('keymap.js');
+    const {loadKeymap, saveKeymap, DEFAULT_KEYMAP} = __req('keymap.js');
     const {HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL} = __req('shaders.js');
     const {parseProbeQuery} = __req('hooks.js');
 
@@ -5480,8 +5623,23 @@
       const input = createInput(loadKeymap(window.localStorage));
       // Panel de control (T22.4b): F1 conmuta el overlay offline. Al conmutar se
       // libera el pointer lock (si estaba) y se limpia el input —teclas/flancos/
-      // deltas no cruzan al nuevo contexto (mismo patrón que T22.1)—.
-      const panel = createPanel(document, input.map);
+      // deltas no cruzan al nuevo contexto (mismo patrón que T22.1).
+      // Editor (T22.5): reasignación en vivo — swap atómico del mapa activo
+      // (validado en el origen: remapBinding / DEFAULT_KEYMAP), limpieza de input
+      // y persistencia best-effort.
+      const applyKeymap = (map) => {
+        input.map = map;
+        input.heldKeys.clear();
+        input.pendingEdges.clear();
+        input.mouseDX = 0;
+        input.mouseDY = 0;
+        try { saveKeymap(window.localStorage, map); } catch { /* best-effort */ }
+        hudT = Number.NaN;
+      };
+      const panel = createPanel(document, input.map, {
+        onRebind: applyKeymap,
+        onReset: () => applyKeymap(DEFAULT_KEYMAP),
+      });
       canvas.setAttribute('data-panel', '0');
       const togglePanel = () => {
         panel.toggle();
@@ -5497,6 +5655,12 @@
       };
       window.addEventListener('keydown', (e) => {
         audio.ensureStarted();
+        // Editor (T22.5): en modo captura la tecla se asigna (Esc cancela) y no
+        // llega al input de simulación.
+        if (panel.isCapturing()) {
+          panel.captureKey(e.code);
+          return;
+        }
         // Esc cierra el panel abierto (cerrado, lo gestiona el navegador/pointer lock).
         if (panel.isOpen() && e.code === 'Escape') {
           togglePanel();
