@@ -1,5 +1,5 @@
 // dist/blackhole.js — generado por tools/bundle.mjs (T4.5). NO editar.
-// Entrada: main.js — 23 módulo(s), orden topológico (dependientes primero).
+// Entrada: main.js — 24 módulo(s), orden topológico (dependientes primero).
 (function () {
   var __modules = Object.create(null);
   var __cache = Object.create(null);
@@ -2562,6 +2562,412 @@
     __exports["diskTempK"] = diskTempK;
     __exports["shadowDiamUas"] = shadowDiamUas;
   };
+  __modules["keymap.js"] = function (__req, __exports) {
+    "use strict";
+    // Keymap puro (T22.2a): fuente única de las tablas de mapeo (input.js las
+    // re-exporta por compatibilidad — contrato de controles bit-idéntico), tabla de
+    // acciones con labels ES, detección de conflictos, validación, serialización
+    // versionada determinista y persistencia inyectable. Capa pura (A1): sin DOM;
+    // storage = {getItem,setItem}.
+
+    const KEYMAP_VERSION = 1;
+    const KEYMAP_STORAGE_KEY = 'alone.keymap.v1';
+
+    // --- Tablas de mapeo congeladas (contrato de controles, AGENTS.md) ---
+    // T11.2a: las flechas pasan de propulsores a cámara (redundancia del ratón);
+    // WASD/Space siguen siendo los propulsores.
+    const THRUST_KEYS = Object.freeze({
+      KeyW: Object.freeze({ axis: 'thrustForward', sign: 1 }),
+      KeyS: Object.freeze({ axis: 'thrustForward', sign: -1 }),
+      KeyA: Object.freeze({ axis: 'thrustLeft', sign: 1 }),
+      KeyD: Object.freeze({ axis: 'thrustLeft', sign: -1 }),
+      Space: Object.freeze({ axis: 'thrustUp', sign: 1 }),
+      KeyX: Object.freeze({ axis: 'thrustUp', sign: -1 }), // T15.8a: abajo
+    });
+
+    // Flechas = cámara libre (mismo espacio de deltas que el ratón: +camYaw mira a
+    // +right, +camPitch mira abajo; camera.js los integra con CAM_KEY_RATE·dt).
+    const CAM_KEY_BINDINGS = Object.freeze({
+      ArrowUp: Object.freeze({ axis: 'camPitch', sign: -1 }),
+      ArrowDown: Object.freeze({ axis: 'camPitch', sign: 1 }),
+      ArrowLeft: Object.freeze({ axis: 'camYaw', sign: -1 }),
+      ArrowRight: Object.freeze({ axis: 'camYaw', sign: 1 }),
+    });
+
+    // Brake: Shift izquierdo o derecho (nivel 1 mientras estén oprimidos).
+    const BRAKE_KEYS = Object.freeze(['ShiftLeft', 'ShiftRight']);
+
+    // --- Teclas de flanco (UNA vez por pulsación física; se consumen en buildFrame) ---
+    const EDGE_KEYS = Object.freeze({
+      KeyC: 'cameraToggle',
+      KeyP: 'pause',
+      Enter: 'confirm',
+      KeyR: 'restart',
+      Digit1: 'preset1',
+      Digit2: 'preset2',
+      Digit3: 'preset3',
+      Digit4: 'preset4',
+      KeyM: 'muteToggle',
+      KeyF: 'physicsToggle',
+      KeyO: 'overlayToggle',
+      KeyL: 'lensToggle',
+      KeyG: 'gravToggle',
+      KeyE: 'exportToggle',
+      // T22.4a: apertura/cierre del panel de control (default F1; editable T22.5).
+      F1: 'panelToggle',
+    });
+
+    // Conjuntos válidos derivados de las tablas de arriba (fuente única).
+    const AXIS_NAMES = Object.freeze([...new Set([
+      ...Object.values(THRUST_KEYS), ...Object.values(CAM_KEY_BINDINGS),
+    ].map((b) => b.axis))]);
+    const EDGE_ACTIONS = Object.freeze([...new Set(Object.values(EDGE_KEYS))]);
+
+    // Default derivado: axes = code -> {axis, sign}; brake = códigos; edges = code -> acción.
+    const DEFAULT_KEYMAP = Object.freeze({
+      version: KEYMAP_VERSION,
+      axes: Object.freeze({
+        ...Object.fromEntries(Object.entries(THRUST_KEYS).map(([c, b]) => [c, Object.freeze({ axis: b.axis, sign: b.sign })])),
+        ...Object.fromEntries(Object.entries(CAM_KEY_BINDINGS).map(([c, b]) => [c, Object.freeze({ axis: b.axis, sign: b.sign })])),
+      }),
+      brake: Object.freeze([...BRAKE_KEYS]),
+      edges: Object.freeze({ ...EDGE_KEYS }),
+    });
+
+    // Acciones para la UI del panel (T22.4/T22.5): una entrada por binding físico.
+    // kind 'axis' = nivel firmado [-1,1]; 'brake' = nivel 1 mientras sostengan;
+    // 'edge' = flanco único por pulsación. WASD/Space/X son duales: empuje en modo
+    // ship y traslación de cámara en modo free (el enrutamiento vive en main.js, T22.1).
+    const KEYMAP_ACTIONS = Object.freeze([
+      Object.freeze({ id: 'thrust-forward', label: 'Vuelo: adelante', kind: 'axis', code: 'KeyW', axis: 'thrustForward', sign: 1 }),
+      Object.freeze({ id: 'thrust-back', label: 'Vuelo: atrás', kind: 'axis', code: 'KeyS', axis: 'thrustForward', sign: -1 }),
+      Object.freeze({ id: 'thrust-left', label: 'Vuelo: izquierda', kind: 'axis', code: 'KeyA', axis: 'thrustLeft', sign: 1 }),
+      Object.freeze({ id: 'thrust-right', label: 'Vuelo: derecha', kind: 'axis', code: 'KeyD', axis: 'thrustLeft', sign: -1 }),
+      Object.freeze({ id: 'thrust-up', label: 'Vuelo: arriba', kind: 'axis', code: 'Space', axis: 'thrustUp', sign: 1 }),
+      Object.freeze({ id: 'thrust-down', label: 'Vuelo: abajo', kind: 'axis', code: 'KeyX', axis: 'thrustUp', sign: -1 }),
+      Object.freeze({ id: 'brake', label: 'Freno', kind: 'brake', codes: Object.freeze(['ShiftLeft', 'ShiftRight']) }),
+      Object.freeze({ id: 'cam-look-up', label: 'Cámara: mirar arriba', kind: 'axis', code: 'ArrowUp', axis: 'camPitch', sign: -1 }),
+      Object.freeze({ id: 'cam-look-down', label: 'Cámara: mirar abajo', kind: 'axis', code: 'ArrowDown', axis: 'camPitch', sign: 1 }),
+      Object.freeze({ id: 'cam-look-left', label: 'Cámara: girar a la izquierda', kind: 'axis', code: 'ArrowLeft', axis: 'camYaw', sign: -1 }),
+      Object.freeze({ id: 'cam-look-right', label: 'Cámara: girar a la derecha', kind: 'axis', code: 'ArrowRight', axis: 'camYaw', sign: 1 }),
+      Object.freeze({ id: 'camera-toggle', label: 'Cambiar cámara (nave/libre)', kind: 'edge', code: 'KeyC', action: 'cameraToggle' }),
+      Object.freeze({ id: 'pause', label: 'Pausa', kind: 'edge', code: 'KeyP', action: 'pause' }),
+      Object.freeze({ id: 'confirm', label: 'Confirmar (tras captura)', kind: 'edge', code: 'Enter', action: 'confirm' }),
+      Object.freeze({ id: 'restart', label: 'Reiniciar', kind: 'edge', code: 'KeyR', action: 'restart' }),
+      Object.freeze({ id: 'preset-1', label: 'Preset órbita 1 (circular)', kind: 'edge', code: 'Digit1', action: 'preset1' }),
+      Object.freeze({ id: 'preset-2', label: 'Preset órbita 2 (elíptica)', kind: 'edge', code: 'Digit2', action: 'preset2' }),
+      Object.freeze({ id: 'preset-3', label: 'Preset órbita 3 (hiperbólica)', kind: 'edge', code: 'Digit3', action: 'preset3' }),
+      Object.freeze({ id: 'preset-4', label: 'Preset órbita 4 (caída radial)', kind: 'edge', code: 'Digit4', action: 'preset4' }),
+      Object.freeze({ id: 'mute', label: 'Silenciar audio', kind: 'edge', code: 'KeyM', action: 'muteToggle' }),
+      Object.freeze({ id: 'physics-panel', label: 'Panel de física', kind: 'edge', code: 'KeyF', action: 'physicsToggle' }),
+      Object.freeze({ id: 'overlays', label: 'Overlays geométricos', kind: 'edge', code: 'KeyO', action: 'overlayToggle' }),
+      Object.freeze({ id: 'lens', label: 'Cielo lensado/rectilíneo', kind: 'edge', code: 'KeyL', action: 'lensToggle' }),
+      Object.freeze({ id: 'gravity', label: 'Gravedad GR/newtoniana', kind: 'edge', code: 'KeyG', action: 'gravToggle' }),
+      Object.freeze({ id: 'export', label: 'Exportar estado', kind: 'edge', code: 'KeyE', action: 'exportToggle' }),
+      Object.freeze({ id: 'panel', label: 'Panel de control', kind: 'edge', code: 'F1', action: 'panelToggle' }),
+    ]);
+
+    const isCode = (c) => typeof c === 'string' && c.length > 0;
+
+    // Validación estricta de forma (lanza con mensaje; no muta). Devuelve el map.
+    function validateKeymap(map, where = 'keymap') {
+      if (map === null || typeof map !== 'object' || Array.isArray(map)) {
+        throw new Error(`${where}: keymap debe ser un objeto, recibido: ${String(map)}`);
+      }
+      if (map.version !== KEYMAP_VERSION) {
+        throw new Error(`${where}: version esperada ${KEYMAP_VERSION}, recibida: ${String(map.version)}`);
+      }
+      for (const key of Object.keys(map)) {
+        if (!['version', 'axes', 'brake', 'edges'].includes(key)) {
+          throw new Error(`${where}: clave desconocida '${key}'`);
+        }
+      }
+      if (map.axes === null || typeof map.axes !== 'object' || Array.isArray(map.axes)) {
+        throw new Error(`${where}: axes debe ser un objeto`);
+      }
+      for (const code of Object.keys(map.axes)) {
+        const b = map.axes[code];
+        if (!isCode(code)) throw new Error(`${where}: código de tecla vacío en axes`);
+        if (b === null || typeof b !== 'object' || !AXIS_NAMES.includes(b.axis)
+            || !(b.sign === 1 || b.sign === -1)) {
+          throw new Error(`${where}: binding inválido para '${code}': ${JSON.stringify(b)}`);
+        }
+      }
+      if (!Array.isArray(map.brake) || map.brake.some((c) => !isCode(c))) {
+        throw new Error(`${where}: brake debe ser un array de códigos no vacíos`);
+      }
+      if (map.edges === null || typeof map.edges !== 'object' || Array.isArray(map.edges)) {
+        throw new Error(`${where}: edges debe ser un objeto`);
+      }
+      for (const code of Object.keys(map.edges)) {
+        if (!isCode(code) || !EDGE_ACTIONS.includes(map.edges[code])) {
+          throw new Error(`${where}: edge inválido para '${code}': ${String(map.edges[code])}`);
+        }
+      }
+      return map;
+    }
+
+    // Conflictos: un código usado en dos secciones (axes/brake/edges) o repetido en
+    // brake. Default limpio; el editor (T22.5) lo usa al reasignar.
+    function findConflicts(map) {
+      validateKeymap(map, 'findConflicts');
+      const seen = new Map();
+      const out = [];
+      const note = (code, section) => {
+        const prev = seen.get(code);
+        if (prev === undefined) seen.set(code, section);
+        else out.push(Object.freeze({ code, sections: Object.freeze([prev, section]) }));
+      };
+      for (const code of Object.keys(map.axes)) note(code, 'axes');
+      for (const code of map.brake) note(code, 'brake');
+      for (const code of Object.keys(map.edges)) note(code, 'edges');
+      return Object.freeze(out);
+    }
+
+    // Serialización determinista: claves ordenadas (mismo map => mismo string).
+    function serializeKeymap(map) {
+      validateKeymap(map, 'serializeKeymap');
+      const axes = {};
+      for (const code of Object.keys(map.axes).sort()) axes[code] = map.axes[code];
+      const edges = {};
+      for (const code of Object.keys(map.edges).sort()) edges[code] = map.edges[code];
+      return JSON.stringify({
+        version: KEYMAP_VERSION,
+        axes,
+        brake: [...map.brake].sort(),
+        edges,
+      });
+    }
+
+    // Parseo estricto: JSON válido + forma + versión; devuelve map congelado nuevo.
+    function parseKeymap(json) {
+      if (typeof json !== 'string') {
+        throw new Error(`parseKeymap: se esperaba string, recibido: ${String(json)}`);
+      }
+      let data;
+      try {
+        data = JSON.parse(json);
+      } catch (err) {
+        throw new Error(`parseKeymap: JSON inválido: ${String(err.message ?? err)}`);
+      }
+      if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+        throw new Error('parseKeymap: la raíz del JSON debe ser un objeto');
+      }
+      for (const key of Object.keys(data)) {
+        if (!['version', 'axes', 'brake', 'edges'].includes(key)) {
+          throw new Error(`parseKeymap: clave desconocida '${key}'`);
+        }
+      }
+      const map = Object.freeze({
+        version: data.version,
+        axes: Object.freeze(data.axes !== null && typeof data.axes === 'object' && !Array.isArray(data.axes)
+          ? Object.fromEntries(Object.entries(data.axes).map(([c, b]) => [c, Object.freeze({ ...(b ?? {}) })]))
+          : data.axes),
+        brake: Array.isArray(data.brake) ? Object.freeze([...data.brake]) : data.brake,
+        edges: Object.freeze(data.edges !== null && typeof data.edges === 'object' && !Array.isArray(data.edges)
+          ? { ...data.edges } : data.edges),
+      });
+      validateKeymap(map, 'parseKeymap');
+      return map;
+    }
+
+    // Persistencia inyectable (sin DOM): load es best-effort (cualquier fallo =>
+    // default; un mapa con conflictos persistido se descarta — createInput lo
+    // rechazaría y el arranque no debe poder morir por storage); save valida forma
+    // Y conflictos antes de escribir y reporta éxito.
+    function loadKeymap(storage) {
+      if (storage === null || storage === undefined || typeof storage.getItem !== 'function') {
+        return DEFAULT_KEYMAP;
+      }
+      let raw;
+      try {
+        raw = storage.getItem(KEYMAP_STORAGE_KEY);
+      } catch {
+        return DEFAULT_KEYMAP;
+      }
+      if (typeof raw !== 'string' || raw.length === 0) return DEFAULT_KEYMAP;
+      try {
+        const map = parseKeymap(raw);
+        return findConflicts(map).length === 0 ? map : DEFAULT_KEYMAP;
+      } catch {
+        return DEFAULT_KEYMAP;
+      }
+    }
+
+    function saveKeymap(storage, map) {
+      if (storage === null || storage === undefined || typeof storage.setItem !== 'function') {
+        return false;
+      }
+      validateKeymap(map, 'saveKeymap');
+      if (findConflicts(map).length > 0) {
+        throw new Error('saveKeymap: keymap con conflictos (resolver antes de persistir)');
+      }
+      try {
+        storage.setItem(KEYMAP_STORAGE_KEY, serializeKeymap(map));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    __exports["KEYMAP_VERSION"] = KEYMAP_VERSION;
+    __exports["KEYMAP_STORAGE_KEY"] = KEYMAP_STORAGE_KEY;
+    __exports["THRUST_KEYS"] = THRUST_KEYS;
+    __exports["CAM_KEY_BINDINGS"] = CAM_KEY_BINDINGS;
+    __exports["BRAKE_KEYS"] = BRAKE_KEYS;
+    __exports["EDGE_KEYS"] = EDGE_KEYS;
+    __exports["DEFAULT_KEYMAP"] = DEFAULT_KEYMAP;
+    __exports["KEYMAP_ACTIONS"] = KEYMAP_ACTIONS;
+    __exports["validateKeymap"] = validateKeymap;
+    __exports["findConflicts"] = findConflicts;
+    __exports["serializeKeymap"] = serializeKeymap;
+    __exports["parseKeymap"] = parseKeymap;
+    __exports["loadKeymap"] = loadKeymap;
+    __exports["saveKeymap"] = saveKeymap;
+  };
+  __modules["panel.js"] = function (__req, __exports) {
+    "use strict";
+    // Panel de control (T22.4a): contenido y modelo PURS — sin DOM (A1). El DOM lo
+    // cablea hud.js/main.js (T22.4b). Fuentes: KEYMAP_ACTIONS del keymap activo +
+    // texto estático ES. Todo congelado y determinista (misma entrada => misma salida).
+    const {KEYMAP_ACTIONS, validateKeymap} = __req('keymap.js');
+
+    // Pestañas del panel y sus etiquetas (orden = orden de la UI).
+    const PANEL_TABS = Object.freeze(['controles', 'instrucciones', 'parametros']);
+    const PANEL_TAB_LABELS = Object.freeze({
+      controles: 'Controles',
+      instrucciones: 'Instrucciones',
+      parametros: 'Parámetros',
+    });
+
+    // --- Nombres legibles ES de códigos físicos (tabla cerrada + fallback) ---
+    const LETTER_NAMES = Object.freeze(Object.fromEntries(
+      'ABCDEFGHIJKLMNOPQRSTUVWXYZ'.split('').map((ch) => [`Key${ch}`, ch]),
+    ));
+    const DIGIT_NAMES = Object.freeze(Object.fromEntries(
+      '0123456789'.split('').map((ch) => [`Digit${ch}`, ch]),
+    ));
+    const FUNCTION_NAMES = Object.freeze(Object.fromEntries(
+      Array.from({ length: 12 }, (_, i) => [`F${i + 1}`, `F${i + 1}`]),
+    ));
+    const SPECIAL_NAMES = Object.freeze({
+      Space: 'Espacio',
+      ShiftLeft: 'Mayús izq.', ShiftRight: 'Mayús der.',
+      ControlLeft: 'Ctrl izq.', ControlRight: 'Ctrl der.',
+      AltLeft: 'Alt izq.', AltRight: 'Alt der.',
+      Enter: 'Intro', Escape: 'Esc', Tab: 'Tab', Backspace: 'Retroceso',
+      ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
+    });
+
+    // Tabla completa congelada (merge único en carga; keyName no asigna por llamada).
+    const KEY_NAMES = Object.freeze({
+      ...LETTER_NAMES, ...DIGIT_NAMES, ...FUNCTION_NAMES, ...SPECIAL_NAMES,
+    });
+
+    // Código físico -> nombre presentable. Fallback determinista: se quita el
+    // prefijo conocido (Key/Digit/Arrow/Numpad) y se devuelve la cola; si no, el
+    // código tal cual. Lanza con code no-string o vacío (fail-fast, como input.js).
+    function keyName(code) {
+      if (typeof code !== 'string' || code.length === 0) {
+        throw new Error(`keyName: code debe ser string no vacío, recibido: ${String(code)}`);
+      }
+      if (Object.hasOwn(KEY_NAMES, code)) return KEY_NAMES[code];
+      for (const prefix of ['Key', 'Digit', 'Arrow', 'Numpad']) {
+        if (code.startsWith(prefix) && code.length > prefix.length) return code.slice(prefix.length);
+      }
+      return code;
+    }
+
+    // Categoría de agrupación derivada del id de la acción (para el DOM):
+    // thrust/brake => vuelo; cam-look => cámara; el resto (camera-toggle, pausa,
+    // presets, toggles, panel, export) => ui.
+    function actionCategory(action) {
+      if (action.id.startsWith('thrust') || action.id === 'brake') return 'vuelo';
+      if (action.id.startsWith('cam-')) return 'camara';
+      return 'ui';
+    }
+
+    // Tabla de controles derivada del keymap activo: una fila por acción de
+    // KEYMAP_ACTIONS, con las teclas ACTUALES resueltas desde el map (reasignadas
+    // incluidas). keys = nombres legibles unidos por ' / '; sin binding => '—'.
+    // Filas y objetos congelados; orden = orden de KEYMAP_ACTIONS (determinista).
+    function buildControlsTable(map) {
+      validateKeymap(map, 'buildControlsTable');
+      const rows = KEYMAP_ACTIONS.map((action) => {
+        let codes;
+        if (action.kind === 'axis') {
+          codes = Object.keys(map.axes)
+            .filter((c) => map.axes[c].axis === action.axis && map.axes[c].sign === action.sign);
+        } else if (action.kind === 'brake') {
+          codes = [...map.brake];
+        } else {
+          codes = Object.keys(map.edges).filter((c) => map.edges[c] === action.action);
+        }
+        const sorted = [...codes].sort();
+        return Object.freeze({
+          id: action.id,
+          label: action.label,
+          category: actionCategory(action),
+          kind: action.kind,
+          keys: sorted.length === 0 ? '—' : sorted.map(keyName).join(' / '),
+          bound: sorted.length > 0,
+        });
+      });
+      return Object.freeze(rows);
+    }
+
+    // Secciones de instrucciones (texto ES estático, congelado). La tabla de
+    // controles va aparte (buildControlsTable) porque depende del keymap activo.
+    const INSTRUCTIONS = Object.freeze([
+      Object.freeze({
+        id: 'mision',
+        title: 'Misión',
+        body: 'Pilota una sonda en órbita alrededor de un agujero negro. Ajusta tu '
+          + 'trayectoria con los propulsores, administra el combustible y observa el '
+          + 'lensaje gravitatorio y el disco de acreción sin cruzar el horizonte de '
+          + 'sucesos. Los presets 1–4 colocan órbitas de ejemplo (circular, elíptica, '
+          + 'hiperbólica y caída radial).',
+      }),
+      Object.freeze({
+        id: 'camaras',
+        title: 'Cámaras: nave y libre',
+        body: 'Dos modos de cámara. NAVE (ship): la cámara persigue y apunta a la sonda '
+          + 'y los controles vuelan la nave. LIBRE (free): la cámara se mueve de forma '
+          + 'independiente con el ratón y las flechas; la sonda sale de la ecuación '
+          + '(queda congelada) hasta que vuelves al modo nave. Conmuta con la tecla de '
+          + 'cambiar cámara.',
+      }),
+      Object.freeze({
+        id: 'toggles',
+        title: 'Comparaciones y capas',
+        body: 'Alterna cielo lensado vs rectilíneo, gravedad relativista vs newtoniana, '
+          + 'overlays geométricos (horizonte, ISCO, esfera de fotones), el panel de '
+          + 'física con telemetría, exporta el estado y silencia el audio. Tras una '
+          + 'captura puedes confirmar para reiniciar con otra semilla o reiniciar la '
+          + 'misma órbita.',
+      }),
+      Object.freeze({
+        id: 'unidades',
+        title: 'Unidades',
+        body: 'El interior integra en unidades geométricas (G = c = 1) con masa M = 1. '
+          + 'El display convierte a km y segundos según la masa de display (1 M☉ por '
+          + 'defecto): distancias en radios Schwarzschild r_s (r_s = 2M; ≈ 2.95 km por '
+          + 'masa solar) y en unidades de M; duraciones en segundos de trayectoria '
+          + '(GM/c³). El horizonte de Schwarzschild está en r = 2M y el ISCO en 6M.',
+      }),
+    ]);
+
+    // Devuelve las secciones de instrucciones congeladas (determinista: siempre el
+    // mismo contenido). El DOM las combina con buildControlsTable(keymapActivo).
+    function buildInstructions() {
+      return INSTRUCTIONS;
+    }
+
+    __exports["PANEL_TABS"] = PANEL_TABS;
+    __exports["PANEL_TAB_LABELS"] = PANEL_TAB_LABELS;
+    __exports["keyName"] = keyName;
+    __exports["buildControlsTable"] = buildControlsTable;
+    __exports["buildInstructions"] = buildInstructions;
+  };
   __modules["hud.js"] = function (__req, __exports) {
     "use strict";
     // HUD en pantalla (T4.4): capa de plataforma (DOM); se actualiza SOLO desde telemetry(sim), cero estado propio.
@@ -2570,6 +2976,8 @@
     const {escapeSpeedLocal, circAngMom, localSpeed, gravRedshift} = __req('observables.js');
     const {geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit} = __req('units.js');
     const {PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase} = __req('state.js');
+    const {DEFAULT_KEYMAP} = __req('keymap.js');
+    const {PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions} = __req('panel.js');
 
     // Valida el DTO de telemetry(sim): números finitos + fase conocida; claves derivadas de FIELD_SPECS (B8/T6.3c).
     function assertTelemetry(t) {
@@ -3165,12 +3573,176 @@
 
       return Object.freeze({ root, update, updateOverlays, updatePointerProbe });
     }
+
+    // ---------------------------------------------------------------------------
+    // Panel de control (T22.4b): overlay DOM offline. El contenido/mismo es puro
+    // (panel.js: pestañas, tabla de controles desde el keymap activo, instrucciones
+    // ES); aquí sólo se construye el DOM y se gestiona abrir/cerrar. El flanco
+    // panelToggle lo consume el loop (main.js); Esc cierra vía el listener único
+    // de keydown de main.js. Cerrado no toca el canvas (gates bit-idénticos).
+    // ---------------------------------------------------------------------------
+    function createPanel(doc, map = DEFAULT_KEYMAP) {
+      if (doc === null || typeof doc !== 'object' || typeof doc.createElement !== 'function'
+          || doc.body === null || typeof doc.body !== 'object') {
+        throw new Error('createPanel: documento inválido (use document del navegador)');
+      }
+      const rows = buildControlsTable(map); // valida el mapa (fail-fast)
+
+      const root = makeEl(doc, 'div');
+      root.setAttribute('id', 'control-panel');
+      root.setAttribute('data-panel', '0');
+      root.setAttribute('tabindex', '-1');
+      Object.assign(root.style, {
+        position: 'fixed', left: '0', top: '0', width: '100%', height: '100%',
+        display: 'none', zIndex: '20', pointerEvents: 'auto',
+        fontFamily: 'monospace', fontSize: '13px', color: '#cfd8ff',
+        background: 'rgba(2,4,10,0.66)',
+      });
+      const box = makeEl(doc, 'div');
+      box.setAttribute('data-panel-box', '1');
+      Object.assign(box.style, {
+        position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)',
+        width: 'min(720px, 92vw)', maxHeight: '84vh', overflowY: 'auto',
+        background: '#0a0e1a', border: '1px solid #2a3550', borderRadius: '8px',
+        padding: '14px 16px', boxSizing: 'border-box',
+      });
+      root.appendChild(box);
+
+      // Cabecera: título + botón de cierre (×).
+      const header = makeEl(doc, 'div');
+      Object.assign(header.style, {
+        display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+        marginBottom: '10px',
+      });
+      const title = makeEl(doc, 'div');
+      title.setAttribute('data-panel-title', '1');
+      title.textContent = 'Panel de control';
+      const closeBtn = makeEl(doc, 'button');
+      closeBtn.setAttribute('data-panel-close', '1');
+      closeBtn.setAttribute('aria-label', 'Cerrar panel');
+      closeBtn.textContent = '×';
+      Object.assign(closeBtn.style, {
+        background: 'none', border: 'none', color: '#cfd8ff', fontSize: '18px',
+        cursor: 'pointer', lineHeight: '1',
+      });
+      closeBtn.addEventListener('click', () => close());
+      header.appendChild(title);
+      header.appendChild(closeBtn);
+      box.appendChild(header);
+
+      // Barra de pestañas + un panel por pestaña (se crean juntas; display las
+      // conmuta). Orden = PANEL_TABS (determinista).
+      const tabs = makeEl(doc, 'div');
+      tabs.setAttribute('data-panel-tabs', '1');
+      Object.assign(tabs.style, { display: 'flex', gap: '6px', marginBottom: '10px' });
+      const tabEls = {};
+      const panes = {};
+      for (const tab of PANEL_TABS) {
+        const b = makeEl(doc, 'button');
+        b.setAttribute('data-panel-tab', tab);
+        b.textContent = PANEL_TAB_LABELS[tab];
+        Object.assign(b.style, {
+          background: 'none', border: '1px solid #2a3550', borderRadius: '4px',
+          color: '#cfd8ff', padding: '4px 10px', cursor: 'pointer',
+          fontFamily: 'inherit', fontSize: 'inherit',
+        });
+        b.addEventListener('click', () => showTab(tab));
+        tabs.appendChild(b);
+        tabEls[tab] = b;
+        const pane = makeEl(doc, 'div');
+        pane.setAttribute('data-panel-pane', tab);
+        pane.style.display = 'none';
+        panes[tab] = pane;
+      }
+      box.appendChild(tabs);
+      for (const tab of PANEL_TABS) box.appendChild(panes[tab]);
+
+      // Pestaña Controles: una fila por acción del keymap activo (reasignadas
+      // incluidas; sin binding => '—').
+      for (const row of rows) {
+        const line = makeEl(doc, 'div');
+        line.setAttribute('data-panel-row', row.id);
+        line.textContent = `${row.label}: ${row.keys}`;
+        Object.assign(line.style, { whiteSpace: 'pre', padding: '1px 0' });
+        panes.controles.appendChild(line);
+      }
+      // Pestaña Instrucciones: secciones de panel.js (título + cuerpo).
+      for (const sec of buildInstructions()) {
+        const h = makeEl(doc, 'div');
+        h.setAttribute('data-panel-section', sec.id);
+        h.textContent = sec.title;
+        Object.assign(h.style, { fontWeight: 'bold', marginTop: '8px' });
+        const p = makeEl(doc, 'div');
+        p.textContent = sec.body;
+        panes.instrucciones.appendChild(h);
+        panes.instrucciones.appendChild(p);
+      }
+      // Pestaña Parámetros: instantánea de lectura del contrato vigente (la edición
+      // en vivo —modelo/spin/masa/calidad— llega en T22.6).
+      const params = makeEl(doc, 'div');
+      params.setAttribute('data-panel-params', '1');
+      params.textContent = 'Modelo: Schwarzschild (a* = 0) · masa de display: 1 M☉ · '
+        + 'calidad: media (384 pasos, SSAA 1). Edición en vivo: T22.6.';
+      panes.parametros.appendChild(params);
+
+      let panelOpen = false;
+      let activeTab = null;
+      function showTab(tab) {
+        if (!Object.hasOwn(panes, tab)) {
+          throw new Error(`createPanel: pestaña desconocida '${String(tab)}'`);
+        }
+        activeTab = tab;
+        for (const t of PANEL_TABS) {
+          panes[t].style.display = t === tab ? 'block' : 'none';
+          tabEls[t].setAttribute('aria-selected', t === tab ? 'true' : 'false');
+        }
+      }
+      function open() {
+        if (panelOpen) return;
+        panelOpen = true;
+        root.style.display = 'block';
+        root.setAttribute('data-panel', '1');
+        showTab(PANEL_TABS[0]);
+        if (typeof root.focus === 'function') root.focus(); // entrada del focus trap
+      }
+      function close() {
+        if (!panelOpen) return;
+        panelOpen = false;
+        root.style.display = 'none';
+        root.setAttribute('data-panel', '0');
+      }
+      function toggle() {
+        if (panelOpen) close(); else open();
+      }
+
+      // Botón discreto (abajo-derecha): conmuta abrir/cerrar, siempre visible.
+      const toggleBtn = makeEl(doc, 'button');
+      toggleBtn.setAttribute('data-panel-toggle', '1');
+      toggleBtn.textContent = 'Panel (F1)';
+      Object.assign(toggleBtn.style, {
+        position: 'fixed', right: '10px', bottom: '10px', zIndex: '21',
+        background: '#0a0e1a', border: '1px solid #2a3550', borderRadius: '4px',
+        color: '#cfd8ff', padding: '4px 10px', cursor: 'pointer',
+        fontFamily: 'monospace', fontSize: '12px',
+      });
+      toggleBtn.addEventListener('click', toggle);
+
+      doc.body.appendChild(root);
+      doc.body.appendChild(toggleBtn);
+
+      return Object.freeze({
+        root, toggleBtn, open, close, toggle, showTab,
+        isOpen: () => panelOpen,
+        getActiveTab: () => activeTab,
+      });
+    }
     __exports["dangerInfo"] = dangerInfo;
     __exports["OVERLAY_CIRCLES"] = OVERLAY_CIRCLES;
     __exports["projectCircle"] = projectCircle;
     __exports["scaleBarData"] = scaleBarData;
     __exports["pointerProbe"] = pointerProbe;
     __exports["createHud"] = createHud;
+    __exports["createPanel"] = createPanel;
   };
   __modules["audio.js"] = function (__req, __exports) {
     "use strict";
@@ -3261,268 +3833,6 @@
       return Object.freeze(api);
     }
     __exports["createAudio"] = createAudio;
-  };
-  __modules["keymap.js"] = function (__req, __exports) {
-    "use strict";
-    // Keymap puro (T22.2a): fuente única de las tablas de mapeo (input.js las
-    // re-exporta por compatibilidad — contrato de controles bit-idéntico), tabla de
-    // acciones con labels ES, detección de conflictos, validación, serialización
-    // versionada determinista y persistencia inyectable. Capa pura (A1): sin DOM;
-    // storage = {getItem,setItem}.
-
-    const KEYMAP_VERSION = 1;
-    const KEYMAP_STORAGE_KEY = 'alone.keymap.v1';
-
-    // --- Tablas de mapeo congeladas (contrato de controles, AGENTS.md) ---
-    // T11.2a: las flechas pasan de propulsores a cámara (redundancia del ratón);
-    // WASD/Space siguen siendo los propulsores.
-    const THRUST_KEYS = Object.freeze({
-      KeyW: Object.freeze({ axis: 'thrustForward', sign: 1 }),
-      KeyS: Object.freeze({ axis: 'thrustForward', sign: -1 }),
-      KeyA: Object.freeze({ axis: 'thrustLeft', sign: 1 }),
-      KeyD: Object.freeze({ axis: 'thrustLeft', sign: -1 }),
-      Space: Object.freeze({ axis: 'thrustUp', sign: 1 }),
-      KeyX: Object.freeze({ axis: 'thrustUp', sign: -1 }), // T15.8a: abajo
-    });
-
-    // Flechas = cámara libre (mismo espacio de deltas que el ratón: +camYaw mira a
-    // +right, +camPitch mira abajo; camera.js los integra con CAM_KEY_RATE·dt).
-    const CAM_KEY_BINDINGS = Object.freeze({
-      ArrowUp: Object.freeze({ axis: 'camPitch', sign: -1 }),
-      ArrowDown: Object.freeze({ axis: 'camPitch', sign: 1 }),
-      ArrowLeft: Object.freeze({ axis: 'camYaw', sign: -1 }),
-      ArrowRight: Object.freeze({ axis: 'camYaw', sign: 1 }),
-    });
-
-    // Brake: Shift izquierdo o derecho (nivel 1 mientras estén oprimidos).
-    const BRAKE_KEYS = Object.freeze(['ShiftLeft', 'ShiftRight']);
-
-    // --- Teclas de flanco (UNA vez por pulsación física; se consumen en buildFrame) ---
-    const EDGE_KEYS = Object.freeze({
-      KeyC: 'cameraToggle',
-      KeyP: 'pause',
-      Enter: 'confirm',
-      KeyR: 'restart',
-      Digit1: 'preset1',
-      Digit2: 'preset2',
-      Digit3: 'preset3',
-      Digit4: 'preset4',
-      KeyM: 'muteToggle',
-      KeyF: 'physicsToggle',
-      KeyO: 'overlayToggle',
-      KeyL: 'lensToggle',
-      KeyG: 'gravToggle',
-      KeyE: 'exportToggle',
-      // T22.4a: apertura/cierre del panel de control (default F1; editable T22.5).
-      F1: 'panelToggle',
-    });
-
-    // Conjuntos válidos derivados de las tablas de arriba (fuente única).
-    const AXIS_NAMES = Object.freeze([...new Set([
-      ...Object.values(THRUST_KEYS), ...Object.values(CAM_KEY_BINDINGS),
-    ].map((b) => b.axis))]);
-    const EDGE_ACTIONS = Object.freeze([...new Set(Object.values(EDGE_KEYS))]);
-
-    // Default derivado: axes = code -> {axis, sign}; brake = códigos; edges = code -> acción.
-    const DEFAULT_KEYMAP = Object.freeze({
-      version: KEYMAP_VERSION,
-      axes: Object.freeze({
-        ...Object.fromEntries(Object.entries(THRUST_KEYS).map(([c, b]) => [c, Object.freeze({ axis: b.axis, sign: b.sign })])),
-        ...Object.fromEntries(Object.entries(CAM_KEY_BINDINGS).map(([c, b]) => [c, Object.freeze({ axis: b.axis, sign: b.sign })])),
-      }),
-      brake: Object.freeze([...BRAKE_KEYS]),
-      edges: Object.freeze({ ...EDGE_KEYS }),
-    });
-
-    // Acciones para la UI del panel (T22.4/T22.5): una entrada por binding físico.
-    // kind 'axis' = nivel firmado [-1,1]; 'brake' = nivel 1 mientras sostengan;
-    // 'edge' = flanco único por pulsación. WASD/Space/X son duales: empuje en modo
-    // ship y traslación de cámara en modo free (el enrutamiento vive en main.js, T22.1).
-    const KEYMAP_ACTIONS = Object.freeze([
-      Object.freeze({ id: 'thrust-forward', label: 'Vuelo: adelante', kind: 'axis', code: 'KeyW', axis: 'thrustForward', sign: 1 }),
-      Object.freeze({ id: 'thrust-back', label: 'Vuelo: atrás', kind: 'axis', code: 'KeyS', axis: 'thrustForward', sign: -1 }),
-      Object.freeze({ id: 'thrust-left', label: 'Vuelo: izquierda', kind: 'axis', code: 'KeyA', axis: 'thrustLeft', sign: 1 }),
-      Object.freeze({ id: 'thrust-right', label: 'Vuelo: derecha', kind: 'axis', code: 'KeyD', axis: 'thrustLeft', sign: -1 }),
-      Object.freeze({ id: 'thrust-up', label: 'Vuelo: arriba', kind: 'axis', code: 'Space', axis: 'thrustUp', sign: 1 }),
-      Object.freeze({ id: 'thrust-down', label: 'Vuelo: abajo', kind: 'axis', code: 'KeyX', axis: 'thrustUp', sign: -1 }),
-      Object.freeze({ id: 'brake', label: 'Freno', kind: 'brake', codes: Object.freeze(['ShiftLeft', 'ShiftRight']) }),
-      Object.freeze({ id: 'cam-look-up', label: 'Cámara: mirar arriba', kind: 'axis', code: 'ArrowUp', axis: 'camPitch', sign: -1 }),
-      Object.freeze({ id: 'cam-look-down', label: 'Cámara: mirar abajo', kind: 'axis', code: 'ArrowDown', axis: 'camPitch', sign: 1 }),
-      Object.freeze({ id: 'cam-look-left', label: 'Cámara: girar a la izquierda', kind: 'axis', code: 'ArrowLeft', axis: 'camYaw', sign: -1 }),
-      Object.freeze({ id: 'cam-look-right', label: 'Cámara: girar a la derecha', kind: 'axis', code: 'ArrowRight', axis: 'camYaw', sign: 1 }),
-      Object.freeze({ id: 'camera-toggle', label: 'Cambiar cámara (nave/libre)', kind: 'edge', code: 'KeyC', action: 'cameraToggle' }),
-      Object.freeze({ id: 'pause', label: 'Pausa', kind: 'edge', code: 'KeyP', action: 'pause' }),
-      Object.freeze({ id: 'confirm', label: 'Confirmar (tras captura)', kind: 'edge', code: 'Enter', action: 'confirm' }),
-      Object.freeze({ id: 'restart', label: 'Reiniciar', kind: 'edge', code: 'KeyR', action: 'restart' }),
-      Object.freeze({ id: 'preset-1', label: 'Preset órbita 1 (circular)', kind: 'edge', code: 'Digit1', action: 'preset1' }),
-      Object.freeze({ id: 'preset-2', label: 'Preset órbita 2 (elíptica)', kind: 'edge', code: 'Digit2', action: 'preset2' }),
-      Object.freeze({ id: 'preset-3', label: 'Preset órbita 3 (hiperbólica)', kind: 'edge', code: 'Digit3', action: 'preset3' }),
-      Object.freeze({ id: 'preset-4', label: 'Preset órbita 4 (caída radial)', kind: 'edge', code: 'Digit4', action: 'preset4' }),
-      Object.freeze({ id: 'mute', label: 'Silenciar audio', kind: 'edge', code: 'KeyM', action: 'muteToggle' }),
-      Object.freeze({ id: 'physics-panel', label: 'Panel de física', kind: 'edge', code: 'KeyF', action: 'physicsToggle' }),
-      Object.freeze({ id: 'overlays', label: 'Overlays geométricos', kind: 'edge', code: 'KeyO', action: 'overlayToggle' }),
-      Object.freeze({ id: 'lens', label: 'Cielo lensado/rectilíneo', kind: 'edge', code: 'KeyL', action: 'lensToggle' }),
-      Object.freeze({ id: 'gravity', label: 'Gravedad GR/newtoniana', kind: 'edge', code: 'KeyG', action: 'gravToggle' }),
-      Object.freeze({ id: 'export', label: 'Exportar estado', kind: 'edge', code: 'KeyE', action: 'exportToggle' }),
-      Object.freeze({ id: 'panel', label: 'Panel de control', kind: 'edge', code: 'F1', action: 'panelToggle' }),
-    ]);
-
-    const isCode = (c) => typeof c === 'string' && c.length > 0;
-
-    // Validación estricta de forma (lanza con mensaje; no muta). Devuelve el map.
-    function validateKeymap(map, where = 'keymap') {
-      if (map === null || typeof map !== 'object' || Array.isArray(map)) {
-        throw new Error(`${where}: keymap debe ser un objeto, recibido: ${String(map)}`);
-      }
-      if (map.version !== KEYMAP_VERSION) {
-        throw new Error(`${where}: version esperada ${KEYMAP_VERSION}, recibida: ${String(map.version)}`);
-      }
-      for (const key of Object.keys(map)) {
-        if (!['version', 'axes', 'brake', 'edges'].includes(key)) {
-          throw new Error(`${where}: clave desconocida '${key}'`);
-        }
-      }
-      if (map.axes === null || typeof map.axes !== 'object' || Array.isArray(map.axes)) {
-        throw new Error(`${where}: axes debe ser un objeto`);
-      }
-      for (const code of Object.keys(map.axes)) {
-        const b = map.axes[code];
-        if (!isCode(code)) throw new Error(`${where}: código de tecla vacío en axes`);
-        if (b === null || typeof b !== 'object' || !AXIS_NAMES.includes(b.axis)
-            || !(b.sign === 1 || b.sign === -1)) {
-          throw new Error(`${where}: binding inválido para '${code}': ${JSON.stringify(b)}`);
-        }
-      }
-      if (!Array.isArray(map.brake) || map.brake.some((c) => !isCode(c))) {
-        throw new Error(`${where}: brake debe ser un array de códigos no vacíos`);
-      }
-      if (map.edges === null || typeof map.edges !== 'object' || Array.isArray(map.edges)) {
-        throw new Error(`${where}: edges debe ser un objeto`);
-      }
-      for (const code of Object.keys(map.edges)) {
-        if (!isCode(code) || !EDGE_ACTIONS.includes(map.edges[code])) {
-          throw new Error(`${where}: edge inválido para '${code}': ${String(map.edges[code])}`);
-        }
-      }
-      return map;
-    }
-
-    // Conflictos: un código usado en dos secciones (axes/brake/edges) o repetido en
-    // brake. Default limpio; el editor (T22.5) lo usa al reasignar.
-    function findConflicts(map) {
-      validateKeymap(map, 'findConflicts');
-      const seen = new Map();
-      const out = [];
-      const note = (code, section) => {
-        const prev = seen.get(code);
-        if (prev === undefined) seen.set(code, section);
-        else out.push(Object.freeze({ code, sections: Object.freeze([prev, section]) }));
-      };
-      for (const code of Object.keys(map.axes)) note(code, 'axes');
-      for (const code of map.brake) note(code, 'brake');
-      for (const code of Object.keys(map.edges)) note(code, 'edges');
-      return Object.freeze(out);
-    }
-
-    // Serialización determinista: claves ordenadas (mismo map => mismo string).
-    function serializeKeymap(map) {
-      validateKeymap(map, 'serializeKeymap');
-      const axes = {};
-      for (const code of Object.keys(map.axes).sort()) axes[code] = map.axes[code];
-      const edges = {};
-      for (const code of Object.keys(map.edges).sort()) edges[code] = map.edges[code];
-      return JSON.stringify({
-        version: KEYMAP_VERSION,
-        axes,
-        brake: [...map.brake].sort(),
-        edges,
-      });
-    }
-
-    // Parseo estricto: JSON válido + forma + versión; devuelve map congelado nuevo.
-    function parseKeymap(json) {
-      if (typeof json !== 'string') {
-        throw new Error(`parseKeymap: se esperaba string, recibido: ${String(json)}`);
-      }
-      let data;
-      try {
-        data = JSON.parse(json);
-      } catch (err) {
-        throw new Error(`parseKeymap: JSON inválido: ${String(err.message ?? err)}`);
-      }
-      if (data === null || typeof data !== 'object' || Array.isArray(data)) {
-        throw new Error('parseKeymap: la raíz del JSON debe ser un objeto');
-      }
-      for (const key of Object.keys(data)) {
-        if (!['version', 'axes', 'brake', 'edges'].includes(key)) {
-          throw new Error(`parseKeymap: clave desconocida '${key}'`);
-        }
-      }
-      const map = Object.freeze({
-        version: data.version,
-        axes: Object.freeze(data.axes !== null && typeof data.axes === 'object' && !Array.isArray(data.axes)
-          ? Object.fromEntries(Object.entries(data.axes).map(([c, b]) => [c, Object.freeze({ ...(b ?? {}) })]))
-          : data.axes),
-        brake: Array.isArray(data.brake) ? Object.freeze([...data.brake]) : data.brake,
-        edges: Object.freeze(data.edges !== null && typeof data.edges === 'object' && !Array.isArray(data.edges)
-          ? { ...data.edges } : data.edges),
-      });
-      validateKeymap(map, 'parseKeymap');
-      return map;
-    }
-
-    // Persistencia inyectable (sin DOM): load es best-effort (cualquier fallo =>
-    // default; un mapa con conflictos persistido se descarta — createInput lo
-    // rechazaría y el arranque no debe poder morir por storage); save valida forma
-    // Y conflictos antes de escribir y reporta éxito.
-    function loadKeymap(storage) {
-      if (storage === null || storage === undefined || typeof storage.getItem !== 'function') {
-        return DEFAULT_KEYMAP;
-      }
-      let raw;
-      try {
-        raw = storage.getItem(KEYMAP_STORAGE_KEY);
-      } catch {
-        return DEFAULT_KEYMAP;
-      }
-      if (typeof raw !== 'string' || raw.length === 0) return DEFAULT_KEYMAP;
-      try {
-        const map = parseKeymap(raw);
-        return findConflicts(map).length === 0 ? map : DEFAULT_KEYMAP;
-      } catch {
-        return DEFAULT_KEYMAP;
-      }
-    }
-
-    function saveKeymap(storage, map) {
-      if (storage === null || storage === undefined || typeof storage.setItem !== 'function') {
-        return false;
-      }
-      validateKeymap(map, 'saveKeymap');
-      if (findConflicts(map).length > 0) {
-        throw new Error('saveKeymap: keymap con conflictos (resolver antes de persistir)');
-      }
-      try {
-        storage.setItem(KEYMAP_STORAGE_KEY, serializeKeymap(map));
-        return true;
-      } catch {
-        return false;
-      }
-    }
-    __exports["KEYMAP_VERSION"] = KEYMAP_VERSION;
-    __exports["KEYMAP_STORAGE_KEY"] = KEYMAP_STORAGE_KEY;
-    __exports["THRUST_KEYS"] = THRUST_KEYS;
-    __exports["CAM_KEY_BINDINGS"] = CAM_KEY_BINDINGS;
-    __exports["BRAKE_KEYS"] = BRAKE_KEYS;
-    __exports["EDGE_KEYS"] = EDGE_KEYS;
-    __exports["DEFAULT_KEYMAP"] = DEFAULT_KEYMAP;
-    __exports["KEYMAP_ACTIONS"] = KEYMAP_ACTIONS;
-    __exports["validateKeymap"] = validateKeymap;
-    __exports["findConflicts"] = findConflicts;
-    __exports["serializeKeymap"] = serializeKeymap;
-    __exports["parseKeymap"] = parseKeymap;
-    __exports["loadKeymap"] = loadKeymap;
-    __exports["saveKeymap"] = saveKeymap;
   };
   __modules["input.js"] = function (__req, __exports) {
     "use strict";
@@ -4437,7 +4747,7 @@
     const {createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel} = __req('sim.js');
     const {createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer} = __req('gl.js');
     const {SCENE_UNIFORMS, frameSize, drawFrame} = __req('render.js');
-    const {createHud, OVERLAY_CIRCLES, projectCircle, scaleBarData, pointerProbe} = __req('hud.js');
+    const {createHud, createPanel, OVERLAY_CIRCLES, projectCircle, scaleBarData, pointerProbe} = __req('hud.js');
     const {createAudio} = __req('audio.js');
     const {createCamera, updateCamera, projectToScreen} = __req('camera.js');
     const {deriveSeed} = __req('rng.js');
@@ -5168,7 +5478,32 @@
       // T22.3: keymap activo desde persistencia (best-effort: ausente/corrupto/
       // conflictivo => DEFAULT_KEYMAP; storage vacío en gates => bit-idéntico).
       const input = createInput(loadKeymap(window.localStorage));
-      window.addEventListener('keydown', (e) => { audio.ensureStarted(); keyPress(input, e.code); });
+      // Panel de control (T22.4b): F1 conmuta el overlay offline. Al conmutar se
+      // libera el pointer lock (si estaba) y se limpia el input —teclas/flancos/
+      // deltas no cruzan al nuevo contexto (mismo patrón que T22.1)—.
+      const panel = createPanel(document, input.map);
+      canvas.setAttribute('data-panel', '0');
+      const togglePanel = () => {
+        panel.toggle();
+        canvas.setAttribute('data-panel', panel.isOpen() ? '1' : '0');
+        if (panel.isOpen() && typeof document.exitPointerLock === 'function') {
+          document.exitPointerLock();
+        }
+        input.heldKeys.clear();
+        input.pendingEdges.clear();
+        input.mouseDX = 0;
+        input.mouseDY = 0;
+        hudT = Number.NaN;
+      };
+      window.addEventListener('keydown', (e) => {
+        audio.ensureStarted();
+        // Esc cierra el panel abierto (cerrado, lo gestiona el navegador/pointer lock).
+        if (panel.isOpen() && e.code === 'Escape') {
+          togglePanel();
+          return;
+        }
+        keyPress(input, e.code);
+      });
       window.addEventListener('keyup', (e) => keyRelease(input, e.code));
       // Primer gesto de usuario: materializa el AudioContext (idempotente).
       window.addEventListener('pointerdown', () => audio.ensureStarted());
@@ -5233,6 +5568,20 @@
 
       const loop = (now) => {
         const frame = buildFrame(input);
+        // Panel de control (T22.4b): el flanco F1 conmuta el overlay; abierto, la
+        // sim se congela —sin ticks, cámara ni render (el canvas conserva el último
+        // frame bajo el overlay)—, el input residual se limpia y el acumulador se
+        // drena (al cerrar no salta el tiempo).
+        if (frame.panelToggle) togglePanel();
+        if (panel.isOpen()) {
+          input.heldKeys.clear();
+          input.pendingEdges.clear();
+          input.mouseDX = 0;
+          input.mouseDY = 0;
+          last = now;
+          window.requestAnimationFrame(loop);
+          return;
+        }
         if (frame.pause && sim.state.phase === PHASE_FLYING) paused = !paused;
         // Mute de audio (T5.4b): flanco M conmuta; estado publicado al canvas.
         if (frame.muteToggle) {

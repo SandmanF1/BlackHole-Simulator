@@ -4,6 +4,8 @@ import { projectToScreen } from './camera.js';
 import { escapeSpeedLocal, circAngMom, localSpeed, gravRedshift } from './observables.js';
 import { geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit } from './units.js';
 import { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } from './state.js';
+import { DEFAULT_KEYMAP } from './keymap.js';
+import { PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions } from './panel.js';
 
 // Valida el DTO de telemetry(sim): números finitos + fase conocida; claves derivadas de FIELD_SPECS (B8/T6.3c).
 function assertTelemetry(t) {
@@ -598,4 +600,167 @@ export function createHud(doc) {
   }
 
   return Object.freeze({ root, update, updateOverlays, updatePointerProbe });
+}
+
+// ---------------------------------------------------------------------------
+// Panel de control (T22.4b): overlay DOM offline. El contenido/mismo es puro
+// (panel.js: pestañas, tabla de controles desde el keymap activo, instrucciones
+// ES); aquí sólo se construye el DOM y se gestiona abrir/cerrar. El flanco
+// panelToggle lo consume el loop (main.js); Esc cierra vía el listener único
+// de keydown de main.js. Cerrado no toca el canvas (gates bit-idénticos).
+// ---------------------------------------------------------------------------
+export function createPanel(doc, map = DEFAULT_KEYMAP) {
+  if (doc === null || typeof doc !== 'object' || typeof doc.createElement !== 'function'
+      || doc.body === null || typeof doc.body !== 'object') {
+    throw new Error('createPanel: documento inválido (use document del navegador)');
+  }
+  const rows = buildControlsTable(map); // valida el mapa (fail-fast)
+
+  const root = makeEl(doc, 'div');
+  root.setAttribute('id', 'control-panel');
+  root.setAttribute('data-panel', '0');
+  root.setAttribute('tabindex', '-1');
+  Object.assign(root.style, {
+    position: 'fixed', left: '0', top: '0', width: '100%', height: '100%',
+    display: 'none', zIndex: '20', pointerEvents: 'auto',
+    fontFamily: 'monospace', fontSize: '13px', color: '#cfd8ff',
+    background: 'rgba(2,4,10,0.66)',
+  });
+  const box = makeEl(doc, 'div');
+  box.setAttribute('data-panel-box', '1');
+  Object.assign(box.style, {
+    position: 'absolute', left: '50%', top: '50%', transform: 'translate(-50%,-50%)',
+    width: 'min(720px, 92vw)', maxHeight: '84vh', overflowY: 'auto',
+    background: '#0a0e1a', border: '1px solid #2a3550', borderRadius: '8px',
+    padding: '14px 16px', boxSizing: 'border-box',
+  });
+  root.appendChild(box);
+
+  // Cabecera: título + botón de cierre (×).
+  const header = makeEl(doc, 'div');
+  Object.assign(header.style, {
+    display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+    marginBottom: '10px',
+  });
+  const title = makeEl(doc, 'div');
+  title.setAttribute('data-panel-title', '1');
+  title.textContent = 'Panel de control';
+  const closeBtn = makeEl(doc, 'button');
+  closeBtn.setAttribute('data-panel-close', '1');
+  closeBtn.setAttribute('aria-label', 'Cerrar panel');
+  closeBtn.textContent = '×';
+  Object.assign(closeBtn.style, {
+    background: 'none', border: 'none', color: '#cfd8ff', fontSize: '18px',
+    cursor: 'pointer', lineHeight: '1',
+  });
+  closeBtn.addEventListener('click', () => close());
+  header.appendChild(title);
+  header.appendChild(closeBtn);
+  box.appendChild(header);
+
+  // Barra de pestañas + un panel por pestaña (se crean juntas; display las
+  // conmuta). Orden = PANEL_TABS (determinista).
+  const tabs = makeEl(doc, 'div');
+  tabs.setAttribute('data-panel-tabs', '1');
+  Object.assign(tabs.style, { display: 'flex', gap: '6px', marginBottom: '10px' });
+  const tabEls = {};
+  const panes = {};
+  for (const tab of PANEL_TABS) {
+    const b = makeEl(doc, 'button');
+    b.setAttribute('data-panel-tab', tab);
+    b.textContent = PANEL_TAB_LABELS[tab];
+    Object.assign(b.style, {
+      background: 'none', border: '1px solid #2a3550', borderRadius: '4px',
+      color: '#cfd8ff', padding: '4px 10px', cursor: 'pointer',
+      fontFamily: 'inherit', fontSize: 'inherit',
+    });
+    b.addEventListener('click', () => showTab(tab));
+    tabs.appendChild(b);
+    tabEls[tab] = b;
+    const pane = makeEl(doc, 'div');
+    pane.setAttribute('data-panel-pane', tab);
+    pane.style.display = 'none';
+    panes[tab] = pane;
+  }
+  box.appendChild(tabs);
+  for (const tab of PANEL_TABS) box.appendChild(panes[tab]);
+
+  // Pestaña Controles: una fila por acción del keymap activo (reasignadas
+  // incluidas; sin binding => '—').
+  for (const row of rows) {
+    const line = makeEl(doc, 'div');
+    line.setAttribute('data-panel-row', row.id);
+    line.textContent = `${row.label}: ${row.keys}`;
+    Object.assign(line.style, { whiteSpace: 'pre', padding: '1px 0' });
+    panes.controles.appendChild(line);
+  }
+  // Pestaña Instrucciones: secciones de panel.js (título + cuerpo).
+  for (const sec of buildInstructions()) {
+    const h = makeEl(doc, 'div');
+    h.setAttribute('data-panel-section', sec.id);
+    h.textContent = sec.title;
+    Object.assign(h.style, { fontWeight: 'bold', marginTop: '8px' });
+    const p = makeEl(doc, 'div');
+    p.textContent = sec.body;
+    panes.instrucciones.appendChild(h);
+    panes.instrucciones.appendChild(p);
+  }
+  // Pestaña Parámetros: instantánea de lectura del contrato vigente (la edición
+  // en vivo —modelo/spin/masa/calidad— llega en T22.6).
+  const params = makeEl(doc, 'div');
+  params.setAttribute('data-panel-params', '1');
+  params.textContent = 'Modelo: Schwarzschild (a* = 0) · masa de display: 1 M☉ · '
+    + 'calidad: media (384 pasos, SSAA 1). Edición en vivo: T22.6.';
+  panes.parametros.appendChild(params);
+
+  let panelOpen = false;
+  let activeTab = null;
+  function showTab(tab) {
+    if (!Object.hasOwn(panes, tab)) {
+      throw new Error(`createPanel: pestaña desconocida '${String(tab)}'`);
+    }
+    activeTab = tab;
+    for (const t of PANEL_TABS) {
+      panes[t].style.display = t === tab ? 'block' : 'none';
+      tabEls[t].setAttribute('aria-selected', t === tab ? 'true' : 'false');
+    }
+  }
+  function open() {
+    if (panelOpen) return;
+    panelOpen = true;
+    root.style.display = 'block';
+    root.setAttribute('data-panel', '1');
+    showTab(PANEL_TABS[0]);
+    if (typeof root.focus === 'function') root.focus(); // entrada del focus trap
+  }
+  function close() {
+    if (!panelOpen) return;
+    panelOpen = false;
+    root.style.display = 'none';
+    root.setAttribute('data-panel', '0');
+  }
+  function toggle() {
+    if (panelOpen) close(); else open();
+  }
+
+  // Botón discreto (abajo-derecha): conmuta abrir/cerrar, siempre visible.
+  const toggleBtn = makeEl(doc, 'button');
+  toggleBtn.setAttribute('data-panel-toggle', '1');
+  toggleBtn.textContent = 'Panel (F1)';
+  Object.assign(toggleBtn.style, {
+    position: 'fixed', right: '10px', bottom: '10px', zIndex: '21',
+    background: '#0a0e1a', border: '1px solid #2a3550', borderRadius: '4px',
+    color: '#cfd8ff', padding: '4px 10px', cursor: 'pointer',
+    fontFamily: 'monospace', fontSize: '12px',
+  });
+  toggleBtn.addEventListener('click', toggle);
+
+  doc.body.appendChild(root);
+  doc.body.appendChild(toggleBtn);
+
+  return Object.freeze({
+    root, toggleBtn, open, close, toggle, showTab,
+    isOpen: () => panelOpen,
+    getActiveTab: () => activeTab,
+  });
 }

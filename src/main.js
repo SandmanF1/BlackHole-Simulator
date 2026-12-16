@@ -13,7 +13,7 @@ import {
 import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } from './sim.js';
 import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer } from './gl.js';
 import { SCENE_UNIFORMS, frameSize, drawFrame } from './render.js';
-import { createHud, OVERLAY_CIRCLES, projectCircle, scaleBarData, pointerProbe } from './hud.js';
+import { createHud, createPanel, OVERLAY_CIRCLES, projectCircle, scaleBarData, pointerProbe } from './hud.js';
 import { createAudio } from './audio.js';
 import { createCamera, updateCamera, projectToScreen } from './camera.js';
 import { deriveSeed } from './rng.js';
@@ -746,7 +746,32 @@ float kerrPhid(float ri, float lam, float a) {
   // T22.3: keymap activo desde persistencia (best-effort: ausente/corrupto/
   // conflictivo => DEFAULT_KEYMAP; storage vacío en gates => bit-idéntico).
   const input = createInput(loadKeymap(window.localStorage));
-  window.addEventListener('keydown', (e) => { audio.ensureStarted(); keyPress(input, e.code); });
+  // Panel de control (T22.4b): F1 conmuta el overlay offline. Al conmutar se
+  // libera el pointer lock (si estaba) y se limpia el input —teclas/flancos/
+  // deltas no cruzan al nuevo contexto (mismo patrón que T22.1)—.
+  const panel = createPanel(document, input.map);
+  canvas.setAttribute('data-panel', '0');
+  const togglePanel = () => {
+    panel.toggle();
+    canvas.setAttribute('data-panel', panel.isOpen() ? '1' : '0');
+    if (panel.isOpen() && typeof document.exitPointerLock === 'function') {
+      document.exitPointerLock();
+    }
+    input.heldKeys.clear();
+    input.pendingEdges.clear();
+    input.mouseDX = 0;
+    input.mouseDY = 0;
+    hudT = Number.NaN;
+  };
+  window.addEventListener('keydown', (e) => {
+    audio.ensureStarted();
+    // Esc cierra el panel abierto (cerrado, lo gestiona el navegador/pointer lock).
+    if (panel.isOpen() && e.code === 'Escape') {
+      togglePanel();
+      return;
+    }
+    keyPress(input, e.code);
+  });
   window.addEventListener('keyup', (e) => keyRelease(input, e.code));
   // Primer gesto de usuario: materializa el AudioContext (idempotente).
   window.addEventListener('pointerdown', () => audio.ensureStarted());
@@ -811,6 +836,20 @@ float kerrPhid(float ri, float lam, float a) {
 
   const loop = (now) => {
     const frame = buildFrame(input);
+    // Panel de control (T22.4b): el flanco F1 conmuta el overlay; abierto, la
+    // sim se congela —sin ticks, cámara ni render (el canvas conserva el último
+    // frame bajo el overlay)—, el input residual se limpia y el acumulador se
+    // drena (al cerrar no salta el tiempo).
+    if (frame.panelToggle) togglePanel();
+    if (panel.isOpen()) {
+      input.heldKeys.clear();
+      input.pendingEdges.clear();
+      input.mouseDX = 0;
+      input.mouseDY = 0;
+      last = now;
+      window.requestAnimationFrame(loop);
+      return;
+    }
     if (frame.pause && sim.state.phase === PHASE_FLYING) paused = !paused;
     // Mute de audio (T5.4b): flanco M conmuta; estado publicado al canvas.
     if (frame.muteToggle) {

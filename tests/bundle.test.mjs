@@ -54,18 +54,18 @@ test('bundle: salida válida y estricta — compila sin ejecutarse (entrada real
   assert.doesNotThrow(() => new vm.Script(code, { filename: 'blackhole.js' }), 'sintaxis válida');
   assert.ok(code.includes('"use strict";'), 'factory en modo estricto');
   assert.ok(code.startsWith('// dist/blackhole.js — generado por tools/bundle.mjs'), 'cabecera de generado');
-  // T4.3/T5.4b/T6.2c1/T6.2d1/T6.3d: main.js cablea el grafo real — 23 módulos
+  // T4.3/T5.4b/T6.2c1/T6.2d1/T6.3d: main.js cablea el grafo real — 24 módulos
   // (entrada + config + sim + gl + render + hud + camera + input + shaders +
   // audio + transitivos: state, ship, gravity, integrator, observables, rng,
   // units, checks, vec, hooks + spectrum vía shaders, T16.2 + kerr vía gravity,
-  // T20.2 + keymap vía input, T22.2a). La deriva (añadir/quitar un módulo del
-  // grafo) rompe este test hasta reconocerse.
+  // T20.2 + keymap vía input, T22.2a + panel vía hud, T22.4b). La deriva
+  // (añadir/quitar un módulo del grafo) rompe este test hasta reconocerse.
   const ids = [...code.matchAll(/__modules\["([^"]+)"\]/g)].map((m) => m[1]).sort();
   assert.deepEqual(ids, [
     'audio.js', 'camera.js', 'checks.js', 'config.js', 'gl.js', 'gravity.js',
     'hooks.js', 'hud.js', 'input.js', 'integrator.js', 'kerr.js', 'keymap.js',
-    'main.js', 'observables.js', 'render.js', 'rng.js', 'shaders.js', 'ship.js',
-    'sim.js', 'spectrum.js', 'state.js', 'units.js', 'vec.js',
+    'main.js', 'observables.js', 'panel.js', 'render.js', 'rng.js', 'shaders.js',
+    'ship.js', 'sim.js', 'spectrum.js', 'state.js', 'units.js', 'vec.js',
   ]);
 });
 
@@ -73,7 +73,7 @@ test('bundle: CLI sin argumentos == API sobre src/main.js (contrato del gate)', 
   const out = join(REPO, 'dist', 'blackhole.js');
   const res = spawnSync(process.execPath, [join(REPO, 'tools', 'bundle.mjs')], { encoding: 'utf8' });
   assert.equal(res.status, 0, `CLI falló: ${res.stderr}`);
-  assert.match(res.stdout, /bundle: .* -> .* \(23 módulos\)/);
+  assert.match(res.stdout, /bundle: .* -> .* \(24 módulos\)/);
   const fromCli = readFileSync(out, 'utf8');
   const fromApi = buildBundle({ entry: join(REPO, 'src', 'main.js') });
   assert.equal(fromCli, fromApi, 'CLI y API producen el mismo bundle');

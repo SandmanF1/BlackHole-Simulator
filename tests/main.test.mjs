@@ -113,9 +113,11 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
     style: {},
     children: [],
     attrs: {},
+    listeners: {},
     textContent: '',
     setAttribute(name, value) { this.attrs[name] = String(value); },
     appendChild(child) { this.children.push(child); return child; },
+    addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); },
   });
   const body = makeStubEl();
   const document = {
@@ -761,5 +763,55 @@ export default function () {
     assert.ok(!src.includes('fetch('), 'main.js sin fetch (A8)');
     const code = buildBundle({ entry: join(srcDir, 'main.js') });
     assert.doesNotThrow(() => new vm.Script(code), 'grafo real bundlea (imports resueltos)');
+  }
+
+  // --- T22.4b: panel de control (F1) — el overlay abre/cierra, la sim se
+  // congela abierto (sin ticks ni render), el input residual se limpia; Esc
+  // cierra; data-panel publicado al canvas (gate lo consume) ---
+  {
+    const { raf, winListeners, calls, body, attrs } = runMain({ search: '' });
+    const hudText = (field) => {
+      const walk = (el) => {
+        if (el.attrs && el.attrs['data-hud-field'] === field) return el.textContent;
+        for (const c of el.children) {
+          const r = walk(c);
+          if (r !== null) return r;
+        }
+        return null;
+      };
+      return walk(body);
+    };
+    const panelRoot = body.children.find((c) => c.attrs && c.attrs['id'] === 'control-panel');
+    assert.ok(panelRoot !== undefined, 'panel montado en body');
+    assert.equal(attrs['data-panel'], '0', 'cerrado al arrancar');
+    for (let t = 0; t <= 16; t += 16) raf[0](t); // arranque (start aún en cámara libre)
+    winListeners.keydown[0]({ code: 'KeyC' }); // modo ship: la sim avanza de verdad
+    winListeners.keyup[0]({ code: 'KeyC' });
+    for (let t = 32; t <= 128; t += 16) raf[0](t);
+    const tRun = hudText('t_mission');
+    assert.ok(tRun !== null && !tRun.endsWith('—'), 'HUD activo tras el arranque');
+    const draws0 = calls.filter((c) => c[0] === 'drawArrays').length;
+    // F1 abre: el frame siguiente consume el flanco => overlay + congelación.
+    winListeners.keydown[0]({ code: 'F1' });
+    raf[0](144);
+    assert.equal(attrs['data-panel'], '1', 'F1 abre el panel');
+    assert.equal(panelRoot.style.display, 'block', 'overlay visible');
+    const tOpen = hudText('t_mission');
+    const drawsOpen = calls.filter((c) => c[0] === 'drawArrays').length;
+    // Abierto: ni ticks ni render; tecla sostenida no acumula empuje fantasma.
+    winListeners.keydown[0]({ code: 'KeyW' });
+    for (let t = 160; t <= 288; t += 16) raf[0](t);
+    assert.equal(hudText('t_mission'), tOpen, 'panel abierto: t_mission congelada');
+    assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, drawsOpen,
+      'panel abierto: no hay render');
+    assert.equal(attrs['data-panel'], '1', 'sigue abierto');
+    // Esc cierra (listener único de keydown: panel + keyPress).
+    winListeners.keydown[0]({ code: 'Escape' });
+    raf[0](304);
+    assert.equal(attrs['data-panel'], '0', 'Esc cierra el panel');
+    assert.equal(panelRoot.style.display, 'none', 'overlay oculto');
+    // Reanuda: la sim avanza de nuevo (W quedó limpiado al cerrar).
+    for (let t = 320; t <= 448; t += 16) raf[0](t);
+    assert.notEqual(hudText('t_mission'), tOpen, 'cerrado: t_mission avanza de nuevo');
   }
 }

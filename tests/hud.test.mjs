@@ -9,7 +9,9 @@
 // alimenta update sin error (contrato telemetry <-> hud).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createHud, dangerInfo, projectCircle, scaleBarData, OVERLAY_CIRCLES, pointerProbe } from '../src/hud.js';
+import { createHud, createPanel, dangerInfo, projectCircle, scaleBarData, OVERLAY_CIRCLES, pointerProbe } from '../src/hud.js';
+import { DEFAULT_KEYMAP, KEYMAP_ACTIONS } from '../src/keymap.js';
+import { PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions } from '../src/panel.js';
 import { RS, FUEL_MAX_KG, HUD_Z_CLAMP, DEFAULT_SEED, PHOTON_SPHERE, ISCO, M, CAM_POS, DISK_INNER_R, DISK_T_PEAK, RENDER_FOCAL } from '../src/config.js';
 import { cameraBasis } from '../src/render.js';
 import { createSim, stepSim, telemetry } from '../src/sim.js';
@@ -21,12 +23,24 @@ function makeStubDoc() {
     style: {},
     children: [],
     attrs: {},
+    listeners: {},
     textContent: '',
     setAttribute(name, value) { this.attrs[name] = String(value); },
     appendChild(child) { this.children.push(child); return child; },
+    addEventListener(type, fn) { (this.listeners[type] ??= []).push(fn); },
   });
   const body = makeEl();
   return { body, createElement: makeEl };
+}
+
+// Recorre el árbol y devuelve el primer elemento con attrs[name]=value.
+function findByAttr(root, name, value) {
+  if (root.attrs && root.attrs[name] === value) return root;
+  for (const c of root.children) {
+    const hit = findByAttr(c, name, value);
+    if (hit !== null) return hit;
+  }
+  return null;
 }
 
 // Recorre el árbol y devuelve el primer elemento con attrs[data-hud-field]=name.
@@ -584,4 +598,104 @@ test('hud: updatePointerProbe — mostrar/ocultar, volteo en bordes, fail-fast (
   assert.equal(el.style.display, 'none');
   assert.throws(() => hud.updatePointerProbe({ probe, u: 2, v: 0.5 }), /pointer probe/);
   assert.throws(() => hud.updatePointerProbe({ probe: { r: Number.NaN }, u: 0.5, v: 0.5 }), /probe\.probe/);
+});
+
+// ---------------------------------------------------------------------------
+// T22.4b: createPanel — shell DOM del panel de control (overlay offline).
+// CA: monta en body (root + botón discreto), oculto por defecto; 3 pestañas
+// con etiquetas ES; tabla de controles derivada del keymap activo (reasignadas
+// reflejadas, una fila data-panel-row por acción); secciones de instrucciones
+// ES; instantánea de parámetros; open/close/toggle/isOpen + data-panel/display;
+// conmutación por click (pestañas/cierre/botón) y showTab; fail-fast doc/mapa.
+// ---------------------------------------------------------------------------
+test('createPanel: shell DOM del panel de control (T22.4b)', () => {
+  const doc = makeStubDoc();
+  const panel = createPanel(doc);
+  // Montado en body: root + botón discreto; cerrado por defecto.
+  assert.equal(doc.body.children.length, 2, 'root + botón Panel(F1) en body');
+  assert.equal(panel.root.attrs['id'], 'control-panel');
+  assert.equal(panel.root.attrs['data-panel'], '0');
+  assert.equal(panel.root.style.display, 'none');
+  assert.equal(panel.isOpen(), false);
+  assert.equal(panel.getActiveTab(), null, 'sin pestaña activa antes de abrir');
+  // 3 pestañas con etiquetas ES + panel por pestaña.
+  for (const tab of PANEL_TABS) {
+    const b = findByAttr(panel.root, 'data-panel-tab', tab);
+    assert.ok(b !== null, `botón de pestaña: ${tab}`);
+    assert.equal(b.textContent, PANEL_TAB_LABELS[tab]);
+    assert.ok(findByAttr(panel.root, 'data-panel-pane', tab) !== null, `panel: ${tab}`);
+  }
+  // Controles: una fila por acción de KEYMAP_ACTIONS con keys del mapa activo.
+  const rows = buildControlsTable(DEFAULT_KEYMAP);
+  assert.equal(rows.length, KEYMAP_ACTIONS.length, 'contrato del modelo T22.4a');
+  for (const row of rows) {
+    const el = findByAttr(panel.root, 'data-panel-row', row.id);
+    assert.ok(el !== null, `fila: ${row.id}`);
+    assert.equal(el.textContent, `${row.label}: ${row.keys}`);
+  }
+  // Instrucciones: un encabezado por sección (data-panel-section).
+  for (const sec of buildInstructions()) {
+    const h = findByAttr(panel.root, 'data-panel-section', sec.id);
+    assert.ok(h !== null, `sección: ${sec.id}`);
+    assert.equal(h.textContent, sec.title);
+  }
+  // Parámetros: instantánea de lectura presente.
+  assert.ok(findByAttr(panel.root, 'data-panel-params', '1') !== null, 'snapshot parámetros');
+  // Abrir: visible, primera pestaña activa, resto ocultas.
+  panel.open();
+  assert.equal(panel.isOpen(), true);
+  assert.equal(panel.root.attrs['data-panel'], '1');
+  assert.equal(panel.root.style.display, 'block');
+  assert.equal(panel.getActiveTab(), PANEL_TABS[0], 'abre en la primera pestaña');
+  assert.equal(findByAttr(panel.root, 'data-panel-pane', PANEL_TABS[0]).style.display, 'block');
+  assert.equal(findByAttr(panel.root, 'data-panel-pane', PANEL_TABS[1]).style.display, 'none');
+  panel.open(); // idempotente
+  assert.equal(panel.isOpen(), true);
+  // Cerrar/toggle.
+  panel.close();
+  assert.equal(panel.isOpen(), false);
+  assert.equal(panel.root.attrs['data-panel'], '0');
+  assert.equal(panel.root.style.display, 'none');
+  panel.close(); // idempotente
+  assert.equal(panel.isOpen(), false);
+  panel.toggle();
+  assert.equal(panel.isOpen(), true);
+  panel.toggle();
+  assert.equal(panel.isOpen(), false);
+  // Clicks cableados: botón discreto conmuta; cierre cierra; pestaña conmuta.
+  const toggleBtn = findByAttr(doc.body, 'data-panel-toggle', '1');
+  assert.ok(toggleBtn !== null, 'botón discreto montado');
+  toggleBtn.listeners.click[0]();
+  assert.equal(panel.isOpen(), true, 'botón discreto abre');
+  toggleBtn.listeners.click[0]();
+  assert.equal(panel.isOpen(), false, 'botón discreto cierra');
+  panel.open();
+  const paramTab = findByAttr(panel.root, 'data-panel-tab', 'parametros');
+  paramTab.listeners.click[0]();
+  assert.equal(panel.getActiveTab(), 'parametros', 'click en pestaña conmuta');
+  assert.equal(paramTab.attrs['aria-selected'], 'true');
+  assert.equal(findByAttr(panel.root, 'data-panel-pane', 'parametros').style.display, 'block');
+  const closeBtn = findByAttr(panel.root, 'data-panel-close', '1');
+  closeBtn.listeners.click[0]();
+  assert.equal(panel.isOpen(), false, 'botón × cierra');
+  // showTab fail-fast con pestaña desconocida.
+  panel.open();
+  assert.throws(() => panel.showTab('nope'), /pestaña desconocida/);
+  // Mapa custom: la reasignación se refleja en la tabla del panel.
+  const axes = Object.fromEntries(
+    Object.entries(DEFAULT_KEYMAP.axes).map(([c, b]) => (c === 'KeyW' ? ['KeyQ', b] : [c, b])),
+  );
+  const custom = Object.freeze({
+    version: DEFAULT_KEYMAP.version,
+    axes: Object.freeze(axes),
+    brake: DEFAULT_KEYMAP.brake,
+    edges: DEFAULT_KEYMAP.edges,
+  });
+  const panel2 = createPanel(doc, custom);
+  assert.match(findByAttr(panel2.root, 'data-panel-row', 'thrust-forward').textContent, /: Q$/,
+    'reasignación W→Q reflejada');
+  // Fail-fast: documento inválido y mapa inválido.
+  assert.throws(() => createPanel(null), /documento inválido/);
+  assert.throws(() => createPanel(doc, null), /keymap/);
+  assert.throws(() => createPanel(doc, { ...DEFAULT_KEYMAP, version: 99 }), /version/);
 });

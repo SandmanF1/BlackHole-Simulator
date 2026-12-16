@@ -179,3 +179,41 @@ cableado main.js + tests) excede ~250 => subdivisión reconocida en PLAN.md:
 - Verificación: 30 suites + oráculo 12/212 exit 0; gates 780×580 y 1080p
   bit-idénticos; bundle 23 módulos (panel.js sin importadores aún — T22.4b).
 - Pendientes: T22.4b (DOM + cableado) → T22.5–T22.7.
+
+### T22.4b — Shell DOM + cableado (HECHA 2026-12-16)
+- `src/hud.js` += `createPanel(doc, map = DEFAULT_KEYMAP)` (capa plataforma; el
+  contenido/mismo es puro — panel.js): root `#control-panel` (overlay fixed,
+  `data-panel`, tabindex -1, oculto por defecto) + box centrado; cabecera con
+  título y botón × (`data-panel-close`); barra de 3 pestañas (`data-panel-tab`,
+  click → showTab, aria-selected) con un panel por pestaña (`data-panel-pane`):
+  Controles = una fila `data-panel-row=<id>` por acción de buildControlsTable(map)
+  (reasignadas reflejadas, sin binding => '—'); Instrucciones = secciones
+  `data-panel-section` (título+cuerpo de buildInstructions()); Parámetros =
+  snapshot de lectura del contrato vigente (edición en vivo: T22.6). API:
+  open/close/toggle (idempotentes), isOpen, getActiveTab, showTab (fail-fast
+  pestaña desconocida); botón discreto `data-panel-toggle` ('Panel (F1)',
+  abajo-derecha, zIndex 21) montado en body junto al root. Fail-fast: documento
+  inválido / mapa inválido (validateKeymap vía buildControlsTable).
+- `src/main.js`: import createPanel; bloque de cableado tras createInput —
+  `panel = createPanel(document, input.map)`, `data-panel='0'` inicial,
+  `togglePanel()` (conmuta + publica data-panel + `document.exitPointerLock`
+  guardado al abrir + limpia heldKeys/pendingEdges/mouseDX/DY + hudT=NaN);
+  listener ÚNICO de keydown: Esc cuando el panel está abierto => togglePanel y
+  return (sin keyPress); abierto, el guard del loop (tras buildFrame) limpia
+  input residual, drena `last = now`, reencola rAF y retorna —sin ticks, cámara
+  ni render (el canvas conserva el último frame bajo el overlay)—.
+- Tests (sin archivo nuevo): `hud.test.mjs` bloque T22.4b (montaje root+botón,
+  estado inicial, 3 pestañas+paneles, tabla 27 filas == KEYMAP_ACTIONS con
+  texto `label: keys`, secciones, snapshot, open/close/toggle idempotentes,
+  clicks de botón discreto/pestaña/×, showTab throw, custom map W→Q reflejado,
+  fail-fast doc/mapa) + stub ampliado (listeners/addEventListener, findByAttr).
+  `main.test.mjs` bloque T22.4b (F1 abre => data-panel=1 + overlay visible +
+  t_mission congelada + drawArrays sin incrementos con W sostenida; Esc cierra
+  => data-panel=0 + reanuda sin empuje fantasma) + makeStubEl ampliado.
+  `bundle.test.mjs`: pin 23→24 (panel.js entra al grafo vía hud.js; ids
+  ordenados + comentario).
+- Verificación: verify 30 suites + oráculo 12/212 exit 0; gates 780×580
+  frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde
+  [819,1100] disco=0.5154 — bit-idénticos (panel montado y cerrado no toca el
+  canvas); bundle 24 módulos.
+- Pendientes: T22.5 (editor keybindings) → T22.6 (selector BH/params) → T22.7.
