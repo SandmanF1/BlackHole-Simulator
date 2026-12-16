@@ -195,4 +195,58 @@ if [ "$SHOT" != "0" ]; then
   head -c 8 "$TMP/shot.png" | grep -q $'\x89PNG' || fail "shot.png sin magic PNG"
 fi
 
-echo "ok   browser-check: sombra frac=$FRAC centrada ($CX,$CY) borde [$SL,$SR] ≈ analítico [$EXP_L,$EXP_R] ±$TOL px, bg-max=$BGMAX, disco=$DISK_FRAC, steps=1 => frac=$FRAC1 (browser exit=$RC)"
+# --- Run 5 (T20.4b): evidencia de spin ecuatorial — &spin=999 + cámara ecuatorial.
+# La asimetría de arrastre de marcos vive en el plano ecuatorial (z=0): la sombra
+# se estrecha en el lado progrado (λ_crit+(a*) < |λ_crit−(a*)|) y el centroide se
+# desplaza hacia el lado retrógrado; cy queda ~0 (sin sesgo vertical — la rama
+# Kerr del shader es ecuatorial exacta + transporte axial D1). Bandas relativas a
+# HW0 = semi-ancho del borde a=0 del run 1 (invariante en resolución; medido:
+# ratio 3.54–3.58, min 0.397–0.399×HW0, max 1.409–1.420×HW0 en 780×580 y 1080p;
+# borde estrecho ≈ λ_crit+·escala, ancho ≈ |λ_crit−|·escala, Δ ≤ 2 px). El run
+# default (a=0) NO cambia: bit-idéntico al baseline. shot-spin.png = evidencia.
+# &disk=1: el disco debe seguir visible bajo spin (guardia de regresión T20.4b —
+# el ancla ISCO de T20.3 anulaba el disco: frac 0.0000; con DISK_INNER_R fijo
+# frac = 0.0246 en 780×580 y 0.0214 en 1080p). disco=1 no altera las métricas de
+# sombra (los píxeles capturados se componen en negro ignorando diskAcc).
+SPIN_DOM="$TMP/dom-spin.html"
+RC=$(run_probe "?probe=$PROBE&spin=999&disk=1&cam=free&campos=26,0,0" "$SPIN_DOM")
+[ -s "$SPIN_DOM" ] || fail "DOM vacío run spin (browser exit=$RC)"
+grep -q 'data-ready="1"' "$SPIN_DOM" || fail 'run spin sin data-ready="1"'
+grep -q 'data-glsl-log=""' "$SPIN_DOM" || fail "run spin con log GLSL no vacío"
+grep -q 'data-spin="0.999"' "$SPIN_DOM" || fail 'run spin sin data-spin="0.999"'
+check_console
+SFRC=$(attr "$SPIN_DOM" black-frac)
+[ -n "$SFRC" ] || fail "run spin sin data-black-frac"
+awk -v f="$SFRC" 'BEGIN { exit !(f >= 0.004 && f <= 0.025) }' || fail "fracción de sombra spin $SFRC fuera de [0.004, 0.025] (la sombra debe encoger pero persistir)"
+SDFRC=$(attr "$SPIN_DOM" disk-frac)
+[ -n "$SDFRC" ] || fail "run spin sin data-disk-frac"
+awk -v f="$SDFRC" 'BEGIN { exit !(f >= 0.015 && f <= 0.035) }' || fail "fracción de disco spin $SDFRC fuera de [0.015, 0.035] (regresión T20.3: el ancla ISCO enfriaba el anillo visible a la cola Wien y anulaba el disco)"
+SCY=$(attr "$SPIN_DOM" black-cy)
+[ -n "$SCY" ] || fail "run spin sin data-black-cy"
+awk -v c="$SCY" 'BEGIN { d = c < 0 ? -c : c; exit !(d <= 0.02) }' || fail "centroide spin cy=$SCY con sesgo vertical > 0.02 (la asimetría debe ser ecuatorial)"
+SSL=$(attr "$SPIN_DOM" shadow-left)
+SSR=$(attr "$SPIN_DOM" shadow-right)
+[ -n "$SSL" ] && [ -n "$SSR" ] || fail "run spin sin data-shadow-left/right"
+# HW0 del run 1 (cámara default a=0): semi-ancho del borde de sombra.
+HW0=$(( (SR - SL) / 2 ))
+# L/R = semi-extensión de la sombra spin respecto del centro de pantalla (= el BH:
+# la cámara ecuatorial mira al origen). Bandas medidas T20.4b (ambas resoluciones).
+SPIN_SUM=$(awk -v l="$SSL" -v r="$SSR" -v c=$(( CW / 2 )) -v hw="$HW0" 'BEGIN {
+  L = c - l; R = r - c; if (L < 0) L = -L; if (R < 0) R = -R;
+  mn = (L < R) ? L : R; mx = (L < R) ? R : L;
+  ratio = mx / mn;
+  if (ratio < 2.5 || ratio > 5.0) { printf "ratio L/R=%.3f fuera de [2.5, 5.0]", ratio > "/dev/stderr"; exit 1 }
+  if (mn / hw < 0.30 || mn / hw > 0.55) { printf "lado estrecho %.1f px fuera de [0.30, 0.55]×HW0=%.1f", mn, hw > "/dev/stderr"; exit 1 }
+  if (mx / hw < 1.15 || mx / hw > 1.70) { printf "lado ancho %.1f px fuera de [1.15, 1.70]×HW0=%.1f", mx, hw > "/dev/stderr"; exit 1 }
+  printf "asimetría spin L=%d R=%d ratio=%.2f (HW0=%d)", L, R, ratio, hw
+}') || fail "bandas de asimetría spin (T20.4b)"
+if [ "$SHOT" != "0" ]; then
+  RC=$(run_probe "?probe=$PROBE&spin=999&disk=1&cam=free&campos=26,0,0&shot=1" "$TMP/dom-spin-shot.html")
+  [ -s "$TMP/dom-spin-shot.html" ] || fail "DOM vacío run spin-shot (browser exit=$RC)"
+  SPIN_SHOT_URL=$(attr "$TMP/dom-spin-shot.html" shot)
+  [ -n "$SPIN_SHOT_URL" ] || fail "run spin-shot sin data-shot"
+  printf '%s' "$SPIN_SHOT_URL" | sed 's|^data:image/png;base64,||' | base64 -d >"$TMP/shot-spin.png"
+  head -c 8 "$TMP/shot-spin.png" | grep -q $'\x89PNG' || fail "shot-spin.png sin magic PNG"
+fi
+
+echo "ok   browser-check: sombra frac=$FRAC centrada ($CX,$CY) borde [$SL,$SR] ≈ analítico [$EXP_L,$EXP_R] ±$TOL px, bg-max=$BGMAX, disco=$DISK_FRAC, steps=1 => frac=$FRAC1, spin: sombra=$SFRC disco=$SDFRC $SPIN_SUM (browser exit=$RC)"

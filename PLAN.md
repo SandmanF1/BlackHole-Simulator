@@ -852,7 +852,28 @@ GRMHD sigue al final (Hito 18, §8).
   de captura progrado). Evidencia rigurosa con cámara ecuatorial: T20.4b. Presupuesto:
   1 src + 2 tests (bloque en suite existente, sin archivo nuevo); ~200 netas src+tests
   (dist automático).)*
-- [ ] **T20.4b — Evidencia de asimetría.** Gates/capturas `&spin=999` con cámara
+- [x] **T20.4b — Evidencia de asimetría.** *(Cerrada 2026-12-16. Run 5 en
+  `tools/browser-check.sh`: `?probe=N&spin=999&disk=1&cam=free&campos=26,0,0` —
+  sombra frac ∈ [0.004,0.025] (medido 0.0094 en 780×580 / 0.0081 en 1080p),
+  |cy| ≤ 0.02 (medido −0.0023/−0.0011), semi-extensión L/R ratio ∈ [2.5,5.0] relativa
+  al centro de pantalla con bandas 0.30–0.55×HW0 (lado progrado) y 1.15–1.70×HW0
+  (lado retrógrado), HW0 = semi-ancho del borde a=0 del run 1; medido ratio 3.58
+  (780×580, L=93 R=26, HW0=65) y 3.54 (1080p, L=198 R=56, HW0=140); bordes ≈
+  λ_crit+ = 2.078 / |λ_crit−| = 6.998 × escala, Δ ≤ 2 px. Default a=0 bit-idéntico
+  en ambas resoluciones. `shot-spin.png` = evidencia. **Fix adicional necesario:**
+  T20.3 anclaba `uDiskIn = iscoPro(a*)`, que en a*→1 (ISCO≈1.005M) desplazaba el
+  pico NT (49/36)·rIn dentro de la sombra y enfriaba el anillo visible r∈[6,24] a
+  ~1.2–3 kK (cola Wien ⇒ emisión visible ≈ 0; disco frac 0.0540→0.0000). Se fija
+  `uDiskIn = DISK_INNER_R` para todo spin (el spin actúa sobre geodésica/sombra/
+  horizonte; el borde ISCO se difiere al hito de física del disco con perfil Ṁ
+  fijo) — pin corregido en `tests/render.test.mjs` con justificación + caso de
+  regresión; guardia de visibilidad del disco en Run 5 (frac ∈ [0.015,0.035];
+  medido 0.0246/0.0214). **Límite conocido (D1, documentar en T20.5):** la banda
+  ecuatorial queda oscura (max lum ~25 vs ~202 en a=0) porque D1 congela el
+  movimiento polar — faltan los arcos lensados del disco lejano (estructura alta
+  y brillo del anillo interior); idéntico en a*=0.001 y 0.999 (efecto de rama, no
+  de spin). Se difiere a T21.1/T21.2 (Kerr físico + geodésica 3D con Carter).)*
+  Gates/capturas `&spin=999` con cámara
   ecuatorial `&cam=free&campos=x,y,0`: sombra asimétrica acotada (centroide/borde vs
   a=0), métricas propias en el gate (no relajan el default). **CA:** gates verdes;
   commit `T20.4b`.
@@ -880,9 +901,9 @@ GRMHD sigue al final (Hito 18, §8).
 ## Estado actual
 
 - **Fase activa:** **HITO 20 — KERR PARAMETRIZADO** (formalizado 2026-12-15; plan: `docs/plans/2026-12-15-hito20-kerr.md`). Hitos 0–6, 8, 10–17, 19 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
-- **Siguiente tarea:** **T20.4b** (evidencia de asimetría: gates/capturas `&spin=999` con cámara ecuatorial `&cam=free&campos=x,y,0`, sombra asimétrica acotada — centroide/borde vs a=0 — y métricas propias en el gate sin relajar el default). T20.4a cerrada 2026-12-16 (geodésica ecuatorial exacta `(ri,φ,ṙ)` en el shader, mirror bit-idéntico a `tracePhotonRayKerr`; gates default bit-idénticos; sonda spin=999 con asimetría visible). T20.4 subdividida 2026-12-15 en T20.4a/T20.4b (la rama torque resultó ⊥-plano: Δ deflexión pro/retrógrado = 0 exacto).
+- **Siguiente tarea:** **T20.5** (cierre visual + docs: items Kerr + `chg-hito20` vía `@general`, incluir límite D1 y la nota de aplazamiento del borde ISCO de T20.4b; DOC_VERIFY 0 duplicados/refs; consola `file://` verde; Hito 20 CERRADO; EXPANSIONS §7.4 CERRADO). T20.4b cerrada 2026-12-16 (Run 5 con asimetría acotada ratio 3.58/3.54, bordes ≈ λ_crit±, default bit-idéntico; fix `uDiskIn=DISK_INNER_R` restaura el disco visible bajo spin 0.0000→0.0246/0.0214 con guardia en el gate; banda ecuatorial oscura = límite D1, difiere a T21.1/T21.2).
 - **Bloqueos:** ninguno.
 - **Referencia visual vigente:** `Example.jpg` (Kerr, 3 paneles; sustituye a `Example.webp`, 2026-12-15 por petición del usuario). Fidelidad y alcance se guidan por ella; el default sigue a*=0 por contrato de gate bit-idéntico (Kerr vía `&spin=NNN`; evidencia asimétrica en T20.4a/b).
-- **Última verificación:** T20.4a (verify 27 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde [819,1100] disco=0.5154 — bit-idénticos al baseline a*=0; sonda `&spin=999` ready=1, glsl-log="", 0 errores, sombra asimétrica frac=0.0174 borde [299,415]).
+- **Última verificación:** T20.4b (verify 27 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde [819,1100] disco=0.5154 — bit-idénticos al baseline a*=0; Run 5 spin=999 disco=1: sombra frac=0.0094/0.0081, cy=−0.0023/−0.0011, ratio L/R=3.58/3.54, disco frac=0.0246/0.0214, ready=1, glsl-log="", 0 errores).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 88 items y 21 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 19: 5 items nuevos + `chg-hito19`).
 - **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

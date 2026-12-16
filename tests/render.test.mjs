@@ -19,7 +19,7 @@ import {
   STAR_BG_DENSITY, STAR_BG_GAIN, NEBULA_STRENGTH,
   CAM_POS, KERR_A_STAR, KERR_A_STAR_MAX,
 } from '../src/config.js';
-import { horizonR, iscoPro } from '../src/kerr.js';
+import { horizonR } from '../src/kerr.js';
 
 // Stub grabador de llamadas GL (mínimo para uniformPipeline).
 const makeRecordingGL = () => {
@@ -124,13 +124,14 @@ test('render: lens/grav/spin estrictos; fuera de dominio lanza; uniforms dependi
   assert.equal(byName.uLens, 0);
   assert.equal(byName.uGrav, 0);
   assert.equal(byName.uSpin, KERR_A_STAR, 'spin default 0 (Schwarzschild)');
-  // T20.3: spin > 0 ⇒ horizonte r_h(a*) y borde interior ISCO_pro(a*).
+  // T20.3: spin > 0 ⇒ horizonte r_h(a*). T20.4b: el anillo de render se fija en
+  // DISK_INNER_R (ISCO_pro en a*→1 enfriaría el anillo visible a la cola Wien).
   const kerr = makeRecordingPipeline();
   render.drawFrame(kerr.pipeline, { camPos: CAM_POS, width: 8, height: 8, spin: 0.5 });
   const kby = Object.fromEntries(kerr.calls.filter(([k]) => k === 'set').map(([, n, v]) => [n, v]));
   assert.equal(kby.uSpin, 0.5);
   assert.equal(kby.uHorizonR, horizonR(0.5, M), 'uHorizonR = r_h(a*)');
-  assert.equal(kby.uDiskIn, iscoPro(0.5, M), 'uDiskIn = ISCO_pro(a*)');
+  assert.equal(kby.uDiskIn, DISK_INNER_R, 'uDiskIn = DISK_INNER_R fijo (T20.4b)');
 });
 
 test('render: steps se clampea al bound compile-time; disco y resolución parametrizables', () => {

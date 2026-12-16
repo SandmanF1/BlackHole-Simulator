@@ -8,7 +8,7 @@ import {
 } from './config.js';
 import { assertVec3 } from './checks.js';
 import { vSub, vCross, vNormOrZero } from './vec.js';
-import { horizonR as kerrHorizonR, iscoPro as kerrIscoPro } from './kerr.js';
+import { horizonR as kerrHorizonR } from './kerr.js';
 // uRedshift/uStretch llegan por view (nivel de captura, T5.3b): estado de frame, no constantes de escena.
 
 // Spec de uniforms de la escena (fuente única con el pipeline).
@@ -148,13 +148,17 @@ export function drawFrame(pipeline, view) {
     throw new Error(`drawFrame: grav debe ser 0 o 1, recibido: ${String(grav)}`);
   }
   // Spin de Kerr (T20.3): a* ∈ [0, KERR_A_STAR_MAX]; default KERR_A_STAR (0 = Schwarzschild).
-  // a*=0 ⇒ rama explícita (uHorizonR = RS, uDiskIn = DISK_INNER_R): bit-idéntico al baseline.
+  // a*=0 ⇒ rama explícita (uHorizonR = RS): bit-idéntico al baseline.
   const spin = view.spin === undefined ? KERR_A_STAR : view.spin;
   if (!(typeof spin === 'number' && Number.isFinite(spin) && spin >= 0 && spin <= KERR_A_STAR_MAX)) {
     throw new Error(`drawFrame: spin debe ser finito en [0, ${KERR_A_STAR_MAX}], recibido: ${String(spin)}`);
   }
   const horizonR = spin === 0 ? RS : kerrHorizonR(spin, M);
-  const diskIn = spin === 0 ? DISK_INNER_R : kerrIscoPro(spin, M);
+  // T20.4b: el anillo de render es fijo [DISK_INNER_R, DISK_OUTER_R] para todo spin.
+  // ISCO_pro(a*)→M en a*→1 habría anclado el pico NT (49/36)·rIn dentro de la sombra y
+  // enfriado el anillo visible a ~1.2–1.8 kK (cola Wien ⇒ emisión visible ≈ 0). El spin
+  // actúa sobre la geodésica (sombra/lente/Doppler); ISCO_pro queda como referencia física.
+  const diskIn = DISK_INNER_R;
 
   pipeline.use();
   pipeline.set('uCamPos', camPos);
@@ -172,7 +176,7 @@ export function drawFrame(pipeline, view) {
   pipeline.set('uNebula', NEBULA_STRENGTH);
   pipeline.set('uRedshift', redshift);
   pipeline.set('uStretch', stretch);
-  pipeline.set('uDiskIn', diskIn); // ISCO_pro(a*) (T20.3); a*=0 ⇒ DISK_INNER_R exacto
+  pipeline.set('uDiskIn', diskIn); // anillo de render fijo DISK_INNER_R (T20.4b)
   pipeline.set('uDiskOut', DISK_OUTER_R);
   pipeline.set('uDiskView', diskView);
   pipeline.set('uDiskTemp', DISK_T_PEAK);
