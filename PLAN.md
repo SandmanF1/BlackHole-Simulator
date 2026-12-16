@@ -74,7 +74,7 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 | 12 — Visualizador interactivo educativo | `[x]` | T12.1–T12.3 cerrados 2026-12-14 (observables exactos L/Ẽ/v_esc/v_loc) |
 | 13 — Upgrade a WebGL2 | `[x]` | T13.1–T13.2 cerrados 2026-12-14 (WebGL2 + GLSL ES 3.00, baseline idéntico) |
 | 14 — Rigor relativista del render + física de disco/nave | `[x]` | T14.1–T14.9 cerrados 2026-12-15 (RK4 null, anillo emergente, NT+g+Planck, cielo lensado, nave relativista, HDR/ACES) |
-| 15 — Fidelidad a `Example.webp` + rigor científico | `[~]` | formalizado 2026-12-15 (petición del usuario; auditoría A–F + propuesta en `docs/plans/`) |
+| 15 — Fidelidad a referencia visual + rigor científico | `[~]` | formalizado 2026-12-15 (petición del usuario; auditoría A–F + propuesta en `docs/plans/`); referencia vigente `Example.jpg` (Kerr) desde 2026-12-15 |
 
 **Verificación final (T13.2, 2026-12-14):** `node --check docs/*.js` OK; DOC_VERIFY 9 secciones / 58 items / 16 changelog, 0 duplicados, 0 refs rotas; Brave `file://` 0 errores de consola; `./verify.sh` verde (24 suites + oráculo 12 casos/212 semillas); `tools/browser-check.sh` exit 0 (borde [195,584], frac=0.3456, disco=0.2857, bg-max=1.0000).
 
@@ -204,6 +204,12 @@ Unidades geométricas G=c=1, `M` default 1 → `r_s = 2M`. Detalle completo en `
 
 ## Hito 15 — Fidelidad a `Example.webp` y rigor científico
 
+> **Referencia actualizada (2026-12-15, usuario):** `Example.jpg` sustituye a `Example.webp` —
+> 3 paneles de Kerr: disco fino ecuatorial casi de canto, anillo de fotones nítido, arcos
+> lensados superior/inferior y asimetría Doppler. Objetivo de fidelidad vigente y alcance
+> alineado a Kerr; las menciones históricas a `Example.webp` (este archivo, docs, gate) son
+> el registro original de la calibración.
+>
 > **Origen (petición del usuario, 2026-12-15):** acercar el resultado a `Example.webp`
 > (composición Gargantua: fondo negro con estrellas escasas, disco cálido casi de canto con
 > arcos lensados y asimetría Doppler) y a una simulación científica rigurosa. Documentos de
@@ -857,6 +863,7 @@ GRMHD sigue al final (Hito 18, §8).
 - **Fase activa:** **HITO 20 — KERR PARAMETRIZADO** (formalizado 2026-12-15; plan: `docs/plans/2026-12-15-hito20-kerr.md`). Hitos 0–6, 8, 10–17, 19 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
 - **Siguiente tarea:** **T20.4a** (dinámica ecuatorial exacta en el shader: sustituir la rama torque T20.3 por la geodésica Kerr ecuatorial exacta — `photonStateKerr` en GLSL; a=0 bit-idéntico). T20.4 subdividida 2026-12-15 en T20.4a/T20.4b (la rama torque resultó ⊥-plano: Δ deflexión pro/retrógrado = 0 exacto; la evidencia de asimetría exige la dinámica exacta, que excede el presupuesto de una tarea). T20.3 cerrada 2026-12-15.
 - **Bloqueos:** ninguno.
+- **Referencia visual vigente:** `Example.jpg` (Kerr, 3 paneles; sustituye a `Example.webp`, 2026-12-15 por petición del usuario). Fidelidad y alcance se guidan por ella; el default sigue a*=0 por contrato de gate bit-idéntico (Kerr vía `&spin=NNN`; evidencia asimétrica en T20.4a/b).
 - **Última verificación:** T20.3 (verify 27 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde [819,1100] disco=0.5154, contraste ≥ piso 0.40 — bit-idénticos al baseline a*=0).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 88 items y 21 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 19: 5 items nuevos + `chg-hito19`).
 - **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

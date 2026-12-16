@@ -171,6 +171,11 @@ el usuario eligió **radiación espectral/polarización** como dirección del hi
 
 ## 7. Cola pendiente priorizada (2026-12-15, post-Hito 15)
 
+> **Referencia visual vigente (2026-12-15, usuario): `Example.jpg`** (sustituye a
+> `Example.webp`): Kerr en 3 paneles — disco fino casi de canto, anillo de fotones, arcos
+> lensados, asimetría Doppler. Los ítems de imagen/rigor de esta cola se comparan contra
+> ella; el alcance del proyecto está alineado a Kerr.
+>
 > Hito 15 (T15.1–T15.6, T15.8, T15.9) ya cubrió fondo negro/lensado, disco volumétrico 3D,
 > escala/unidades, estrellas, antialiasing, controles y laboratorio. **T15.9b (fix de motas
 > cuadradas) cerrada 2026-12-15**; la cola queda para el hito nuevo — el usuario eligió
