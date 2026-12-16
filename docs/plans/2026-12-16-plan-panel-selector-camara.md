@@ -1,0 +1,51 @@
+# Plan — Selector Schwarzschild/Kerr, panel de control editable y fix de cámara libre
+
+Fecha: 2026-12-16. Pedido del usuario:
+1. Poder escoger entre agujero negro de Schwarzschild y de Kerr.
+2. Panel de control para editar keybindings, ver instrucciones y escoger parámetros de la simulación (Schwarzschild/Kerr, etc.).
+3. Bug en cámara libre: la nave debe desaparecer de la ecuación; los controles afectan a la cámara y a la nave a la vez, la nave cae al horizonte y la simulación se congela con “cayó dentro del horizonte de sucesos”.
+
+## 1. Diagnóstico del bug de cámara libre
+- En `src/main.js` el loop hace `const frame = buildFrame(input)` una sola vez por tick y ese mismo `frame` se pasa a **ambos**:
+  - `const commands = toShipCommands(frame)` → propulsores de la nave;
+  - `updateCamera(cam, frame, snapShip, ticks * DT_SIM)` → traslación/rotación de cámara.
+- Además, en cada tick se calcula `const orient = basisToShipOrient(cam.basis)` y se pasa a `stepSim` aunque `cam.mode === 'free'`; el mouse y las flechas en cámara libre rotan la cámara y también fijan la orientación de la nave. Con WASD/Space en modo libre la nave recibe empuje real, cae en `PHASE_CAPTURED` y el HUD muestra “dentro del horizonte/capturada”; en `PHASE_CAPTURED` el estado de vuelo queda congelado.
+- **Causa:** no hay enrutamiento exclusivo de input por modo de cámara; `input.js` produce todos los canales a la vez y `main.js` los aplica a cámara y nave sin condicionar por `cam.mode`.
+
+### Corrección requerida (T22.1, P0)
+- Enrutar el input por `cam.mode`:
+  - `free`: los comandos de nave deben ser `{}` (cero empuje/orientación); la nave **no se integra ni se captura** mientras la cámara está en libre y su marcador se oculta (“sale de la ecuación”). Opcional: congelar la nave en su último estado seguro y reanudarla al volver a `ship`; el tiempo del disco/animación puede seguir avanzando.
+  - `ship`: la cámara solo hace chase/aim; las teclas de traslación libre no mueven la cámara; los comandos de vuelo solo afectan a la nave.
+  - Al alternar con `C`, limpiar `heldKeys`/flancons de modo para evitar empuje fantasma; bloquear `cameraToggle` fuera de `PHASE_FLYING` como ya establece `camera.js`.
+- Tests puros/regresión: en `free` con W/A/S/D/Space/Shift oprimidos, `ship.pos`, `sim.state.phase` y captura no cambian; el marcador de nave no se proyecta (`data-hud-ship` oculto/0); al volver a `ship` la nave responde de nuevo; `verify`/oráculo intactos.
+
+## 2. Selector Schwarzschild / Kerr
+- Estado runtime `bhModel ∈ {'schwarzschild','kerr'}` y `spin ∈ [0, KERR_A_STAR_MAX]` (`a*=0` ⇒ Schwarzschild por rama explícita ya existente; Kerr ⇒ `uSpin=a*`).
+- Conectar el selector al `spinMode` vivo del loop (hoy `spinHook`/`KERR_A_STAR` solo se fijan al arranque) y actualizar `horizonR`, `ISCO`, `uSpin` y `data-spin`/`data-bh-model` del canvas sin recargar.
+- Presets: `Schwarzschild (a*=0)`, `Kerr a*=0.5`, `Kerr a*=0.9`, `Kerr a*=0.998`, `Kerr a*=0.999` + slider numérico; conservar compatibilidad con `&spin=NNN` para gate/pruebas.
+- **Dependencia:** la rama Kerr del shader es actualmente **ecuatorial exacta**; la cobertura 3D completa (θ, constantes de Carter) está en T21.2. Hasta cerrar T21.2, el selector debe advertir/etiquetar que Kerr es válido en vista ecuatorial o coordinarse con T21.2 para no mostrar física incorrecta fuera del plano; no romper el contrato default `a*=0` bit-idéntico del gate.
+
+## 3. Panel de control (UI offline, sin dependencias)
+- Abrir/cerrar con tecla configurable (default `F1` o `Tab`, `Esc` cierra) y botón/ícono discreto en overlay; al abrir: liberar pointer lock, pausar simulación o congelar su avance, ignorar input de simulación y hacer focus trap en el panel; al cerrar, limpiar teclas sostenidas.
+- Pestañas:
+  1. **Controles / Keybindings:** lista de acciones editables (vuelo: adelante/atrás/izq/der/arriba/abajo/freno; cámara libre: mover/rotar; UI: toggle cámara, pausa, confirmar, reiniciar, paneles, lentes, gravedad, overlays, export, mute; presets 1–4). Click en acción → “Presiona una tecla…”, captura `e.code`, `Esc` cancela, detección de conflictos, reset a defaults, persistencia `localStorage` (`alone.keymap.v1`). Validación pura sin DOM.
+  2. **Instrucciones:** texto en español de misión/objetivo, diferencias cámara `ship` vs `free`, explicación de toggles de física/lentes/overlays, leyenda de unidades, y tabla de controles generada dinámicamente desde el keymap activo.
+  3. **Parámetros:** selector Schwarzschild/Kerr + spin `a*`; masa de display en M☉ (presets 10, Sgr A*, M87*); calidad (SSAA 2×2 on/off, pasos o presets Baja/Media/Alta); toggles iniciales de lentes/gravedad/overlays/bloom si aplica; persistencia `localStorage` (`alone.settings.v1`). Hook/URL `&spin`, `&panel=...` para gate determinista y poder abrir pestaña en test.
+- Estética consistente con HUD actual (CSS inline/offline, sin librerías); responsive; accesible (focus, labels, contraste); no afecta el render cuando está cerrado (gates bit-idénticos).
+- Separar UI/estado de `hud.js`/`main.js` en módulos puros testeables (`src/keymap.js`, `src/settings.js`) y cablear DOM en `hud.js`/`main.js`.
+
+## 4. Tareas atómicas propuestas (Hito 22)
+Cada una ≤3 `src/`, ≤1 test nuevo, ~250 líneas netas, ≤4 lecturas; subdividir si excede.
+- **T22.1 — Fix cámara libre (P0):** enrutamiento exclusivo input/modo, nave fuera de la ecuación en `free` (sin empuje/orientación/captura, marcador oculto), limpieza al cambiar modo; tests de regresión; gates verdes.
+- **T22.2 — Módulo puro de keymap/settings:** defaults, acciones, validación de conflictos, parseo/serialización, persistencia inyectable; tests puros.
+- **T22.3 — Integración de keybindings editables en input:** `input.js`/`main.js` consumen el mapa activo; defaults bit-idénticos al contrato actual; tests.
+- **T22.4 — Shell del panel + pestaña Instrucciones:** apertura/cierre con foco y pausa/input-guard, DOM offline, tabla de controles dinámica; tests DOM/gate.
+- **T22.5 — Editor de keybindings:** captura de tecla, conflictos, reset, persistencia, reflejo en instrucciones; tests de interacción/estado.
+- **T22.6 — Selector Schwarzschild/Kerr + parámetros:** control de modelo y spin conectado en vivo a `uSpin`/horizon/ISCO, masa de display/calidad; `data-bh-model`/`data-spin`; tests y gate con `&panel`/`&spin`; coordinar cobertura 3D Kerr T21.2.
+- **T22.7 — Cierre:** pruebas de humo (`verify`, gate 780×580/1080p con panel cerrado bit-idéntico, captura con panel abierto), docs HTML/changelog/EXPANSIONS consumido.
+
+## 5. Criterios de aceptación globales
+- En cámara libre la nave no recibe empuje ni se captura; la simulación no se congela por “caer dentro del horizonte” y el usuario puede mover/rotar la cámara libre independientemente.
+- Se puede cambiar Schwarzschild ↔ Kerr y `a*` desde el panel sin recargar; default Schwarzschild `a*=0` idéntico al baseline de gates.
+- Keybindings editables y persistentes, sin conflictos ni afectar el texto mientras se escribe; instrucciones actualizadas; parámetros persistentes.
+- `./verify.sh` y `opencode`/Brave gate verdes; panel cerrado no cambia píxeles; documentación y contractos actualizados; anti reward-hacking intacto.
