@@ -340,3 +340,42 @@ Subdivisión de T22.6 commitada antes (42d5162): excedía ≤3 src/≤250 línea
   el cycler del HUD sigue display-only, write-back = refinamiento futuro);
   overlays ISCO/fotones spin-aware => T21.2.
 - Pendientes: T22.7 (cierre).
+
+### T22.7 — Cierre Hito 22 (HECHA 2026-12-16)
+- **Humo:** verify 30 suites + oráculo 12/212 (heredado de T22.1b — T22.7 no
+  toca src); gates 780×580 frac=0.0401 borde [324,455] disco=0.5382 y 1080p
+  frac=0.0347 borde [819,1100] disco=0.5154 bit-idénticos; captura con panel
+  abierto `?panel=1` post-T22.1b: data-panel=1 + box/snapshot en DOM, 0 errores
+  de consola.
+- **Docs (vía `@general`, solo `docs/data-*.js` + `changelog.js`):**
+  - `data-platform.js`: 8 ítems nuevos — `plat-keymap-module` (T22.2a),
+    `plat-settings-module` (T22.2b), `plat-panel-module` (T22.4a),
+    `plat-input-keymap` (T22.3), `plat-main-free-cam` (T22.1),
+    `plat-main-visual-time` (T22.1b/U1), `plat-panel-dom` (T22.4b),
+    `plat-panel-live` (T22.5/T22.6a/b, con límites: sync masa unidireccional,
+    overlays spin-aware ⇒ T21.2, Kerr ecuatorial-exacto, diskEmit g
+    Schwarzschild ⇒ phys-kerr-d1); actualizados loop/input/hud/hooks (14 hooks).
+  - `data-core.js`: conteos 25 módulos (16 puros + 9 plataforma) / 30 suites /
+    14 hooks / 23 uniforms / 26 acciones.
+  - `changelog.js`: `chg-hito22` (18 refs a ítems).
+  - `data-physics.js`: sin cambios (Hito 22 no altera física).
+- **Gate docs:** `node --check` OK; DOC_VERIFY 103 ítems/9 secciones/23
+  changelogs 0 dup/0 refs rotas (harness vm recreado en
+  `/tmp/opencode/docverify.mjs` — el de T20.5 se perdió con /tmp); Brave
+  `file://`: `#changelog` renderiza chg-hito22, `#sec-platform` renderiza los
+  8 ítems nuevos; 0 errores de consola.
+- **EXPANSIONS §10 consumido:** marcadores CERRADO/CONSUMIDO con hashes
+  (T22.1 b5132b1 · T22.1b 3cbcf8e · T22.2a 7ae21b1 · T22.2b a9f26fd · T22.3
+  fce33e8 · T22.4a f494fca · T22.4b 572eef7 · T22.5 fb3f08c · T22.6a 64775b4 ·
+  T22.6b 67e84a5 · cleanup 68347b6 · subdivisión 42d5162). Desviación acotada
+  anotada: toggles lentes/grav/overlays no se duplican como controles del panel
+  (quedan teclas F/L/O + data-lens/data-grav/data-overlay; el plan los marcaba
+  "si aplica") — refinamiento opcional futuro.
+- **B17 (U1) archivado** en `docs/bugs-cerrados.md`.
+- **Nota de verificación:** la prueba de píxeles del giro del disco (screenshots
+  con budgets virtuales distintos) quedó inconclusa por carga del sistema
+  (load ~10; swiftshader agota timeouts) — la evidencia contractual es la suite
+  vm sobre el bundle real (uTime progresa/tope/pausa/sonda/regresión elapsed
+  negativo) + loop limpio en navegador real.
+- **HITO 22 CERRADO.** Siguiente cola: EXPANSIONS §9 (T21.1/T21.2/T21.5
+  veracidad física) → §8 GRMHD Hito 18 → §7.5–§7.9 refinamientos.
