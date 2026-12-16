@@ -1,311 +1,126 @@
 // data-core.js — núcleo del sitio de documentación de BlackHole/Alone (esquema v2).
-// 100% offline: cargado vía <script src> sin fetch/CDN. Las secciones por dominio
-// (física, plataforma) se añaden desde data-physics.js / data-platform.js con
+// 100% offline: cargado vía <script src> sin fetch/CDN. Metadatos, navegación,
+// overview y catálogo; los tres temas (secciones) se añaden desde
+// data-nucleo-fisicas.js, data-interface.js y data-render-visuales.js con
 // window.DOC_SITE.sections.push({...}).
 window.DOC_SITE = {
-  meta: {
-    brandHtml: 'BLACKHOLE <span>/ALONE</span>',
-    brandPlain: 'BlackHole/Alone',
-    subtitle: 'Simulación navegable de agujero negro (Schwarzschild · Kerr parametrizado)',
-    pills: [{ label: '100% offline (file://)' }, { label: 'WebGL2 raymarching' }, { label: 'G=c=1 · M=1' }, { label: 'Kerr a* vía &spin=NNN' }],
-    footer: 'BlackHole/Alone · benchmark de agente local (OpenCode + Ollama) · CachyOS',
-    searchPlaceholder: 'Buscar en física, módulos o tests...',
-    originalDocs: ['PLAN.md', 'AGENTS.md', 'bugs.md', 'progress.md', 'verify.sh'],
+  "meta": {
+    "brandHtml": "BLACKHOLE <span>/ALONE</span>",
+    "brandPlain": "BlackHole/Alone",
+    "subtitle": "Simulación navegable de agujero negro (Schwarzschild · Kerr parametrizado)",
+    "pills": [
+      {
+        "label": "100% offline (file://)"
+      },
+      {
+        "label": "WebGL2 raymarching"
+      },
+      {
+        "label": "G=c=1 · M=1"
+      },
+      {
+        "label": "Kerr a* vía &spin=NNN"
+      }
+    ],
+    "footer": "BlackHole/Alone · benchmark de agente local (OpenCode + Ollama) · CachyOS",
+    "searchPlaceholder": "Buscar en Núcleo Físicas, Interface o Render y visuales...",
+    "originalDocs": [
+      "PLAN.md",
+      "AGENTS.md",
+      "bugs.md",
+      "progress.md",
+      "verify.sh"
+    ]
   },
-
-  navGroups: [
-    { id: 'general', label: 'General' },
-    { id: 'physics', label: 'Núcleo físico' },
-    { id: 'platform', label: 'Capa plataforma' },
-    { id: 'testing', label: 'Tests & Oráculo' },
-  ],
-
-  overview: {
-    kicker: 'AGUJERO NEGRO SCHWARZSCHILD · KERR PARAMETRIZADO',
-    title: 'BlackHole/Alone',
-    desc: 'Simulación de un agujero negro que se puede pilotar: geodésicas de fotones (captura/escape con b_crit), órbitas temporales de nave con preceso e ISCO en 6M, render WebGL2 por raymarching con cielo 100% lensado, disco Novikov-Thorne (g, Planck) y post-proceso HDR (bloom + ACES), HUD de física y panel de depuración. Un solo index.html + bundle IIFE, cero dependencias, determinismo verificado por oráculo. Capa Hito 15: disco volumétrico 3D con transferencia radiativa, estrellas espectrales M–B, unidades físicas de display (presets de masa) y laboratorio pedagógico (overlays geométricos, toggles lensado/GR, panel al puntero, export JSON). Hito 20: Kerr parametrizado con a* como parámetro (default a*=0 ⇒ Schwarzschild exacto bit-idéntico), geodésica nula ecuatorial exacta con arrastre de marcos, sombra asimétrica y hook &spin=NNN (límite D1: fuera del plano aproximado). Hito 22: panel de control offline con keybindings editables y persistencia, instrucciones ES y parámetros Schwarzschild/Kerr/masa/calidad en vivo, y fixes P0 de cámara libre (la nave sale de la ecuación) y reloj visual del disco (uTime independiente del estado de la nave).',
-    icon: '●',
-    accent: '#f59e0b',
-    pills: [
-      { label: 'dt fijo 1/120 s' },
-      { label: 'PRNG con semilla (A3)' },
-      { label: 'bundle IIFE 25 módulos' },
-      { label: 'gates browser 780×580 + 1080p' },
-    ],
-    stats: [
-      { value: '25', label: 'módulos src', sub: '16 puros (física/sim/panel) + 9 de plataforma (DOM/WebGL)' },
-      { value: '30+12', label: 'suites + casos oráculo', sub: '212 casos semillados (T6.6) · doble replay + sha256' },
-      { value: '341k', label: 'ticks/s stepSim', sub: '10 000 ticks en 29.3 ms (npm run bench, T6.5)' },
-      { value: 'IIFE', label: 'dist/blackhole.js', sub: 'un solo <script>, cero fetch/CDN/módulos ES en runtime' },
-    ],
-    catalog: [
-      {
-        viewId: 'sec-physics',
-        title: 'Núcleo físico',
-        sub: 'src/ puros · gravity, ship, integrator, state, sim, rng, kerr',
-        desc: 'Geodésicas nulas y temporales (Schwarzschild y Kerr ecuatorial), núcleo analítico Kerr (Bardeen), integrador RK4, estado de la nave, tick canónico del simulador, PRNG determinista y emisión del disco (NT, factor g, Planck).',
-        badge: 'data-physics.js (T8.1b–c · T14.9 · T15.7 · T16.4 · T17.6 · T19.4 · T20.5)',
-        accent: '#38bdf8',
-      },
-      {
-        viewId: 'sec-platform',
-        title: 'Capa plataforma',
-        sub: 'src/ DOM · main, input, hud · keymap, settings, panel',
-        desc: 'Bootstrap del runtime, input con keymap activo, HUD y panel de control offline (keybindings editables, instrucciones y parámetros Schwarzschild/Kerr en vivo); keymap/settings/panel puros.',
-        badge: 'data-platform.js (T8.1f · T15.7 · T22.7)',
-        accent: '#4ade80',
-      },
-      {
-        viewId: 'sec-render',
-        title: 'GPU y GLSL',
-        sub: 'src/ GPU · gl, render, shaders',
-        desc: 'Primitivas WebGL2 + framebuffers HDR, composición de escena por frame y fuentes GLSL canónicas con sus mirrors JS de referencia.',
-        badge: 'data-platform.js (T8.1g)',
-        accent: '#f472b6',
-      },
-      {
-        viewId: 'sec-runtime',
-        title: 'Runtime',
-        sub: 'src/ runtime · camera, audio, hooks',
-        desc: 'Cámara dinámica pura (chase/rotación), audio WebAudio con guard completo y parseo puro de los 14 hooks del gate.',
-        badge: 'data-platform.js (T8.1h · T22.6b)',
-        accent: '#a78bfa',
-      },
-      {
-        viewId: 'sec-general',
-        title: 'Arquitectura',
-        sub: 'reglas A1–A8 · PLAN.md',
-        desc: 'Capas puras/plataforma, timestep fijo, RNG determinista, magic numbers en config.js, pooling, bundler propio.',
-        badge: 'esta sección',
-        accent: '#f59e0b',
-      },
-      {
-        viewId: 'sec-testing',
-        title: 'Tests & Oráculo',
-        sub: 'tests/ · verify.sh · gates',
-        desc: '30 suites, oráculo de 12 casos/212 semillas, sabotajes bilaterales, benchmarks y gate browser headless.',
-        badge: 'esta sección',
-        accent: '#a78bfa',
-      },
-      // La tarjeta de Capa plataforma (sec-platform) se añade en T8.1f con
-      // data-platform.js, cuando su sección exista.
-    ],
-  },
-
-  sections: [
+  "navGroups": [
     {
-      id: 'sec-general',
-      group: 'general',
-      navLabel: 'Arquitectura',
-      icon: '◈',
-      accent: '#f59e0b',
-      kicker: 'PLAN.md §0 · AGENTS.md',
-      title: 'Arquitectura del proyecto',
-      desc: 'Reglas no negociables y estructura de módulos.',
-      items: [
-        {
-          id: 'gen-layers',
-          title: 'Capas pura/plataforma (A1)',
-          tag: 'arquitectura',
-          status: 'cerrado',
-          source: { file: 'src/', symbols: ['gravity.js', 'sim.js', 'state.js', 'main.js', 'render.js'] },
-          bullets: [
-            'Física/simulación = módulos puros sin DOM/WebGL; el render solo consume estado (solo lectura).',
-            'Plataforma: main, input, audio, hud, gl; render.js cuenta puro (pipeline por parámetro, T3.6).',
-            'Enforcedado por el check 6 de tests/audit.test.mjs (DAG de imports: puros no importan plataforma).',
-          ],
-        },
-        {
-          id: 'gen-dt',
-          title: 'Timestep fijo dt = 1/120 s (A2)',
-          tag: 'arquitectura',
-          status: 'cerrado',
-          source: { file: 'src/config.js', symbols: ['DT'] },
-          bullets: [
-            'El loop inyecta dt fijo; el shader es función pura del estado.',
-            'El oráculo usa su propio dt (SHIP_DT = 1e-3) como unidad de tick independiente.',
-          ],
-        },
-        {
-          id: 'gen-rng',
-          title: 'PRNG con semilla inyectada (A3)',
-          tag: 'arquitectura',
-          status: 'cerrado',
-          source: { file: 'src/rng.js', symbols: ['rngNext', 'streamState', 'deriveSeed'] },
-          bullets: [
-            'mulberry32 puro con estado uint32 explícito; Math.random prohibido en lógica (lint de audit).',
-            'deriveSeed(seed, purpose) para reinicios deterministas (T4.8).',
-          ],
-        },
-        {
-          id: 'gen-config',
-          title: 'Magic numbers en config.js (A4) + display único (units.js)',
-          tag: 'arquitectura',
-          status: 'cerrado',
-          source: { file: 'src/config.js', lines: '43-47', symbols: ['RENDER_STEPS', 'RENDER_STEPS_CAP'] },
-          bullets: [
-            'config.js deriva RS/PHOTON_SPHERE/ISCO de M; M = 1 inamovible (contrato T6.3a/B6).',
-            'units.js es la única fuente de conversión px/km/tiempo propio (contrato pineado, T6.3b/B7).',
-          ],
-        },
-        {
-          id: 'gen-pool',
-          title: 'Sin allocations por frame (A5) + bundle (A8)',
-          tag: 'arquitectura',
-          status: 'cerrado',
-          source: { file: 'src/input.js', symbols: ['buildFrame'] },
-          bullets: [
-            'input.js: Set persistentes drenados por buildFrame; DTO frozen chico por frame (T6.5).',
-            'tools/bundle.mjs: bundler propio ES→IIFE; dist/blackhole.js es lo único que carga index.html.',
-          ],
-        },
-      ],
+      "id": "nucleo-fisicas",
+      "label": "Núcleo Físicas"
     },
     {
-      id: 'sec-testing',
-      group: 'testing',
-      navLabel: 'Tests & Oráculo',
-      icon: '⊚',
-      accent: '#a78bfa',
-      kicker: 'verify.sh · tests/oracle.mjs · tools/browser-check.sh',
-      title: 'Tests y oráculo determinista',
-      desc: 'Contratos de verificación: nunca se relajan sin aprobación explícita (anti reward-hacking).',
-      items: [
-        {
-          id: 'tst-oracle',
-          title: 'Oráculo final (T6.6): 12 casos / 212 semillados',
-          tag: 'oráculo',
-          status: 'cerrado',
-          source: { file: 'tests/oracle.mjs', symbols: ['canonicalize', 'checkPayload', 'checkConservation', 'doubleReplay'] },
-          bullets: [
-            'Doble replay con la misma semilla → canonicalState idéntico (string + sha256); semillas distintas divergen.',
-            'Invariantes universales: sin NaN/Infinity, captured XOR escaped, r ≥ 0, L/Ẽ a 1e-10 en vuelo inercial.',
-            'Fronteras exactas: r = r_s, b = b_crit (minR anclado 3M), dominio r > 3M, ticks = 0, paquete vacío.',
-            'Sabotaje bilateral en copia tmp-sabotage/ (borrada): no-determinismo y re-emisión de captura → exit 1.',
-          ],
-        },
-        {
-          id: 'tst-suites',
-          title: '30 suites node:test + runner propio',
-          tag: 'tests',
-          status: 'cerrado',
-          source: { file: 'tests/run.mjs' },
-          bullets: [
-            'tests/run.mjs descubre tests/*.test.mjs; exit ≠ 0 ante cualquier fallo.',
-            'audit.test.mjs: checks 1–6 (Math.random, marcadores, A8, console, dead-exports, DAG de imports + cero deps).',
-            'Hito 22 añade tests/keymap.test.mjs (derivación, acciones, validación, conflictos, serialización, persistencia inyectable, remapBinding), tests/settings.test.mjs (defaults, invariante cruzado, validación, round-trip, contrato QUALITY_PRESETS/MASS_PRESETS) y tests/panel.test.mjs (pestañas, keyName, tabla desde keymap, instrucciones, modelos de parámetros puros); bloques T22.1/T22.1b/T22.4b/T22.5/T22.6b en main.test.mjs y hud.test.mjs, y pin de bundle 25 módulos (keymap vía input, panel vía hud, settings vía panel). Oráculo sin cambios (12 casos/212 semillados).',
-          ],
-        },
-        {
-          id: 'tst-gates',
-          title: 'Gates browser headless (T3.2/T6.5)',
-          tag: 'gates',
-          status: 'cerrado',
-          source: { file: 'tools/browser-check.sh' },
-          bullets: [
-            'Brave/Chrome headless sobre file:// + ?probe=N; exit 0 solo sin errores de consola + data-ready + data-glsl-log vacío.',
-            'Hito 17: 780×580 sombra frac=0.0401 (bit-idéntica), borde [324,455] ≈ analítico ±3 px, disco=0.5380, contraste=0.5765. 1080p: frac=0.0347, borde [819,1100], disco=0.5152, contraste=0.5765.',
-            'Hito 19 (variabilidad temporal): 780×580 sombra frac=0.0401 (bit-idéntica), borde [324,455], disco=0.5382; 1080p frac=0.0347, borde [819,1100], disco=0.5154; contraste ≥ piso 0.40 en ambos; gates exit 0.',
-            'Hito 22 (panel + cámara libre + reloj visual): 780×580 y 1080p bit-idénticos al baseline (frac=0.0401/0.0347, borde [324,455]/[819,1100], disco=0.5382/0.5154) con el panel montado y cerrado; Run 5 spin ratio L/R=3.58/3.54 intacto; `?panel=1` en Brave abre `data-panel="1"` con 0 errores de consola; verify 30 suites + oráculo 12/212.',
-            'Histórico: Hito 15/16 daba disco=0.5500 (780×580) y 0.5228 (1080p); la cobertura cambió con la opacidad de nube T17.2 (dentro de [0.30, 0.85]) y el gate añadió data-disk-contrast [0.40, 0.95] (T17.6, tst-disk-contrast).',
-          ],
-        },
-        {
-          id: 'tst-disk-contrast',
-          title: 'Contraste de disco en el gate: p99−p50 de luminancia (T17.6)',
-          tag: 'gates',
-          status: 'vigente',
-          source: { file: 'src/main.js', lines: '477-513', symbols: ['publishMask', 'hist', 'data-disk-contrast'] },
-          formula: 'contrast = (p99 − p50) / 255      hist ∈ N^256 de luminancia max(R,G,B) de píxeles encendidos (m > 8)',
-          related: ['plat-black-bg', 'phys-cloud-density', 'phys-disk-jitter', 'tst-gates'],
-          bullets: [
-            '`publishMask` (vista `&disk=1`): histograma entero de 256 bins sobre luminancia `max(R,G,B)` de píxeles encendidos (`m > 8`); percentiles p50 (acumulado > half) y p99 (`top = lit − max(1, floor(lit/100))`) por acumulación sin sort; publica `data-disk-contrast = (p99−p50)/255` con 4 decimales. Determinista (A3) y aditivo a `data-disk-frac`/`data-bg-max`/`data-shadow-*`.',
-            'Gate (`tools/browser-check.sh`): `data-disk-contrast` obligatorio en el run disk, rango `[CONTRAST_MIN, 0.95]` con `CONTRAST_MIN` default 0.40 (override por env; baseline medido 0.5765 en 780×580 y 1080p). Ancla de nitidez: un disco difuminado pre-T17 cae bajo el piso; grumos/voids/filamentos lo suben.',
-            'No relaja ni sustituye checks existentes: sombra bit-idéntica (frac=0.0401 780×580 / 0.0347 1080p), disco 0.5380/0.5152 en [0.30, 0.85], steps=1≈0. Solo añade el atributo y su validación.',
-            'Línea base T17.2 previa: disco 0.5383/0.5153; T17.5/T17.6 gates verdes en 780×580 y 1080p (captura con nubes/filamentos reconocibles).',
-          ],
-        },
-        {
-          id: 'tst-hito19-anchors',
-          title: 'Anclas Hito 19: hotspots, retardo y Doppler (T19.1–T19.3)',
-          tag: 'tests',
-          status: 'vigente',
-          source: { file: 'tests/shaders.test.mjs', lines: '520-681', symbols: ['hotspotFieldJS', 'dopplerMixJS', 'planckBandJS', 'DISK_GLSL'] },
-          related: ['phys-hotspot-field', 'phys-time-delay', 'phys-doppler-broad', 'phys-disk-multitemp', 'tst-suites'],
-          bullets: [
-            'Bloque (11) de `tests/shaders.test.mjs`: pins GLSL/fuentes (firma `hotspotField`, loop `HOTSPOT_N`, `hash13`+semilla, co-rotación vía `diskAdvPhase`, recorte a `HOTSPOT_AMP`, 0 fuera del anillo; loop volumétrico `main.js`: `sPrev`/`tRet`/`hs`; stencil Doppler con `e^{∓σ}` a 6 decimales y peso ½).',
-            'Hotspots (T19.1): determinismo estricto y rango [0, AMP] en grilla 40×24 r×φ×t; fronteras (±1e-6, origen) exactas 0; co-rotación en centros esperados para t ∈ {0, 3, 10, 100} (campo ≥ amp_i y ≤ AMP); movimiento de centros entre t=0 y t=5. No se exige periodicidad estricta: la saturación tanh de T17.3 rompe la periodicidad a t grande por diseño.',
-            'Retardo de tiempo de vuelo (T19.2): pins de fuente (`sPrev = 0.0`, acumulación `length(pos−pPrev)`, `tRet`, `hs` en `diskEmit`); monotonía del retardo con segmentos ≥ 0 incluyendo longitud 0 (frontera) y Σ segmentos = 0.54 exacto.',
-            'Doppler (T19.3): pins `Tb = g·tempQ` y nodos inyectados; σ=0 `deepEqual` exacto a `planckBandJS` en T ∈ {200, 1000, 6500, 30000}; varianza σ² exacta; convexidad/simetría de nodos; continuidad σ→0; fronteras T=0 y T=1e-9 ⇒ piso exacto y finito; `DOPPLER_SIGMA > 0`.',
-            'Ancla T16.3 actualizada (bloque 6): Gauss-3/Simpson/point incorporan la mezcla Doppler de 2 puntos en ln T con TOL 0.01 sin relajar (coeficientes float64 vs literales de 6 decimales, diferencia ~1e-7). Verify: 25 suites + oráculo 12 casos/212 semillados exit 0.',
-          ],
-        },
-        {
-          id: 'tst-hito19-visual',
-          title: 'Cierre visual Hito 19: variabilidad temporal y gates (T19.4)',
-          tag: 'gates',
-          status: 'vigente',
-          source: { file: 'tools/browser-check.sh', lines: '157-194', symbols: ['DISK_FRAC', 'DISK_CONTRAST', 'DISK_SHOT_URL', 'SHOT_URL'] },
-          related: ['tst-gates', 'tst-hito19-anchors', 'phys-hotspot-field', 'phys-time-delay', 'phys-doppler-broad'],
-          bullets: [
-            'Gates headless 780×580 y 1080p exit 0: sombra bit-idéntica al baseline (`data-black-frac` 0.0401 / 0.0347), cobertura de disco 0.5382 / 0.5154 en [0.30, 0.85], contraste ≥ piso 0.40, 0 errores de consola, `data-ready="1"` y `data-glsl-log=""`.',
-            'Evidencia visual de variabilidad temporal: capturas `.browser-tmp/shot-disk.png` (vista `&disk=1`) y `.browser-tmp/shot.png` con probes distintos (`?probe=N` ⇒ `simTime`/`uTime` distinto ⇒ fases de hotspots distintas en `tRet`); misma semilla y mismo tiempo ⇒ PNG idéntico (deterministas, A3).',
-            'Sombra/máscara bit-idéntica: `hs` (T19.2) y la mezcla Doppler (T19.3) son aditivos a la emisión `I`; no tocan opacidad, transmitancia ni `alpha = captured`.',
-            'Coste medido del stencil Doppler: 2× `planckBand` por nodo (780×580 9.4→12.1 s; 1080p 41→54 s wall), dentro del budget de gate.',
-            'Límites del hito: jet OMITIDO (Kerr habilitado por el Hito 20, cerrado 2026-12-16; el jet sigue fuera de alcance, hito posterior); GRMHD permanece como Hito 18 al final de la cola.',
-          ],
-        },
-        {
-          id: 'tst-kerr-anchors',
-          title: 'Anclas Kerr analíticas: a=0, monotonía y literatura (T20.1)',
-          tag: 'tests',
-          status: 'vigente',
-          source: { file: 'tests/kerr.test.mjs', lines: '1-133', symbols: ['horizonR', 'photonSphereRPro', 'photonSphereRRetro', 'iscoPro', 'iscoRetro', 'ergosphereR', 'frameDragOmega'] },
-          related: ['phys-kerr-module', 'cfg-module', 'tst-suites', 'tst-kerr-geodesic'],
-          bullets: [
-            '`tests/kerr.test.mjs`: anclas a*=0 exactas o con tolerancia fp declarada — r_h = 2M, ISCO pro/ret = 6M, ω = 0, ergosfera ecuatorial = 2M; r_ph pro/ret = 3M ± 1e-12 (fp de cos).',
-            'Monotonía en spin sobre grilla densa de 201 puntos (ISCO pro↓/ret↑, r_ph pro↓/ret↑, r_h↓), invariantes de orden (r_h < r_ph_pro < ISCO_pro, r_ph_ret ≤ ISCO_ret, ISCO_pro ≤ ISCO_ret, ergosfera ≥ r_h) y finitud en todo punto.',
-            'Límites a*→KERR_A_STAR_MAX (ISCO pro→M, ret→9M, r_ph pro→M, ret→4M, r_h→M); valores de literatura a*=0.5 (ISCO 4.233/7.554) y a*=0.9 (2.320/8.718) con tol 5e-3; ω > 0 y decreciente en r para a*>0.',
-            'Fronteras de dominio: a* fuera de [0, KERR_A_STAR_MAX], M ≤ 0, cosθ fuera de [−1,1] o r ≤ 0 lanzan; fronteras válidas exactas (cosθ=±1 ⇒ ergosfera = r_h). Homogeneidad en M (radio ∝ M) y determinismo (===).',
-          ],
-        },
-        {
-          id: 'tst-kerr-geodesic',
-          title: 'Geodésica Kerr: delegación a=0, invariante nulo y mirror GLSL (T20.2 · T20.4a)',
-          tag: 'tests',
-          status: 'vigente',
-          source: { file: 'tests/gravity_kerr.test.mjs', lines: '1-262', symbols: ['tracePhotonRayKerr', 'photonStateKerr', 'kerrRdd', 'lamOfDy', 'traceMirrorLam'] },
-          related: ['phys-kerr-geodesic', 'phys-kerr-d1', 'plat-kerr-shader', 'tst-kerr-anchors'],
-          bullets: [
-            'Bloques (1)–(7) de `tests/gravity_kerr.test.mjs`: delegación a*=0 bit-idéntica a `tracePhotonRay` (steps/minR/captured/escaped iguales), determinismo, captura radial (λ=0) en pasos finitos, asimetría pro/ret con periastron = raíz de R̃ por bisección (<1e-6) e invariante nulo C = ṙ²−R̃/r⁴ < 1e-6 en 30k pasos.',
-            'Fronteras y dominio: inicio dentro del horizonte, dirección puramente tangencial, entrada fuera del plano (D1), dt/maxSteps/escapeR inválidos y a* inválido lanzan; `photonStateKerr` valida Δ ≤ 0/entradas y ancla a*=0 (φ̇=λ/r², r̈=λ²/r³−3Mλ²/r⁴). Rama R̃(r0)<0 defensiva inalcanzable con dirección unitaria.',
-            'Bloque (8) T20.4a (mirror JS de la rama Kerr del shader): con dt=0.002 minR y captura son === a `tracePhotonRayKerr` (misma derivada, orden FP y λ vía vLen); con dt adaptativo del shader |ΔminR| < 5e-3 (medido ≤0.0016); asimetría de captura discrete a*=0.999 (λ=+3 escapa, λ=−3 captura; a=0 ambos capturan) y periastron pro > ret.',
-          ],
-        },
-        {
-          id: 'tst-spin-gate',
-          title: 'Gate browser Run 5: asimetría de sombra y disco bajo spin (T20.4b)',
-          tag: 'gates',
-          status: 'vigente',
-          source: { file: 'tools/browser-check.sh', lines: '198-250', symbols: ['SPIN_DOM', 'SFRC', 'SDFRC', 'SCY', 'SPIN_SUM'] },
-          related: ['plat-kerr-shader', 'phys-kerr-d1', 'tst-gates', 'tst-kerr-geodesic'],
-          bullets: [
-            'Run 5 (`?probe=N&spin=999&disk=1&cam=free&campos=26,0,0`): sombra frac ∈ [0.004, 0.025] (medido 0.0094 en 780×580 / 0.0081 en 1080p), |cy| ≤ 0.02 (−0.0023/−0.0011), ratio semi-extensión L/R ∈ [2.5, 5.0] (3.58/3.54) con lado progrado 0.30–0.55×HW0 y retrógrado 1.15–1.70×HW0 (HW0 = semi-ancho del borde a=0 del run 1); bordes ≈ λ_crit± (Δ ≤ 2 px).',
-            'Guardia de regresión T20.4b: disco visible bajo spin frac ∈ [0.015, 0.035] (medido 0.0246/0.0214) — el ancla ISCO_pro de T20.3 daba 0.0000 por enfriamiento Wien; `uDiskIn = DISK_INNER_R` fijo. Valida `data-spin="0.999"`, `data-ready="1"` y `data-glsl-log=""`.',
-            'El default a*=0 NO se relaja: gate verde bit-idéntico al baseline (sombra 0.0401/0.0347, borde ±3 px, disco 0.5382/0.5154). Evidencia: `.browser-tmp/shot-spin.png` (PNG con magic válido).',
-          ],
-        },
-        {
-          id: 'tst-bench',
-          title: 'Benchmark headless (T6.5)',
-          tag: 'rendimiento',
-          status: 'cerrado',
-          source: { file: 'tests/bench.mjs', symbols: ['benchMain'] },
-          bullets: [
-            'npm run bench: stepSim 10k = 29.3 ms (341k ticks/s, budget 600 ms) + workload oráculo 10k ×2 determinista (budget 3000 ms).',
-          ],
-        },
-      ],
+      "id": "interface",
+      "label": "Interface"
     },
+    {
+      "id": "render-visuales",
+      "label": "Render y visuales"
+    }
   ],
+  "overview": {
+    "kicker": "AGUJERO NEGRO SCHWARZSCHILD · KERR PARAMETRIZADO",
+    "title": "BlackHole/Alone",
+    "desc": "Simulación de un agujero negro que se puede pilotar: geodésicas de fotones (captura/escape con b_crit), órbitas temporales de nave con preceso e ISCO en 6M, render WebGL2 por raymarching con cielo 100% lensado, disco Novikov-Thorne (g, Planck) y post-proceso HDR (bloom + ACES), HUD de física y panel de depuración. Un solo index.html + bundle IIFE, cero dependencias, determinismo verificado por oráculo. Capa Hito 15: disco volumétrico 3D con transferencia radiativa, estrellas espectrales M–B, unidades físicas de display (presets de masa) y laboratorio pedagógico (overlays geométricos, toggles lensado/GR, panel al puntero, export JSON). Hito 20: Kerr parametrizado con a* como parámetro (default a*=0 ⇒ Schwarzschild exacto bit-idéntico), geodésica nula ecuatorial exacta con arrastre de marcos, sombra asimétrica y hook &spin=NNN (límite D1: fuera del plano aproximado). Hito 22: panel de control offline con keybindings editables y persistencia, instrucciones ES y parámetros Schwarzschild/Kerr/masa/calidad en vivo, y fixes P0 de cámara libre (la nave sale de la ecuación) y reloj visual del disco (uTime independiente del estado de la nave).",
+    "icon": "●",
+    "accent": "#f59e0b",
+    "pills": [
+      {
+        "label": "dt fijo 1/120 s"
+      },
+      {
+        "label": "PRNG con semilla (A3)"
+      },
+      {
+        "label": "bundle IIFE 25 módulos"
+      },
+      {
+        "label": "gates browser 780×580 + 1080p"
+      }
+    ],
+    "stats": [
+      {
+        "value": "25",
+        "label": "módulos src",
+        "sub": "16 puros (física/sim/panel) + 9 de plataforma (DOM/WebGL)"
+      },
+      {
+        "value": "30+12",
+        "label": "suites + casos oráculo",
+        "sub": "212 casos semillados (T6.6) · doble replay + sha256"
+      },
+      {
+        "value": "341k",
+        "label": "ticks/s stepSim",
+        "sub": "10 000 ticks en 29.3 ms (npm run bench, T6.5)"
+      },
+      {
+        "value": "IIFE",
+        "label": "dist/blackhole.js",
+        "sub": "un solo <script>, cero fetch/CDN/módulos ES en runtime"
+      }
+    ],
+    "catalog": [
+      {
+        "viewId": "sec-nucleo-fisicas",
+        "title": "Núcleo Físicas",
+        "sub": "src/ puros · física, Kerr, disco, simulación, tests",
+        "desc": "Métricas y geodésicas (Schwarzschild y Kerr parametrizado), núcleo analítico de Bardeen, nave relativista, disco de acreción NT/Page–Thorne con radiación espectral, nubes, hotspots y Doppler, simulación/estado/PRNG, soporte puro, arquitectura A1–A8, tests y oráculo. GRMHD (Hito 18) planificado en HOLD.",
+        "badge": "data-nucleo-fisicas.js · 60 ítems",
+        "accent": "#38bdf8"
+      },
+      {
+        "viewId": "sec-interface",
+        "title": "Interface",
+        "sub": "src/ DOM · HUD, panel, keymap, settings, input, runtime",
+        "desc": "HUD y panel de control offline (keybindings editables, instrucciones ES y parámetros Schwarzschild/Kerr en vivo), keymap/settings/panel puros, input con mapa activo, bootstrap/loop del runtime, sonda de hooks, audio, telemetría y export.",
+        "badge": "data-interface.js · 23 ítems",
+        "accent": "#4ade80"
+      },
+      {
+        "viewId": "sec-render-visuales",
+        "title": "Render y visuales",
+        "sub": "src/ GPU · gl, render, shaders, cámara, postFX, gates",
+        "desc": "Primitivas WebGL2 + framebuffers HDR, composición de escena, fuentes GLSL canónicas (lente, disco volumétrico, cielo lensado), shader Kerr ecuatorial, post-proceso (bloom/ACES/SSAA), cámara, estrellas espectrales, toggles y gates visuales; incluye la curiosidad SwiftShader/ANGLE de la LUT NT.",
+        "badge": "data-render-visuales.js · 20 ítems",
+        "accent": "#f472b6"
+      }
+    ],
+    "callouts": [
+      {
+        "kind": "gold",
+        "title": "Estado 2026-12-16 (pre-refactor)",
+        "html": "Repo verde en <code>6134a8a</code> (T21.1c-ii-a); la cola de expansiones queda en <strong>HOLD</strong> por la modularización y el paso del núcleo físico a Rust. T21.1c-ii-b quedó enterrada por el bug SwiftShader/ANGLE documentado en <em>Render y visuales</em>. Historial completo en <code>docs/plans/archive/2026-12-16-pre-refactor-{PLAN,progress}.md</code>."
+      }
+    ]
+  },
+  "sections": []
 };

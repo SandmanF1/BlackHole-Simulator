@@ -6,7 +6,7 @@ Detalle movido desde `AGENTS.md` para mantener el contexto del agente compacto. 
 ```text
 index.html  package.json  verify.sh  PLAN.md  bugs.md  progress.md  AGENTS.md  EXPANSIONS.md
 Documentación.html + Documentacion.html (symlink ASCII)   # docs v2, 100% offline file://
-docs/  styles.css app.js changelog.js data-core.js data-physics.js data-platform.js REFERENCIA.md
+docs/  styles.css app.js changelog.js data-core.js data-nucleo-fisicas.js data-interface.js data-render-visuales.js REFERENCIA.md
 tools/bundle.mjs        # bundler propio ES→IIFE (real desde T4.5/T4.6)
 tools/browser-check.sh  # gate headless (T3.2); arg4 windowSize (gate 1080p desde T6.5)
 tools/shadow-edge.mjs   # borde de sombra analítico (criterio exacto de captura, T3.5/S10)
@@ -29,7 +29,7 @@ WASD/Space = propulsores · flechas = cámara (modo libre; redundancia del rató
 
 ## Documentación técnica (HTML v2, desde T8.1)
 - Punto de entrada `Documentación.html` (+ symlink ASCII `Documentacion.html`); datos en `docs/data-*.js` (`window.DOC_SITE` / `window.DOC_CHANGELOG`), renderer genérico `docs/app.js` con `window.DOC_VERIFY()`. 100% offline `file://`: cero fetch/CDN/build.
-- Secciones: `sec-general`/`sec-testing` (data-core), `sec-physics`/`sec-sim`/`sec-support`/`sec-config` (data-physics), `sec-platform`/`sec-render`/`sec-runtime` (data-platform). Cada item lleva `source: { file, lines, symbols }` a **líneas ORIGINALES** previas a la purga (localizador unívoco).
+- Secciones temáticas (2026-12-16 pre-refactor, 103 ítems migrados 1:1): `sec-nucleo-fisicas` (data-nucleo-fisicas.js), `sec-interface` (data-interface.js), `sec-render-visuales` (data-render-visuales.js); data-core.js conserva meta/navGroups/overview/catálogo (`sections: []`). Cada item lleva `source: { file, lines, symbols }` a **líneas ORIGINALES** previas a la purga (localizador unívoco). Orden de carga en `Documentación.html`: changelog → data-core → data-nucleo-fisicas → data-interface → data-render-visuales → app.js.
 - Purga de comentarios (Hito 8, T8.1a–i): el detalle técnico vive en docs; en `src/` solo títulos cortos. Flujo: curar `tools/purge-map.json` (move con título / keep / drop) → `node tools/purge-docs.mjs apply --file <src>` → registrar cada título nuevo como `keep` con su texto real (indentación incluida) y retirar las entradas move → `node tools/purge-docs.mjs check` (exit 0, 0 huérfanos) → `node tools/bundle.mjs` → `./verify.sh` → gate Brave sobre `file://…/Documentación.html#<sec>` sin errores de consola.
 - Antes de cerrar cambios de docs: `node --check docs/*.js` + DOC_VERIFY-equivalente (0 ids duplicados, 0 refs rotas related/changelog, 0 viewIds/grupos huérfanos).
 
