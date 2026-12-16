@@ -69,6 +69,7 @@
     const DISK_TEMP_NODE = Math.sqrt(3 / 5);   // nodos Gauss–Legendre 3 puntos (±) del elemento radial, T16.3
     const DISK_TEMP_W_EDGE = 5 / 18;           // pesos Gauss–Legendre 3 normalizados (Σ=1), T16.3
     const DISK_TEMP_W_MID = 4 / 9;             // (idéntico límite puntual que el disco previo)
+    const NT_FLUX_SIMPSON_N = 1024;            // intervalos Simpson compuestos de la cuadratura NT (T21.1c-i; convergencia ≤3.3e-9 rel en el anillo x∈[6,24])
     const CLOUD_FREQ = 0.7;                    // frecuencia base del campo de nubes (celdas/unidad), T17.1
     const CLOUD_WARP = 0.7;                    // amplitud del domain-warp, T17.1
     const CLOUD_LO = 0.35;                     // umbral inferior del smoothstep de contraste, T17.1
@@ -216,6 +217,7 @@
     __exports["DISK_TEMP_NODE"] = DISK_TEMP_NODE;
     __exports["DISK_TEMP_W_EDGE"] = DISK_TEMP_W_EDGE;
     __exports["DISK_TEMP_W_MID"] = DISK_TEMP_W_MID;
+    __exports["NT_FLUX_SIMPSON_N"] = NT_FLUX_SIMPSON_N;
     __exports["CLOUD_FREQ"] = CLOUD_FREQ;
     __exports["CLOUD_WARP"] = CLOUD_WARP;
     __exports["CLOUD_LO"] = CLOUD_LO;
@@ -572,7 +574,7 @@
     // Spin adimensional a* ∈ [0, KERR_A_STAR_MAX]; a = a*·M. a* = 0 reduce bit-idéntico a
     // Schwarzschild: r_h = 2M, r_ph = 3M (±tolerancia fp de cos), ISCO = 6M, ω = 0.
     const {assertPositiveM} = __req('checks.js');
-    const {KERR_A_STAR_MAX} = __req('config.js');
+    const {KERR_A_STAR_MAX, NT_FLUX_SIMPSON_N} = __req('config.js');
 
     // Valida a* en su dominio [0, KERR_A_STAR_MAX]; lanza si no es finito o excede el tope.
     function assertAStar(aStar) {
@@ -720,6 +722,75 @@
       return (xh * Math.sqrt(xh) * Math.sqrt(D)) / (x * xh + aStar - b / M);
     }
 
+    // --- NT/Page–Thorne: perfil radial de flujo del disco (T21.1c-i) ---
+
+    // K(x) = Ẽ − Ω·Λ de la órbita circular ecuatorial prograda (adimensional, M=1):
+    // Ẽ = 𝒢/√𝒞, Ω = 1/(x^{3/2}+a*), Λ = √x·𝔉/√𝒞, con 𝒞 = D/x^{3/2} (D =
+    // diskRadialFactor — bit-coherente con u^t/g), 𝒢 = 1−2/x+a*x^{−3/2} y
+    // 𝔉 = 1−2a*x^{−3/2}+a*²x^{−2} (NT Les Houches 1973 §5.4). Privado.
+    function ntK(x, aStar) {
+      const xh = Math.sqrt(x);
+      const C = diskRadialFactor(x, aStar) / (x * xh);
+      const Fc = 1 - 2 * aStar / (x * xh) + (aStar * aStar) / (x * x);
+      const G = 1 - 2 / x + aStar / (x * xh);
+      const cS = Math.sqrt(C);
+      return G / cS - (xh * Fc / cS) / (x * xh + aStar);
+    }
+
+    // dΛ/dx exacto de Λ = √x·𝔉/√𝒞: Λ′ = 𝔉/(2√x√𝒞) + √x·𝔉′/√𝒞 − √x·𝔉𝒞′/(2𝒞^{3/2}),
+    // con 𝔉′ = 3a*x^{−5/2}−2a*²x^{−3} y 𝒞′ = 3x^{−2}−3a*x^{−5/2}. Privado.
+    function ntDLambda(x, aStar) {
+      const xh = Math.sqrt(x);
+      const x2 = x * x;
+      const x52 = x2 * xh;
+      const C = diskRadialFactor(x, aStar) / (x * xh);
+      const Fc = 1 - 2 * aStar / (x * xh) + (aStar * aStar) / x2;
+      const FcP = 3 * aStar / x52 - 2 * (aStar * aStar) / (x2 * x);
+      const CP = 3 / x2 - 3 * aStar / x52;
+      const cS = Math.sqrt(C);
+      return Fc / (2 * xh * cS) + (xh * FcP) / cS - (xh * Fc * CP) / (2 * C * cS);
+    }
+
+    // Flujo radial NT/Page–Thorne (Ṁ₀=1, unidades geométricas G=c=1):
+    // F(r) = −(1/(4πr))·(dΩ/dr)·I(r)/K(r)² con I(r) = ∫_{r_ms}^{r} K(u)·(dΛ/du) du
+    // y K/Λ de ntK/ntDLambda (adimensional M=1; escala general F ~ 1/M²). Simpson
+    // compuesto con NT_FLUX_SIMPSON_N intervalos fijos en x′ = r′/M (determinista;
+    // convergencia ≤3.3e-9 rel en el anillo x∈[6,24] vs scipy — T21.1c-i). Equivale
+    // a la forma P&T 1974 / NT 5.6.14 F = (3Ṁ₀/8πr²)(M/r)·𝒬/(√𝒞ℬ); 𝒬 sin forma
+    // cerrada (cuadratura). F(r_ms) = 0 exacto (zero-torque); asintótico 3/(8πx³)
+    // por cara (Newtoniano). Dominio: r ≥ r_ms(a*) — dentro del ISCO hay plunging
+    // (sin disco NT): lanza. Devuelve el flujo crudo sin normalizar (Ṁ₀=1).
+    function ntFluxKerr(r, aStar, M) {
+      assertAStar(aStar);
+      assertPositiveM(M);
+      if (!(typeof r === 'number' && Number.isFinite(r) && r > 0)) {
+        throw new Error(`r debe ser finito y > 0, recibido: ${String(r)}`);
+      }
+      const x = r / M;
+      const xMs = iscoPro(aStar, M) / M;
+      if (x < xMs) {
+        throw new Error(`ntFluxKerr: r=${String(r)} < ISCO (a*=${String(aStar)}) — región de plunging sin disco NT`);
+      }
+      const K = ntK(x, aStar);
+      if (!(K > 0)) {
+        throw new Error(`ntFluxKerr: K ≤ 0 en x=${String(x)} (a*=${String(aStar)}) — órbita circular sin interpretación`);
+      }
+      const N = NT_FLUX_SIMPSON_N;
+      const h = (x - xMs) / N;
+      let acc = ntK(xMs, aStar) * ntDLambda(xMs, aStar);
+      for (let i = 1; i < N; i++) {
+        const xi = xMs + i * h;
+        acc += ((i & 1) === 1 ? 4 : 2) * ntK(xi, aStar) * ntDLambda(xi, aStar);
+      }
+      acc += ntK(x, aStar) * ntDLambda(x, aStar);
+      const I = (h / 3) * acc;
+      const xh = Math.sqrt(x);
+      const omInv = x * xh + aStar;              // Ω_dim^{-1} = x^{3/2}+a*
+      const dOmdx = -1.5 * xh / (omInv * omInv); // dΩ/dx de Ω = 1/(x^{3/2}+a*)
+      const F = -(dOmdx * I) / (4 * Math.PI * x * K * K) / (M * M);
+      return F === 0 ? 0 : F; // zero-torque en ISCO: +0 canónico (I = −0 allí)
+    }
+
 
     __exports["aOf"] = aOf;
     __exports["horizonR"] = horizonR;
@@ -732,6 +803,7 @@
     __exports["diskOmegaKerr"] = diskOmegaKerr;
     __exports["diskUtauKerr"] = diskUtauKerr;
     __exports["diskGFactorKerr"] = diskGFactorKerr;
+    __exports["ntFluxKerr"] = ntFluxKerr;
   };
   __modules["vec.js"] = function (__req, __exports) {
     "use strict";

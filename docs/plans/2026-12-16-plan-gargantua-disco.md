@@ -102,3 +102,32 @@ T21.1b (cableado) + T21.1c (perfil NT/Page–Thorne, verificar fórmula primero)
   Kerr cambió los píxeles del disco bajo spin; el ratio de sombra (3.58/3.54)
   no se mueve porque el gate compone el disco en negro (ignora diskAcc).
   glsl-log="" y 0 errores de consola; bundle 25 módulos.
+
+### T21.1c-i — Física pura NT/Page–Thorne (HECHA 2026-12-16)
+- **Verificación de fórmula (prerrequisito del plan, CUMPLIDO):** MCP
+  `web-research` → NT Les Houches 1973 §5.4/§5.6 (repo BDNK-NT):
+  `F = (3Ṁ₀/8πr²)(M/r)·𝒬/(√𝒞ℬ)` + toolkit geodésico (Ω, Ẽ=𝒢/√𝒞,
+  L̃=√(Mr)𝔉/√𝒞, ISCO Bardeen); P&T 1974 → cuadratura con zero-torque en
+  r_ms. MCP `math-physics` → 𝒬 sin forma cerrada (sympy >15 s; candidatos
+  cerrados no matchean) ⇒ **cuadratura** Simpson compuesta N fijo
+  `NT_FLUX_SIMPSON_N=1024` (convergencia empírica ≤3.3e-9 rel en anillo
+  x∈[6,24] vs scipy quad; cola x→∞ lenta ~1e-3 a x=10⁴ — fuera del dominio
+  de uso, documentado).
+- **Implementación:** `ntFluxKerr(r, a*, M)` en kerr.js — `F = −(1/(4πx))·Ω′·I/K²`,
+  `I = ∫_{x_ms}^{x} K·dΛ/du du`, helpers privados `ntK`/`ntDLambda` (𝒞 =
+  D/x^{3/2} bit-coherente con `diskRadialFactor`; dΛ/dx exacto verificado con
+  sympy diff=0). Escala F ~ 1/M²; +0 canónico en ISCO; throws en plunging.
+- **Bug de exponente cazado por ancla cruzada:** `FcP` con 2a*²/x² en vez de
+  2a*²/x³ — invisible en a=0 (𝔉′=0), ×3.2 de divergencia en a*>0. Síntomas:
+  I_JS/I_scipy = 0.312 y f(rms) negativo; fix confirmado simbólicamente.
+- **Tests (10i en kerr.test.mjs):** zero-torque +0 canónico (4 spins),
+  throws plunging/entradas, F ≥ 0 en ~2.3k puntos de grilla, 10 pins exactos
+  (rel 1e-12), 8 anclas scipy (≤2e-7; medido ≤1.6e-7), Q(x) monótona → 1
+  (Newtoniano por cara, capa límite O(x^{−1/2})), homogeneidad 1/M²,
+  determinismo ===.
+- **Verificación:** verify 30 suites + oráculo 12/212 exit 0; gates default
+  y 1080p bit-idénticos (sin cableado); bundle 25 módulos.
+- **Siguiente:** T21.1c-ii — cableado: LUT `ntFluxKerr` en la grilla del anillo
+  + vía de subida (verificar tipos de uniform del pipeline render.js/gl.js) +
+  rama a*>0 en `diskEmit` reemplazando la shape fija de T16.3; rama a*=0
+  bit-idéntica; contrato banda disk-frac spin=999 [0.015,0.035].

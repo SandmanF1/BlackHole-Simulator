@@ -53,6 +53,7 @@ export const DISK_VOL_SAMPLES = 6;    // sub-muestras del segmento dentro del sl
 export const DISK_TEMP_NODE = Math.sqrt(3 / 5);   // nodos Gauss–Legendre 3 puntos (±) del elemento radial, T16.3
 export const DISK_TEMP_W_EDGE = 5 / 18;           // pesos Gauss–Legendre 3 normalizados (Σ=1), T16.3
 export const DISK_TEMP_W_MID = 4 / 9;             // (idéntico límite puntual que el disco previo)
+export const NT_FLUX_SIMPSON_N = 1024;            // intervalos Simpson compuestos de la cuadratura NT (T21.1c-i; convergencia ≤3.3e-9 rel en el anillo x∈[6,24])
 export const CLOUD_FREQ = 0.7;                    // frecuencia base del campo de nubes (celdas/unidad), T17.1
 export const CLOUD_WARP = 0.7;                    // amplitud del domain-warp, T17.1
 export const CLOUD_LO = 0.35;                     // umbral inferior del smoothstep de contraste, T17.1

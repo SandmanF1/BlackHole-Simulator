@@ -225,4 +225,98 @@ export default function () {
     assert.equal(k.diskUtauKerr(9.3, s, M), k.diskUtauKerr(9.3, s, M), `determinismo u^t s=${s}`);
     assert.equal(k.diskGFactorKerr(9.3, s, M, 2.2), k.diskGFactorKerr(9.3, s, M, 2.2), `determinismo g s=${s}`);
   }
+
+  // --- (10i) Flujo NT/Page–Thorne (T21.1c-i) ---
+  // Fórmula verificada (MCP web-research: NT Les Houches 1973 §5.4/§5.6.14 + repo
+  // BDNK-NT; MCP math-physics): F = −(1/(4πx))·Ω′·I/K², I = ∫_{x_ms}^{x} K·dΛ/du du,
+  // K = Ẽ−ΩΛ; Simpson compuesto N = NT_FLUX_SIMPSON_N = 1024 (determinista).
+  // Ancla cruzada scipy quad: rel ≤ 1.6e-7 (error de Simpson en el anillo);
+  // pins exactos del algoritmo embarcado (rel 1e-12 — determinismo + no regresión).
+
+  // Zero-torque en ISCO: F = +0 canónico (no −0: Λ′(rms) < 0 en a*→MAX daría −0).
+  for (const s of [0, 0.5, 0.9, KERR_A_STAR_MAX]) {
+    const f = k.ntFluxKerr(k.iscoPro(s, M), s, M);
+    assert.ok(Object.is(f, 0), `F(ISCO) = +0 canónico, s=${s}: ${f}`);
+  }
+
+  // Dentro del ISCO hay plunging (sin disco NT): lanza. Validación de entradas.
+  assert.throws(() => k.ntFluxKerr(0.999 * k.iscoPro(0.9, M), 0.9, M), 'r < ISCO lanza');
+  for (const bad of [-1, Number.NaN, KERR_A_STAR_MAX + 0.001]) {
+    assert.throws(() => k.ntFluxKerr(10, bad, M), `ntFlux a* inválido lanza: ${String(bad)}`);
+  }
+  for (const badR of [0, -5, Number.NaN]) {
+    assert.throws(() => k.ntFluxKerr(badR, 0.5, M), `ntFlux r inválido lanza: ${String(badR)}`);
+  }
+  assert.throws(() => k.ntFluxKerr(10, 0.5, 0), 'ntFlux M ≤ 0 lanza');
+
+  // Invariante: F ≥ 0 y finita en el anillo del disco y más allá (grilla densa,
+  // no un caso feliz): x ∈ [ISCO, 100] paso 0.25 × 6 spins.
+  for (const s of [0, 0.3, 0.5, 0.7, 0.9, KERR_A_STAR_MAX]) {
+    const xMs = k.iscoPro(s, M);
+    for (let x = xMs; x <= 100; x += 0.25) {
+      const f = k.ntFluxKerr(x, s, M);
+      assert.ok(Number.isFinite(f) && f >= 0, `F ≥ 0 finita s=${s} x=${x}: ${f}`);
+    }
+  }
+
+  // Pins exactos del algoritmo embarcado (Simpson N=1024; valores generados con
+  // el propio código — determinismo bit a bit; cualquier cambio de N/algoritmo
+  // rompe el pin y exige justificación + ancla nueva, estilo contratos).
+  const PINS = [
+    [8, 0, 1.144749107484631e-5],
+    [12, 0, 1.168421070636508e-5],
+    [24, 0, 3.148214583809552e-6],
+    [100, 0, 7.785853562516164e-8],
+    [1000, 0, 1.050303834491487e-10],
+    [10, 0.5, 2.736723401615746e-5],
+    [24, 0.5, 3.896937540945722e-6],
+    [12, 0.9, 3.038296402352989e-5],
+    [24, .9, 4.873078603925859e-6],
+    [100, 0.9, 8.983319320495714e-8],
+  ];
+  for (const [x, s, ref] of PINS) {
+    const f = k.ntFluxKerr(x, s, M);
+    assert.ok(Math.abs(f - ref) <= 1e-12 * ref, `pin ntFlux x=${x} s=${s}: ${f} vs ${ref}`);
+  }
+
+  // Ancla cruzada contra scipy quad (implementación independiente; MCP
+  // math-physics, T21.1c-i): Simpson N=1024 converge a rel ≤ 1.6e-7 en el anillo.
+  const SCIPY = [
+    [8, 0, 1.144749133445e-5],
+    [12, 0, 1.168421064041e-5],
+    [24, 0, 3.148214680356e-6],
+    [10, 0.5, 2.736723378558e-5],
+    [24, 0.5, 3.896937609602e-6],
+    [12, 0.9, 3.038296403703e-5],
+    [24, 0.9, 4.873078673049e-6],
+    [100, 0.9, 8.983320704744e-8],
+  ];
+  for (const [x, s, ref] of SCIPY) {
+    const f = k.ntFluxKerr(x, s, M);
+    assert.ok(Math.abs(f - ref) <= 2e-7 * ref, `ancla scipy x=${x} s=${s}: rel=${Math.abs(f - ref) / ref}`);
+  }
+
+  // Estructura asintótica: Q(x) = F·(8πx³/3) = 𝒬/(√𝒞ℬ) → 1 (Newtoniano por cara)
+  // con convergencia lenta O(x^{-1/2}) (capa límite √(r_in/x)); monótona creciente.
+  let prevQ = -1;
+  for (const x of [24, 100, 400, 1600]) {
+    const q = k.ntFluxKerr(x, 0, M) * (8 * Math.PI * x * x * x) / 3;
+    assert.ok(q > prevQ && q < 1.05, `Q(x) creciente hacia 1: x=${x} Q=${q}`);
+    prevQ = q;
+  }
+  assert.ok(prevQ > 0.9, `Q(1600) > 0.9: ${prevQ}`);
+
+  // Homogeneidad en M: F(rλ, s, Mλ) = F(r, s, M)/λ² (flujo geométrico ~ 1/M²).
+  // Tolerancia 1e-12: xMs = iscoPro(s, Mλ)/Mλ no es bit-exacta (redondeo de 3B/3).
+  for (const s of [0, 0.5, KERR_A_STAR_MAX]) {
+    const lam = 3;
+    const f1 = k.ntFluxKerr(12, s, M);
+    const f2 = k.ntFluxKerr(12 * lam, s, M * lam);
+    assert.ok(Math.abs(f2 - f1 / (lam * lam)) <= 1e-12 * (f1 / (lam * lam)), `F homogénea en M s=${s}`);
+  }
+
+  // Determinismo: misma entrada ⇒ misma salida (===).
+  for (const s of [0, 0.4, KERR_A_STAR_MAX]) {
+    assert.equal(k.ntFluxKerr(9.3, s, M), k.ntFluxKerr(9.3, s, M), `determinismo ntFlux s=${s}`);
+  }
 }
