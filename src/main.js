@@ -293,6 +293,9 @@ float kerrPhid(float ri, float lam, float a) {
     camYaw: 0, camPitch: 0,
   });
 
+  // T22.1: comandos de nave vacíos (cero empuje/freno) — en cámara libre la nave no recibe input.
+  const NO_SHIP_COMMANDS = Object.freeze({ thrustForward: 0, thrustLeft: 0, thrustUp: 0, brake: 0 });
+
   // T15.8b: base de cámara (flat 9: col0=right, col1=up, col2=fwd) -> actitud de nave
   // (filas; columna j = dirección mundo del eje local j, REP-103: 0=fwd, 1=left, 2=up).
   // left = −right; el resultado es una rotación propia (det +1) de ship.orient.
@@ -538,8 +541,9 @@ float kerrPhid(float ri, float lam, float a) {
 
   // Marcador de nave (T12.2b): proyección pura ship.pos → pantalla; ángulo por la
   // velocidad proyectada; thrust = magnitud de los ejes del frame; null fuera de flying.
+  // T22.1: en cámara libre la nave sale de la ecuación => sin marcador.
   const computeShipMarker = (cam, snap, frame) => {
-    if (snap.phase !== PHASE_FLYING) return null;
+    if (cam.mode === 'free' || snap.phase !== PHASE_FLYING) return null;
     const aspect = canvas.width / Math.max(1, canvas.height);
     const p1 = projectToScreen(snap.ship.pos, cam.pos, cam.basis, RENDER_FOCAL, aspect);
     if (!p1.front) return Object.freeze({ u: p1.u, v: p1.v, angleRad: 0, thrust: 0, front: false });
@@ -705,6 +709,8 @@ float kerrPhid(float ri, float lam, float a) {
     if (camposPos !== null && camProbeMode !== 'ship') {
       cam = createCamera('free', camposPos);
     }
+    // T22.1: modo de cámara publicado (default free; &cam=ship lo fuerza).
+    canvas.setAttribute('data-cam', cam.mode);
     // Nivel de flash (T5.3b): en sonda lo fuerza &flash=K; sin hook, 0.
     const probeFlash = flashValue === null ? 0 : captureFlashLevel(flashValue);
     renderFrame(cam, probeFlash);
@@ -862,18 +868,41 @@ float kerrPhid(float ri, float lam, float a) {
       const adv = advanceAccumulator(accState, (now - last) / 1000);
       accState = adv;
       last = now;
-      const commands = toShipCommands(frame);
-      // T15.8b: empuje en el marco de la mirada (actitud de cámara del frame anterior).
-      const orient = basisToShipOrient(cam.basis);
-      for (let i = 0; i < adv.ticks; i += 1) {
-        sim = stepSim(sim, started ? { commands, orient } : { commands, orient, phaseCommand: 'start' });
-        started = true;
-      }
       ticks = adv.ticks;
+      // T22.1: enrutamiento exclusivo por modo de cámara. El arranque de la órbita
+      // ocurre aunque la cámara esté en libre (evita el bloqueo del toggle C en boot);
+      // en free la nave sale de la ecuación: cero comandos, sin orientación, sin
+      // integración y sin captura (congelada hasta volver a modo ship).
+      let steps = adv.ticks;
+      if (!started && steps > 0) {
+        sim = stepSim(sim, { commands: NO_SHIP_COMMANDS, orient: null, phaseCommand: 'start' });
+        started = true;
+        steps -= 1;
+      }
+      if (cam.mode !== 'free') {
+        const commands = toShipCommands(frame);
+        // T15.8b: empuje en el marco de la mirada (actitud de cámara del frame anterior).
+        const orient = basisToShipOrient(cam.basis);
+        for (let i = 0; i < steps; i += 1) {
+          sim = stepSim(sim, { commands, orient });
+        }
+      }
     }
     // Cámara (T4.7b): un solo paso por frame con los deltas de ratón ya drenados por buildFrame.
     const snapShip = simSnapshot(sim);
+    const camModePrev = cam.mode;
     cam = updateCamera(cam, frame, snapShip, ticks * DT_SIM);
+    // T22.1: al cambiar de modo se limpia el input — teclas/flancos/deltas del modo
+    // anterior no cruzan al nuevo (sin empuje fantasma entre contextos) — y se fuerza
+    // el refresh del HUD (en free la nave congelada deja simTime quieto).
+    if (cam.mode !== camModePrev) {
+      input.heldKeys.clear();
+      input.pendingEdges.clear();
+      input.mouseDX = 0;
+      input.mouseDY = 0;
+      hudT = Number.NaN;
+    }
+    canvas.setAttribute('data-cam', cam.mode);
     // Flash de captura (T5.3b): cuenta frames renderizados en captured y decae lineal; se limpia en reinicio/preset.
     if (sim.state.phase === PHASE_CAPTURED) {
       captureFrames = captureFrames === null ? 0 : captureFrames + 1;

@@ -319,7 +319,11 @@ export default function () {
       };
       return walk(body);
     };
-    for (let t = 0; t <= 256; t += 16) raf[0](t); // arranque + vuelo (~0.14 s de misión)
+    for (let t = 0; t <= 16; t += 16) raf[0](t); // arranque (el start ocurre aún en cámara libre)
+    // T22.1: C conmuta a cámara ship — el vuelo exige modo ship (en free la nave se congela).
+    winListeners.keydown[0]({ code: 'KeyC' });
+    winListeners.keyup[0]({ code: 'KeyC' });
+    for (let t = 32; t <= 256; t += 16) raf[0](t); // vuelo en modo ship
     const running = hudText('t_mission');
     assert.ok(running !== null && !running.endsWith('—'), 'HUD activo tras el arranque');
     winListeners.keydown[0]({ code: 'KeyP' });
@@ -350,7 +354,11 @@ export default function () {
       };
       return walk(body);
     };
-    for (let t = 0; t <= 256; t += 16) raf[0](t); // vuelo en órbita por defecto
+    for (let t = 0; t <= 16; t += 16) raf[0](t); // arranque (el start step ocurre aún en cámara libre)
+    // T22.1: el vuelo exige modo ship (en free la nave se congela).
+    winListeners.keydown[0]({ code: 'KeyC' });
+    winListeners.keyup[0]({ code: 'KeyC' });
+    for (let t = 32; t <= 256; t += 16) raf[0](t); // vuelo en modo ship
     assert.equal(hudText('phase'), 'phase    flying');
     assert.equal(hudText('preset'), 'preset   —', 'sin preset antes del flanco');
     winListeners.keydown[0]({ code: 'Digit4' });
@@ -375,6 +383,85 @@ export default function () {
     }
     // No-op en fases no flying no alcanzable E2E (boot es transitorio; la
     // captura no es alcanzable por input — ver progress.md T4.8).
+  }
+
+  // --- T22.1: enrutamiento exclusivo por modo de cámara — en free la nave sale de
+  // la ecuación: con W/A/S/D/Space/X/Shift oprimidos r/v/fase/captura son invariantes
+  // y el marcador se oculta; C limpia el input al cambiar de modo; al volver a ship
+  // la nave responde de nuevo ---
+  {
+    const { raf, winListeners, body, attrs, calls, errors } = runMain({ search: '' });
+    const hudText = (field) => {
+      const walk = (el) => {
+        if (el.attrs && el.attrs['data-hud-field'] === field) return el.textContent;
+        for (const c of el.children) {
+          const r = walk(c);
+          if (r !== null) return r;
+        }
+        return null;
+      };
+      return walk(body);
+    };
+    const findShipMarker = (root) => {
+      if (root.attrs && root.attrs['data-hud-ship'] === 'marker') return root;
+      for (const c of root.children) {
+        const hit = findShipMarker(c);
+        if (hit !== null) return hit;
+      }
+      return null;
+    };
+    let t = 0;
+    const frame = () => { t += 16; raf[0](t); };
+    // Arranque (el start step ocurre aún en cámara libre): fase flying; sin marcador en free.
+    frame();
+    assert.equal(hudText('phase'), 'phase    flying', 'el arranque ocurre aún en cámara libre');
+    assert.equal(attrs['data-cam'], 'free', 'default: cámara libre');
+    assert.equal(findShipMarker(body).style.display, 'none', 'T22.1: sin marcador en free');
+    // Conmutar a ship (C): chase; marcador visible; el empuje cambia v.
+    winListeners.keydown[0]({ code: 'KeyC' });
+    winListeners.keyup[0]({ code: 'KeyC' });
+    for (let i = 0; i < 8; i += 1) frame();
+    assert.equal(attrs['data-cam'], 'ship', 'C conmuta a ship');
+    assert.equal(findShipMarker(body).style.display, 'block', 'marcador visible en modo ship');
+    winListeners.keydown[0]({ code: 'KeyW' });
+    for (let i = 0; i < 24; i += 1) frame();
+    winListeners.keyup[0]({ code: 'KeyW' });
+    winListeners.keydown[0]({ code: 'KeyF' }); // fuerza refresh del HUD (hudT = NaN)
+    frame();
+    assert.ok(hudText('v') !== null && !hudText('v').endsWith('—'), 'telemetría viva en modo ship');
+    // Conmutar a free (C) y sostener todos los ejes: la nave sale de la ecuación.
+    // (La limpieza al cambiar de modo retira del input las teclas del modo anterior.)
+    winListeners.keydown[0]({ code: 'KeyC' });
+    frame(); // frame de conmutación (modo pre-update: la nave aún integra un paso)
+    winListeners.keyup[0]({ code: 'KeyC' });
+    for (const code of ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'Space', 'KeyX', 'ShiftLeft']) {
+      winListeners.keydown[0]({ code });
+    }
+    winListeners.keydown[0]({ code: 'KeyF' });
+    frame();
+    const rFreeze = hudText('r');
+    const vFreeze = hudText('v');
+    const draws0 = calls.filter((c) => c[0] === 'drawArrays').length;
+    for (let i = 0; i < 48; i += 1) frame(); // el acumulador avanza; la nave no
+    assert.ok(calls.filter((c) => c[0] === 'drawArrays').length > draws0, 'el loop sigue renderizando en free');
+    winListeners.keydown[0]({ code: 'KeyF' });
+    frame();
+    assert.equal(hudText('r'), rFreeze, 'T22.1: r invariante en free (nave congelada)');
+    assert.equal(hudText('v'), vFreeze, 'T22.1: v invariante en free');
+    assert.equal(hudText('phase'), 'phase    flying', 'T22.1: fase invariante en free');
+    assert.equal(attrs['data-flash'], '0.000', 'T22.1: sin captura en free');
+    assert.equal(findShipMarker(body).style.display, 'none', 'T22.1: marcador oculto en free');
+    // Volver a ship (C): el empuje responde de nuevo (input limpio al cambiar de modo).
+    winListeners.keydown[0]({ code: 'KeyC' });
+    frame();
+    winListeners.keyup[0]({ code: 'KeyC' });
+    winListeners.keydown[0]({ code: 'KeyW' });
+    for (let i = 0; i < 24; i += 1) frame();
+    winListeners.keyup[0]({ code: 'KeyW' });
+    winListeners.keydown[0]({ code: 'KeyF' });
+    frame();
+    assert.notEqual(hudText('v'), vFreeze, 'T22.1: de vuelta en ship, el empuje cambia v');
+    assert.deepEqual(errors, [], 'sin errores de consola');
   }
 
   // --- Audio (T5.4b): flanco M conmuta el mute; data-muted publicado ---

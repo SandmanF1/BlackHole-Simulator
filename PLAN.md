@@ -916,7 +916,23 @@ T21.6 color/presets · T21.7 cierre docs/gates).
 Origen: EXPANSIONS §10 (pedido usuario 2026-12-16). Plan atómico:
 `docs/plans/2026-12-16-plan-panel-selector-camara.md` (T22.1–T22.7). Prioridad:
 **T22.1 primero (P0 — bug funcional)**, luego T22.2–T22.6, cierre T22.7.
-- [ ] **T22.1 — Fix cámara libre (P0).** Diagnóstico (plan §1): `main.js` pasa el
+- [x] **T22.1 — Fix cámara libre (P0).** *(Cerrada 2026-12-16. Solo `src/main.js`
+  (1 archivo): enrutamiento exclusivo por `cam.mode` en el loop — en `free` la nave
+  sale de la ecuación (cero `stepSim`: sin comandos/orientación/integración/captura;
+  `NO_SHIP_COMMANDS` para el start); el arranque de la órbita sí ocurre en free (el
+  start step se ejecuta aunque la cámara esté libre — evita el bloqueo del toggle C
+  en fase boot, que habría deadlock: toggle exige flying, flying exige steps, steps
+  bloqueados en free); marcador oculto en free (`computeShipMarker` → null); limpieza
+  de input al cambiar de modo (heldKeys/pendingEdges/deltas de ratón) + refresh del
+  HUD forzado (`hudT = NaN` — en free congelado simTime quieto dejaba telemetría
+  rancia); `data-cam` publicado en loop y sonda. Tests: bloque nuevo T22.1 en
+  `tests/main.test.mjs` (free con W/A/S/D/Space/X/Shift: r/v/fase/flash invariantes,
+  marcador oculto, render sigue; retorno a ship: empuje cambia v); bloques pausa y
+  preset actualizados (vuelo exige modo ship — pinceladas que codificaban el bug).
+  Verificación: verify 27 suites + oráculo 12/212 exit 0; gates 780×580 frac=0.0401
+  borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde [819,1100] disco=0.5154 —
+  bit-idénticos al baseline; Run 5 spin ratio 3.58/3.54 intacto.)* Diagnóstico
+  (plan §1): `main.js` pasa el
   mismo `frame = buildFrame(input)` a `toShipCommands(frame)` (nave) y
   `updateCamera(cam, frame, ...)` (cámara), y aplica `basisToShipOrient(cam.basis)`
   a la nave aun en modo `free` ⇒ WASD/ratón en libre empujan/giran la nave, la
@@ -961,9 +977,9 @@ Origen: EXPANSIONS §10 (pedido usuario 2026-12-16). Plan atómico:
 ## Estado actual
 
 - **Fase activa:** **HITO 22 — SELECTOR + PANEL + FIX CÁMARA LIBRE** (formalizado 2026-12-16; plan: `docs/plans/2026-12-16-plan-panel-selector-camara.md`). Hitos 0–6, 8, 10–17, 19–20 completos; Hito 7 OMITIDO. Hito 21 (Gargantua, §9) formalizado con plan; GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
-- **Siguiente tarea:** **T22.1** (P0 — fix cámara libre: enrutar input exclusivamente por `cam.mode`; en `free` la nave sale de la ecuación — sin comandos/orientación/integración/captura, marcador oculto —; limpieza de teclas al cambiar de modo; tests de regresión; gates verdes, default bit-idéntico). T20.5 cerrada 2026-12-16 (docs Kerr por `@general`: 7 ítems nuevos + `chg-hito20` + conteos 22 módulos/27 suites/13 hooks/23 uniforms; DOC_VERIFY 95 items 0 dup/0 refs rotas; consola `file://` 0 errores; Kerr renderizado en DOM). **Hito 20 CERRADO; EXPANSIONS §7.4 CERRADO.** Cola tras T22.x: EXPANSIONS §9 (T21.1/T21.2/T21.5 veracidad física → refinamientos) → §7.5–§7.9 → §8 GRMHD.
+- **Siguiente tarea:** **T22.2** (módulo puro keymap/settings: defaults, acciones, validación de conflictos, parseo/serialización, persistencia inyectable; tests puros). T22.1 cerrada 2026-12-16 (fix cámara libre P0: enrutamiento exclusivo por `cam.mode`, nave fuera de la ecuación en `free`, start step en free evita deadlock del toggle, marcador oculto, limpieza de input + refresh HUD al cambiar de modo, `data-cam`; verify + gates bit-idénticos). T20.5 cerrada 2026-12-16 (docs Kerr por `@general`: 7 ítems nuevos + `chg-hito20` + conteos 22 módulos/27 suites/13 hooks/23 uniforms; DOC_VERIFY 95 items 0 dup/0 refs rotas; consola `file://` 0 errores; Kerr renderizado en DOM). **Hito 20 CERRADO; EXPANSIONS §7.4 CERRADO.** Cola tras T22.x: EXPANSIONS §9 (T21.1/T21.2/T21.5 veracidad física → refinamientos) → §7.5–§7.9 → §8 GRMHD.
 - **Bloqueos:** ninguno.
 - **Referencia visual vigente:** `Example.jpg` (Kerr, 3 paneles; sustituye a `Example.webp`, 2026-12-15 por petición del usuario). Fidelidad y alcance se guidan por ella; el default sigue a*=0 por contrato de gate bit-idéntico (Kerr vía `&spin=NNN`; evidencia asimétrica en T20.4a/b).
-- **Última verificación:** T20.5 (docs: `node --check docs/*.js` OK; DOC_VERIFY 95 items/22 changelogs, 0 duplicados, 0 refs rotas, 7 ítems Kerr con `source` completo, `chg-hito20` presente; consola `file://` 0 errores pre/post y Kerr renderizado en DOM). Última verificación runtime: T20.4b (verify 27 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde [819,1100] disco=0.5154 — bit-idénticos al baseline a*=0; Run 5 spin=999 disco=1: sombra frac=0.0094/0.0081, cy=−0.0023/−0.0011, ratio L/R=3.58/3.54, disco frac=0.0246/0.0214, ready=1, glsl-log="", 0 errores).
+- **Última verificación:** T22.1 (verify 27 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde [819,1100] disco=0.5154 — bit-idénticos al baseline a*=0; Run 5 spin=999 ratio L/R=3.58/3.54, ready=1, glsl-log="", 0 errores; bundle 22 módulos).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 95 items y 22 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 20: 7 ítems Kerr nuevos + `chg-hito20`).
 - **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; Schwarzschild exacto por default con Kerr parametrizado a* (Hito 20, D1 etiquetado: geodésica ecuatorial exacta, fuera del plano aproximación); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

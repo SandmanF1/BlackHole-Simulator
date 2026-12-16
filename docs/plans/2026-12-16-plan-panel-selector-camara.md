@@ -49,3 +49,26 @@ Cada una ≤3 `src/`, ≤1 test nuevo, ~250 líneas netas, ≤4 lecturas; subdiv
 - Se puede cambiar Schwarzschild ↔ Kerr y `a*` desde el panel sin recargar; default Schwarzschild `a*=0` idéntico al baseline de gates.
 - Keybindings editables y persistentes, sin conflictos ni afectar el texto mientras se escribe; instrucciones actualizadas; parámetros persistentes.
 - `./verify.sh` y `opencode`/Brave gate verdes; panel cerrado no cambia píxeles; documentación y contractos actualizados; anti reward-hacking intacto.
+
+## 6. Estado de ejecución
+- **T22.1 HECHA (2026-12-16).** Fix cámara libre (P0) en `src/main.js` (1 archivo):
+  - Enrutamiento exclusivo por `cam.mode`: en `free` no hay `stepSim` (cero
+    comandos/orientación/integración/captura — la nave sale de la ecuación);
+    `NO_SHIP_COMMANDS` para el start.
+  - **Deadlock evitado:** el start step (`phaseCommand: 'start'`) ocurre aunque la
+    cámara esté en `free` (primer frame con ticks ≥ 1). Sin esto: toggle C exige
+    `PHASE_FLYING` (camera.js), flying exige steps, y steps bloqueados en free ⇒
+    el usuario nunca podría salir de free en el arranque (modo inicial = free).
+  - Marcador de nave oculto en `free` (`computeShipMarker` → null; cubre loop y sonda).
+  - Al cambiar de modo: limpieza de input (heldKeys/pendingEdges/deltas de ratón —
+    sin empuje fantasma entre contextos) + `hudT = NaN` (refresh del HUD forzado:
+    en free congelado simTime quieto dejaba telemetría rancia de boot).
+  - `data-cam` publicado en loop y en el path de sonda (observabilidad gate/test).
+  - Tests (`tests/main.test.mjs`, sin archivo nuevo): bloque T22.1 (free con
+    W/A/S/D/Space/X/Shift: r/v/fase/flash invariantes, marcador oculto, render
+    sigue vivo; retorno a ship: empuje cambia v); bloques pausa y preset
+    actualizados — codificaban el bug (vuelo sin C en modo free).
+  - Verificación: verify 27 suites + oráculo 12/212 exit 0; gates 780×580 y 1080p
+    bit-idénticos al baseline (frac 0.0401/0.0347, disco 0.5382/0.5154); Run 5
+    spin ratio 3.58/3.54 intacto.
+- Pendientes: T22.2 (módulo puro keymap/settings) → T22.3–T22.6 → T22.7 (cierre).
