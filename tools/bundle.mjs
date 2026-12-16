@@ -7,6 +7,7 @@
 //
 // Transformaciones por módulo:
 //   - `import { a, b } from './x.js';`  →  `const { a, b } = __req('<id>');`
+//   - `import { a as c } from './x.js';`  →  `const { a: c } = __req('<id>');`
 //   - `export const|let|var|function|class N`  →  se quita `export` y se
 //     añade `__exports.N = N;` al final de la factory.
 // Formas no soportadas abortan con mensaje explícito (export default/*/{ },
@@ -54,7 +55,20 @@ function parseModule(src, file, rootDir) {
     }
     const depId = toId(rootDir, abs);
     deps.push({ abs, id: depId });
-    return `const {${names}} = __req('${depId}');`;
+    // Nombres normalizados: `X` se conserva; `X as Y` → `X: Y` (alias de
+    // destructuring). Cualquier otra forma aborta con mensaje explícito.
+    const normNames = names
+      .split(',')
+      .map((s) => s.trim())
+      .filter((s) => s.length > 0)
+      .map((s) => {
+        const alias = s.match(/^([A-Za-z_$][\w$]*)\s+as\s+([A-Za-z_$][\w$]*)$/);
+        if (alias) return `${alias[1]}: ${alias[2]}`;
+        if (/^[A-Za-z_$][\w$]*$/.test(s)) return s;
+        throw new Error(`bundle: forma de import no soportada en ${id}: '${s}'`);
+      })
+      .join(', ');
+    return `const {${normNames}} = __req('${depId}');`;
   });
   const exports = [];
   code = code.replace(EXPORT_DECL_RE, (_m, ws, kw, name) => {

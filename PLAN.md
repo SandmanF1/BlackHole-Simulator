@@ -788,10 +788,21 @@ GRMHD sigue al final (Hito 18, §8).
   Literatura: ISCO(a*=0.5)=4.233/7.554, ISCO(a*=0.9)=2.320/8.718 (<5e-3). Frases de
   lint corregidas: "documentado"→"etiquetado" (token `document` del lint GPU/DOM) y
   `KERR_A_STAR` movido a T20.3 (ratchet dead-exports: export sin consumidor falla).
-- [ ] **T20.2 — Geodésica ecuatorial Kerr.** `src/gravity.js`: `tracePhotonRayKerr`
-  (dinámica `(r,φ)` exacta en plano; a=0 ⇒ bit-idéntico a `tracePhotonRay`). Tests:
-  determinismo, captura idempotente, frontera r=r_h, comparación a=0.
-  **CA:** verify verde; commit `T20.2`.
+- [x] **T20.2 — Geodésica ecuatorial Kerr.** `src/gravity.js`: `photonStateKerr` (derivada
+  `(ṙ, φ̇, r̈)` con Δ, P, R̃, λ congelados) + `tracePhotonRayKerr` (RK4 `(r,φ,ṙ)`, condición
+  nula exacta v0²=R̃(r0)/r0⁴, captura r≤r_h(a*), escape r>escapeR∧ṙ>0; a=0 ⇒ delegación
+  bit-idéntica a `tracePhotonRay`). `src/config.js`: `KERR_EQ_TOL`. Tests
+  `tests/gravity_kerr.test.mjs` (nuevo): delegación a=0 (===), determinismo, captura radial
+  λ=0, asimetría frame-dragging (periastron pro>ret = raíz de R̃ por bisección <1e-6),
+  invariante nulo C=ṙ²−R̃/r⁴<1e-6, fronteras (horizonte/tangencial/plano D1/opts/a*),
+  photonStateKerr dominio + anclas a=0. **CA:** verify verde; commit `T20.2`.
+  **Evidencia:** verify 27 suites (nueva `gravity_kerr.test.mjs`) + oráculo 12/212 exit 0;
+  gate 780×580 exit 0 métricas intactas (frac=0.0401, disco=0.5382 — runtime sin cablear).
+  Extra: `tools/bundle.mjs` ahora soporta `import { X as Y }` (antes emitía `as` inválido en
+  la destructuring → SyntaxError; el alias es necesario por colisión de `horizonR` con la
+  opción local de `tracePhotonRay`); `tests/bundle.test.mjs` pins 21→22 módulos (kerr.js entra
+  al grafo vía gravity.js). Nota: rama `R̃(r0)<0` defensiva — inalcanzable con dirección
+  unitaria (|λ|≤r0 ⇒ R̃>0, barrido mínimo ≈3.06), no se asserta por API.
 - [ ] **T20.3 — Spin en el render.** `src/main.js` (uniform `uSpin`, rama Kerr en
   `nullAccel`, captura `r_h(a*)`, `uDiskIn` = ISCO pro) + `src/hooks.js` (`&spin=NNN`).
   a=0 bit-idéntico (rama explícita). **CA:** verify + gates verdes, sombra bit-idéntica;
@@ -821,7 +832,7 @@ GRMHD sigue al final (Hito 18, §8).
 ## Estado actual
 
 - **Fase activa:** **HITO 20 — KERR PARAMETRIZADO** (formalizado 2026-12-15; plan: `docs/plans/2026-12-15-hito20-kerr.md`). Hitos 0–6, 8, 10–17, 19 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
-- **Siguiente tarea:** **T20.2** (geodésica ecuatorial Kerr: `tracePhotonRayKerr` en `src/gravity.js` con la dinámica `(r,φ)` exacta en plano; a=0 ⇒ bit-idéntico a `tracePhotonRay`; tests de determinismo/captura/frontera/comparación). T20.1 cerrada 2026-12-15.
+- **Siguiente tarea:** **T20.3** (spin en el render: uniform `uSpin` + rama Kerr ecuatorial en el loop GLSL de `src/main.js` con captura `r_h(a*)` y `uDiskIn`=ISCO pro; hook `&spin=NNN` en `src/hooks.js`; a=0 bit-idéntico por rama explícita `if (uSpin > 0.0)`). T20.2 cerrada 2026-12-15.
 - **Bloqueos:** ninguno.
 - **Última verificación:** T19.4 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 probe=30/150 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5382/0.5380/0.5154, contraste ≥ piso 0.40). Docs: DOC_VERIFY node independiente 88 items/21 changelogs, 0 duplicados/0 refs rotas; Brave `file://` `#sec-physics`/`#changelog` rc=0, 0 errores de consola.
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 88 items y 21 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 19: 5 items nuevos + `chg-hito19`).

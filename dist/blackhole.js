@@ -1,5 +1,5 @@
 // dist/blackhole.js — generado por tools/bundle.mjs (T4.5). NO editar.
-// Entrada: main.js — 21 módulo(s), orden topológico (dependientes primero).
+// Entrada: main.js — 22 módulo(s), orden topológico (dependientes primero).
 (function () {
   var __modules = Object.create(null);
   var __cache = Object.create(null);
@@ -23,6 +23,7 @@
     const ISCO = 6 * M;             // última órbita circular estable (3 r_s)
     const B_CRIT = Math.sqrt(27) * M; // parámetro de impacto crítico de captura
     const KERR_A_STAR_MAX = 0.999;    // tope de a* (evita el límite extremal numérico), T20.1
+    const KERR_EQ_TOL = 1e-9;         // tolerancia relativa de planitud ecuatorial (D1), T20.2
 
     // --- Simulación ---
     const DT_SIM = 1 / 120;         // timestep fijo de simulación (s)
@@ -168,6 +169,7 @@
     __exports["ISCO"] = ISCO;
     __exports["B_CRIT"] = B_CRIT;
     __exports["KERR_A_STAR_MAX"] = KERR_A_STAR_MAX;
+    __exports["KERR_EQ_TOL"] = KERR_EQ_TOL;
     __exports["DT_SIM"] = DT_SIM;
     __exports["MAX_TICKS_PER_FRAME"] = MAX_TICKS_PER_FRAME;
     __exports["SHIP_SPAWN_R"] = SHIP_SPAWN_R;
@@ -316,7 +318,7 @@
     "use strict";
     // PRNG mulberry32 puro y determinista (A3): estado uint32 explícito; RNG externo prohibido en lógica.
 
-    const { assertUint32 } = __req('checks.js');
+    const {assertUint32} = __req('checks.js');
 
     // Un paso de mulberry32. Equivalente funcional del generador closure estándar.
     function rngNext(state) {
@@ -382,8 +384,8 @@
   __modules["state.js"] = function (__req, __exports) {
     "use strict";
     // Estado del simulador como dato puro (T1.9) — capa pura (A1); createState/transition devuelven objetos congelados; comando inaplicable = no-op.
-    const { streamState } = __req('rng.js');
-    const { assertUint32 } = __req('checks.js');
+    const {streamState} = __req('rng.js');
+    const {assertUint32} = __req('checks.js');
 
     const PHASE_BOOT = 'boot';
     const PHASE_FLYING = 'flying';
@@ -546,6 +548,104 @@
     __exports["step"] = step;
     __exports["integrate"] = integrate;
   };
+  __modules["kerr.js"] = function (__req, __exports) {
+    "use strict";
+    // Núcleo analítico Kerr (Boyer–Lindquist, plano ecuatorial) — capa pura (A1), unidades geométricas G=c=1.
+    // Spin adimensional a* ∈ [0, KERR_A_STAR_MAX]; a = a*·M. a* = 0 reduce bit-idéntico a
+    // Schwarzschild: r_h = 2M, r_ph = 3M (±tolerancia fp de cos), ISCO = 6M, ω = 0.
+    const {assertPositiveM} = __req('checks.js');
+    const {KERR_A_STAR_MAX} = __req('config.js');
+
+    // Valida a* en su dominio [0, KERR_A_STAR_MAX]; lanza si no es finito o excede el tope.
+    function assertAStar(aStar) {
+      if (!(typeof aStar === 'number' && Number.isFinite(aStar) && aStar >= 0 && aStar <= KERR_A_STAR_MAX)) {
+        throw new Error(`a* debe ser finito en [0, ${KERR_A_STAR_MAX}], recibido: ${String(aStar)}`);
+      }
+    }
+
+    // a = a*·M (radio de giro geométrico); valida dominio de a* y M.
+    function aOf(aStar, M) {
+      assertAStar(aStar);
+      assertPositiveM(M);
+      return aStar * M;
+    }
+
+    // Horizonte exterior (BL): r_h = M + sqrt(M² − a²). a*=0 ⇒ 2M exacto.
+    function horizonR(aStar, M) {
+      const a = aOf(aStar, M);
+      return M + Math.sqrt(M * M - a * a);
+    }
+
+    // Esfera de fotones ecuatorial prograda (co-rotante): r = 2M{1 + cos[(2/3)arccos(−a*)]}.
+    // a*=0 ⇒ 3M (±1e-15 por fp de cos); a*→1 ⇒ M. Decrece monótonamente con el spin.
+    function photonSphereRPro(aStar, M) {
+      assertAStar(aStar);
+      assertPositiveM(M);
+      return 2 * M * (1 + Math.cos((2 / 3) * Math.acos(-aStar)));
+    }
+
+    // Esfera de fotones ecuatorial retrógrada: r = 2M{1 + cos[(2/3)arccos(+a*)]}.
+    // a*=0 ⇒ 3M; a*→1 ⇒ 4M. Crece monótonamente con el spin.
+    function photonSphereRRetro(aStar, M) {
+      assertAStar(aStar);
+      assertPositiveM(M);
+      return 2 * M * (1 + Math.cos((2 / 3) * Math.acos(aStar)));
+    }
+
+    // ISCO progrado (Bardeen 1972): a*=0 ⇒ 6M exacto; a*→1 ⇒ M. Decrece con el spin.
+    function iscoPro(aStar, M) {
+      const { z1, z2 } = bardeenZ(aStar, M);
+      return M * (3 + z2 - Math.sqrt((3 - z1) * (3 + z1 + 2 * z2)));
+    }
+
+    // ISCO retrógrado (Bardeen 1972): a*=0 ⇒ 6M exacto; a*→1 ⇒ 9M. Crece con el spin.
+    function iscoRetro(aStar, M) {
+      const { z1, z2 } = bardeenZ(aStar, M);
+      return M * (3 + z2 + Math.sqrt((3 - z1) * (3 + z1 + 2 * z2)));
+    }
+
+    // Coeficientes de Bardeen: Z1 = 1 + (1−a*²)^{1/3}[(1+a*)^{1/3}+(1−a*)^{1/3}],
+    // Z2 = sqrt(Z1² + 3a*²). Privado; ancla interna de iscoPro/iscoRetro.
+    function bardeenZ(aStar, M) {
+      assertAStar(aStar);
+      assertPositiveM(M);
+      const s2 = aStar * aStar;
+      const z1 = 1 + Math.cbrt(1 - s2) * (Math.cbrt(1 + aStar) + Math.cbrt(1 - aStar));
+      const z2 = Math.sqrt(z1 * z1 + 3 * s2);
+      return { z1, z2 };
+    }
+
+    // Ergosfera (límite estático): r_E = M + sqrt(M² − a²cos²θ). En el ecuador (cosθ=0)
+    // vale 2M para todo spin (la forma 3D no se visualiza; límite etiquetado, D1).
+    function ergosphereR(aStar, M, cosTheta) {
+      const a = aOf(aStar, M);
+      if (!(typeof cosTheta === 'number' && Number.isFinite(cosTheta) && cosTheta >= -1 && cosTheta <= 1)) {
+        throw new Error(`cosTheta debe ser finito en [-1, 1], recibido: ${String(cosTheta)}`);
+      }
+      return M + Math.sqrt(M * M - a * a * cosTheta * cosTheta);
+    }
+
+    // Velocidad de arrastre de marcos en el ecuador: ω = 2Ma / (r³ + a²r + 2Ma²).
+    // a*=0 ⇒ 0 exacto; decrece estrictamente con r (denominador creciente).
+    function frameDragOmega(r, aStar, M) {
+      assertAStar(aStar);
+      assertPositiveM(M);
+      if (!(typeof r === 'number' && Number.isFinite(r) && r > 0)) {
+        throw new Error(`r debe ser finito y > 0, recibido: ${String(r)}`);
+      }
+      const a = aStar * M;
+      return 2 * M * a / (r * r * r + a * a * r + 2 * M * a * a);
+    }
+
+    __exports["aOf"] = aOf;
+    __exports["horizonR"] = horizonR;
+    __exports["photonSphereRPro"] = photonSphereRPro;
+    __exports["photonSphereRRetro"] = photonSphereRRetro;
+    __exports["iscoPro"] = iscoPro;
+    __exports["iscoRetro"] = iscoRetro;
+    __exports["ergosphereR"] = ergosphereR;
+    __exports["frameDragOmega"] = frameDragOmega;
+  };
   __modules["vec.js"] = function (__req, __exports) {
     "use strict";
     // Álgebra vectorial 3D (B5/T6.2d): módulo PURO (A1), fuente única de verdad; vNorm fail-fast, vNormOrZero guarda a [0,0,0].
@@ -588,10 +688,11 @@
   __modules["gravity.js"] = function (__req, __exports) {
     "use strict";
     // Campo gravitatorio y geodésicas (fotones y nave) en Schwarzschild — capa pura (A1), unidades geométricas G=c=1.
-    const { step } = __req('integrator.js');
-    const { assertVec3, assertPositiveM } = __req('checks.js');
-    const { SHIP_COORD_T_FLOOR } = __req('config.js');
-    const { vDot, vCross, vLen, vNorm } = __req('vec.js');
+    const {step} = __req('integrator.js');
+    const {assertVec3, assertPositiveM} = __req('checks.js');
+    const {SHIP_COORD_T_FLOOR, KERR_EQ_TOL} = __req('config.js');
+    const {aOf, horizonR: kerrHorizonR} = __req('kerr.js');
+    const {vDot, vCross, vLen, vNorm} = __req('vec.js');
 
 
     // --- Geodésica de fotones (null, exacta en Schwarzschild) ---
@@ -667,6 +768,132 @@
         if (rl <= horizonR) { captured = true; break; }
         const vRad = (s[3] * s[0] + s[4] * s[1] + s[5] * s[2]) / rl;
         if (rl > rEsc && vRad > 0) { escaped = true; break; }
+      }
+      return { captured, escaped, minR, steps, samples: samples === null ? [] : samples };
+    }
+
+    // --- Kerr ecuatorial (T20.2): geodésica nula exacta con arrastre de marcos ---
+
+    // Geodésica nula ecuatorial exacta en Kerr (BL, E=1, Carter Q=0). Sistema de
+    // primer orden en (r, φ, ṙ) con constantes congeladas λ = L/E y C = ṙ² − R̃/r⁴:
+    //   Δ = r² − 2Mr + a²,  P = r² + a² − aλ,  R̃ = P² − Δ(λ−a)²
+    //   φ̇ = [λ + (2M/r)(a−λ)]/Δ,  r̈ = R̃'/(2r⁴) − 2R̃/r⁵,  R̃' = 4rP − 2(r−M)(λ−a)²
+    // a* = 0: Δ = r², P = r², R̃ = r⁴ − λ²r², φ̇ = λ/r², r̈ = λ²/r³ − 3Mλ²/r⁴ —
+    // geodésica de Schwarzschild; la rama canónica se traza con tracePhotonRay
+    // (tracePhotonRayKerr delega bit-idénticamente cuando a* = 0).
+    // Fuera del plano ecuatorial: aproximación etiquetada D1 — tracePhotonRayKerr
+    // exige entrada ecuatorial (|z|, |v_z| ≤ KERR_EQ_TOL·max(1,|r0|)); el render 3D
+    // usa la rama Schwarzschild + uSpin (T20.3), no esta función.
+    function photonStateKerr(r, phi, rdot, lam, aStar, M) {
+      const a = aOf(aStar, M); // valida a* ∈ [0, KERR_A_STAR_MAX] y M > 0
+      if (!(typeof r === 'number' && Number.isFinite(r) && r > 0)) {
+        throw new Error(`r debe ser finito y > 0, recibido: ${String(r)}`);
+      }
+      if (!(typeof phi === 'number' && Number.isFinite(phi))) {
+        throw new Error(`phi debe ser finito, recibido: ${String(phi)}`);
+      }
+      if (!(typeof rdot === 'number' && Number.isFinite(rdot))) {
+        throw new Error(`rdot debe ser finito, recibido: ${String(rdot)}`);
+      }
+      if (!(typeof lam === 'number' && Number.isFinite(lam))) {
+        throw new Error(`lambda debe ser finito, recibido: ${String(lam)}`);
+      }
+      const r2 = r * r;
+      const delta = r2 - 2 * M * r + a * a;
+      if (delta <= 0) throw new Error(`photonStateKerr: Δ ≤ 0 en r=${r} (dentro del horizonte)`);
+      const lamA = lam - a;
+      const P = r2 + a * a - a * lam;
+      const R3 = P * P - delta * lamA * lamA;
+      const Rp = 4 * r * P - 2 * (r - M) * lamA * lamA;
+      const r4 = r2 * r2;
+      // φ̇ = [λ + (2M/r)(a−λ)]/Δ (solución algebraica del par Killing (E, L)).
+      const phid = (lam - (2 * M * lamA) / r) / delta;
+      // r̈ = R̃'/(2r⁴) − 2R̃/r⁵ (derivada de la primera integral ṙ² = R̃/r⁴).
+      const rdd = Rp / (2 * r4) - (2 * R3) / (r4 * r);
+      return [rdot, phid, rdd];
+    }
+
+    // Traza de un rayo fotón en Kerr ecuatorial (T20.2). Contrato:
+    // - a* = 0 ⇒ delegación bit-idéntica en tracePhotonRay (rama Schwarzschild).
+    // - a* > 0 ⇒ RK4 de paso fijo sobre (r, φ, ṙ) con λ y la condición nula
+    //   v0² = R̃(r0)/r0⁴ exactos en el inicio (C = ṙ² − R̃/r⁴ conservado por la
+    //   dinámica; verificado en tests). Captura: r ≤ r_h(a*); escape: r > escapeR
+    //   con ṙ > 0. Entrada: state0/dir en el plano ecuatorial (|z|,|v_z| ≤ tolerancia).
+    function tracePhotonRayKerr(state0, dir, M, aStar, opts = {}) {
+      assertVec3('state0', state0);
+      assertVec3('dir', dir);
+      aOf(aStar, M); // valida dominio de a* y M
+      const {
+        dt = 0.01,
+        maxSteps = 200000,
+        horizonR = null,
+        escapeR = null,
+        recordSamples = false,
+      } = opts;
+      const hR = horizonR === null ? kerrHorizonR(aStar, M) : horizonR;
+      if (!(typeof dt === 'number' && Number.isFinite(dt) && dt > 0)) {
+        throw new Error(`dt debe ser finito y > 0, recibido: ${String(dt)}`);
+      }
+      if (!Number.isInteger(maxSteps) || maxSteps <= 0) {
+        throw new Error(`maxSteps debe ser entero > 0, recibido: ${String(maxSteps)}`);
+      }
+      if (!(typeof hR === 'number' && Number.isFinite(hR) && hR > 0)) {
+        throw new Error(`horizonR debe ser finito y > 0, recibido: ${String(hR)}`);
+      }
+      if (aStar === 0) {
+        return tracePhotonRay(state0, dir, M, { ...opts, horizonR: hR });
+      }
+      // Entrada ecuatorial (D1): z y v_z deben ser ≤ tolerancia.
+      const eqTol = KERR_EQ_TOL * Math.max(1, vLen(state0));
+      if (Math.abs(state0[2]) > eqTol || Math.abs(dir[2]) > eqTol) {
+        throw new Error('tracePhotonRayKerr: entrada fuera del plano ecuatorial (D1: usar rama Schwarzschild + uSpin)');
+      }
+      const d0 = vNorm([dir[0], dir[1], 0]);
+      const r0 = Math.sqrt(state0[0] * state0[0] + state0[1] * state0[1]);
+      if (r0 === 0) throw new Error('tracePhotonRayKerr: state0 = 0');
+      if (r0 <= hR) throw new Error('tracePhotonRayKerr: el rayo inicia dentro del horizonte');
+      const rEsc = escapeR === null ? 20 * r0 : escapeR;
+      if (!(typeof rEsc === 'number' && Number.isFinite(rEsc) && rEsc > r0)) {
+        throw new Error(`escapeR debe ser finito y > |state0|, recibido: ${String(escapeR)}`);
+      }
+      const a = aOf(aStar, M);
+      const lam = state0[0] * d0[1] - state0[1] * d0[0]; // λ = (r×d̂)·ẑ (E = 1)
+      // Condición nula exacta en el inicio: ṙ0² = R̃(r0)/r0⁴; el signo lo fija la
+      // proyección radial de la dirección (entrante/saliente).
+      const delta0 = r0 * r0 - 2 * M * r0 + a * a;
+      const lamA0 = lam - a;
+      const P0 = r0 * r0 + a * a - a * lam;
+      const R30 = P0 * P0 - delta0 * lamA0 * lamA0;
+      if (R30 < 0) {
+        throw new Error(`tracePhotonRayKerr: R̃(r0) < 0 — el rayo con λ=${lam} no alcanza r0=${r0} (dominio)`);
+      }
+      const radial = state0[0] * d0[0] + state0[1] * d0[1];
+      if (radial === 0) {
+        throw new Error('tracePhotonRayKerr: dirección puramente tangencial — sin geodésica nula en r0 (dominio)');
+      }
+      const v0 = Math.sign(radial) * Math.sqrt(R30) / (r0 * r0);
+      const phi0 = Math.atan2(state0[1], state0[0]);
+      const deriv = (s) => {
+        // Etapa RK4 dentro del horizonte (Δ ≤ 0): el desenlace (captura) ya está
+        // decidido; campo acotado para no contaminar el paso final con 1/Δ → ∞.
+        const rr = s[0];
+        if (rr * rr - 2 * M * rr + a * a <= 0) return [s[2], 0, 0];
+        return photonStateKerr(rr, s[1], s[2], lam, aStar, M);
+      };
+      let s = [r0, phi0, v0];
+      let minR = r0;
+      let steps = 0;
+      let captured = false;
+      let escaped = false;
+      const samples = recordSamples ? [] : null;
+      while (steps < maxSteps) {
+        s = step(s, dt, deriv);
+        steps++;
+        const [r, phi, rdot] = s;
+        if (r < minR) minR = r;
+        if (recordSamples) samples.push([r * Math.cos(phi), r * Math.sin(phi), 0]);
+        if (r <= hR) { captured = true; break; }
+        if (r > rEsc && rdot > 0) { escaped = true; break; }
       }
       return { captured, escaped, minR, steps, samples: samples === null ? [] : samples };
     }
@@ -883,6 +1110,8 @@
     __exports["photonAccel"] = photonAccel;
     __exports["photonAccelB2"] = photonAccelB2;
     __exports["tracePhotonRay"] = tracePhotonRay;
+    __exports["photonStateKerr"] = photonStateKerr;
+    __exports["tracePhotonRayKerr"] = tracePhotonRayKerr;
     __exports["deflectAngle"] = deflectAngle;
     __exports["shipAccel"] = shipAccel;
     __exports["shipAngMom"] = shipAngMom;
@@ -895,8 +1124,8 @@
   __modules["observables.js"] = function (__req, __exports) {
     "use strict";
     // Observables gravitacionales (T1.8): redshift, dilatación estática, mareas y dominios — función pura (A1), G=c=1.
-    const { HUD_Z_CLAMP, TIDAL_WARN_R, TIDAL_DESTROY_R } = __req('config.js');
-    const { assertFinite, assertPositiveM } = __req('checks.js');
+    const {HUD_Z_CLAMP, TIDAL_WARN_R, TIDAL_DESTROY_R} = __req('config.js');
+    const {assertFinite, assertPositiveM} = __req('checks.js');
 
     // Predicados de dominio locales (fuera del alcance B4): message propio
     // (`finito y > 0` / `no puede ser negativa`) sobre el finite compartido.
@@ -1038,11 +1267,11 @@
   __modules["ship.js"] = function (__req, __exports) {
     "use strict";
     // Estado de la nave: objeto dato puro + dinámica (capa pura A1); spawn con forma unificada de Darwin.
-    const { M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R, HULL_DAMAGE_RATE, TIDAL_WARN_R, TIDAL_DESTROY_R } = __req('config.js');
-    const { rngNext, streamState } = __req('rng.js');
-    const { propagateShip } = __req('gravity.js');
-    const { tidalWarning } = __req('observables.js');
-    const { assertUint32, assertPositiveM, assertFinite } = __req('checks.js');
+    const {M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R, HULL_DAMAGE_RATE, TIDAL_WARN_R, TIDAL_DESTROY_R} = __req('config.js');
+    const {rngNext, streamState} = __req('rng.js');
+    const {propagateShip} = __req('gravity.js');
+    const {tidalWarning} = __req('observables.js');
+    const {assertUint32, assertPositiveM, assertFinite} = __req('checks.js');
 
     // Orientación inicial: identidad 3x3 (la rota la capa de actitud, T4.x).
     const IDENTITY_ORIENT = Object.freeze([
@@ -1332,17 +1561,11 @@
   __modules["sim.js"] = function (__req, __exports) {
     "use strict";
     // Simulación de vuelo (T2.5): composición PURA del tick con orden canónico de fases.
-    const { M, DT_SIM, RS, TIDAL_WARN_R, TIDAL_DESTROY_R, MAX_TICKS_PER_FRAME, CAPTURE_FLASH_TICKS } = __req('config.js');
-    const {
-      createState,
-      transition,
-      PHASE_FLYING,
-      PHASE_CAPTURED,
-      isKnownPhase,
-    } = __req('state.js');
-    const { createShip, stepShip, shipConsumedEvent } = __req('ship.js');
-    const { shipAngMom, shipEnergy } = __req('gravity.js');
-    const { gravRedshift, timeDilation, tidalMagnitude } = __req('observables.js');
+    const {M, DT_SIM, RS, TIDAL_WARN_R, TIDAL_DESTROY_R, MAX_TICKS_PER_FRAME, CAPTURE_FLASH_TICKS} = __req('config.js');
+    const {createState, transition, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase} = __req('state.js');
+    const {createShip, stepShip, shipConsumedEvent} = __req('ship.js');
+    const {shipAngMom, shipEnergy} = __req('gravity.js');
+    const {gravRedshift, timeDilation, tidalMagnitude} = __req('observables.js');
 
     const EMPTY_EVENTS = Object.freeze([]);
 
@@ -1802,14 +2025,9 @@
     "use strict";
     // Composición de escena (T3.6): render por frame desde snapshot de solo lectura; cero estado de juego (A1), sin DOM.
 
-    const {
-      M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R,
-      RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_GAIN,
-      STAR_BG_DENSITY, STAR_BG_GAIN, NEBULA_STRENGTH,
-      CAM_POS, CAM_WORLD_UP,
-    } = __req('config.js');
-    const { assertVec3 } = __req('checks.js');
-    const { vSub, vCross, vNormOrZero } = __req('vec.js');
+    const {M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R, RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_GAIN, STAR_BG_DENSITY, STAR_BG_GAIN, NEBULA_STRENGTH, CAM_POS, CAM_WORLD_UP} = __req('config.js');
+    const {assertVec3} = __req('checks.js');
+    const {vSub, vCross, vNormOrZero} = __req('vec.js');
     // uRedshift/uStretch llegan por view (nivel de captura, T5.3b): estado de frame, no constantes de escena.
 
     // Spec de uniforms de la escena (fuente única con el pipeline).
@@ -1985,13 +2203,10 @@
   __modules["camera.js"] = function (__req, __exports) {
     "use strict";
     // Cámara dinámica pura (T4.7a): estado congelado {mode, pos, basis}; updateCamera -> estado nuevo. Capa pura (A1).
-    const {
-      CAM_POS, CAM_WORLD_UP, CAM_FOLLOW_DIST, CAM_DAMP, CAM_MOVE_SPEED, CAM_MOUSE_SENS,
-      CAM_KEY_RATE, CAM_AIM_PITCH_MAX,
-    } = __req('config.js');
-    const { PHASE_FLYING } = __req('state.js');
-    const { assertVec3 } = __req('checks.js');
-    const { vSub, vAdd, vScale, vCross, vDot, vNormOrZero } = __req('vec.js');
+    const {CAM_POS, CAM_WORLD_UP, CAM_FOLLOW_DIST, CAM_DAMP, CAM_MOVE_SPEED, CAM_MOUSE_SENS, CAM_KEY_RATE, CAM_AIM_PITCH_MAX} = __req('config.js');
+    const {PHASE_FLYING} = __req('state.js');
+    const {assertVec3} = __req('checks.js');
+    const {vSub, vAdd, vScale, vCross, vDot, vNormOrZero} = __req('vec.js');
 
     const MODES = new Set(['ship', 'free']);
 
@@ -2189,11 +2404,8 @@
   __modules["units.js"] = function (__req, __exports) {
     "use strict";
     // Conversión de unidades geométricas (G=c=1) ↔ display: ÚNICA fuente de conversión del proyecto; contrato de superficie B7/T6.3b pineado por tests.
-    const {
-      GEO_KM_PER_SOLAR_MASS, GEO_S_PER_SOLAR_MASS,
-      UAS_PER_RAD, KPC_KM, DISK_T_PEAK, DISK_T_REF_MASS_SUN,
-    } = __req('config.js');
-    const { assertFinite } = __req('checks.js');
+    const {GEO_KM_PER_SOLAR_MASS, GEO_S_PER_SOLAR_MASS, UAS_PER_RAD, KPC_KM, DISK_T_PEAK, DISK_T_REF_MASS_SUN} = __req('config.js');
+    const {assertFinite} = __req('checks.js');
 
     // Dimensiones soportadas y su unidad base geométrica.
     const DIMENSIONS = {
@@ -2319,11 +2531,11 @@
   __modules["hud.js"] = function (__req, __exports) {
     "use strict";
     // HUD en pantalla (T4.4): capa de plataforma (DOM); se actualiza SOLO desde telemetry(sim), cero estado propio.
-    const { M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, RENDER_FOCAL } = __req('config.js');
-    const { projectToScreen } = __req('camera.js');
-    const { escapeSpeedLocal, circAngMom, localSpeed, gravRedshift } = __req('observables.js');
-    const { geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit } = __req('units.js');
-    const { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } = __req('state.js');
+    const {M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, RENDER_FOCAL} = __req('config.js');
+    const {projectToScreen} = __req('camera.js');
+    const {escapeSpeedLocal, circAngMom, localSpeed, gravRedshift} = __req('observables.js');
+    const {geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit} = __req('units.js');
+    const {PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase} = __req('state.js');
 
     // Valida el DTO de telemetry(sim): números finitos + fase conocida; claves derivadas de FIELD_SPECS (B8/T6.3c).
     function assertTelemetry(t) {
@@ -2929,10 +3141,7 @@
   __modules["audio.js"] = function (__req, __exports) {
     "use strict";
     // Audio procedural WebAudio (T5.4): capa de plataforma con guard completo; sin acoplamiento con sim (A1).
-    const {
-      AUDIO_DRONE_FREQ, AUDIO_FILTER_HZ, AUDIO_DRONE_GAIN,
-      AUDIO_WARN_TIDAL, AUDIO_BEEP_HZ, AUDIO_BEEP_GAIN, AUDIO_BEEP_S,
-    } = __req('config.js');
+    const {AUDIO_DRONE_FREQ, AUDIO_FILTER_HZ, AUDIO_DRONE_GAIN, AUDIO_WARN_TIDAL, AUDIO_BEEP_HZ, AUDIO_BEEP_GAIN, AUDIO_BEEP_S} = __req('config.js');
 
     const NOOP = Object.freeze({
       ensureStarted() {},
@@ -3215,7 +3424,7 @@
     // Referencia física de color de cuerpo negro por banda visible (T16.1): integra B_λ(T)
     // contra las funciones de matching CIE (aprox. Wyman et al. 2013) → XYZ → sRGB lineal.
     // Módulo puro (A1/A3); ancla numérica de la versión GLSL barata (shaders.js, T16.2).
-    const { H_PLANCK, C_LIGHT, K_BOLTZ, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM } = __req('config.js');
+    const {H_PLANCK, C_LIGHT, K_BOLTZ, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM} = __req('config.js');
 
     // B_λ(T) [W·sr⁻¹·m⁻³]; λ entrada en nm (práctica), exp clampeado contra desborda.
     function planckSpectralRadiance(lambdaNm, T) {
@@ -3305,8 +3514,8 @@
   __modules["shaders.js"] = function (__req, __exports) {
     "use strict";
     // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
-    const { STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, CLOUD_FREQ, CLOUD_WARP, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, HOTSPOT_N, HOTSPOT_AMP, HOTSPOT_SIGMA, HOTSPOT_SEED, DOPPLER_SIGMA, H_PLANCK, C_LIGHT, K_BOLTZ } = __req('config.js');
-    const { cieX, cieY, cieZ, SRGB_MATRIX_D65 } = __req('spectrum.js');
+    const {STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, CLOUD_FREQ, CLOUD_WARP, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, HOTSPOT_N, HOTSPOT_AMP, HOTSPOT_SIGMA, HOTSPOT_SEED, DOPPLER_SIGMA, H_PLANCK, C_LIGHT, K_BOLTZ} = __req('config.js');
+    const {cieX, cieY, cieZ, SRGB_MATRIX_D65} = __req('spectrum.js');
 
     const HASH_GLSL = `
     float hash13(vec3 p) {
@@ -3890,7 +4099,7 @@
   __modules["hooks.js"] = function (__req, __exports) {
     "use strict";
     // Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 12 hooks del gate headless.
-    const { RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP } = __req('config.js');
+    const {RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP} = __req('config.js');
 
     // Hook entero `nombre=<dígitos>`; null si no hay match (fronteras ?/&).
     function intHook(query, name) {
@@ -3940,29 +4149,18 @@
   __modules["main.js"] = function (__req, __exports) {
     "use strict";
     // Bootstrap del runtime (T4.3): capa de plataforma (DOM + WebGL); el resto vive en módulos puros.
-    const {
-      DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
-      HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,
-      ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL,
-      RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX,
-      DISK_H_SCALE, DISK_KAPPA, DISK_VOL_SAMPLES, DISK_ZMAX,
-      HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH,
-      HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE,
-      AA_SUPERSAMPLE_DEFAULT, AA_SUPERSAMPLE_MAX,
-    } = __req('config.js');
-    const { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } = __req('sim.js');
-    const { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer } = __req('gl.js');
-    const { SCENE_UNIFORMS, frameSize, drawFrame } = __req('render.js');
-    const { createHud, OVERLAY_CIRCLES, projectCircle, scaleBarData, pointerProbe } = __req('hud.js');
-    const { createAudio } = __req('audio.js');
-    const { createCamera, updateCamera, projectToScreen } = __req('camera.js');
-    const { deriveSeed } = __req('rng.js');
-    const { PHASE_FLYING, PHASE_CAPTURED } = __req('state.js');
-    const {
-      createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands,
-    } = __req('input.js');
-    const { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } = __req('shaders.js');
-    const { parseProbeQuery } = __req('hooks.js');
+    const {DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED, HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT, ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL, RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX, DISK_H_SCALE, DISK_KAPPA, DISK_VOL_SAMPLES, DISK_ZMAX, HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH, HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE, AA_SUPERSAMPLE_DEFAULT, AA_SUPERSAMPLE_MAX} = __req('config.js');
+    const {createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel} = __req('sim.js');
+    const {createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer} = __req('gl.js');
+    const {SCENE_UNIFORMS, frameSize, drawFrame} = __req('render.js');
+    const {createHud, OVERLAY_CIRCLES, projectCircle, scaleBarData, pointerProbe} = __req('hud.js');
+    const {createAudio} = __req('audio.js');
+    const {createCamera, updateCamera, projectToScreen} = __req('camera.js');
+    const {deriveSeed} = __req('rng.js');
+    const {PHASE_FLYING, PHASE_CAPTURED} = __req('state.js');
+    const {createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands} = __req('input.js');
+    const {HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL} = __req('shaders.js');
+    const {parseProbeQuery} = __req('hooks.js');
 
     (function main() {
       'use strict';

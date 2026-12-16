@@ -1,7 +1,8 @@
 // Campo gravitatorio y geodésicas (fotones y nave) en Schwarzschild — capa pura (A1), unidades geométricas G=c=1.
 import { step } from './integrator.js';
 import { assertVec3, assertPositiveM } from './checks.js';
-import { SHIP_COORD_T_FLOOR } from './config.js';
+import { SHIP_COORD_T_FLOOR, KERR_EQ_TOL } from './config.js';
+import { aOf, horizonR as kerrHorizonR } from './kerr.js';
 import { vDot, vCross, vLen, vNorm } from './vec.js';
 
 
@@ -78,6 +79,132 @@ export function tracePhotonRay(state0, dir, M, opts = {}) {
     if (rl <= horizonR) { captured = true; break; }
     const vRad = (s[3] * s[0] + s[4] * s[1] + s[5] * s[2]) / rl;
     if (rl > rEsc && vRad > 0) { escaped = true; break; }
+  }
+  return { captured, escaped, minR, steps, samples: samples === null ? [] : samples };
+}
+
+// --- Kerr ecuatorial (T20.2): geodésica nula exacta con arrastre de marcos ---
+
+// Geodésica nula ecuatorial exacta en Kerr (BL, E=1, Carter Q=0). Sistema de
+// primer orden en (r, φ, ṙ) con constantes congeladas λ = L/E y C = ṙ² − R̃/r⁴:
+//   Δ = r² − 2Mr + a²,  P = r² + a² − aλ,  R̃ = P² − Δ(λ−a)²
+//   φ̇ = [λ + (2M/r)(a−λ)]/Δ,  r̈ = R̃'/(2r⁴) − 2R̃/r⁵,  R̃' = 4rP − 2(r−M)(λ−a)²
+// a* = 0: Δ = r², P = r², R̃ = r⁴ − λ²r², φ̇ = λ/r², r̈ = λ²/r³ − 3Mλ²/r⁴ —
+// geodésica de Schwarzschild; la rama canónica se traza con tracePhotonRay
+// (tracePhotonRayKerr delega bit-idénticamente cuando a* = 0).
+// Fuera del plano ecuatorial: aproximación etiquetada D1 — tracePhotonRayKerr
+// exige entrada ecuatorial (|z|, |v_z| ≤ KERR_EQ_TOL·max(1,|r0|)); el render 3D
+// usa la rama Schwarzschild + uSpin (T20.3), no esta función.
+export function photonStateKerr(r, phi, rdot, lam, aStar, M) {
+  const a = aOf(aStar, M); // valida a* ∈ [0, KERR_A_STAR_MAX] y M > 0
+  if (!(typeof r === 'number' && Number.isFinite(r) && r > 0)) {
+    throw new Error(`r debe ser finito y > 0, recibido: ${String(r)}`);
+  }
+  if (!(typeof phi === 'number' && Number.isFinite(phi))) {
+    throw new Error(`phi debe ser finito, recibido: ${String(phi)}`);
+  }
+  if (!(typeof rdot === 'number' && Number.isFinite(rdot))) {
+    throw new Error(`rdot debe ser finito, recibido: ${String(rdot)}`);
+  }
+  if (!(typeof lam === 'number' && Number.isFinite(lam))) {
+    throw new Error(`lambda debe ser finito, recibido: ${String(lam)}`);
+  }
+  const r2 = r * r;
+  const delta = r2 - 2 * M * r + a * a;
+  if (delta <= 0) throw new Error(`photonStateKerr: Δ ≤ 0 en r=${r} (dentro del horizonte)`);
+  const lamA = lam - a;
+  const P = r2 + a * a - a * lam;
+  const R3 = P * P - delta * lamA * lamA;
+  const Rp = 4 * r * P - 2 * (r - M) * lamA * lamA;
+  const r4 = r2 * r2;
+  // φ̇ = [λ + (2M/r)(a−λ)]/Δ (solución algebraica del par Killing (E, L)).
+  const phid = (lam - (2 * M * lamA) / r) / delta;
+  // r̈ = R̃'/(2r⁴) − 2R̃/r⁵ (derivada de la primera integral ṙ² = R̃/r⁴).
+  const rdd = Rp / (2 * r4) - (2 * R3) / (r4 * r);
+  return [rdot, phid, rdd];
+}
+
+// Traza de un rayo fotón en Kerr ecuatorial (T20.2). Contrato:
+// - a* = 0 ⇒ delegación bit-idéntica en tracePhotonRay (rama Schwarzschild).
+// - a* > 0 ⇒ RK4 de paso fijo sobre (r, φ, ṙ) con λ y la condición nula
+//   v0² = R̃(r0)/r0⁴ exactos en el inicio (C = ṙ² − R̃/r⁴ conservado por la
+//   dinámica; verificado en tests). Captura: r ≤ r_h(a*); escape: r > escapeR
+//   con ṙ > 0. Entrada: state0/dir en el plano ecuatorial (|z|,|v_z| ≤ tolerancia).
+export function tracePhotonRayKerr(state0, dir, M, aStar, opts = {}) {
+  assertVec3('state0', state0);
+  assertVec3('dir', dir);
+  aOf(aStar, M); // valida dominio de a* y M
+  const {
+    dt = 0.01,
+    maxSteps = 200000,
+    horizonR = null,
+    escapeR = null,
+    recordSamples = false,
+  } = opts;
+  const hR = horizonR === null ? kerrHorizonR(aStar, M) : horizonR;
+  if (!(typeof dt === 'number' && Number.isFinite(dt) && dt > 0)) {
+    throw new Error(`dt debe ser finito y > 0, recibido: ${String(dt)}`);
+  }
+  if (!Number.isInteger(maxSteps) || maxSteps <= 0) {
+    throw new Error(`maxSteps debe ser entero > 0, recibido: ${String(maxSteps)}`);
+  }
+  if (!(typeof hR === 'number' && Number.isFinite(hR) && hR > 0)) {
+    throw new Error(`horizonR debe ser finito y > 0, recibido: ${String(hR)}`);
+  }
+  if (aStar === 0) {
+    return tracePhotonRay(state0, dir, M, { ...opts, horizonR: hR });
+  }
+  // Entrada ecuatorial (D1): z y v_z deben ser ≤ tolerancia.
+  const eqTol = KERR_EQ_TOL * Math.max(1, vLen(state0));
+  if (Math.abs(state0[2]) > eqTol || Math.abs(dir[2]) > eqTol) {
+    throw new Error('tracePhotonRayKerr: entrada fuera del plano ecuatorial (D1: usar rama Schwarzschild + uSpin)');
+  }
+  const d0 = vNorm([dir[0], dir[1], 0]);
+  const r0 = Math.sqrt(state0[0] * state0[0] + state0[1] * state0[1]);
+  if (r0 === 0) throw new Error('tracePhotonRayKerr: state0 = 0');
+  if (r0 <= hR) throw new Error('tracePhotonRayKerr: el rayo inicia dentro del horizonte');
+  const rEsc = escapeR === null ? 20 * r0 : escapeR;
+  if (!(typeof rEsc === 'number' && Number.isFinite(rEsc) && rEsc > r0)) {
+    throw new Error(`escapeR debe ser finito y > |state0|, recibido: ${String(escapeR)}`);
+  }
+  const a = aOf(aStar, M);
+  const lam = state0[0] * d0[1] - state0[1] * d0[0]; // λ = (r×d̂)·ẑ (E = 1)
+  // Condición nula exacta en el inicio: ṙ0² = R̃(r0)/r0⁴; el signo lo fija la
+  // proyección radial de la dirección (entrante/saliente).
+  const delta0 = r0 * r0 - 2 * M * r0 + a * a;
+  const lamA0 = lam - a;
+  const P0 = r0 * r0 + a * a - a * lam;
+  const R30 = P0 * P0 - delta0 * lamA0 * lamA0;
+  if (R30 < 0) {
+    throw new Error(`tracePhotonRayKerr: R̃(r0) < 0 — el rayo con λ=${lam} no alcanza r0=${r0} (dominio)`);
+  }
+  const radial = state0[0] * d0[0] + state0[1] * d0[1];
+  if (radial === 0) {
+    throw new Error('tracePhotonRayKerr: dirección puramente tangencial — sin geodésica nula en r0 (dominio)');
+  }
+  const v0 = Math.sign(radial) * Math.sqrt(R30) / (r0 * r0);
+  const phi0 = Math.atan2(state0[1], state0[0]);
+  const deriv = (s) => {
+    // Etapa RK4 dentro del horizonte (Δ ≤ 0): el desenlace (captura) ya está
+    // decidido; campo acotado para no contaminar el paso final con 1/Δ → ∞.
+    const rr = s[0];
+    if (rr * rr - 2 * M * rr + a * a <= 0) return [s[2], 0, 0];
+    return photonStateKerr(rr, s[1], s[2], lam, aStar, M);
+  };
+  let s = [r0, phi0, v0];
+  let minR = r0;
+  let steps = 0;
+  let captured = false;
+  let escaped = false;
+  const samples = recordSamples ? [] : null;
+  while (steps < maxSteps) {
+    s = step(s, dt, deriv);
+    steps++;
+    const [r, phi, rdot] = s;
+    if (r < minR) minR = r;
+    if (recordSamples) samples.push([r * Math.cos(phi), r * Math.sin(phi), 0]);
+    if (r <= hR) { captured = true; break; }
+    if (r > rEsc && rdot > 0) { escaped = true; break; }
   }
   return { captured, escaped, minR, steps, samples: samples === null ? [] : samples };
 }
