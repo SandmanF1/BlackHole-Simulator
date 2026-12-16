@@ -146,12 +146,23 @@ export default function shadersTests() {
     assert.ok(mainSrc.includes('if (uGrav > 0.5)'), 'rama GR/newtoniana en nullAccel (T15.6b)');
     assert.ok(mainSrc.includes('uLens > 0.5 ? normalize(vel) : normalize(vel0)'),
       'rama cielo lensado/rectilíneo (T15.6b)');
-    // T20.3: rama Kerr gravitomagnética (uSpin>0) — aceleración explícita; a=0 omite
-    // la rama (bit-idéntico a Schwarzschild). El RK4 pasa la velocidad del stage.
-    assert.ok(mainSrc.includes('if (uSpin > 0.0) acc += uSpin * cross(2.0 * uM * p / r5, normalize(v));'),
-      'rama Kerr gravitomagnética en nullAccel (T20.3)');
-    assert.ok(mainSrc.includes('nullAccel(pos, h2, normalize(vel))'),
-      'RK4 pasa velocidad normalizada del stage a nullAccel (T20.3)');
+    // T20.4a: rama Kerr ecuatorial exacta (uSpin>0) — integración propia en
+    // (ri, φ, ṙ) con la derivada de photonStateKerr (T20.2); a=0 toma la rama
+    // cartesiana original (bit-idéntico). El torque ⊥-plano de T20.3 quedó fuera.
+    assert.ok(mainSrc.includes('return Rp / (2.0 * ri4) - 2.0 * R3 / (ri4 * ri);'),
+      'r̈ Kerr exacto R̃′/(2r⁴)−2R̃/r⁵ en kerrRdd (T20.4a)');
+    assert.ok(mainSrc.includes('return (lam - 2.0 * uM * (lam - a) / ri) / dl;'),
+      'φ̇ Kerr exacto [λ−2M(λ−a)/r]/Δ en kerrPhid (T20.4a)');
+    assert.ok(mainSrc.includes('float lam = cv.z;'),
+      'λ=(p×v)·ẑ congelado al inicio del rayo (T20.4a)');
+    assert.ok(mainSrc.includes('kRdot = (rad0 < 0.0 ? -1.0 : 1.0) * sqrt(max(R30, 0.0)) / (kRi * kRi);'),
+      'condición nula exacta en el inicio, receta tracePhotonRayKerr (T20.4a)');
+    assert.ok(mainSrc.includes('pos = vec3(kRi * cos(kPhi), kRi * sin(kPhi), kZ);'),
+      'reconstrucción cartesiana del estado Kerr (T20.4a)');
+    assert.ok(mainSrc.includes('vec3 a1 = nullAccel(pos, h2);'),
+      'rama cartesiana Schwarzschild intacta para uSpin=0 (T20.4a)');
+    assert.ok(!mainSrc.includes('cross(2.0 * uM * p / r5'),
+      'sin rama torque ⊥-plano de T20.3 (T20.4a)');
     // T15.9b: motas redondeadas — rejilla 2D co-rotante con kernel de soporte compacto
     // (smoothstep que se anula en dist >= r_p) y vecindario 3×3; sin gaussiana sin
     // soporte (dibujaba tiles cuadrados) y sin capa en z. Constantes compile-time.

@@ -4194,23 +4194,49 @@
       // T15.6b: rama de comparación — uGrav=1 (default) GR exacta; uGrav=0 newtoniana
       // (Soldner: desviación a la mitad de la GR). Ramas explícitas: el default queda
       // bit-idéntico (mix IEEE podría voltear el signo de componentes ±0).
-      // T20.3: rama Kerr ecuatorial (uSpin>0) — arrastre de marcos gravitomagnético
-      // a_Kerr = a_GR + a*·cross(2M·p/r⁵, v̂), v̂ = velocity normalizada del stage RK4.
-      // Equivale a la geodésica ecuatorial exacta con E=1 (término 2Ma/r de dφ/dλ);
-      // fuera del plano es aproximación etiquetada D1. uSpin=0 ⇒ rama omitida: a=0
-      // bit-idéntico a Schwarzschild (rama explícita, sin mix).
+      // T20.4a: la rama Kerr ecuatorial exacta vive FUERA de nullAccel (integración
+      // propia en (ri, φ, ṙ) dentro del loop, ver kerrRdd/kerrPhid); nullAccel queda
+      // como ley cartesiana Schwarzschild/newtoniana para uSpin = 0 (bit-idéntico).
       const NULL_ACCEL_GLSL = `
-    vec3 nullAccel(vec3 p, float h2, vec3 v) {
+    vec3 nullAccel(vec3 p, float h2) {
       float r2 = dot(p, p);
       float r5 = r2 * r2 * sqrt(r2);
       vec3 acc;
       if (uGrav > 0.5) acc = -3.0 * uM * h2 * p / r5;
       else acc = -uM * p / (r2 * sqrt(r2));
-      if (uSpin > 0.0) acc += uSpin * cross(2.0 * uM * p / r5, normalize(v));
       return acc;
+    }
+
+    // T20.4a: aceleración radial Kerr ecuatorial exacta (espejo de photonStateKerr,
+    // T20.2): r̈ = R̃′/(2r⁴) − 2R̃/r⁵, R̃ = P² − Δ(λ−a)², P = r²+a²−aλ, Δ = r²−2Mr+a².
+    // λ congelado por rayo. ri ≤ 0 o Δ ≤ 0: campo acotado 0 (captura/eje decididos por
+    // el loop; mismo guard que el deriv de tracePhotonRayKerr).
+    float kerrRdd(float ri, float lam, float a) {
+      if (ri <= 0.0) return 0.0;
+      float ri2 = ri * ri;
+      float dl = ri2 - 2.0 * uM * ri + a * a;
+      if (dl <= 0.0) return 0.0;
+      float la = lam - a;
+      float P = ri2 + a * a - a * lam;
+      float R3 = P * P - dl * la * la;
+      float Rp = 4.0 * ri * P - 2.0 * (ri - uM) * la * la;
+      float ri4 = ri2 * ri2;
+      return Rp / (2.0 * ri4) - 2.0 * R3 / (ri4 * ri);
+    }
+
+    // T20.4a: φ̇ Kerr ecuatorial exacto (espejo de photonStateKerr): [λ − 2M(λ−a)/r]/Δ.
+    // ri ≤ 0 o Δ ≤ 0: 0 (mismo guard).
+    float kerrPhid(float ri, float lam, float a) {
+      if (ri <= 0.0) return 0.0;
+      float ri2 = ri * ri;
+      float dl = ri2 - 2.0 * uM * ri + a * a;
+      if (dl <= 0.0) return 0.0;
+      return (lam - 2.0 * uM * (lam - a) / ri) / dl;
     }
     `;
 
+      // T20.4a: λ = (p×v)·ẑ congelado al inicio del rayo (como h²); la rama Kerr lo
+      // consume (geodésica ecuatorial exacta, E=1).
       const fsMain = [
         'void main() {',
         '  vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;',
@@ -4221,6 +4247,32 @@
         '  vec3 pos = uCamPos;',
         '  vec3 cv = cross(pos, vel);',
         '  float h2 = dot(cv, cv);', // b² congelado al inicio (contrato gravity.js)
+        '  float lam = cv.z;', // λ = (p×v)·ẑ congelado (rama Kerr ecuatorial, T20.4a)
+        // T20.4a: estado de la rama Kerr (uSpin>0) — geodésica ecuatorial exacta en
+        // (ri, φ, ṙ) con la receta de tracePhotonRayKerr (T20.2): λ congelado +
+        // condición nula exacta en el inicio (ṙ0 = ±√R̃(r0)/r0², signo radial).
+        // Transporte axial congelado (D1): z y ż lineales en el parámetro afín.
+        // a=0: sin uso (rama explícita en el loop). Eje (ri=0): estado plano congelado.
+        '  float kRi = 0.0;',
+        '  float kPhi = 0.0;',
+        '  float kRdot = 0.0;',
+        '  float kZ = 0.0;',
+        '  float kZdot = 0.0;',
+        '  if (uSpin > 0.0) {',
+        '    kRi = length(pos.xy);',
+        '    kPhi = atan(pos.y, pos.x);',
+        '    kZ = pos.z;',
+        '    kZdot = vel.z;',
+        '    if (kRi > 0.0) {',
+        '      float aK = uSpin * uM;',
+        '      float dl0 = kRi * kRi - 2.0 * uM * kRi + aK * aK;',
+        '      float la0 = lam - aK;',
+        '      float P0 = kRi * kRi + aK * aK - aK * lam;',
+        '      float R30 = P0 * P0 - dl0 * la0 * la0;',
+        '      float rad0 = dot(pos.xy, vel.xy);',
+        '      kRdot = (rad0 < 0.0 ? -1.0 : 1.0) * sqrt(max(R30, 0.0)) / (kRi * kRi);',
+        '    }',
+        '  }',
         '  float captured = 0.0;',
         '  vec3 diskAcc = vec3(0.0);',
         '  float trans = 1.0;', // transmitancia del slab (T15.2b): compositing frontal-trasero
@@ -4233,15 +4285,44 @@
         '    float dt = clamp(' + RENDER_DT_COEFF + ' * r, ' + RENDER_DT_MIN + ', ' + RENDER_DT_MAX + ');',
         '    vec3 pPrev = pos;',
         '    float pz = pos.z;',
-        '    vec3 a1 = nullAccel(pos, h2, normalize(vel));',
-        '    vec3 v2 = vel + 0.5 * dt * a1;',
-        '    vec3 a2 = nullAccel(pos + 0.5 * dt * vel, h2, normalize(v2));',
-        '    vec3 v3 = vel + 0.5 * dt * a2;',
-        '    vec3 a3 = nullAccel(pos + 0.5 * dt * v2, h2, normalize(v3));',
-        '    vec3 v4 = vel + dt * a3;',
-        '    vec3 a4 = nullAccel(pos + dt * v3, h2, normalize(v4));',
-        '    pos = pos + (dt / 6.0) * (vel + 2.0 * v2 + 2.0 * v3 + v4);',
-        '    vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);',
+        // T20.4a: rama Kerr ecuatorial exacta (uSpin>0) — RK4 de (ri, ṙ) con la derivada
+        // photonStateKerr (kerrRdd/kerrPhid), φ y z acumulados, y reconstrucción del
+        // estado cartesiano (pos, vel) para captura/escape, disco y cielo. uSpin=0:
+        // rama cartesiana Schwarzschild/newtoniana original (bit-idéntico).
+        '    if (uSpin > 0.0) {',
+        '      float aK = uSpin * uM;',
+        '      float ri0 = kRi;',
+        '      float w = kRdot;',
+        '      float f1 = kerrRdd(ri0, lam, aK);',
+        '      float r2 = ri0 + 0.5 * dt * w;',
+        '      float f2 = kerrRdd(r2, lam, aK);',
+        '      float w2 = w + 0.5 * dt * f1;',
+        '      float r3 = ri0 + 0.5 * dt * w2;',
+        '      float f3 = kerrRdd(r3, lam, aK);',
+        '      float w3 = w + 0.5 * dt * f2;',
+        '      float r4 = ri0 + dt * w3;',
+        '      float f4 = kerrRdd(r4, lam, aK);',
+        '      float w4 = w + dt * f3;',
+        '      kPhi += (dt / 6.0) * (kerrPhid(ri0, lam, aK) + 2.0 * kerrPhid(r2, lam, aK)',
+        '        + 2.0 * kerrPhid(r3, lam, aK) + kerrPhid(r4, lam, aK));',
+        '      kRi = max(ri0 + (dt / 6.0) * (w + 2.0 * w2 + 2.0 * w3 + w4), 0.0);',
+        '      kRdot = w + (dt / 6.0) * (f1 + 2.0 * f2 + 2.0 * f3 + f4);',
+        '      kZ += kZdot * dt;', // D1: transporte axial congelado (z̈ = 0)
+        '      float pf = kerrPhid(kRi, lam, aK);',
+        '      pos = vec3(kRi * cos(kPhi), kRi * sin(kPhi), kZ);',
+        '      vel = vec3(kRdot * cos(kPhi) - kRi * pf * sin(kPhi),',
+        '        kRdot * sin(kPhi) + kRi * pf * cos(kPhi), kZdot);',
+        '    } else {',
+        '      vec3 a1 = nullAccel(pos, h2);',
+        '      vec3 v2 = vel + 0.5 * dt * a1;',
+        '      vec3 a2 = nullAccel(pos + 0.5 * dt * vel, h2);',
+        '      vec3 v3 = vel + 0.5 * dt * a2;',
+        '      vec3 a3 = nullAccel(pos + 0.5 * dt * v2, h2);',
+        '      vec3 v4 = vel + dt * a3;',
+        '      vec3 a4 = nullAccel(pos + dt * v3, h2);',
+        '      pos = pos + (dt / 6.0) * (vel + 2.0 * v2 + 2.0 * v3 + v4);',
+        '      vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);',
+        '    }',
         '    sPrev += length(pos - pPrev);', // T19.2: longitud del segmento RK4 (siempre, cruce o no del slab)
         // T15.2a: integración volumétrica del slab — sub-muestras solo cuando el segmento
         // cruza la cota |z| ≤ ZMAX (fuera del slab la densidad vertical es despreciable).

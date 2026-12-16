@@ -159,6 +159,104 @@ export default function () {
     assert.ok(Math.abs(ddv - rddRef) < 1e-14, `a*=0: r̈ = λ²/r³−3Mλ²/r⁴ = ${rddRef}, obtenido ${ddv}`);
   }
 
+  // --- (8) T20.4a: mirror JS de la rama Kerr del shader (src/main.js). Misma
+  // receta que tracePhotonRayKerr (λ=(p×v)·ẑ congelado + condición nula exacta
+  // ṙ0=±√R̃(r0)/r0² en el inicio) e integración RK4 de (ri, ṙ) con kerrRdd
+  // (espejo de photonStateKerr); φ y z se acumulan aparte (D1). Anclas:
+  // (a) con el mismo dt (0.002) minR y captura son bit-idénticos a
+  // tracePhotonRayKerr (misma derivada, mismo orden de operaciones FP, mismo
+  // λ vía vLen); (b) con el dt adaptativo del shader |ΔminR| < 5e-3 (medido
+  // ≤0.0016, Δλ_crit = 0); (c) asimetría de captura discrete: a*=0.999 con
+  // λ=+3 escapa (λ_crit+≈2.08) y λ=−3 captura (λ_crit−≈−7.00), mientras a=0
+  // ambos capturan (sin raíz exterior de R̃: r³−λ²r+2Mλ² > 0 para λ=3);
+  // (d) periastron progrado > retrógrado con el mismo |λ| (consistente con (4)).
+  {
+    const M2 = M;
+    // Mirror 1:1 de kerrRdd (GLSL de src/main.js): guard Δ ≤ 0 → 0, igual que
+    // el deriv de tracePhotonRayKerr para el subsistema (ri, ṙ).
+    const kerrRdd = (ri, lam, a) => {
+      if (ri <= 0) return 0;
+      const ri2 = ri * ri;
+      const dl = ri2 - 2 * M2 * ri + a * a;
+      if (dl <= 0) return 0;
+      const la = lam - a;
+      const P = ri2 + a * a - a * lam;
+      const R3 = P * P - dl * la * la;
+      const Rp = 4 * ri * P - 2 * (ri - M2) * la * la;
+      const ri4 = ri2 * ri2;
+      return Rp / (2 * ri4) - 2 * R3 / (ri4 * ri);
+    };
+    // λ = (p×v̂)·ẑ con p=(r0,0,0), v̂=dir normalizada — semántica vLen/vNorm de
+    // gravity.js (bit-idéntico al λ de tracePhotonRayKerr; NO hypot).
+    const lamOfDy = (r0, dy) => {
+      const n = Math.sqrt((-0.3) * (-0.3) + dy * dy + 0 * 0);
+      return r0 * (dy / n) - 0 * (-0.3 / n);
+    };
+    // Mirror 1:1 del loop Kerr del shader: RK4 de (ri, ṙ) con dt adaptativo
+    // (clamp 0.04r) o fijo; captura ri ≤ r_h, escape ri > 45 con ṙ > 0.
+    const traceMirrorLam = (r0, lam, aStar, dtMode) => {
+      const a = aStar * M2;
+      const rH = k.horizonR(aStar, M2);
+      const D0 = r0 * r0 - 2 * M2 * r0 + a * a;
+      const P0 = r0 * r0 + a * a - a * lam;
+      const R30 = P0 * P0 - D0 * (lam - a) * (lam - a);
+      let ri = r0;
+      // Condición nula exacta, signo entrante (rayos de prueba: vx < 0).
+      let w = -Math.sqrt(Math.max(R30, 0)) / (r0 * r0);
+      let minR = ri;
+      for (let i = 0; i < 200000; i++) {
+        if (ri <= rH) break;
+        if (ri > 45 && w > 0) break;
+        const dt = dtMode === 'shader' ? Math.min(0.5, Math.max(0.01, 0.04 * ri)) : 0.002;
+        const f1 = kerrRdd(ri, lam, a);
+        const r2 = ri + 0.5 * dt * w;
+        const f2 = kerrRdd(r2, lam, a);
+        const w2 = w + 0.5 * dt * f1;
+        const r3 = ri + 0.5 * dt * w2;
+        const f3 = kerrRdd(r3, lam, a);
+        const w3 = w + 0.5 * dt * f2;
+        const r4 = ri + dt * w3;
+        const f4 = kerrRdd(r4, lam, a);
+        const w4 = w + dt * f3;
+        ri = Math.max(ri + (dt / 6) * (w + 2 * w2 + 2 * w3 + w4), 0);
+        w = w + (dt / 6) * (f1 + 2 * f2 + 2 * f3 + f4);
+        if (ri < minR) minR = ri;
+      }
+      return { captured: ri <= rH, minR };
+    };
+    const dirOf = (dy) => {
+      const n = Math.sqrt((-0.3) * (-0.3) + dy * dy + 0 * 0);
+      return [-0.3 / n, dy / n, 0];
+    };
+    // (a) mismo dt ⇒ bit-idéntico (λ, condición inicial, RK4 y guards idénticos).
+    for (const dy of [0.2, -0.2]) {
+      const tm = traceMirrorLam(20, lamOfDy(20, dy), 0.9, 'ref');
+      const tr = g.tracePhotonRayKerr([20, 0, 0], dirOf(dy), M, 0.9, { dt: 0.002, maxSteps: 200000, escapeR: 45 });
+      assert.equal(tm.minR, tr.minR, `mirror === referencia: minR bit-idéntico (dy=${dy})`);
+      assert.equal(tm.captured, tr.captured, `mirror === referencia: captura (dy=${dy})`);
+    }
+    // (b) dt adaptativo del shader ≈ referencia.
+    for (const dy of [0.2, -0.2]) {
+      const tm = traceMirrorLam(20, lamOfDy(20, dy), 0.9, 'shader');
+      const tr = g.tracePhotonRayKerr([20, 0, 0], dirOf(dy), M, 0.9, { dt: 0.002, maxSteps: 200000, escapeR: 45 });
+      assert.ok(Math.abs(tm.minR - tr.minR) < 5e-3, `dt shader ≈ ref: |ΔminR|=${Math.abs(tm.minR - tr.minR)} (dy=${dy})`);
+      assert.equal(tm.captured, tr.captured, `dt shader: captura coincide (dy=${dy})`);
+    }
+    // (c) asimetría de captura discrete (evidencia de spin que T20.3 no tenía):
+    // λ=+3 progrado escapa con a*=0.999 pero captura con a=0; λ=−3 captura en ambos.
+    const capP = traceMirrorLam(20, 3, 0.999, 'ref');
+    const capR = traceMirrorLam(20, -3, 0.999, 'ref');
+    assert.ok(!capP.captured, `a*=0.999 λ=+3 progrado escapa (λ_crit+≈2.08; minR=${capP.minR})`);
+    assert.ok(capR.captured, `a*=0.999 λ=−3 retrógrado captura (λ_crit−≈−7.00; minR=${capR.minR})`);
+    const capS0p = traceMirrorLam(20, 3, 0, 'ref');
+    const capS0r = traceMirrorLam(20, -3, 0, 'ref');
+    assert.ok(capS0p.captured && capS0r.captured, 'a=0: λ=±3 capturan ambos (frontera simétrica 3√3≈5.2)');
+    // (d) periastron progrado > retrógrado en el mirror (consistente con (4)).
+    const pp = traceMirrorLam(20, lamOfDy(20, 0.2), 0.9, 'ref');
+    const pr = traceMirrorLam(20, lamOfDy(20, -0.2), 0.9, 'ref');
+    assert.ok(pp.minR > pr.minR, `periastron pro ${pp.minR} > ret ${pr.minR}`);
+  }
+
   // Lint A1: sin identificadores DOM/WebGL en el bloque Kerr de gravity.js.
   // (Cobertura global ya la hace gl.test; aquí solo anclas específicas.)
   assert.ok(RS === 2, 'RS = 2M (ancla)');

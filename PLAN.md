@@ -827,12 +827,31 @@ GRMHD sigue al final (Hito 18, §8).
   osculador** — inclina el plano orbital pero NO produce arrastre de marcos ni asimetría
   pro/retrógrado: borde crítico idéntico a=0/0.5/0.999 y Δ deflexión(+b,−b)=0.000000°
   exactos, medidos reproduciendo el loop RK4 del shader en node.)* Ver T20.4a/T20.4b.
-- [ ] **T20.4a — Dinámica ecuatorial exacta en el shader.** Sustituir la rama torque por
-  la geodésica nul·a ecuatorial Kerr exacta del plan §Mecanismo (`ṙ²=R̃/r⁴`,
-  `φ̇=[2Ma/r+(1−2M/r)λ]/Δ`, misma derivada que `photonStateKerr` de T20.2 en GLSL;
-  a=0 ⇒ reduce bit-idéntico a `−3Mh²p/r⁵`), fuera del plano = transporte axial congelado
-  (D1). Ancla: deflexión pro/retrógrado ≠ 0 y límite débil 4M/b. **CA:** verify verde;
-  gates 780×580/1080p verdes con sombra a=0 bit-idéntica; commit `T20.4a`.
+- [x] **T20.4a — Dinámica ecuatorial exacta en el shader.** *(Cerrada 2026-12-16: verify
+  27 suites + oráculo 12/212 exit 0; gates 780×580 y 1080p bit-idénticos al baseline
+  (frac=0.0401/0.0347, borde [324,455]/[819,1100], disco=0.5382/0.5154). Diseño: rama
+  torque T20.3 fuera; geodésica ecuatorial exacta en `(ri, φ, ṙ)` dentro del loop —
+  `kerrRdd`/`kerrPhid` espejo de `photonStateKerr` (T20.2), λ=(p×v)·ẑ congelado +
+  condición nula exacta ṙ0=±√R̃/r0² (signo radial; receta `tracePhotonRayKerr`),
+  transporte axial D1 (z, ż lineales), reconstrucción cartesiana para disco/escape/
+  captura; uSpin=0 ⇒ rama cartesiana original explícita, bit-idéntica. Tests: bloque (8)
+  de `tests/gravity_kerr.test.mjs` — mirror 1:1 con minR y captura **bit-idénticos** a
+  `tracePhotonRayKerr` a dt=0.002 (dy=±0.2, a*=0.9; mismo orden de operaciones FP, λ vía
+  vLen), |ΔminR|<5e-3 con el dt adaptativo del shader, asimetría de captura discrete
+  (a*=0.999: λ=+3 escapa vs λ=−3 captura; a=0 ambos capturan), periastron pro>ret.
+  Límite débil 4M/b: anclado en `gravity_photons.test.mjs` (cadena Schwarzschild) e
+  heredado por bit-idénticidad. Medición sin sub-pasos: dt adaptativo
+  clamp(0.04r, 0.01, 0.5) vs dt=0.002 en r0=20, a*=0.5/0.9/0.999 — ΔminR ≤ 0.0016
+  (0.016%), Δλ_crit± = 0.00000 (λ_crit+: +4.096/+2.844/+2.078; λ_crit−: −6.138/−6.832/
+  −6.998). Camino rechazado (registrado): proyección cartesiana con λ congelado —
+  r²φ̇ no se conserva en Kerr ⇒ el campo no cierra la variedad geodésica (ΔminR
+  0.09–0.38 a a*=0.5/0.999); y ṙ0=(p̂·d̂) en vez de condición nula exacta: ΔminR
+  ≈ 0.16–0.23. Browser: sonda `&spin=999` ready=1, glsl-log="", 0 errores de consola;
+  asimetría visible en vista default: frac 0.0401→0.0174, centroide
+  (−0.0013,−0.0023)→(−0.0874,+0.0389), borde [324,455]→[299,415] (se contrae el borde
+  de captura progrado). Evidencia rigurosa con cámara ecuatorial: T20.4b. Presupuesto:
+  1 src + 2 tests (bloque en suite existente, sin archivo nuevo); ~200 netas src+tests
+  (dist automático).)*
 - [ ] **T20.4b — Evidencia de asimetría.** Gates/capturas `&spin=999` con cámara
   ecuatorial `&cam=free&campos=x,y,0`: sombra asimétrica acotada (centroide/borde vs
   a=0), métricas propias en el gate (no relajan el default). **CA:** gates verdes;
@@ -861,9 +880,9 @@ GRMHD sigue al final (Hito 18, §8).
 ## Estado actual
 
 - **Fase activa:** **HITO 20 — KERR PARAMETRIZADO** (formalizado 2026-12-15; plan: `docs/plans/2026-12-15-hito20-kerr.md`). Hitos 0–6, 8, 10–17, 19 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
-- **Siguiente tarea:** **T20.4a** (dinámica ecuatorial exacta en el shader: sustituir la rama torque T20.3 por la geodésica Kerr ecuatorial exacta — `photonStateKerr` en GLSL; a=0 bit-idéntico). T20.4 subdividida 2026-12-15 en T20.4a/T20.4b (la rama torque resultó ⊥-plano: Δ deflexión pro/retrógrado = 0 exacto; la evidencia de asimetría exige la dinámica exacta, que excede el presupuesto de una tarea). T20.3 cerrada 2026-12-15.
+- **Siguiente tarea:** **T20.4b** (evidencia de asimetría: gates/capturas `&spin=999` con cámara ecuatorial `&cam=free&campos=x,y,0`, sombra asimétrica acotada — centroide/borde vs a=0 — y métricas propias en el gate sin relajar el default). T20.4a cerrada 2026-12-16 (geodésica ecuatorial exacta `(ri,φ,ṙ)` en el shader, mirror bit-idéntico a `tracePhotonRayKerr`; gates default bit-idénticos; sonda spin=999 con asimetría visible). T20.4 subdividida 2026-12-15 en T20.4a/T20.4b (la rama torque resultó ⊥-plano: Δ deflexión pro/retrógrado = 0 exacto).
 - **Bloqueos:** ninguno.
 - **Referencia visual vigente:** `Example.jpg` (Kerr, 3 paneles; sustituye a `Example.webp`, 2026-12-15 por petición del usuario). Fidelidad y alcance se guidan por ella; el default sigue a*=0 por contrato de gate bit-idéntico (Kerr vía `&spin=NNN`; evidencia asimétrica en T20.4a/b).
-- **Última verificación:** T20.3 (verify 27 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde [819,1100] disco=0.5154, contraste ≥ piso 0.40 — bit-idénticos al baseline a*=0).
+- **Última verificación:** T20.4a (verify 27 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde [819,1100] disco=0.5154 — bit-idénticos al baseline a*=0; sonda `&spin=999` ready=1, glsl-log="", 0 errores, sombra asimétrica frac=0.0174 borde [299,415]).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 88 items y 21 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 19: 5 items nuevos + `chg-hito19`).
 - **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.
