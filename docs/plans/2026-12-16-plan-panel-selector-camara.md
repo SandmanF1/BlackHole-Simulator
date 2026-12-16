@@ -253,3 +253,36 @@ cableado main.js + tests) excede ~250 => subdivisión reconocida en PLAN.md:
   [819,1100] disco=0.5154 — bit-idénticos; bundle 24 módulos (sin cambios de
   grafo: keymap.js ya estaba).
 - Pendientes: T22.6 (selector BH/params) → T22.7 (cierre).
+
+### T22.6a — Modelo puro de parámetros (HECHA 2026-12-16)
+Subdivisión de T22.6 commitada antes (42d5162): excedía ≤3 src/≤250 líneas
+(panel.js+hud.js+main.js+hooks.js+calidad viva con recreación de FBO+sync masa).
+
+- `src/panel.js` += T22.6a (1 src; imports puros settings.js/units.js/config.js):
+  - `SPIN_PRESETS`: anclajes 0/0.5/0.9/0.998/`KERR_A_STAR_MAX` (tope derivado
+    de config, label con el valor formateado — sin magic number duplicado).
+  - `buildParamsPanel(settings)`: descripción CONGELADA y determinista de la
+    pestaña Parámetros — models (BH_MODELS + labels ES), spin (presets + min 0/
+    max KERR_A_STAR_MAX/step 0.001 = semántica &spin=NNN/value), masses
+    (units.js canónica: id/label/mSolar/distKpc), qualities (config.js:
+    id/label/steps/aa), values vigentes y snapshot de lectura; fail-fast
+    validateSettings (calidad inválida incluida).
+  - `applyParam(settings, id, value)`: PURO — settings nuevo congelado que pasa
+    validateSettings; original intacto. bhModel ⇒ sch fuerza spin 0 (invariante
+    cruzado); spin clampeado [0, MAX] + redondeo 3 dec, >0 con sch conmuta a
+    kerr en el mismo paso (invariante conservada por construcción); massSun
+    finito >0 sin tope; quality ∈ QUALITY_PRESETS; id/tipo/rango inválidos =>
+    throw. Toggles/version preservados (spread shallow).
+- Tests (sin archivo nuevo): `panel.test.mjs` bloques 6–7 — descripción
+  completa (ids/order/campos, media=384 pasos SSAA 1), determinismo (dos
+  llamadas deepEqual), fail-fast; applyParam: kerr↔sch con invariante, auto-
+  conmutación spin>0, clamp sup/inf, redondeo 0.9994→0.999, massSun/quality
+  inválidos, id desconocido, original no mutado, resultado congelado+válido.
+- `bundle.test.mjs`: pin 24→25 — `settings.js` entra al grafo del bundle vía
+  panel.js (inerte en runtime: nadie llama buildParamsPanel/applyParam hasta
+  T22.6b; el runtime no cambia => gates bit-idénticos).
+- Verificación: verify 30 suites + oráculo 12/212 exit 0; gates 780×580
+  frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde
+  [819,1100] disco=0.5154 — bit-idénticos; Run 5 spin ratio 3.58/3.54;
+  bundle 25 módulos.
+- Pendientes: T22.6b (DOM+cableado vivo) → T22.7 (cierre).

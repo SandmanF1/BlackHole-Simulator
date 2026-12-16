@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import * as pn from '../src/panel.js';
 import { KEYMAP_ACTIONS, DEFAULT_KEYMAP } from '../src/keymap.js';
+import { DEFAULT_SETTINGS, validateSettings } from '../src/settings.js';
 
 export default function () {
   // --- 1. Pestañas: congeladas, etiquetas únicas y coincidentes ---
@@ -129,5 +130,88 @@ export default function () {
     for (const id of ['mision', 'camaras', 'toggles', 'unidades']) {
       assert.ok(ids.has(id), `sección esperada: ${id}`);
     }
+  }
+
+  // --- 6. T22.6a: buildParamsPanel — descripción congelada y determinista ---
+  {
+    const p = pn.buildParamsPanel(DEFAULT_SETTINGS);
+    assert.ok(Object.isFrozen(p));
+    // Modelos: los dos del schema, con labels ES.
+    assert.deepEqual(p.models.map((m) => m.id), ['schwarzschild', 'kerr']);
+    for (const m of p.models) {
+      assert.ok(Object.isFrozen(m));
+      assert.ok(m.label.length > 0);
+    }
+    // Spin: presets anclados + rango del slider derivado de config.
+    assert.deepEqual(p.spin.presets.map((s) => s.value), [0, 0.5, 0.9, 0.998, 0.999]);
+    assert.equal(p.spin.min, 0);
+    assert.equal(p.spin.max, 0.999);
+    assert.equal(p.spin.step, 0.001);
+    assert.equal(p.spin.value, 0);
+    // Masas: fuente canónica units.js (ids + metadata física).
+    assert.deepEqual(p.masses.map((m) => m.id), ['stellar10', 'sgra', 'm87']);
+    assert.equal(p.masses[0].mSolar, 10);
+    assert.equal(p.masses[1].distKpc, 8.28);
+    // Calidades: config.js; 'media' = contrato del gate (384 pasos, SSAA 1).
+    assert.deepEqual(p.qualities.map((q) => q.id), ['baja', 'media', 'alta']);
+    const media = p.qualities.find((q) => q.id === 'media');
+    assert.equal(media.steps, 384);
+    assert.equal(media.aa, 1);
+    // Valores vigentes + snapshot de lectura.
+    assert.deepEqual({ ...p.values }, {
+      bhModel: 'schwarzschild', spin: 0, massSun: 1, quality: 'media',
+    });
+    assert.match(p.snapshot, /Schwarzschild/);
+    assert.match(p.snapshot, /Media \(384 pasos, SSAA 1\)/);
+    // Determinista: misma entrada => misma descripción.
+    assert.deepEqual(pn.buildParamsPanel(DEFAULT_SETTINGS), p);
+    // Fail-fast: settings inválido.
+    assert.throws(() => pn.buildParamsPanel(null), /settings/);
+    assert.throws(() => pn.buildParamsPanel({ ...DEFAULT_SETTINGS, quality: 'ultra' }), /quality/);
+  }
+
+  // --- 7. T22.6a: applyParam — puro, invariante cruzado, clamp, fail-fast ---
+  {
+    // bhModel: kerr conserva spin; schwarzschild fuerza spin = 0.
+    const k = pn.applyParam(DEFAULT_SETTINGS, 'bhModel', 'kerr');
+    assert.equal(k.bhModel, 'kerr');
+    assert.equal(k.spin, 0, 'kerr con a*=0 sigue siendo válido (geometría plana)');
+    const kSpin = pn.applyParam(k, 'spin', 0.9);
+    assert.equal(kSpin.spin, 0.9);
+    const back = pn.applyParam(kSpin, 'bhModel', 'schwarzschild');
+    assert.equal(back.bhModel, 'schwarzschild');
+    assert.equal(back.spin, 0, 'invariante cruzado: schwarzschild => spin 0');
+    assert.throws(() => pn.applyParam(DEFAULT_SETTINGS, 'bhModel', 'reissner'), /bhModel/);
+    // spin: clamp a [0, 0.999], redondeo a 3 decimales, auto-modelo kerr.
+    assert.equal(pn.applyParam(DEFAULT_SETTINGS, 'spin', 0.5).spin, 0.5);
+    assert.equal(pn.applyParam(DEFAULT_SETTINGS, 'spin', 1.5).spin, 0.999, 'clamp superior');
+    assert.equal(pn.applyParam(DEFAULT_SETTINGS, 'spin', -0.2).spin, 0, 'clamp inferior');
+    assert.equal(pn.applyParam(DEFAULT_SETTINGS, 'spin', 0.9994).spin, 0.999, 'redondeo 3 dec');
+    const auto = pn.applyParam(DEFAULT_SETTINGS, 'spin', 0.5);
+    assert.equal(auto.bhModel, 'kerr', 'a* > 0 conmuta el modelo en el mismo paso');
+    assert.equal(auto.spin, 0.5);
+    assert.throws(() => pn.applyParam(DEFAULT_SETTINGS, 'spin', '0.5'), /número finito/);
+    assert.throws(() => pn.applyParam(DEFAULT_SETTINGS, 'spin', Number.NaN), /número finito/);
+    // massSun: finito > 0 (sin tope superior).
+    assert.equal(pn.applyParam(DEFAULT_SETTINGS, 'massSun', 10).massSun, 10);
+    assert.equal(pn.applyParam(DEFAULT_SETTINGS, 'massSun', 6.5e9).massSun, 6.5e9);
+    assert.throws(() => pn.applyParam(DEFAULT_SETTINGS, 'massSun', 0), /massSun/);
+    assert.throws(() => pn.applyParam(DEFAULT_SETTINGS, 'massSun', -1), /massSun/);
+    assert.throws(() => pn.applyParam(DEFAULT_SETTINGS, 'massSun', '10'), /massSun/);
+    // quality: solo ids de presets.
+    assert.equal(pn.applyParam(DEFAULT_SETTINGS, 'quality', 'alta').quality, 'alta');
+    assert.throws(() => pn.applyParam(DEFAULT_SETTINGS, 'quality', 'ultra'), /quality/);
+    // Id desconocido => throw; toggles y resto preservados; original intacto.
+    assert.throws(() => pn.applyParam(DEFAULT_SETTINGS, 'nope', 1), /desconocido/);
+    const s = pn.applyParam(DEFAULT_SETTINGS, 'spin', 0.9);
+    assert.deepEqual({ ...s.toggles }, { ...DEFAULT_SETTINGS.toggles });
+    assert.equal(s.version, DEFAULT_SETTINGS.version);
+    assert.deepEqual({ ...DEFAULT_SETTINGS }, {
+      version: 1, bhModel: 'schwarzschild', spin: 0, massSun: 1, quality: 'media',
+      toggles: { lens: true, grav: true, overlays: false },
+    }, 'original no mutado');
+    // Resultado congelado y válido según el contrato del schema.
+    assert.ok(Object.isFrozen(s));
+    validateSettings(s, 'test');
   }
 }
