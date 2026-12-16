@@ -9,10 +9,10 @@
 // dt/maxSteps/escapeR inválidos, a* inválido; (7) photonStateKerr valida dominio
 // (Δ ≤ 0 lanza; anclas a*=0: φ̇=λ/r², r̈=λ²/r³−3Mλ²/r⁴).
 import assert from 'node:assert/strict';
-import * as g from '../src/gravity.js';
-import * as k from '../src/kerr.js';
-import { step } from '../src/integrator.js';
-import { RS, KERR_A_STAR_MAX } from '../src/config.js';
+import * as g from '../src/physics/gravity.js';
+import * as k from '../src/physics/kerr.js';
+import { step } from '../src/physics/integrator.js';
+import { RS, KERR_A_STAR_MAX } from '../src/physics/config.js';
 
 const M = 1;
 

@@ -19,7 +19,7 @@
 // verifica con el gate browser en cada corrida.
 //
 // Uso CLI: node tools/bundle.mjs [entrada] [salida]
-//   default: src/main.js → dist/blackhole.js  (contrato del gate browser).
+//   default: src/frontend/main.js → dist/blackhole.js  (contrato del gate browser).
 import { readFileSync, writeFileSync, mkdirSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -149,12 +149,16 @@ export function buildBundle({ entry, root = dirname(entry) }) {
 }
 
 // CLI: node tools/bundle.mjs [entrada] [salida] — contrato del gate browser:
-// sin argumentos, src/main.js → dist/blackhole.js.
+// sin argumentos, src/frontend/main.js → dist/blackhole.js (root de ids: src/).
 const isMain = process.argv[1] !== undefined && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
 if (isMain) {
-  const entry = resolve(process.argv[2] ?? join(REPO, 'src', 'main.js'));
+  const explicitEntry = process.argv[2] !== undefined;
+  const entry = resolve(process.argv[2] ?? join(REPO, 'src', 'frontend', 'main.js'));
   const out = resolve(process.argv[3] ?? join(REPO, 'dist', 'blackhole.js'));
-  const code = buildBundle({ entry });
+  // Default del repo: ids relativos a src/ (physics/*, render/*, frontend/*).
+  // Con entrada explícita (fixtures/CLI manual) se conserva el root de la entrada.
+  const root = explicitEntry ? dirname(entry) : join(REPO, 'src');
+  const code = buildBundle({ entry, root });
   mkdirSync(dirname(out), { recursive: true });
   writeFileSync(out, code, 'utf8');
   const count = (code.match(/__modules\["/g) ?? []).length;

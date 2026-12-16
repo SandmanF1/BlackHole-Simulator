@@ -9,9 +9,9 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL, hashStarJS, nebulaJS, planckBandJS, cloudDensityJS, hotspotFieldJS, dopplerMixJS } from '../src/shaders.js';
-import * as spectrum from '../src/spectrum.js';
-import { DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_KAPPA, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, HOTSPOT_N, HOTSPOT_AMP, HOTSPOT_SIGMA, HOTSPOT_SEED, DOPPLER_SIGMA } from '../src/config.js';
+import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL, hashStarJS, nebulaJS, planckBandJS, cloudDensityJS, hotspotFieldJS, dopplerMixJS } from '../src/render/shaders.js';
+import * as spectrum from '../src/physics/spectrum.js';
+import { DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_KAPPA, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, HOTSPOT_N, HOTSPOT_AMP, HOTSPOT_SIGMA, HOTSPOT_SEED, DOPPLER_SIGMA } from '../src/physics/config.js';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -55,15 +55,15 @@ export default function shadersTests() {
 
   // --- (3) Fuente única shaders.js <-> main.js (T4.3: sin espejo inline) ---
   {
-    const mainSrc = readFileSync(join(root, 'src', 'main.js'), 'utf8');
+    const mainSrc = readFileSync(join(root, 'src', 'frontend', 'main.js'), 'utf8');
     // T4.3: main.js compone el FS_SOURCE desde la fuente canónica — importa
     // HASH_GLSL/STAR_GLSL/DISK_GLSL y NO duplica ninguna línea del GLSL
     // (antes había espejo inline verificado por deriva; ahora la duplicación
     // es estructuralmente imposible: cualquier línea canónica presente en
     // main.js rompería este assert). Las líneas `}` se excluyen (cierre de
     // bloques trivial, presente en cualquier GLSL).
-    const shaderImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\/shaders\.js'/.exec(mainSrc);
-    assert.ok(shaderImport !== null, 'main.js importa de ./shaders.js');
+    const shaderImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\.\/render\/shaders\.js'/.exec(mainSrc);
+    assert.ok(shaderImport !== null, 'main.js importa de ../render/shaders.js');
     for (const name of ['HASH_GLSL', 'STAR_GLSL', 'NEBULA_GLSL', 'CAPTURE_GLSL', 'DISK_GLSL']) {
       assert.ok(new RegExp(`\\b${name}\\b`).test(shaderImport[1]), `import de ${name}`);
     }
@@ -77,16 +77,16 @@ export default function shadersTests() {
     // Render cableado: main.js usa SCENE_UNIFORMS/frameSize/drawFrame de render.js
     // (la spec de uniforms y la escala de canvas viven ahí; uStarDensity via
     // SCENE_UNIFORMS — spec completa verificada en render.test.mjs).
-    const renderImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\/render\.js'/.exec(mainSrc);
-    assert.ok(renderImport !== null, 'main.js importa de ./render.js');
+    const renderImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\.\/render\/render\.js'/.exec(mainSrc);
+    assert.ok(renderImport !== null, 'main.js importa de ../render/render.js');
     for (const name of ['SCENE_UNIFORMS', 'frameSize', 'drawFrame']) {
       assert.ok(new RegExp(`\\b${name}\\b`).test(renderImport[1]), `import de ${name}`);
     }
     // T4.2: sin espejo CFG — main.js importa las constantes de config.js
     // (fuente única, resuelta en build time) y NO las redeclara localmente.
     // T4.7b: CAM_POS sale del import de main.js (la cámara vive en camera.js).
-    const cfgImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\/config\.js'/.exec(mainSrc);
-    assert.ok(cfgImport !== null, 'main.js importa de ./config.js');
+    const cfgImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\.\/physics\/config\.js'/.exec(mainSrc);
+    assert.ok(cfgImport !== null, 'main.js importa de ../physics/config.js');
     for (const name of ['DT_SIM', 'MAX_TICKS_PER_FRAME', 'DEFAULT_SEED']) {
       assert.ok(new RegExp(`\\b${name}\\b`).test(cfgImport[1]), `import de ${name}`);
       assert.ok(!new RegExp(`const\\s+${name}\\b`).test(mainSrc), `sin redeclaración local de ${name}`);
@@ -94,15 +94,15 @@ export default function shadersTests() {
     // T6.3d (B9): RENDER_STEPS/RENDER_STEPS_CAP pasaron a hooks.js (parseo de
     // &steps con clamp) — el contrato anti-espejo se traslada: hooks.js los
     // importa de config.js y no los redeclara localmente.
-    const hooksImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\/config\.js'/.exec(
-      readFileSync(join(root, 'src', 'hooks.js'), 'utf8'));
-    assert.ok(hooksImport !== null, 'hooks.js importa de ./config.js');
+    const hooksImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\.\/physics\/config\.js'/.exec(
+      readFileSync(join(root, 'src', 'frontend', 'hooks.js'), 'utf8'));
+    assert.ok(hooksImport !== null, 'hooks.js importa de ../physics/config.js');
     for (const name of ['RENDER_STEPS', 'RENDER_STEPS_CAP']) {
       assert.ok(new RegExp(`\\b${name}\\b`).test(hooksImport[1]), `import de ${name} en hooks.js`);
     }
     // T4.7b: la cámara se importa de camera.js y se consume en el loop.
-    const camImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\/camera\.js'/.exec(mainSrc);
-    assert.ok(camImport !== null, 'main.js importa de ./camera.js');
+    const camImport = /import\s*\{([\s\S]*?)\}\s*from\s*'\.\.\/render\/camera\.js'/.exec(mainSrc);
+    assert.ok(camImport !== null, 'main.js importa de ../render/camera.js');
     for (const name of ['createCamera', 'updateCamera']) {
       assert.ok(new RegExp(`\\b${name}\\b`).test(camImport[1]), `import de ${name}`);
     }
@@ -430,7 +430,7 @@ export default function shadersTests() {
 
     // Pin del loop volumétrico (fuente main.js): rho del sub-paso alimentando
     // diskEmit y la profundidad óptica κ·dens·cloudOpacity(ρ)·ds.
-    const mainSrc = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+    const mainSrc = readFileSync(new URL('../src/frontend/main.js', import.meta.url), 'utf8');
     assert.ok(mainSrc.includes("'        float rho = diskCloudRho(sp, uDiskIn, uDiskOut, uTime);'"),
       'loop: rho del sub-paso (T17.2)');
     assert.ok(mainSrc.includes("' * dens * cloudOpacity(rho) * ds;'"),
@@ -509,7 +509,7 @@ export default function shadersTests() {
 
   // --- (10) T17.4: jitter estratificado determinista del muestreo volumétrico ---
   {
-    const mainSrc = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+    const mainSrc = readFileSync(new URL('../src/frontend/main.js', import.meta.url), 'utf8');
     assert.ok(mainSrc.includes('hash13(vec3(gl_FragCoord.xy, 7.7))'),
       'jitter por píxel vía hash13 (T17.4)');
     assert.ok(mainSrc.includes('float frac = (float(j) + jit) /'),
@@ -609,7 +609,7 @@ export default function shadersTests() {
 
     // --- T19.2: tiempo retardado de la variabilidad (pins de fuente + monotonía) ---
     {
-      const mainSrc = readFileSync(new URL('../src/main.js', import.meta.url), 'utf8');
+      const mainSrc = readFileSync(new URL('../src/frontend/main.js', import.meta.url), 'utf8');
       assert.ok(mainSrc.includes('float sPrev = 0.0;'), 's=0 en la cámara (T19.2)');
       assert.ok(mainSrc.includes('sPrev += length(pos - pPrev);'),
         's acumula longitud de segmento RK4, siempre (T19.2)');

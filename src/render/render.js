@@ -5,10 +5,10 @@ import {
   RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_GAIN,
   STAR_BG_DENSITY, STAR_BG_GAIN, NEBULA_STRENGTH,
   CAM_POS, CAM_WORLD_UP, KERR_A_STAR, KERR_A_STAR_MAX,
-} from './config.js';
-import { assertVec3 } from './checks.js';
-import { vSub, vCross, vNormOrZero } from './vec.js';
-import { horizonR as kerrHorizonR } from './kerr.js';
+} from '../physics/config.js';
+import { assertVec3 } from '../physics/checks.js';
+import { vSub, vCross, vNormOrZero } from '../physics/vec.js';
+import { horizonR as kerrHorizonR } from '../physics/kerr.js';
 // uRedshift/uStretch llegan por view (nivel de captura, T5.3b): estado de frame, no constantes de escena.
 
 // Spec de uniforms de la escena (fuente única con el pipeline).

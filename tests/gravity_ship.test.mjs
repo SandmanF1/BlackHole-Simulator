@@ -4,9 +4,9 @@
 // de polares y ya está en d²r⃗/dτ²; ver bugs.md #S2). Referencia independiente: Binet
 // u'' + u = M/L² + 3Mu², verificado contra propagateShip a 2.3e-12 (una vuelta completa).
 import assert from 'node:assert/strict';
-import * as g from '../src/gravity.js';
-import { vDot } from '../src/vec.js';
-import { M, RS } from '../src/config.js';
+import * as g from '../src/physics/gravity.js';
+import { vDot } from '../src/physics/vec.js';
+import { M, RS } from '../src/physics/config.js';
 
 export default function () {
   // --- shipAccel: forma y ancla radial ---

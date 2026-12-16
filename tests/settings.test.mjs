@@ -6,12 +6,12 @@
 // calidad (QUALITY_PRESETS, config) y de los presets de masa (units.js, canónico).
 // Sin DOM/WebGL.
 import assert from 'node:assert/strict';
-import * as st from '../src/settings.js';
+import * as st from '../src/frontend/settings.js';
 import {
   KERR_A_STAR, KERR_A_STAR_MAX, DISPLAY_MASS_SUN, RENDER_STEPS, RENDER_STEPS_CAP,
   AA_SUPERSAMPLE_DEFAULT, AA_SUPERSAMPLE_MAX, QUALITY_PRESETS,
-} from '../src/config.js';
-import { MASS_PRESETS } from '../src/units.js';
+} from '../src/physics/config.js';
+import { MASS_PRESETS } from '../src/physics/units.js';
 
 export default function () {
   // --- 1. Defaults: contrato vigente + congelamiento profundo ---

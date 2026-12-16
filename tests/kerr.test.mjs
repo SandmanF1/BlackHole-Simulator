@@ -8,8 +8,8 @@
 // (6) fronteras de dominio (lanza fuera de [0, MAX], M ≤ 0, cosθ/r inválidos);
 // (7) homogeneidad en M; (8) determinismo; (9) ω > 0 y decreciente en r para a*>0.
 import assert from 'node:assert/strict';
-import * as k from '../src/kerr.js';
-import { RS, PHOTON_SPHERE, ISCO, KERR_A_STAR_MAX } from '../src/config.js';
+import * as k from '../src/physics/kerr.js';
+import { RS, PHOTON_SPHERE, ISCO, KERR_A_STAR_MAX } from '../src/physics/config.js';
 
 // Grilla de spin densa (invariantes, no un caso feliz); i/200 exacto ⇒ el último
 // punto es KERR_A_STAR_MAX sin redondeo por encima.

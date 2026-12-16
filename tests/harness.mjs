@@ -7,10 +7,10 @@
 // Rango [0.7, 2.0]·b_crit = [3.64, 10.39]: cruza la frontera de captura b_crit (cobertura
 // de ambos resultados) y se mantiene por debajo del límite de existencia de geodésicas
 // entrantes desde r0 = 10M (b < √125 ≈ 11.18, fuera de él du² < 0 en rayFromB).
-import * as g from '../src/gravity.js';
-import * as st from '../src/state.js';
-import { rngNext, streamState } from '../src/rng.js';
-import { M, RS, B_CRIT } from '../src/config.js';
+import * as g from '../src/physics/gravity.js';
+import * as st from '../src/physics/state.js';
+import { rngNext, streamState } from '../src/physics/rng.js';
+import { M, RS, B_CRIT } from '../src/physics/config.js';
 
 export const ORBIT_R = 10;        // radio de la órbita circular de la nave (M=1)
 export const PHOTON_R0 = 10;      // radio de lanzamiento del paquete (misma órbita)

@@ -1,5 +1,5 @@
 // dist/blackhole.js — generado por tools/bundle.mjs (T4.5). NO editar.
-// Entrada: main.js — 25 módulo(s), orden topológico (dependientes primero).
+// Entrada: frontend/main.js — 25 módulo(s), orden topológico (dependientes primero).
 (function () {
   var __modules = Object.create(null);
   var __cache = Object.create(null);
@@ -12,7 +12,7 @@
     factory(__req, mod);
     return mod;
   }
-  __modules["config.js"] = function (__req, __exports) {
+  __modules["physics/config.js"] = function (__req, __exports) {
     "use strict";
     // Configuración global: TODAS las constantes (física, balance, render, HUD) — regla A4; unidades geométricas G=c=1, M default 1 → r_s = 2.
 
@@ -293,7 +293,7 @@
     __exports["PLANCK_X_CLAMP"] = PLANCK_X_CLAMP;
     __exports["PLANCK_NORM_FLOOR"] = PLANCK_NORM_FLOOR;
   };
-  __modules["checks.js"] = function (__req, __exports) {
+  __modules["physics/checks.js"] = function (__req, __exports) {
     "use strict";
     // Aserciones compartidas (B4/T6.2c): módulo PURO (A1), contrato único de validación; formato estándar de mensajes.
 
@@ -336,11 +336,11 @@
     __exports["assertFinite"] = assertFinite;
     __exports["assertVec3"] = assertVec3;
   };
-  __modules["rng.js"] = function (__req, __exports) {
+  __modules["physics/rng.js"] = function (__req, __exports) {
     "use strict";
     // PRNG mulberry32 puro y determinista (A3): estado uint32 explícito; RNG externo prohibido en lógica.
 
-    const {assertUint32} = __req('checks.js');
+    const {assertUint32} = __req('physics/checks.js');
 
     // Un paso de mulberry32. Equivalente funcional del generador closure estándar.
     function rngNext(state) {
@@ -403,11 +403,11 @@
     __exports["streamState"] = streamState;
     __exports["deriveSeed"] = deriveSeed;
   };
-  __modules["state.js"] = function (__req, __exports) {
+  __modules["physics/state.js"] = function (__req, __exports) {
     "use strict";
     // Estado del simulador como dato puro (T1.9) — capa pura (A1); createState/transition devuelven objetos congelados; comando inaplicable = no-op.
-    const {streamState} = __req('rng.js');
-    const {assertUint32} = __req('checks.js');
+    const {streamState} = __req('physics/rng.js');
+    const {assertUint32} = __req('physics/checks.js');
 
     const PHASE_BOOT = 'boot';
     const PHASE_FLYING = 'flying';
@@ -511,7 +511,7 @@
     __exports["transition"] = transition;
     __exports["canonicalState"] = canonicalState;
   };
-  __modules["integrator.js"] = function (__req, __exports) {
+  __modules["physics/integrator.js"] = function (__req, __exports) {
     "use strict";
     // Integrador RK4 de paso fijo (capa pura A1); validación fail-fast.
 
@@ -570,13 +570,13 @@
     __exports["step"] = step;
     __exports["integrate"] = integrate;
   };
-  __modules["kerr.js"] = function (__req, __exports) {
+  __modules["physics/kerr.js"] = function (__req, __exports) {
     "use strict";
     // Núcleo analítico Kerr (Boyer–Lindquist, plano ecuatorial) — capa pura (A1), unidades geométricas G=c=1.
     // Spin adimensional a* ∈ [0, KERR_A_STAR_MAX]; a = a*·M. a* = 0 reduce bit-idéntico a
     // Schwarzschild: r_h = 2M, r_ph = 3M (±tolerancia fp de cos), ISCO = 6M, ω = 0.
-    const {assertPositiveM} = __req('checks.js');
-    const {KERR_A_STAR_MAX, NT_FLUX_SIMPSON_N} = __req('config.js');
+    const {assertPositiveM} = __req('physics/checks.js');
+    const {KERR_A_STAR_MAX, NT_FLUX_SIMPSON_N} = __req('physics/config.js');
 
     // Valida a* en su dominio [0, KERR_A_STAR_MAX]; lanza si no es finito o excede el tope.
     function assertAStar(aStar) {
@@ -807,7 +807,7 @@
     __exports["diskGFactorKerr"] = diskGFactorKerr;
     __exports["ntFluxKerr"] = ntFluxKerr;
   };
-  __modules["vec.js"] = function (__req, __exports) {
+  __modules["physics/vec.js"] = function (__req, __exports) {
     "use strict";
     // Álgebra vectorial 3D (B5/T6.2d): módulo PURO (A1), fuente única de verdad; vNorm fail-fast, vNormOrZero guarda a [0,0,0].
     function vSub(a, b) { return [a[0] - b[0], a[1] - b[1], a[2] - b[2]]; }
@@ -846,14 +846,14 @@
     __exports["vNorm"] = vNorm;
     __exports["vNormOrZero"] = vNormOrZero;
   };
-  __modules["gravity.js"] = function (__req, __exports) {
+  __modules["physics/gravity.js"] = function (__req, __exports) {
     "use strict";
     // Campo gravitatorio y geodésicas (fotones y nave) en Schwarzschild — capa pura (A1), unidades geométricas G=c=1.
-    const {step} = __req('integrator.js');
-    const {assertVec3, assertPositiveM} = __req('checks.js');
-    const {SHIP_COORD_T_FLOOR, KERR_EQ_TOL} = __req('config.js');
-    const {aOf, horizonR: kerrHorizonR} = __req('kerr.js');
-    const {vDot, vCross, vLen, vNorm} = __req('vec.js');
+    const {step} = __req('physics/integrator.js');
+    const {assertVec3, assertPositiveM} = __req('physics/checks.js');
+    const {SHIP_COORD_T_FLOOR, KERR_EQ_TOL} = __req('physics/config.js');
+    const {aOf, horizonR: kerrHorizonR} = __req('physics/kerr.js');
+    const {vDot, vCross, vLen, vNorm} = __req('physics/vec.js');
 
 
     // --- Geodésica de fotones (null, exacta en Schwarzschild) ---
@@ -1282,11 +1282,11 @@
     __exports["shipCircularL"] = shipCircularL;
     __exports["freeFallTau"] = freeFallTau;
   };
-  __modules["observables.js"] = function (__req, __exports) {
+  __modules["physics/observables.js"] = function (__req, __exports) {
     "use strict";
     // Observables gravitacionales (T1.8): redshift, dilatación estática, mareas y dominios — función pura (A1), G=c=1.
-    const {HUD_Z_CLAMP, TIDAL_WARN_R, TIDAL_DESTROY_R} = __req('config.js');
-    const {assertFinite, assertPositiveM} = __req('checks.js');
+    const {HUD_Z_CLAMP, TIDAL_WARN_R, TIDAL_DESTROY_R} = __req('physics/config.js');
+    const {assertFinite, assertPositiveM} = __req('physics/checks.js');
 
     // Predicados de dominio locales (fuera del alcance B4): message propio
     // (`finito y > 0` / `no puede ser negativa`) sobre el finite compartido.
@@ -1425,14 +1425,14 @@
     __exports["circEnergy"] = circEnergy;
     __exports["localSpeed"] = localSpeed;
   };
-  __modules["ship.js"] = function (__req, __exports) {
+  __modules["physics/ship.js"] = function (__req, __exports) {
     "use strict";
     // Estado de la nave: objeto dato puro + dinámica (capa pura A1); spawn con forma unificada de Darwin.
-    const {M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R, HULL_DAMAGE_RATE, TIDAL_WARN_R, TIDAL_DESTROY_R} = __req('config.js');
-    const {rngNext, streamState} = __req('rng.js');
-    const {propagateShip} = __req('gravity.js');
-    const {tidalWarning} = __req('observables.js');
-    const {assertUint32, assertPositiveM, assertFinite} = __req('checks.js');
+    const {M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R, HULL_DAMAGE_RATE, TIDAL_WARN_R, TIDAL_DESTROY_R} = __req('physics/config.js');
+    const {rngNext, streamState} = __req('physics/rng.js');
+    const {propagateShip} = __req('physics/gravity.js');
+    const {tidalWarning} = __req('physics/observables.js');
+    const {assertUint32, assertPositiveM, assertFinite} = __req('physics/checks.js');
 
     // Orientación inicial: identidad 3x3 (la rota la capa de actitud, T4.x).
     const IDENTITY_ORIENT = Object.freeze([
@@ -1719,14 +1719,14 @@
     __exports["stepShip"] = stepShip;
     __exports["shipConsumedEvent"] = shipConsumedEvent;
   };
-  __modules["sim.js"] = function (__req, __exports) {
+  __modules["physics/sim.js"] = function (__req, __exports) {
     "use strict";
     // Simulación de vuelo (T2.5): composición PURA del tick con orden canónico de fases.
-    const {M, DT_SIM, RS, TIDAL_WARN_R, TIDAL_DESTROY_R, MAX_TICKS_PER_FRAME, CAPTURE_FLASH_TICKS} = __req('config.js');
-    const {createState, transition, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase} = __req('state.js');
-    const {createShip, stepShip, shipConsumedEvent} = __req('ship.js');
-    const {shipAngMom, shipEnergy} = __req('gravity.js');
-    const {gravRedshift, timeDilation, tidalMagnitude} = __req('observables.js');
+    const {M, DT_SIM, RS, TIDAL_WARN_R, TIDAL_DESTROY_R, MAX_TICKS_PER_FRAME, CAPTURE_FLASH_TICKS} = __req('physics/config.js');
+    const {createState, transition, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase} = __req('physics/state.js');
+    const {createShip, stepShip, shipConsumedEvent} = __req('physics/ship.js');
+    const {shipAngMom, shipEnergy} = __req('physics/gravity.js');
+    const {gravRedshift, timeDilation, tidalMagnitude} = __req('physics/observables.js');
 
     const EMPTY_EVENTS = Object.freeze([]);
 
@@ -1935,7 +1935,7 @@
     __exports["createAccumulator"] = createAccumulator;
     __exports["advanceAccumulator"] = advanceAccumulator;
   };
-  __modules["gl.js"] = function (__req, __exports) {
+  __modules["render/gl.js"] = function (__req, __exports) {
     "use strict";
     // Primitivas WebGL2 (T13.1): único módulo de src/ que toca la GPU; sin lógica de juego (cero imports).
     // GLSL ES 3.00; sin fallback a WebGL1 (fail-fast explícito: la migración es requisito del Hito 13).
@@ -2184,14 +2184,14 @@
     __exports["createFramebuffer"] = createFramebuffer;
     __exports["resizeFramebuffer"] = resizeFramebuffer;
   };
-  __modules["render.js"] = function (__req, __exports) {
+  __modules["render/render.js"] = function (__req, __exports) {
     "use strict";
     // Composición de escena (T3.6): render por frame desde snapshot de solo lectura; cero estado de juego (A1), sin DOM.
 
-    const {M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R, RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_GAIN, STAR_BG_DENSITY, STAR_BG_GAIN, NEBULA_STRENGTH, CAM_POS, CAM_WORLD_UP, KERR_A_STAR, KERR_A_STAR_MAX} = __req('config.js');
-    const {assertVec3} = __req('checks.js');
-    const {vSub, vCross, vNormOrZero} = __req('vec.js');
-    const {horizonR: kerrHorizonR} = __req('kerr.js');
+    const {M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R, RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_GAIN, STAR_BG_DENSITY, STAR_BG_GAIN, NEBULA_STRENGTH, CAM_POS, CAM_WORLD_UP, KERR_A_STAR, KERR_A_STAR_MAX} = __req('physics/config.js');
+    const {assertVec3} = __req('physics/checks.js');
+    const {vSub, vCross, vNormOrZero} = __req('physics/vec.js');
+    const {horizonR: kerrHorizonR} = __req('physics/kerr.js');
     // uRedshift/uStretch llegan por view (nivel de captura, T5.3b): estado de frame, no constantes de escena.
 
     // Spec de uniforms de la escena (fuente única con el pipeline).
@@ -2379,13 +2379,13 @@
     __exports["frameSize"] = frameSize;
     __exports["drawFrame"] = drawFrame;
   };
-  __modules["camera.js"] = function (__req, __exports) {
+  __modules["render/camera.js"] = function (__req, __exports) {
     "use strict";
     // Cámara dinámica pura (T4.7a): estado congelado {mode, pos, basis}; updateCamera -> estado nuevo. Capa pura (A1).
-    const {CAM_POS, CAM_WORLD_UP, CAM_FOLLOW_DIST, CAM_DAMP, CAM_MOVE_SPEED, CAM_MOUSE_SENS, CAM_KEY_RATE, CAM_AIM_PITCH_MAX} = __req('config.js');
-    const {PHASE_FLYING} = __req('state.js');
-    const {assertVec3} = __req('checks.js');
-    const {vSub, vAdd, vScale, vCross, vDot, vNormOrZero} = __req('vec.js');
+    const {CAM_POS, CAM_WORLD_UP, CAM_FOLLOW_DIST, CAM_DAMP, CAM_MOVE_SPEED, CAM_MOUSE_SENS, CAM_KEY_RATE, CAM_AIM_PITCH_MAX} = __req('physics/config.js');
+    const {PHASE_FLYING} = __req('physics/state.js');
+    const {assertVec3} = __req('physics/checks.js');
+    const {vSub, vAdd, vScale, vCross, vDot, vNormOrZero} = __req('physics/vec.js');
 
     const MODES = new Set(['ship', 'free']);
 
@@ -2580,11 +2580,11 @@
     __exports["createCamera"] = createCamera;
     __exports["updateCamera"] = updateCamera;
   };
-  __modules["units.js"] = function (__req, __exports) {
+  __modules["physics/units.js"] = function (__req, __exports) {
     "use strict";
     // Conversión de unidades geométricas (G=c=1) ↔ display: ÚNICA fuente de conversión del proyecto; contrato de superficie B7/T6.3b pineado por tests.
-    const {GEO_KM_PER_SOLAR_MASS, GEO_S_PER_SOLAR_MASS, UAS_PER_RAD, KPC_KM, DISK_T_PEAK, DISK_T_REF_MASS_SUN} = __req('config.js');
-    const {assertFinite} = __req('checks.js');
+    const {GEO_KM_PER_SOLAR_MASS, GEO_S_PER_SOLAR_MASS, UAS_PER_RAD, KPC_KM, DISK_T_PEAK, DISK_T_REF_MASS_SUN} = __req('physics/config.js');
+    const {assertFinite} = __req('physics/checks.js');
 
     // Dimensiones soportadas y su unidad base geométrica.
     const DIMENSIONS = {
@@ -2707,7 +2707,7 @@
     __exports["diskTempK"] = diskTempK;
     __exports["shadowDiamUas"] = shadowDiamUas;
   };
-  __modules["keymap.js"] = function (__req, __exports) {
+  __modules["frontend/keymap.js"] = function (__req, __exports) {
     "use strict";
     // Keymap puro (T22.2a): fuente única de las tablas de mapeo (input.js las
     // re-exporta por compatibilidad — contrato de controles bit-idéntico), tabla de
@@ -3024,7 +3024,7 @@
     __exports["saveKeymap"] = saveKeymap;
     __exports["remapBinding"] = remapBinding;
   };
-  __modules["settings.js"] = function (__req, __exports) {
+  __modules["frontend/settings.js"] = function (__req, __exports) {
     "use strict";
     // Settings puro (T22.2b): schema v1 de parámetros de simulación/display —
     // bhModel (Schwarzschild/Kerr), spin a*, masa de display M☉, calidad de render
@@ -3032,7 +3032,7 @@
     // versionada y persistencia inyectable (storage = {getItem,setItem}, sin DOM).
     // Defaults = contrato vigente: Schwarzschild a*=0, masa display 1 M☉, calidad
     // 'media' (RENDER_STEPS pasos, SSAA 1 — gate bit-idéntico).
-    const {KERR_A_STAR, KERR_A_STAR_MAX, DISPLAY_MASS_SUN, QUALITY_PRESETS} = __req('config.js');
+    const {KERR_A_STAR, KERR_A_STAR_MAX, DISPLAY_MASS_SUN, QUALITY_PRESETS} = __req('physics/config.js');
 
     const SETTINGS_VERSION = 1;
     const SETTINGS_STORAGE_KEY = 'alone.settings.v1';
@@ -3205,16 +3205,16 @@
     __exports["loadSettings"] = loadSettings;
     __exports["saveSettings"] = saveSettings;
   };
-  __modules["panel.js"] = function (__req, __exports) {
+  __modules["frontend/panel.js"] = function (__req, __exports) {
     "use strict";
     // Panel de control (T22.4a): contenido y modelo PURS — sin DOM (A1). El DOM lo
     // cablea hud.js/main.js (T22.4b). Fuentes: KEYMAP_ACTIONS del keymap activo +
     // texto estático ES. Todo congelado y determinista (misma entrada => misma salida).
-    const {KEYMAP_ACTIONS, validateKeymap} = __req('keymap.js');
+    const {KEYMAP_ACTIONS, validateKeymap} = __req('frontend/keymap.js');
     // T22.6a: contrato de settings (masa/calidad/spin), masas canónicas y calidades.
-    const {BH_MODELS, validateSettings, qualityPresetById} = __req('settings.js');
-    const {MASS_PRESETS} = __req('units.js');
-    const {QUALITY_PRESETS, KERR_A_STAR_MAX} = __req('config.js');
+    const {BH_MODELS, validateSettings, qualityPresetById} = __req('frontend/settings.js');
+    const {MASS_PRESETS} = __req('physics/units.js');
+    const {QUALITY_PRESETS, KERR_A_STAR_MAX} = __req('physics/config.js');
 
     // Pestañas del panel y sus etiquetas (orden = orden de la UI).
     const PANEL_TABS = Object.freeze(['controles', 'instrucciones', 'parametros']);
@@ -3462,17 +3462,17 @@
     __exports["buildParamsPanel"] = buildParamsPanel;
     __exports["applyParam"] = applyParam;
   };
-  __modules["hud.js"] = function (__req, __exports) {
+  __modules["frontend/hud.js"] = function (__req, __exports) {
     "use strict";
     // HUD en pantalla (T4.4): capa de plataforma (DOM); se actualiza SOLO desde telemetry(sim), cero estado propio.
-    const {M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, RENDER_FOCAL, KERR_A_STAR_MAX} = __req('config.js');
-    const {projectToScreen} = __req('camera.js');
-    const {escapeSpeedLocal, circAngMom, localSpeed, gravRedshift} = __req('observables.js');
-    const {geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit} = __req('units.js');
-    const {PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase} = __req('state.js');
-    const {DEFAULT_KEYMAP, remapBinding} = __req('keymap.js');
-    const {PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions, buildParamsPanel} = __req('panel.js');
-    const {diskOmegaKerr, diskGFactorKerr} = __req('kerr.js');
+    const {M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, RENDER_FOCAL, KERR_A_STAR_MAX} = __req('physics/config.js');
+    const {projectToScreen} = __req('render/camera.js');
+    const {escapeSpeedLocal, circAngMom, localSpeed, gravRedshift} = __req('physics/observables.js');
+    const {geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit} = __req('physics/units.js');
+    const {PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase} = __req('physics/state.js');
+    const {DEFAULT_KEYMAP, remapBinding} = __req('frontend/keymap.js');
+    const {PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions, buildParamsPanel} = __req('frontend/panel.js');
+    const {diskOmegaKerr, diskGFactorKerr} = __req('physics/kerr.js');
 
     // Valida el DTO de telemetry(sim): números finitos + fase conocida; claves derivadas de FIELD_SPECS (B8/T6.3c).
     function assertTelemetry(t) {
@@ -4458,10 +4458,10 @@
     __exports["createHud"] = createHud;
     __exports["createPanel"] = createPanel;
   };
-  __modules["audio.js"] = function (__req, __exports) {
+  __modules["frontend/audio.js"] = function (__req, __exports) {
     "use strict";
     // Audio procedural WebAudio (T5.4): capa de plataforma con guard completo; sin acoplamiento con sim (A1).
-    const {AUDIO_DRONE_FREQ, AUDIO_FILTER_HZ, AUDIO_DRONE_GAIN, AUDIO_WARN_TIDAL, AUDIO_BEEP_HZ, AUDIO_BEEP_GAIN, AUDIO_BEEP_S} = __req('config.js');
+    const {AUDIO_DRONE_FREQ, AUDIO_FILTER_HZ, AUDIO_DRONE_GAIN, AUDIO_WARN_TIDAL, AUDIO_BEEP_HZ, AUDIO_BEEP_GAIN, AUDIO_BEEP_S} = __req('physics/config.js');
 
     const NOOP = Object.freeze({
       ensureStarted() {},
@@ -4548,7 +4548,7 @@
     }
     __exports["createAudio"] = createAudio;
   };
-  __modules["input.js"] = function (__req, __exports) {
+  __modules["frontend/input.js"] = function (__req, __exports) {
     "use strict";
     // Capa de input (T4.1): capa PURA sin DOM — traduce teclas/ratón a comandos abstractos; sin estado de juego.
 
@@ -4556,7 +4556,7 @@
     // los módulos puros no importan plataforma). El input porta el mapa activo en
     // `input.map` (default DEFAULT_KEYMAP = contrato vigente bit-idéntico);
     // keymap.js además provee load/save para la persistencia (T22.5).
-    const {DEFAULT_KEYMAP, validateKeymap, findConflicts} = __req('keymap.js');
+    const {DEFAULT_KEYMAP, validateKeymap, findConflicts} = __req('frontend/keymap.js');
 
     // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress; buildFrame lo drena).
     // T22.3: `keymap` opcional (default DEFAULT_KEYMAP), validado en la construcción
@@ -4723,12 +4723,12 @@
     __exports["buildFrame"] = buildFrame;
     __exports["toShipCommands"] = toShipCommands;
   };
-  __modules["spectrum.js"] = function (__req, __exports) {
+  __modules["physics/spectrum.js"] = function (__req, __exports) {
     "use strict";
     // Referencia física de color de cuerpo negro por banda visible (T16.1): integra B_λ(T)
     // contra las funciones de matching CIE (aprox. Wyman et al. 2013) → XYZ → sRGB lineal.
     // Módulo puro (A1/A3); ancla numérica de la versión GLSL barata (shaders.js, T16.2).
-    const {H_PLANCK, C_LIGHT, K_BOLTZ, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM} = __req('config.js');
+    const {H_PLANCK, C_LIGHT, K_BOLTZ, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM} = __req('physics/config.js');
 
     // B_λ(T) [W·sr⁻¹·m⁻³]; λ entrada en nm (práctica), exp clampeado contra desborda.
     function planckSpectralRadiance(lambdaNm, T) {
@@ -4815,11 +4815,11 @@
     __exports["xyzToLinearSRGB"] = xyzToLinearSRGB;
     __exports["planckBandRGB"] = planckBandRGB;
   };
-  __modules["shaders.js"] = function (__req, __exports) {
+  __modules["render/shaders.js"] = function (__req, __exports) {
     "use strict";
     // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
-    const {STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, CLOUD_FREQ, CLOUD_WARP, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, HOTSPOT_N, HOTSPOT_AMP, HOTSPOT_SIGMA, HOTSPOT_SEED, DOPPLER_SIGMA, H_PLANCK, C_LIGHT, K_BOLTZ} = __req('config.js');
-    const {cieX, cieY, cieZ, SRGB_MATRIX_D65} = __req('spectrum.js');
+    const {STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, CLOUD_FREQ, CLOUD_WARP, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, HOTSPOT_N, HOTSPOT_AMP, HOTSPOT_SIGMA, HOTSPOT_SEED, DOPPLER_SIGMA, H_PLANCK, C_LIGHT, K_BOLTZ} = __req('physics/config.js');
+    const {cieX, cieY, cieZ, SRGB_MATRIX_D65} = __req('physics/spectrum.js');
 
     const HASH_GLSL = `
     float hash13(vec3 p) {
@@ -5425,10 +5425,10 @@
     __exports["hashStarJS"] = hashStarJS;
     __exports["nebulaJS"] = nebulaJS;
   };
-  __modules["hooks.js"] = function (__req, __exports) {
+  __modules["frontend/hooks.js"] = function (__req, __exports) {
     "use strict";
     // Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 14 hooks del gate headless.
-    const {RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP, KERR_A_STAR_MAX} = __req('config.js');
+    const {RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP, KERR_A_STAR_MAX} = __req('physics/config.js');
 
     // Hook entero `nombre=<dígitos>`; null si no hay match (fronteras ?/&).
     function intHook(query, name) {
@@ -5484,25 +5484,25 @@
     }
     __exports["parseProbeQuery"] = parseProbeQuery;
   };
-  __modules["main.js"] = function (__req, __exports) {
+  __modules["frontend/main.js"] = function (__req, __exports) {
     "use strict";
     // Bootstrap del runtime (T4.3): capa de plataforma (DOM + WebGL); el resto vive en módulos puros.
-    const {DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED, HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT, ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL, RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX, DISK_H_SCALE, DISK_KAPPA, DISK_VOL_SAMPLES, DISK_ZMAX, HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH, HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE, AA_SUPERSAMPLE_MAX} = __req('config.js');
-    const {createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel} = __req('sim.js');
-    const {createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer} = __req('gl.js');
-    const {SCENE_UNIFORMS, frameSize, drawFrame} = __req('render.js');
-    const {createHud, createPanel, OVERLAY_CIRCLES, projectCircle, scaleBarData, pointerProbe} = __req('hud.js');
-    const {createAudio} = __req('audio.js');
-    const {createCamera, updateCamera, projectToScreen} = __req('camera.js');
-    const {deriveSeed} = __req('rng.js');
-    const {PHASE_FLYING, PHASE_CAPTURED} = __req('state.js');
-    const {createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands} = __req('input.js');
-    const {loadKeymap, saveKeymap, DEFAULT_KEYMAP} = __req('keymap.js');
-    const {HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL} = __req('shaders.js');
-    const {parseProbeQuery} = __req('hooks.js');
-    const {loadSettings, saveSettings, qualityPresetById} = __req('settings.js');
-    const {applyParam} = __req('panel.js');
-    const {MASS_PRESETS} = __req('units.js');
+    const {DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED, HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT, ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL, RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX, DISK_H_SCALE, DISK_KAPPA, DISK_VOL_SAMPLES, DISK_ZMAX, HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH, HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE, AA_SUPERSAMPLE_MAX} = __req('physics/config.js');
+    const {createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel} = __req('physics/sim.js');
+    const {createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer} = __req('render/gl.js');
+    const {SCENE_UNIFORMS, frameSize, drawFrame} = __req('render/render.js');
+    const {createHud, createPanel, OVERLAY_CIRCLES, projectCircle, scaleBarData, pointerProbe} = __req('frontend/hud.js');
+    const {createAudio} = __req('frontend/audio.js');
+    const {createCamera, updateCamera, projectToScreen} = __req('render/camera.js');
+    const {deriveSeed} = __req('physics/rng.js');
+    const {PHASE_FLYING, PHASE_CAPTURED} = __req('physics/state.js');
+    const {createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands} = __req('frontend/input.js');
+    const {loadKeymap, saveKeymap, DEFAULT_KEYMAP} = __req('frontend/keymap.js');
+    const {HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL} = __req('render/shaders.js');
+    const {parseProbeQuery} = __req('frontend/hooks.js');
+    const {loadSettings, saveSettings, qualityPresetById} = __req('frontend/settings.js');
+    const {applyParam} = __req('frontend/panel.js');
+    const {MASS_PRESETS} = __req('physics/units.js');
 
     (function main() {
       'use strict';
@@ -6568,5 +6568,5 @@
       canvas.setAttribute('data-ready', '1');
     })();
   };
-  __req("main.js");
+  __req("frontend/main.js");
 })();

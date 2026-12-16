@@ -12,10 +12,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as sh from '../src/ship.js';
-import * as g from '../src/gravity.js';
-import { M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R, DEFAULT_SEED, TIDAL_DESTROY_R } from '../src/config.js';
-import * as cfg from '../src/config.js';
+import * as sh from '../src/physics/ship.js';
+import * as g from '../src/physics/gravity.js';
+import { M, RS, FUEL_MAX_KG, THRUST_MAX, FUEL_BURN_RATE, SHIP_SPAWN_R, DEFAULT_SEED, TIDAL_DESTROY_R } from '../src/physics/config.js';
+import * as cfg from '../src/physics/config.js';
 
 const DT = 1e-3;
 // Paso para arcos largos de presets (T5.1a): el período orbital (τ_apo ≈ 313)
@@ -721,7 +721,7 @@ export default function () {
 
   // --- Lint A1: sin identificadores DOM/WebGL en ship.js ---
   {
-    const text = readFileSync(join(srcDir, 'ship.js'), 'utf8');
+    const text = readFileSync(join(srcDir, 'physics', 'ship.js'), 'utf8');
     for (const tok of ['document', 'window', 'navigator', 'requestAnimationFrame', 'WebGL']) {
       assert.ok(!text.includes(tok), `ship.js contiene token DOM prohibido: ${tok}`);
     }

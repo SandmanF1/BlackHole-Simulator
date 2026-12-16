@@ -10,10 +10,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as sim from '../src/sim.js';
-import * as st from '../src/state.js';
-import * as sh from '../src/ship.js';
-import { M, RS, DT_SIM, DEFAULT_SEED, FUEL_MAX_KG, HUD_Z_CLAMP, CAPTURE_FLASH_TICKS, ORBIT_PRESETS } from '../src/config.js';
+import * as sim from '../src/physics/sim.js';
+import * as st from '../src/physics/state.js';
+import * as sh from '../src/physics/ship.js';
+import { M, RS, DT_SIM, DEFAULT_SEED, FUEL_MAX_KG, HUD_Z_CLAMP, CAPTURE_FLASH_TICKS, ORBIT_PRESETS } from '../src/physics/config.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -295,7 +295,7 @@ export default function () {
 
   // --- Lint A1: sin identificadores DOM/WebGL en sim.js ---
   {
-    const src = readFileSync(join(srcDir, 'sim.js'), 'utf8');
+    const src = readFileSync(join(srcDir, 'physics', 'sim.js'), 'utf8');
     for (const token of ['document', 'window', 'navigator', 'requestAnimationFrame', 'WebGL']) {
       assert.ok(!src.includes(token), `sim.js contiene el token DOM prohibido: ${token}`);
     }

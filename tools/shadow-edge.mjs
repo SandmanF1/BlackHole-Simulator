@@ -16,7 +16,7 @@
 // compara esto contra el borde MEDIDO por main.js y catches la deriva del
 // espejo CFG de main.js y de config.js por separado.
 // Uso: node tools/shadow-edge.mjs ANCHO ALTO  →  emprime "L R" (índice px).
-import { M, RS, B_CRIT, RENDER_FOCAL, CAM_POS } from '../src/config.js';
+import { M, RS, B_CRIT, RENDER_FOCAL, CAM_POS } from '../src/physics/config.js';
 
 const [wArg, hArg] = process.argv.slice(2);
 const w = Number(wArg);

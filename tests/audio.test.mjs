@@ -12,9 +12,9 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createAudio } from '../src/audio.js';
-import { AUDIO_DRONE_GAIN, AUDIO_WARN_TIDAL, DEFAULT_SEED, ORBIT_PRESETS } from '../src/config.js';
-import { createSim, stepSim, telemetry } from '../src/sim.js';
+import { createAudio } from '../src/frontend/audio.js';
+import { AUDIO_DRONE_GAIN, AUDIO_WARN_TIDAL, DEFAULT_SEED, ORBIT_PRESETS } from '../src/physics/config.js';
+import { createSim, stepSim, telemetry } from '../src/physics/sim.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -154,7 +154,7 @@ test('audio: DTO fail-fast — tidal no finito lanza', () => {
 });
 
 test('audio: desacoplamiento — no importa sim/state (A1)', () => {
-  const src = readFileSync(join(srcDir, 'audio.js'), 'utf8');
+  const src = readFileSync(join(srcDir, 'frontend', 'audio.js'), 'utf8');
   const imports = src.match(/^import[\s\S]*?from '\.\/[^']+';/gm) || [];
   for (const line of imports) {
     assert.ok(!/sim\.js|state\.js|ship\.js/.test(line), `audio.js importa núcleo puro: ${line}`);

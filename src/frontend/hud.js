@@ -1,12 +1,12 @@
 // HUD en pantalla (T4.4): capa de plataforma (DOM); se actualiza SOLO desde telemetry(sim), cero estado propio.
-import { M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, RENDER_FOCAL, KERR_A_STAR_MAX } from './config.js';
-import { projectToScreen } from './camera.js';
-import { escapeSpeedLocal, circAngMom, localSpeed, gravRedshift } from './observables.js';
-import { geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit } from './units.js';
-import { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } from './state.js';
+import { M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, RENDER_FOCAL, KERR_A_STAR_MAX } from '../physics/config.js';
+import { projectToScreen } from '../render/camera.js';
+import { escapeSpeedLocal, circAngMom, localSpeed, gravRedshift } from '../physics/observables.js';
+import { geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit } from '../physics/units.js';
+import { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } from '../physics/state.js';
 import { DEFAULT_KEYMAP, remapBinding } from './keymap.js';
 import { PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions, buildParamsPanel } from './panel.js';
-import { diskOmegaKerr, diskGFactorKerr } from './kerr.js';
+import { diskOmegaKerr, diskGFactorKerr } from '../physics/kerr.js';
 
 // Valida el DTO de telemetry(sim): números finitos + fase conocida; claves derivadas de FIELD_SPECS (B8/T6.3c).
 function assertTelemetry(t) {

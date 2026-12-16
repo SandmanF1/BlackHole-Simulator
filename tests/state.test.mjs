@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as st from '../src/state.js';
-import { DEFAULT_SEED } from '../src/config.js';
+import * as st from '../src/physics/state.js';
+import { DEFAULT_SEED } from '../src/physics/config.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const SHIP = [10, 0, 0, 0, 0.3, 0]; // órbita circular r=10M (v tangencial ~ L/r)
@@ -124,7 +124,7 @@ export default function () {
 
   // --- Lint A1: sin identificadores DOM/WebGL en state.js ---
   {
-    const text = readFileSync(join(srcDir, 'state.js'), 'utf8');
+    const text = readFileSync(join(srcDir, 'physics', 'state.js'), 'utf8');
     for (const tok of ['document', 'window', 'navigator', 'requestAnimationFrame', 'WebGL']) {
       assert.ok(!text.includes(tok), `state.js contiene token DOM prohibido: ${tok}`);
     }

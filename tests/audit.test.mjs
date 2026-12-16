@@ -27,8 +27,11 @@ const srcDir = join(rootDir, 'src');
 
 function collectFiles(dir, exts) {
   try {
-    return readdirSync(dir).filter((f) => exts.some((e) => f.endsWith(e)))
-      .map((f) => join(dir, f)).sort();
+    return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+      const abs = join(dir, entry.name);
+      if (entry.isDirectory()) return collectFiles(abs, exts);
+      return exts.some((e) => entry.name.endsWith(e)) ? [abs] : [];
+    }).sort();
   } catch {
     return [];
   }
@@ -54,6 +57,18 @@ const KNOWN_DEAD = [];
 
 const wordCount = (text, name) => (text.match(new RegExp(`\\b${name}\\b`, 'g')) || []).length;
 
+// Resuelve un import relativo a id POSIX dentro de src/ (physics/x.js, ...).
+function pathFromSource(fromId, spec) {
+  const parts = fromId.split('/');
+  parts.pop();
+  for (const seg of spec.split('/')) {
+    if (seg === '.' || seg === '') continue;
+    if (seg === '..') parts.pop();
+    else parts.push(seg);
+  }
+  return parts.join('/');
+}
+
 export default function () {
   assert.ok(srcFiles.length >= 17, `src/ con los 17 módulos del bundle, encontrados: ${srcFiles.length}`);
   const refTexts = refFiles.map((f) => ({ f, text: readFileSync(f, 'utf8') }));
@@ -73,7 +88,7 @@ export default function () {
     for (let i = 0; i < lines.length; i += 1) {
       const m = /console\.(log|warn|info|debug|trace|error)\s*\(/.exec(lines[i]);
       if (m === null) continue;
-      assert.equal(name, 'main.js', `${name}:${i + 1} console.${m[1]} fuera de main.js`);
+      assert.equal(name, 'frontend/main.js', `${name}:${i + 1} console.${m[1]} fuera de frontend/main.js`);
       assert.equal(m[1], 'error', `${name}:${i + 1} solo console.error (señal del gate)`);
       assert.ok(
         lines[i].includes("console.error('main:") || lines[i].includes('console.error(`main:'),
@@ -103,27 +118,40 @@ export default function () {
     + 'corregidos → actualizar KNOWN_DEAD explícitamente',
   );
 
-  // 6. T6.4 — Frontera de módulos: DAG de imports + cero dependencias.
+  // 6. T6.4 — Frontera de módulos por capas + cero dependencias.
   {
-    // Capa de plataforma (DOM/AudioContext/WebGL directo). El resto de src/
-    // es puro: render.js también (pipeline por parámetro, T3.6).
-    const PLATFORM = new Set(['main.js', 'input.js', 'audio.js', 'hud.js', 'gl.js']);
+    // Capas: physics (puro, sin dependencias externas) <- render (GPU puro por
+    // inyección; solo gl.js toca plataforma) <- frontend (DOM/audio/input).
+    // physics nunca importa render/frontend; render nunca importa frontend.
+    const LAYERS = new Set(['physics', 'render', 'frontend']);
+    const PLATFORM = new Set([
+      'render/gl.js', 'frontend/main.js', 'frontend/input.js', 'frontend/audio.js', 'frontend/hud.js',
+    ]);
     const fromRe = /\bimport\s+(?:[^;'"]*?)\bfrom\s*'([^']+)'/g;
     const bareRe = /\bimport\s*'([^']+)'/g;
     for (const f of srcFiles) {
-      const name = f.slice(srcDir.length + 1);
+      const name = f.slice(srcDir.length + 1).split('\\').join('/');
+      const layer = name.split('/')[0];
+      assert.ok(LAYERS.has(layer), `${name}: módulo fuera de physics/render/frontend`);
       const src = readFileSync(f, 'utf8');
       const specs = [...src.matchAll(fromRe), ...src.matchAll(bareRe)].map((m) => m[1]);
       for (const spec of specs) {
         assert.ok(
-          spec.startsWith('./'),
+          spec.startsWith('./') || spec.startsWith('../'),
           `${name}: import '${spec}' no es local relativo (A8: file://, sin node_modules)`,
         );
-        const target = spec.slice(2);
+        const target = pathFromSource(name, spec);
         assert.ok(
           PLATFORM.has(name) || !PLATFORM.has(target),
           `${name}: módulo puro importa '${target}' (plataforma) — viola A1`,
         );
+        const tLayer = target.split('/')[0];
+        if (layer === 'physics') {
+          assert.equal(tLayer, 'physics', `${name}: physics importa '${target}' (capa prohibida)`);
+        } else if (layer === 'render') {
+          assert.ok(tLayer === 'render' || tLayer === 'physics',
+            `${name}: render importa '${target}' (viola render↛frontend)`);
+        }
       }
     }
     // npm test sin jsdom ni stubs de navegador: cero dependencias en package.json.

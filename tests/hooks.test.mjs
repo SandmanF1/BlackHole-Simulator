@@ -13,8 +13,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseProbeQuery } from '../src/hooks.js';
-import { RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP, KERR_A_STAR_MAX } from '../src/config.js';
+import { parseProbeQuery } from '../src/frontend/hooks.js';
+import { RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP, KERR_A_STAR_MAX } from '../src/physics/config.js';
 
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -130,7 +130,7 @@ export default function () {
 
   // --- Paridad estructural: main.js migrado, sin regex de hooks residuales ---
   {
-    const main = readFileSync(join(rootDir, 'src', 'main.js'), 'utf8');
+    const main = readFileSync(join(rootDir, 'src', 'frontend', 'main.js'), 'utf8');
     assert.ok(main.includes('parseProbeQuery'), 'main.js consume parseProbeQuery');
     assert.ok(!/probe=\(\\d\+\)/.test(main), 'main.js no debe re-declarar el regex de probe (B9/T6.3d)');
     assert.ok(!/campos=\(-/.test(main), 'main.js no debe re-declarar el regex de campos (B9/T6.3d)');

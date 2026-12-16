@@ -9,10 +9,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { assertUint32, assertPositiveM, assertFinite, assertVec3 } from '../src/checks.js';
+import { assertUint32, assertPositiveM, assertFinite, assertVec3 } from '../src/physics/checks.js';
 
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
-const checksPath = join(rootDir, 'src', 'checks.js');
+const checksPath = join(rootDir, 'src', 'physics', 'checks.js');
 
 // Captura el mensaje de error de un throw esperado.
 function errMsg(fn) {
@@ -79,34 +79,34 @@ export default function () {
   // --- Paridad con los consumidores migrados: no re-declaran copias locales.
   //     (gravity/camera/render migran en T6.2c3/c4; no se les exige aún.) ---
   for (const f of ['state.js', 'ship.js']) {
-    const text = readFileSync(join(rootDir, 'src', f), 'utf8');
+    const text = readFileSync(join(rootDir, 'src', 'physics', f), 'utf8');
     assert.ok(!/function assertUint32/.test(text), `${f} no debe re-declarar assertUint32 (B4)`);
     assert.ok(text.includes("from './checks.js'"), `${f} importa de checks.js`);
   }
   {
-    const rng = readFileSync(join(rootDir, 'src', 'rng.js'), 'utf8');
+    const rng = readFileSync(join(rootDir, 'src', 'physics', 'rng.js'), 'utf8');
     assert.ok(!/function assertUint32/.test(rng), 'rng.js no debe re-declarar assertUint32 (B4/T6.2c2)');
     assert.ok(rng.includes("from './checks.js'"), 'rng.js importa de checks.js');
   }
   {
-    const obs = readFileSync(join(rootDir, 'src', 'observables.js'), 'utf8');
+    const obs = readFileSync(join(rootDir, 'src', 'physics', 'observables.js'), 'utf8');
     assert.ok(!/function assertFiniteNumber/.test(obs), 'observables.js no debe re-declarar assertFiniteNumber (B4/T6.2c2)');
     assert.ok(!/function assertPositiveM/.test(obs), 'observables.js no debe re-declarar assertPositiveM (B4/T6.2c2)');
     assert.ok(obs.includes("from './checks.js'"), 'observables.js importa de checks.js');
   }
   {
-    const grav = readFileSync(join(rootDir, 'src', 'gravity.js'), 'utf8');
+    const grav = readFileSync(join(rootDir, 'src', 'physics', 'gravity.js'), 'utf8');
     assert.ok(!/function assertVec3/.test(grav), 'gravity.js no debe re-declarar assertVec3 (B4/T6.2c3)');
     assert.ok(!/function assertPositiveM/.test(grav), 'gravity.js no debe re-declarar assertPositiveM (B4/T6.2c3)');
     assert.ok(grav.includes("from './checks.js'"), 'gravity.js importa de checks.js');
   }
   for (const f of ['camera.js', 'render.js']) {
-    const text = readFileSync(join(rootDir, 'src', f), 'utf8');
+    const text = readFileSync(join(rootDir, 'src', 'render', f), 'utf8');
     assert.ok(!/function assertVec3/.test(text), `${f} no debe re-declarar assertVec3 (B4/T6.2c4)`);
-    assert.ok(text.includes("from './checks.js'"), `${f} importa de checks.js`);
+    assert.ok(text.includes("from '../physics/checks.js'"), `${f} importa de checks.js`);
   }
   {
-    const units = readFileSync(join(rootDir, 'src', 'units.js'), 'utf8');
+    const units = readFileSync(join(rootDir, 'src', 'physics', 'units.js'), 'utf8');
     assert.ok(!/function assertFiniteNumber/.test(units), 'units.js no debe re-declarar assertFiniteNumber (B4/T6.2c4: 4ª copia detectada en barrido)');
     assert.ok(units.includes("from './checks.js'"), 'units.js importa de checks.js');
   }

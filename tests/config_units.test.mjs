@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as cfg from '../src/config.js';
-import * as units from '../src/units.js';
+import * as cfg from '../src/physics/config.js';
+import * as units from '../src/physics/units.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -46,7 +46,7 @@ export default function () {
   // en la cabecera de units.js). Añadir/quitar/renombrar un export rompe este
   // test hasta que el contrato y la lista se actualicen juntos.
   {
-    const unitsSrc = readFileSync(join(srcDir, 'units.js'), 'utf8');
+    const unitsSrc = readFileSync(join(srcDir, 'physics', 'units.js'), 'utf8');
     const exported = [...unitsSrc.matchAll(/^export function ([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]).sort();
     assert.deepEqual(exported, [
       'convert', 'diskTempK', 'geomToKm', 'geomToSeconds', 'kmPerGeomUnit',
@@ -112,7 +112,7 @@ export default function () {
   // Lint A1: sin identificadores DOM/WebGL en la capa pura.
   const domTokens = ['document', 'window', 'navigator', 'requestAnimationFrame', 'WebGL', 'HTMLElement'];
   for (const f of ['config.js', 'units.js']) {
-    const text = readFileSync(join(srcDir, f), 'utf8');
+    const text = readFileSync(join(srcDir, 'physics', f), 'utf8');
     for (const tok of domTokens) {
       assert.ok(!text.includes(tok), `${f} contiene token DOM prohibido: ${tok}`);
     }

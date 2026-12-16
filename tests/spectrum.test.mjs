@@ -2,7 +2,7 @@
 // Anclas contra integración numérica independiente (numpy/Simpson 200k, /tmp) +
 // monotonicidad rojo→azul, rango [0,1] y fronteras (T extremo, sin NaN).
 import assert from 'node:assert/strict';
-import * as spectrum from '../src/spectrum.js';
+import * as spectrum from '../src/physics/spectrum.js';
 
 const TOL_RGB = 0.01; // sRGB lineal normalizado vs referencia independiente
 const TOL_CHR = 0.005; // cromaticidad x,y vs referencia

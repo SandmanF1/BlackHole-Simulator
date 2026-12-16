@@ -16,7 +16,7 @@ import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   vSub, vAdd, vScale, vDot, vCross, vLen, vNorm, vNormOrZero,
-} from '../src/vec.js';
+} from '../src/physics/vec.js';
 
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -91,19 +91,19 @@ export default function () {
 
   // --- Paridad estructural: consumidores migrados, sin re-declaraciones ---
   {
-    const camera = readFileSync(join(rootDir, 'src', 'camera.js'), 'utf8');
+    const camera = readFileSync(join(rootDir, 'src', 'render', 'camera.js'), 'utf8');
     assert.ok(!/const v(Sub|Add|Scale|Cross|Dot|Norm)\b/.test(camera),
       'camera.js no debe re-declarar helpers vectoriales (B5/T6.2d1)');
-    assert.ok(camera.includes("from './vec.js'"), 'camera.js importa de vec.js');
+    assert.ok(camera.includes("from '../physics/vec.js'"), 'camera.js importa de vec.js');
 
-    const grav = readFileSync(join(rootDir, 'src', 'gravity.js'), 'utf8');
+    const grav = readFileSync(join(rootDir, 'src', 'physics', 'gravity.js'), 'utf8');
     assert.ok(!/export function v(Sub|Add|Scale|Cross|Dot|Len|Norm)\b/.test(grav),
       'gravity.js no debe re-declarar/exportar helpers vectoriales (B5/T6.2d1)');
     assert.ok(grav.includes("from './vec.js'"), 'gravity.js importa de vec.js');
 
-    const render = readFileSync(join(rootDir, 'src', 'render.js'), 'utf8');
+    const render = readFileSync(join(rootDir, 'src', 'render', 'render.js'), 'utf8');
     assert.ok(!/const v(Sub|Cross|Norm)\b/.test(render),
       'render.js no debe re-declarar helpers vectoriales (B5/T6.2d2)');
-    assert.ok(render.includes("from './vec.js'"), 'render.js importa de vec.js');
+    assert.ok(render.includes("from '../physics/vec.js'"), 'render.js importa de vec.js');
   }
 }

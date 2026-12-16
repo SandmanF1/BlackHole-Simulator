@@ -4,9 +4,9 @@
 // (reasignación reflejada, sin binding => '—', inválido => throw); instrucciones
 // congeladas y deterministas. Sin DOM/WebGL.
 import assert from 'node:assert/strict';
-import * as pn from '../src/panel.js';
-import { KEYMAP_ACTIONS, DEFAULT_KEYMAP } from '../src/keymap.js';
-import { DEFAULT_SETTINGS, validateSettings } from '../src/settings.js';
+import * as pn from '../src/frontend/panel.js';
+import { KEYMAP_ACTIONS, DEFAULT_KEYMAP } from '../src/frontend/keymap.js';
+import { DEFAULT_SETTINGS, validateSettings } from '../src/frontend/settings.js';
 
 export default function () {
   // --- 1. Pestañas: congeladas, etiquetas únicas y coincidentes ---

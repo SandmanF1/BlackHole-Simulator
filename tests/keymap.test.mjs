@@ -6,8 +6,8 @@
 // determinista (round-trip + mismo map => mismo string); persistencia inyectable
 // best-effort (ausente/corrupto => default). Sin DOM/WebGL.
 import assert from 'node:assert/strict';
-import * as km from '../src/keymap.js';
-import { THRUST_KEYS, CAM_KEY_BINDINGS, BRAKE_KEYS, EDGE_KEYS } from '../src/keymap.js';
+import * as km from '../src/frontend/keymap.js';
+import { THRUST_KEYS, CAM_KEY_BINDINGS, BRAKE_KEYS, EDGE_KEYS } from '../src/frontend/keymap.js';
 
 export default function () {
   // --- 1. Derivación: DEFAULT_KEYMAP refleja las tablas del módulo ---

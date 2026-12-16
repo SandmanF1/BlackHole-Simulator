@@ -8,10 +8,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import * as input from '../src/input.js';
-import { THRUST_KEYS, CAM_KEY_BINDINGS, BRAKE_KEYS, EDGE_KEYS, DEFAULT_KEYMAP } from '../src/keymap.js';
-import { createSim, stepSim, simSnapshot } from '../src/sim.js';
-import { FUEL_MAX_KG } from '../src/config.js';
+import * as input from '../src/frontend/input.js';
+import { THRUST_KEYS, CAM_KEY_BINDINGS, BRAKE_KEYS, EDGE_KEYS, DEFAULT_KEYMAP } from '../src/frontend/keymap.js';
+import { createSim, stepSim, simSnapshot } from '../src/physics/sim.js';
+import { FUEL_MAX_KG } from '../src/physics/config.js';
 
 // T22.2a: las tablas de mapeo viven en keymap.js (fuente única); las aserciones
 // de forma/contenidos son las mismas, redirigidas al nuevo dueño.

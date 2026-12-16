@@ -50,7 +50,7 @@ test('bundle: orden topológico — dependientes primero (b.js < a.js < main.js)
 });
 
 test('bundle: salida válida y estricta — compila sin ejecutarse (entrada real)', () => {
-  const code = buildBundle({ entry: join(REPO, 'src', 'main.js') });
+  const code = buildBundle({ entry: join(REPO, 'src', 'frontend', 'main.js'), root: join(REPO, 'src') });
   assert.doesNotThrow(() => new vm.Script(code, { filename: 'blackhole.js' }), 'sintaxis válida');
   assert.ok(code.includes('"use strict";'), 'factory en modo estricto');
   assert.ok(code.startsWith('// dist/blackhole.js — generado por tools/bundle.mjs'), 'cabecera de generado');
@@ -63,10 +63,12 @@ test('bundle: salida válida y estricta — compila sin ejecutarse (entrada real
   // test hasta reconocerse.
   const ids = [...code.matchAll(/__modules\["([^"]+)"\]/g)].map((m) => m[1]).sort();
   assert.deepEqual(ids, [
-    'audio.js', 'camera.js', 'checks.js', 'config.js', 'gl.js', 'gravity.js',
-    'hooks.js', 'hud.js', 'input.js', 'integrator.js', 'kerr.js', 'keymap.js',
-    'main.js', 'observables.js', 'panel.js', 'render.js', 'rng.js', 'settings.js',
-    'shaders.js', 'ship.js', 'sim.js', 'spectrum.js', 'state.js', 'units.js', 'vec.js',
+    'frontend/audio.js', 'frontend/hooks.js', 'frontend/hud.js', 'frontend/input.js',
+    'frontend/keymap.js', 'frontend/main.js', 'frontend/panel.js', 'frontend/settings.js',
+    'physics/checks.js', 'physics/config.js', 'physics/gravity.js', 'physics/integrator.js',
+    'physics/kerr.js', 'physics/observables.js', 'physics/rng.js', 'physics/ship.js',
+    'physics/sim.js', 'physics/spectrum.js', 'physics/state.js', 'physics/units.js',
+    'physics/vec.js', 'render/camera.js', 'render/gl.js', 'render/render.js', 'render/shaders.js',
   ]);
 });
 
@@ -76,7 +78,7 @@ test('bundle: CLI sin argumentos == API sobre src/main.js (contrato del gate)', 
   assert.equal(res.status, 0, `CLI falló: ${res.stderr}`);
   assert.match(res.stdout, /bundle: .* -> .* \(25 módulos\)/);
   const fromCli = readFileSync(out, 'utf8');
-  const fromApi = buildBundle({ entry: join(REPO, 'src', 'main.js') });
+  const fromApi = buildBundle({ entry: join(REPO, 'src', 'frontend', 'main.js'), root: join(REPO, 'src') });
   assert.equal(fromCli, fromApi, 'CLI y API producen el mismo bundle');
 });
 

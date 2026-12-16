@@ -23,8 +23,8 @@
 // Exit 0 solo si ambos benchmarks cumplen presupuesto Y el determinismo se
 // sostiene. Nunca `|| true`. Uso: `npm run bench` o `node tests/bench.mjs`.
 import { run } from './harness.mjs';
-import { createSim, stepSim, telemetry } from '../src/sim.js';
-import { DEFAULT_SEED } from '../src/config.js';
+import { createSim, stepSim, telemetry } from '../src/physics/sim.js';
+import { DEFAULT_SEED } from '../src/physics/config.js';
 import { pathToFileURL } from 'node:url';
 
 const BUDGET_SIM_MS = 600;      // 10 000 × stepSim (ver cabecera)

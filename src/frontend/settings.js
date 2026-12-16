@@ -6,7 +6,7 @@
 // 'media' (RENDER_STEPS pasos, SSAA 1 — gate bit-idéntico).
 import {
   KERR_A_STAR, KERR_A_STAR_MAX, DISPLAY_MASS_SUN, QUALITY_PRESETS,
-} from './config.js';
+} from '../physics/config.js';
 
 export const SETTINGS_VERSION = 1;
 export const SETTINGS_STORAGE_KEY = 'alone.settings.v1';

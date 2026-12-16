@@ -1,6 +1,6 @@
 // Tests T1.3: RK4 — convergencia de orden 4, fronteras de dt, aborta ante NaN.
 import assert from 'node:assert/strict';
-import * as itg from '../src/integrator.js';
+import * as itg from '../src/physics/integrator.js';
 
 // Oscilador armónico ẍ = -x: estado [x, v], solución exacta x = cos t, v = -sin t.
 const oscDeriv = (s) => [s[1], -s[0]];

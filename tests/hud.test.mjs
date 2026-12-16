@@ -9,14 +9,14 @@
 // alimenta update sin error (contrato telemetry <-> hud).
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createHud, createPanel, dangerInfo, projectCircle, scaleBarData, OVERLAY_CIRCLES, pointerProbe } from '../src/hud.js';
-import { DEFAULT_KEYMAP, KEYMAP_ACTIONS } from '../src/keymap.js';
-import { PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions, applyParam } from '../src/panel.js';
-import { DEFAULT_SETTINGS } from '../src/settings.js';
-import { RS, FUEL_MAX_KG, HUD_Z_CLAMP, DEFAULT_SEED, PHOTON_SPHERE, ISCO, M, CAM_POS, DISK_INNER_R, DISK_T_PEAK, RENDER_FOCAL } from '../src/config.js';
-import { cameraBasis } from '../src/render.js';
-import { diskOmegaKerr, diskGFactorKerr } from '../src/kerr.js';
-import { createSim, stepSim, telemetry } from '../src/sim.js';
+import { createHud, createPanel, dangerInfo, projectCircle, scaleBarData, OVERLAY_CIRCLES, pointerProbe } from '../src/frontend/hud.js';
+import { DEFAULT_KEYMAP, KEYMAP_ACTIONS } from '../src/frontend/keymap.js';
+import { PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions, applyParam } from '../src/frontend/panel.js';
+import { DEFAULT_SETTINGS } from '../src/frontend/settings.js';
+import { RS, FUEL_MAX_KG, HUD_Z_CLAMP, DEFAULT_SEED, PHOTON_SPHERE, ISCO, M, CAM_POS, DISK_INNER_R, DISK_T_PEAK, RENDER_FOCAL } from '../src/physics/config.js';
+import { cameraBasis } from '../src/render/render.js';
+import { diskOmegaKerr, diskGFactorKerr } from '../src/physics/kerr.js';
+import { createSim, stepSim, telemetry } from '../src/physics/sim.js';
 
 // Stub DOM mínimo homólogo al de main.test.mjs: elementos con attrs/style/
 // children/textContent navegables desde el root.

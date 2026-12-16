@@ -2,7 +2,7 @@
 import {
   AUDIO_DRONE_FREQ, AUDIO_FILTER_HZ, AUDIO_DRONE_GAIN,
   AUDIO_WARN_TIDAL, AUDIO_BEEP_HZ, AUDIO_BEEP_GAIN, AUDIO_BEEP_S,
-} from './config.js';
+} from '../physics/config.js';
 
 const NOOP = Object.freeze({
   ensureStarted() {},

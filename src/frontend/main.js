@@ -8,24 +8,24 @@ import {
   HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH,
   HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE,
   AA_SUPERSAMPLE_MAX,
-} from './config.js';
-import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } from './sim.js';
-import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer } from './gl.js';
-import { SCENE_UNIFORMS, frameSize, drawFrame } from './render.js';
+} from '../physics/config.js';
+import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } from '../physics/sim.js';
+import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer } from '../render/gl.js';
+import { SCENE_UNIFORMS, frameSize, drawFrame } from '../render/render.js';
 import { createHud, createPanel, OVERLAY_CIRCLES, projectCircle, scaleBarData, pointerProbe } from './hud.js';
 import { createAudio } from './audio.js';
-import { createCamera, updateCamera, projectToScreen } from './camera.js';
-import { deriveSeed } from './rng.js';
-import { PHASE_FLYING, PHASE_CAPTURED } from './state.js';
+import { createCamera, updateCamera, projectToScreen } from '../render/camera.js';
+import { deriveSeed } from '../physics/rng.js';
+import { PHASE_FLYING, PHASE_CAPTURED } from '../physics/state.js';
 import {
   createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands,
 } from './input.js';
 import { loadKeymap, saveKeymap, DEFAULT_KEYMAP } from './keymap.js';
-import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './shaders.js';
+import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from '../render/shaders.js';
 import { parseProbeQuery } from './hooks.js';
 import { loadSettings, saveSettings, qualityPresetById } from './settings.js';
 import { applyParam } from './panel.js';
-import { MASS_PRESETS } from './units.js';
+import { MASS_PRESETS } from '../physics/units.js';
 
 (function main() {
   'use strict';

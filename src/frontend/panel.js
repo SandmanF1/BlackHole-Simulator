@@ -4,8 +4,8 @@
 import { KEYMAP_ACTIONS, validateKeymap } from './keymap.js';
 // T22.6a: contrato de settings (masa/calidad/spin), masas canónicas y calidades.
 import { BH_MODELS, validateSettings, qualityPresetById } from './settings.js';
-import { MASS_PRESETS } from './units.js';
-import { QUALITY_PRESETS, KERR_A_STAR_MAX } from './config.js';
+import { MASS_PRESETS } from '../physics/units.js';
+import { QUALITY_PRESETS, KERR_A_STAR_MAX } from '../physics/config.js';
 
 // Pestañas del panel y sus etiquetas (orden = orden de la UI).
 export const PANEL_TABS = Object.freeze(['controles', 'instrucciones', 'parametros']);

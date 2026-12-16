@@ -16,8 +16,8 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildBundle } from '../tools/bundle.mjs';
-import { cameraBasis } from '../src/render.js';
-import { CAM_POS, RENDER_FOCAL } from '../src/config.js';
+import { cameraBasis } from '../src/render/render.js';
+import { CAM_POS, RENDER_FOCAL } from '../src/physics/config.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -150,7 +150,7 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
     performance: { now: () => perfNow }, // referencia temporal del loop rAF (T4.2)
   });
   // Grafo real cableado vía bundler (T4.2): el mismo IIFE que carga index.html.
-  const code = buildBundle({ entry: join(srcDir, 'main.js') });
+  const code = buildBundle({ entry: join(srcDir, 'frontend', 'main.js'), root: srcDir });
   vm.runInContext(code, context, { filename: 'blackhole.bundle.js' });
   return { attrs, calls, errors, raf, canvas, document, windowStub, winListeners, canvasListeners, docListeners, body, store, gl: stub };
 }
@@ -764,10 +764,10 @@ export default function () {
 
   // --- T4.2: main.js cablea el grafo real — bundlea limpio y sin prohibidos ---
   {
-    const src = readFileSync(join(srcDir, 'main.js'), 'utf8');
+    const src = readFileSync(join(srcDir, 'frontend', 'main.js'), 'utf8');
     assert.ok(!src.includes('Math.random'), 'main.js sin Math.random (A3)');
     assert.ok(!src.includes('fetch('), 'main.js sin fetch (A8)');
-    const code = buildBundle({ entry: join(srcDir, 'main.js') });
+    const code = buildBundle({ entry: join(srcDir, 'frontend', 'main.js'), root: srcDir });
     assert.doesNotThrow(() => new vm.Script(code), 'grafo real bundlea (imports resueltos)');
   }
 

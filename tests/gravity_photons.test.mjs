@@ -11,8 +11,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as g from '../src/gravity.js';
-import { RS, B_CRIT, PHOTON_SPHERE } from '../src/config.js';
+import * as g from '../src/physics/gravity.js';
+import { RS, B_CRIT, PHOTON_SPHERE } from '../src/physics/config.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -201,7 +201,7 @@ export default function () {
   }
 
   // Lint A1: sin identificadores DOM/WebGL en gravity.js.
-  const text = readFileSync(join(srcDir, 'gravity.js'), 'utf8');
+  const text = readFileSync(join(srcDir, 'physics', 'gravity.js'), 'utf8');
   for (const tok of ['document', 'window', 'navigator', 'requestAnimationFrame', 'WebGL']) {
     assert.ok(!text.includes(tok), `gravity.js contiene token DOM prohibido: ${tok}`);
   }

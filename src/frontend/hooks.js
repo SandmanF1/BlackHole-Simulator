@@ -1,5 +1,5 @@
 // Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 14 hooks del gate headless.
-import { RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP, KERR_A_STAR_MAX } from './config.js';
+import { RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP, KERR_A_STAR_MAX } from '../physics/config.js';
 
 // Hook entero `nombre=<dígitos>`; null si no hay match (fronteras ?/&).
 function intHook(query, name) {

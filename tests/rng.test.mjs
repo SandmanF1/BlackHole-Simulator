@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as rng from '../src/rng.js';
-import * as simMod from '../src/sim.js';
+import * as rng from '../src/physics/rng.js';
+import * as simMod from '../src/physics/sim.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -107,7 +107,7 @@ export default function () {
   }
 
   // Lint A3: Math.random prohibido en toda la capa src/.
-  for (const f of readdirSync(srcDir)) {
+  for (const f of readdirSync(srcDir, { recursive: true }).filter((x) => x.endsWith('.js'))) {
     if (!f.endsWith('.js')) continue;
     const text = readFileSync(join(srcDir, f), 'utf8');
     assert.ok(!text.includes('Math.random'), `${f} usa Math.random (prohibido, regla A3)`);

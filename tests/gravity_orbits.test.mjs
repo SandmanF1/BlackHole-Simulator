@@ -6,8 +6,8 @@
 // (p = 182M: < 5%) + regresión de la desviación real en p = 18.2M (ratio ∈ (1.30, 1.40)).
 // Órbita darwiniana exacta: r(χ) = p/(1+e·cos χ), L² = p²/(p−3−e²), E² = (p−2)²/(p(p−3−e²)).
 import assert from 'node:assert/strict';
-import * as g from '../src/gravity.js';
-import { M, RS, ISCO } from '../src/config.js';
+import * as g from '../src/physics/gravity.js';
+import { M, RS, ISCO } from '../src/physics/config.js';
 
 export default function () {
   // --- Referencia darwiniana independiente: Φ = ∫_0^{2π} √(p/(p−6−2e cos χ)) dχ (Simpson) ---

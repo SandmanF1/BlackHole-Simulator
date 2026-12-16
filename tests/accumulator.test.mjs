@@ -7,8 +7,8 @@
 // mutada, salida congelada, determinista; (6) validación estricta de estado
 // y maxTicks.
 import assert from 'node:assert/strict';
-import { createAccumulator, advanceAccumulator } from '../src/sim.js';
-import { DT_SIM, MAX_TICKS_PER_FRAME } from '../src/config.js';
+import { createAccumulator, advanceAccumulator } from '../src/physics/sim.js';
+import { DT_SIM, MAX_TICKS_PER_FRAME } from '../src/physics/config.js';
 
 export default function accumulatorTests() {
   // --- createAccumulator: estado inicial congelado ---

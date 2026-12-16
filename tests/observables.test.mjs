@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as o from '../src/observables.js';
-import { RS, HUD_Z_CLAMP, TIDAL_WARN_R, TIDAL_DESTROY_R } from '../src/config.js';
+import * as o from '../src/physics/observables.js';
+import { RS, HUD_Z_CLAMP, TIDAL_WARN_R, TIDAL_DESTROY_R } from '../src/physics/config.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 const M = 1;
@@ -231,7 +231,7 @@ export default function () {
 
   // --- Lint A1: sin identificadores DOM/WebGL en observables.js ---
   {
-    const text = readFileSync(join(srcDir, 'observables.js'), 'utf8');
+    const text = readFileSync(join(srcDir, 'physics', 'observables.js'), 'utf8');
     for (const tok of ['document', 'window', 'navigator', 'requestAnimationFrame', 'WebGL']) {
       assert.ok(!text.includes(tok), `observables.js contiene token DOM prohibido: ${tok}`);
     }

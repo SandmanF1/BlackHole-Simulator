@@ -8,8 +8,8 @@
 // de traslación); (6) fail-fast de state/frame/snapshot/dt.
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createCamera, updateCamera, lookAt, projectToScreen } from '../src/camera.js';
-import { CAM_POS, CAM_FOLLOW_DIST, CAM_KEY_RATE, CAM_AIM_PITCH_MAX, CAM_MOUSE_SENS, CAM_WORLD_UP } from '../src/config.js';
+import { createCamera, updateCamera, lookAt, projectToScreen } from '../src/render/camera.js';
+import { CAM_POS, CAM_FOLLOW_DIST, CAM_KEY_RATE, CAM_AIM_PITCH_MAX, CAM_MOUSE_SENS, CAM_WORLD_UP } from '../src/physics/config.js';
 
 const ORTHO_EPS = 1e-9;
 

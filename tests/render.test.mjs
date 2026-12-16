@@ -9,17 +9,17 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import * as render from '../src/render.js';
-import * as gl from '../src/gl.js';
-import { createSim } from '../src/sim.js';
-import { simSnapshot } from '../src/sim.js';
+import * as render from '../src/render/render.js';
+import * as gl from '../src/render/gl.js';
+import { createSim } from '../src/physics/sim.js';
+import { simSnapshot } from '../src/physics/sim.js';
 import {
   M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R,
   RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_GAIN,
   STAR_BG_DENSITY, STAR_BG_GAIN, NEBULA_STRENGTH,
   CAM_POS, KERR_A_STAR, KERR_A_STAR_MAX,
-} from '../src/config.js';
-import { horizonR } from '../src/kerr.js';
+} from '../src/physics/config.js';
+import { horizonR } from '../src/physics/kerr.js';
 
 // Stub grabador de llamadas GL (mínimo para uniformPipeline).
 const makeRecordingGL = () => {

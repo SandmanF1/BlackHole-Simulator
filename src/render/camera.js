@@ -2,10 +2,10 @@
 import {
   CAM_POS, CAM_WORLD_UP, CAM_FOLLOW_DIST, CAM_DAMP, CAM_MOVE_SPEED, CAM_MOUSE_SENS,
   CAM_KEY_RATE, CAM_AIM_PITCH_MAX,
-} from './config.js';
-import { PHASE_FLYING } from './state.js';
-import { assertVec3 } from './checks.js';
-import { vSub, vAdd, vScale, vCross, vDot, vNormOrZero } from './vec.js';
+} from '../physics/config.js';
+import { PHASE_FLYING } from '../physics/state.js';
+import { assertVec3 } from '../physics/checks.js';
+import { vSub, vAdd, vScale, vCross, vDot, vNormOrZero } from '../physics/vec.js';
 
 const MODES = new Set(['ship', 'free']);
 

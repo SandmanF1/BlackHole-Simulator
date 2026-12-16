@@ -7,8 +7,8 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as gl from '../src/gl.js';
-import { NT_LUT_N } from '../src/config.js';
+import * as gl from '../src/render/gl.js';
+import { NT_LUT_N } from '../src/physics/config.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -269,16 +269,16 @@ export default function () {
   //     pipeline por parámetro, sin DOM propio). Crece en T4.x (input/hud
   //     cableado). ---
   {
-    const ALLOWED = new Set(['gl.js', 'main.js', 'render.js', 'hud.js']);
+    const ALLOWED = new Set(['render/gl.js', 'frontend/main.js', 'render/render.js', 'frontend/hud.js', 'render/shaders.js']);
     const TOKENS = ['document', 'window', 'navigator', 'requestAnimationFrame', 'WebGL'];
-    const files = readdirSync(srcDir).filter((f) => f.endsWith('.js')).sort();
-    assert.ok(files.includes('gl.js'), 'gl.js existe');
+    const files = readdirSync(srcDir, { recursive: true }).filter((f) => f.endsWith('.js')).map((f) => f.split('\\').join('/')).sort();
+    assert.ok(files.includes('render/gl.js'), 'render/gl.js existe');
     for (const f of files) {
       const src = readFileSync(join(srcDir, f), 'utf8');
       const hasToken = TOKENS.some((t) => src.includes(t));
       assert.ok(!hasToken || ALLOWED.has(f), `${f} toca la capa GPU/DOM fuera de la allowlist`);
     }
-    const glSrc = readFileSync(join(srcDir, 'gl.js'), 'utf8');
+    const glSrc = readFileSync(join(srcDir, 'render', 'gl.js'), 'utf8');
     assert.ok(!/^import /m.test(glSrc), 'gl.js no importa nada (sin lógica de juego)');
     assert.ok(!glSrc.includes('Math.random'), 'gl.js sin Math.random (A3)');
   }

@@ -13,10 +13,10 @@ import {
   run, shipOnCircularOrbit, PACKET_SIZE, rayFromB,
   PHOTON_R0, RAY_DT, RAY_MAX_STEPS, SHIP_DT,
 } from './harness.mjs';
-import * as g from '../src/gravity.js';
-import { createSim, stepSim } from '../src/sim.js';
-import { streamState, rngNext, deriveSeed } from '../src/rng.js';
-import { M, RS, B_CRIT, PHOTON_SPHERE, DEFAULT_SEED } from '../src/config.js';
+import * as g from '../src/physics/gravity.js';
+import { createSim, stepSim } from '../src/physics/sim.js';
+import { streamState, rngNext, deriveSeed } from '../src/physics/rng.js';
+import { M, RS, B_CRIT, PHOTON_SPHERE, DEFAULT_SEED } from '../src/physics/config.js';
 
 // Serialización canónica: claves ordenadas, números exactos, -0 -> 0, NaN/Infinity abortan.
 export function canonicalize(value, path = '$') {
