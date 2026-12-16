@@ -11,7 +11,8 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createHud, createPanel, dangerInfo, projectCircle, scaleBarData, OVERLAY_CIRCLES, pointerProbe } from '../src/hud.js';
 import { DEFAULT_KEYMAP, KEYMAP_ACTIONS } from '../src/keymap.js';
-import { PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions } from '../src/panel.js';
+import { PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions, applyParam } from '../src/panel.js';
+import { DEFAULT_SETTINGS } from '../src/settings.js';
 import { RS, FUEL_MAX_KG, HUD_Z_CLAMP, DEFAULT_SEED, PHOTON_SPHERE, ISCO, M, CAM_POS, DISK_INNER_R, DISK_T_PEAK, RENDER_FOCAL } from '../src/config.js';
 import { cameraBasis } from '../src/render.js';
 import { createSim, stepSim, telemetry } from '../src/sim.js';
@@ -756,4 +757,101 @@ test('createPanel: editor de keybindings (T22.5)', () => {
   // hooks inválidos => fail-fast.
   assert.throws(() => createPanel(doc, DEFAULT_KEYMAP, { onRebind: 42 }), /onRebind/);
   assert.throws(() => createPanel(doc, DEFAULT_KEYMAP, null), /hooks/);
+});
+
+// ---------------------------------------------------------------------------
+// T22.6b: parámetros en vivo en el panel — controles construidos desde
+// buildParamsPanel (modelos, slider + presets a*, masas, calidades); los clicks
+// emiten onParam(id, valor); refreshParams refleja el settings vigente; modo
+// snapshot estático sin getSettings; fail-fast de hooks nuevos.
+// ---------------------------------------------------------------------------
+test('createPanel: parámetros en vivo (T22.6b)', () => {
+  const doc = makeStubDoc();
+  let settings = DEFAULT_SETTINGS;
+  const emitted = [];
+  const panel = createPanel(doc, DEFAULT_KEYMAP, {
+    getSettings: () => settings,
+    onParam: (id, value) => emitted.push([id, value]),
+  });
+  const pane = findByAttr(panel.root, 'data-panel-pane', 'parametros');
+  const findIn = (attr, value) => {
+    const walk = (el) => {
+      if (el.attrs && el.attrs[attr] === value) return el;
+      for (const c of el.children) {
+        const r = walk(c);
+        if (r !== null) return r;
+      }
+      return null;
+    };
+    return walk(pane);
+  };
+  // Snapshot + slider con rango/step del contrato (panel.js T22.6a).
+  assert.ok(findIn('data-panel-params-snapshot', '1') !== null);
+  const slider = findIn('data-panel-spin', '1');
+  assert.equal(slider.attrs['min'], '0');
+  assert.equal(slider.attrs['max'], '0.999');
+  assert.equal(slider.attrs['step'], '0.001');
+  assert.equal(slider.value, '0');
+  // Controles construidos: 2 modelos, 5 presets a*, 3 masas, 3 calidades.
+  assert.ok(findIn('data-panel-value', 'schwarzschild') !== null);
+  assert.ok(findIn('data-panel-value', 'kerr') !== null);
+  for (const v of ['0', '0.5', '0.9', '0.998', '0.999']) {
+    assert.ok(findIn('data-panel-spin-preset', v) !== null, `preset a*=${v}`);
+  }
+  for (const id of ['stellar10', 'sgra', 'm87']) {
+    assert.ok(findIn('data-panel-mass', id) !== null, `masa ${id}`);
+  }
+  for (const id of ['baja', 'media', 'alta']) {
+    assert.ok(findIn('data-panel-quality', id) !== null, `calidad ${id}`);
+  }
+  // Clicks emiten onParam con el valor de dominio.
+  findIn('data-panel-value', 'kerr').listeners.click[0]();
+  slider.value = '0.7';
+  slider.listeners.input[0]();
+  findIn('data-panel-spin-preset', '0.998').listeners.click[0]();
+  findIn('data-panel-mass', 'stellar10').listeners.click[0]();
+  findIn('data-panel-quality', 'alta').listeners.click[0]();
+  assert.deepEqual(emitted, [
+    ['bhModel', 'kerr'], ['spin', 0.7], ['spin', 0.998],
+    ['massSun', 10], ['quality', 'alta'],
+  ]);
+  // refreshParams: snapshot, slider y marcas activas del settings nuevo.
+  settings = applyParam(applyParam(applyParam(DEFAULT_SETTINGS, 'bhModel', 'kerr'), 'spin', 0.9), 'quality', 'alta');
+  panel.refreshParams();
+  const snapshot = findIn('data-panel-params-snapshot', '1');
+  assert.match(snapshot.textContent, /Kerr/);
+  assert.match(snapshot.textContent, /Alta \(512 pasos, SSAA 2\)/);
+  assert.equal(slider.value, '0.9');
+  assert.equal(findIn('data-panel-quality', 'alta').attrs['data-active'], '1');
+  assert.equal(findIn('data-panel-quality', 'media').attrs['data-active'], undefined);
+  assert.equal(findIn('data-panel-value', 'kerr').attrs['data-active'], '1');
+  // Masa default 1 M☉ no es preset => sin marca activa (invariante T22.2b).
+  settings = applyParam(settings, 'massSun', 1);
+  panel.refreshParams();
+  assert.equal(findIn('data-panel-mass', 'stellar10').attrs['data-active'], undefined);
+  // Modo estático (sin getSettings): snapshot de texto; refreshParams no-op.
+  const staticPanel = createPanel(doc, DEFAULT_KEYMAP);
+  const staticPane = findByAttr(staticPanel.root, 'data-panel-pane', 'parametros');
+  assert.match(staticPane.children[0].textContent, /Schwarzschild/);
+  staticPanel.refreshParams(); // no-op, no lanza
+  // Fail-fast de hooks nuevos.
+  assert.throws(() => createPanel(doc, DEFAULT_KEYMAP, { getSettings: 42 }), /getSettings/);
+  assert.throws(() => createPanel(doc, DEFAULT_KEYMAP, { onParam: 'x' }), /onParam/);
+});
+
+// ---------------------------------------------------------------------------
+// T22.6b: setMassPresetById del HUD — sincroniza el selector de masa con un
+// preset por id; id desconocido => false y no muta.
+// ---------------------------------------------------------------------------
+test('createHud: setMassPresetById (T22.6b)', () => {
+  const doc = makeStubDoc();
+  const hud = createHud(doc);
+  const massEl = findByAttr(hud.root, 'data-hud-mass', 'selector');
+  assert.match(massEl.textContent, /10 M☉ estelar/, 'default preset 0');
+  assert.equal(hud.setMassPresetById('sgra'), true);
+  assert.match(massEl.textContent, /Sgr A\*/);
+  assert.equal(hud.setMassPresetById('m87'), true);
+  assert.match(massEl.textContent, /M87\*/);
+  assert.equal(hud.setMassPresetById('nope'), false);
+  assert.match(massEl.textContent, /M87\*/, 'id desconocido no muta');
 });

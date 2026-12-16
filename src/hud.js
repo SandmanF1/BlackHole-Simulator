@@ -5,7 +5,7 @@ import { escapeSpeedLocal, circAngMom, localSpeed, gravRedshift } from './observ
 import { geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit } from './units.js';
 import { PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase } from './state.js';
 import { DEFAULT_KEYMAP, remapBinding } from './keymap.js';
-import { PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions } from './panel.js';
+import { PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions, buildParamsPanel } from './panel.js';
 
 // Valida el DTO de telemetry(sim): números finitos + fase conocida; claves derivadas de FIELD_SPECS (B8/T6.3c).
 function assertTelemetry(t) {
@@ -350,6 +350,15 @@ export function createHud(doc) {
     massIdx = (massIdx + 1) % MASS_PRESETS.length;
     renderMass();
   };
+  // Selector programático (T22.6b): lo usa el panel (vía main.js) para
+  // sincronizar la masa de display con un preset; id desconocido => false.
+  const setMassPresetById = (id) => {
+    const idx = MASS_PRESETS.findIndex((p) => p.id === id);
+    if (idx < 0) return false;
+    massIdx = idx;
+    renderMass();
+    return true;
+  };
   renderMass();
   root.appendChild(massEl);
 
@@ -599,7 +608,7 @@ export function createHud(doc) {
     probeEl.style.display = 'block';
   }
 
-  return Object.freeze({ root, update, updateOverlays, updatePointerProbe });
+  return Object.freeze({ root, update, updateOverlays, updatePointerProbe, setMassPresetById });
 }
 
 // ---------------------------------------------------------------------------
@@ -615,9 +624,9 @@ export function createPanel(doc, map = DEFAULT_KEYMAP, hooks = {}) {
     throw new Error('createPanel: documento inválido (use document del navegador)');
   }
   if (hooks === null || typeof hooks !== 'object') {
-    throw new Error('createPanel: hooks debe ser un objeto { onRebind, onReset }');
+    throw new Error('createPanel: hooks debe ser un objeto { onRebind, onReset, getSettings, onParam }');
   }
-  for (const name of ['onRebind', 'onReset']) {
+  for (const name of ['onRebind', 'onReset', 'getSettings', 'onParam']) {
     if (hooks[name] !== undefined && typeof hooks[name] !== 'function') {
       throw new Error(`createPanel: hooks.${name} debe ser función`);
     }
@@ -743,13 +752,119 @@ export function createPanel(doc, map = DEFAULT_KEYMAP, hooks = {}) {
     panes.instrucciones.appendChild(h);
     panes.instrucciones.appendChild(p);
   }
-  // Pestaña Parámetros: instantánea de lectura del contrato vigente (la edición
-  // en vivo —modelo/spin/masa/calidad— llega en T22.6).
+  // Pestaña Parámetros (T22.6b): controles en vivo cuando el cableador aporta
+  // getSettings (modelo/spin/masa/calidad; los clicks emiten onParam(id, valor)
+  // y el cableador aplica vía applyParam de panel.js). Sin getSettings =>
+  // snapshot estático de lectura (compat T22.4b/T22.5).
   const params = makeEl(doc, 'div');
   params.setAttribute('data-panel-params', '1');
-  params.textContent = 'Modelo: Schwarzschild (a* = 0) · masa de display: 1 M☉ · '
-    + 'calidad: media (384 pasos, SSAA 1). Edición en vivo: T22.6.';
   panes.parametros.appendChild(params);
+  const paramBtns = { models: {}, masses: {}, qualities: {}, spinPresets: {} };
+  let spinSlider = null;
+  let paramsSnapshotEl = null;
+  let paramsSpinValEl = null;
+  const paramButton = (label, onClick) => {
+    const b = makeEl(doc, 'button');
+    b.textContent = label;
+    Object.assign(b.style, {
+      background: 'none', border: '1px solid #2a3550', borderRadius: '4px',
+      color: '#cfd8ff', padding: '3px 8px', margin: '2px 4px 2px 0',
+      cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit',
+    });
+    b.addEventListener('click', onClick);
+    return b;
+  };
+  const emitParam = (id, value) => {
+    if (typeof hooks.onParam === 'function') hooks.onParam(id, value);
+  };
+  // Construcción única (T22.6b): el conjunto de controles es estático (fuentes
+  // puras); sólo los valores/marcas activas cambian => refreshParams.
+  const buildParams = () => {
+    const desc = buildParamsPanel(hooks.getSettings()); // valida settings (fail-fast)
+    paramsSnapshotEl = makeEl(doc, 'div');
+    paramsSnapshotEl.setAttribute('data-panel-params-snapshot', '1');
+    Object.assign(paramsSnapshotEl.style, { whiteSpace: 'pre', marginBottom: '8px', color: '#ffd28a' });
+    params.appendChild(paramsSnapshotEl);
+    // Modelo: un botón por BH_MODELS.
+    const modelRow = makeEl(doc, 'div');
+    modelRow.setAttribute('data-panel-group', 'bhModel');
+    for (const m of desc.models) {
+      const b = paramButton(m.label, () => emitParam('bhModel', m.id));
+      b.setAttribute('data-panel-param', 'bhModel');
+      b.setAttribute('data-panel-value', m.id);
+      modelRow.appendChild(b);
+      paramBtns.models[m.id] = b;
+    }
+    params.appendChild(modelRow);
+    // Spin: slider [min, max] con step + presets ancla (panel.js).
+    const spinRow = makeEl(doc, 'div');
+    spinRow.setAttribute('data-panel-group', 'spin');
+    spinSlider = makeEl(doc, 'input');
+    spinSlider.setAttribute('type', 'range');
+    spinSlider.setAttribute('data-panel-spin', '1');
+    spinSlider.setAttribute('min', String(desc.spin.min));
+    spinSlider.setAttribute('max', String(desc.spin.max));
+    spinSlider.setAttribute('step', String(desc.spin.step));
+    spinSlider.value = String(desc.spin.value);
+    spinSlider.addEventListener('input', () => emitParam('spin', Number(spinSlider.value)));
+    spinRow.appendChild(spinSlider);
+    paramsSpinValEl = makeEl(doc, 'span');
+    paramsSpinValEl.setAttribute('data-panel-spin-value', '1');
+    spinRow.appendChild(paramsSpinValEl);
+    params.appendChild(spinRow);
+    const spinPresetRow = makeEl(doc, 'div');
+    for (const p of desc.spin.presets) {
+      const b = paramButton(p.label, () => emitParam('spin', p.value));
+      b.setAttribute('data-panel-spin-preset', String(p.value));
+      spinPresetRow.appendChild(b);
+      paramBtns.spinPresets[p.value] = b;
+    }
+    params.appendChild(spinPresetRow);
+    // Masa de display: presets de units.js (fuente canónica con distKpc).
+    const massRow = makeEl(doc, 'div');
+    massRow.setAttribute('data-panel-group', 'massSun');
+    for (const p of desc.masses) {
+      const b = paramButton(p.label, () => emitParam('massSun', p.mSolar));
+      b.setAttribute('data-panel-mass', p.id);
+      massRow.appendChild(b);
+      paramBtns.masses[p.id] = b;
+    }
+    params.appendChild(massRow);
+    // Calidad: presets de config.js (steps + SSAA; 'media' = contrato del gate).
+    const qualityRow = makeEl(doc, 'div');
+    qualityRow.setAttribute('data-panel-group', 'quality');
+    for (const q of desc.qualities) {
+      const b = paramButton(`${q.label} (${q.steps} pasos, SSAA ${q.aa})`, () => emitParam('quality', q.id));
+      b.setAttribute('data-panel-quality', q.id);
+      qualityRow.appendChild(b);
+      paramBtns.qualities[q.id] = b;
+    }
+    params.appendChild(qualityRow);
+    refreshParams();
+  };
+  // Refresco en vivo (T22.6b): snapshot, slider y marcas activas reflejan el
+  // settings vigente de getSettings. No-op en modo snapshot estático.
+  function refreshParams() {
+    if (paramsSnapshotEl === null) return;
+    const settings = hooks.getSettings();
+    const desc = buildParamsPanel(settings);
+    paramsSnapshotEl.textContent = desc.snapshot;
+    spinSlider.value = String(desc.spin.value);
+    paramsSpinValEl.textContent = `a* = ${desc.spin.value}`;
+    const markActive = (el, on) => {
+      if (on) el.setAttribute('data-active', '1');
+      else el.removeAttribute('data-active');
+    };
+    for (const m of desc.models) markActive(paramBtns.models[m.id], m.id === settings.bhModel);
+    for (const p of desc.masses) markActive(paramBtns.masses[p.id], p.mSolar === settings.massSun);
+    for (const q of desc.qualities) markActive(paramBtns.qualities[q.id], q.id === settings.quality);
+  }
+  if (typeof hooks.getSettings === 'function') {
+    buildParams();
+  } else {
+    params.textContent = 'Modelo: Schwarzschild (a* = 0) · masa de display: 1 M☉ · '
+      + 'calidad: media (384 pasos, SSAA 1).';
+  }
 
   let panelOpen = false;
   let activeTab = null;
@@ -846,6 +961,7 @@ export function createPanel(doc, map = DEFAULT_KEYMAP, hooks = {}) {
   return Object.freeze({
     root, toggleBtn, open, close, toggle, showTab,
     startCapture, cancelCapture, captureKey,
+    refreshParams,
     isOpen: () => panelOpen,
     isCapturing: () => capturingId,
     getActiveTab: () => activeTab,

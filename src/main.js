@@ -7,8 +7,7 @@ import {
   DISK_H_SCALE, DISK_KAPPA, DISK_VOL_SAMPLES, DISK_ZMAX,
   HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH,
   HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE,
-  AA_SUPERSAMPLE_DEFAULT, AA_SUPERSAMPLE_MAX,
-  KERR_A_STAR,
+  AA_SUPERSAMPLE_MAX,
 } from './config.js';
 import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } from './sim.js';
 import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer } from './gl.js';
@@ -24,6 +23,9 @@ import {
 import { loadKeymap, saveKeymap, DEFAULT_KEYMAP } from './keymap.js';
 import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './shaders.js';
 import { parseProbeQuery } from './hooks.js';
+import { loadSettings, saveSettings, qualityPresetById } from './settings.js';
+import { applyParam } from './panel.js';
+import { MASS_PRESETS } from './units.js';
 
 (function main() {
   'use strict';
@@ -271,7 +273,15 @@ float kerrPhid(float ri, float lam, float a) {
   const query = window.location.search;
   const hooks = parseProbeQuery(query);
   const probe = hooks.probe;            // ticks simulados sin rAF (tope PROBE_CAP)
-  const stepsValue = hooks.steps;       // budget de raymarching (&steps, acotado)
+  // Ajustes persistentes (T22.6b): schema v1 (settings.js). Prioridad de
+  // arranque: hooks URL (&spin/&steps/&aa) > persistencia > default. Los hooks
+  // sólo fijan el estado inicial; una edición del panel aplica en vivo y se
+  // persiste (best-effort).
+  let settings = loadSettings(window.localStorage);
+  // &steps explícito? (hooks.steps trae default RENDER_STEPS — no distingue).
+  const stepsHookExplicit = /(?:^|[?&])steps=\d+(?:&|$)/.test(query);
+  let stepsValue = stepsHookExplicit ? hooks.steps
+    : qualityPresetById(settings.quality).steps; // budget de raymarching (calidad del ajuste)
   const diskViewValue = hooks.disk;     // &disk: vista de solo-emisión del disco
   const camProbeMode = hooks.cam;       // &cam=ship|free (modo de cámara sonda)
   const camposPos = hooks.campos;       // &campos=x,y,z (cámara libre; no finito → null)
@@ -282,10 +292,12 @@ float kerrPhid(float ri, float lam, float a) {
   const lensHook = hooks.lens;          // &lens=0/1: cielo rectilíneo/lensado (T15.6c1)
   const gravHook = hooks.grav;          // &grav=0/1: newtoniana/GR (T15.6c1)
   const spinHook = hooks.spin;          // &spin=NNN (0–999 ⇒ a* = NNN/1000; T20.3)
-  // Preset de calidad SS (T15.5b): &aa=2 activa el FBO de escena 2×2; default 1 (gate-safe).
+  // Preset de calidad SS (T15.5b): &aa=2 activa el FBO de escena 2×2; default
+  // = calidad del ajuste persistido (T22.6b; 'media' => 1, gate-safe).
   const aaMatch = /(?:^|[?&])aa=(\d+)(?:&|$)/.exec(query);
-  const aaScale = aaMatch === null ? AA_SUPERSAMPLE_DEFAULT
-    : Math.min(AA_SUPERSAMPLE_MAX, Math.max(1, parseInt(aaMatch[1], 10)));
+  let aaScale = aaMatch !== null
+    ? Math.min(AA_SUPERSAMPLE_MAX, Math.max(1, parseInt(aaMatch[1], 10)))
+    : qualityPresetById(settings.quality).aa;
   // Frame neutral para el hook de sonda: ceros en todos los ejes (updateCamera exige la forma completa).
   const CAMERA_NEUTRAL_FRAME = Object.freeze({
     thrustForward: 0, thrustLeft: 0, thrustUp: 0, brake: 0,
@@ -485,6 +497,18 @@ float kerrPhid(float ri, float lam, float a) {
   composePipeline.set('uSceneTexel', [1 / fboScene.width, 1 / fboScene.height]);
   composePipeline.set('uAA', aaScale);
 
+  // Cambio de escala de escena en vivo (T22.6b): re-dimensiona el FBO HDR al
+  // nuevo SSAA in situ y refresca los uniforms de compose (uSceneTexel/uAA se
+  // fijan una sola vez; el compose por frame sólo enlaza texturas).
+  const applySceneScale = (nextScale) => {
+    if (nextScale === aaScale) return;
+    aaScale = nextScale;
+    resizeFramebuffer(gl, fboScene, canvas.width * aaScale, canvas.height * aaScale);
+    composePipeline.use();
+    composePipeline.set('uSceneTexel', [1 / fboScene.width, 1 / fboScene.height]);
+    composePipeline.set('uAA', aaScale);
+  };
+
   // Un frame completo (T14.8): escena -> HDR FBO -> bright -> blur H -> blur V -> compose ACES -> canvas.
   // flash = nivel de captura [0,1] (T5.3b); la alpha de la escena es la máscara de sombra del bloom.
   const renderFrame = (cam, flash = 0) => {
@@ -667,11 +691,14 @@ float kerrPhid(float ri, float lam, float a) {
   // 1 = comportamiento canónico (cielo lensado + GR; overlays apagados).
   let lensMode = lensHook === null ? 1 : lensHook;
   let gravMode = gravHook === null ? 1 : gravHook;
-  let spinMode = spinHook === null ? KERR_A_STAR : spinHook; // a* de Kerr (T20.3)
+  let spinMode = spinHook === null ? settings.spin : spinHook; // a* de Kerr (T20.3/T22.6b: default del ajuste persistido)
   let overlaysOn = overlayHook !== null && overlayHook !== 0;
   canvas.setAttribute('data-lens', String(lensMode));
   canvas.setAttribute('data-grav', String(gravMode));
   canvas.setAttribute('data-spin', String(spinMode));
+  // Modelo efectivo (T22.6b): geometría derivada de a* (a*=0 => Schwarzschild
+  // exacta); el label del panel refleja la intención persistida (settings).
+  canvas.setAttribute('data-bh-model', spinMode > 0 ? 'kerr' : 'schwarzschild');
   canvas.setAttribute('data-overlay', overlaysOn ? '1' : '0');
   canvas.setAttribute('data-pointer', '0');
   canvas.setAttribute('data-export', '0');
@@ -764,6 +791,29 @@ float kerrPhid(float ri, float lam, float a) {
   const panel = createPanel(document, input.map, {
     onRebind: applyKeymap,
     onReset: () => applyKeymap(DEFAULT_KEYMAP),
+    // Parámetros en vivo (T22.6b): el panel lee el settings vigente y emite
+    // cambios; aquí se aplica (applyParam valida/congruencia), se publica a
+    // canvas/HUD y se persiste best-effort. Una edición del panel manda sobre
+    // el hook URL inicial (acción explícita del usuario).
+    getSettings: () => settings,
+    onParam: (id, value) => {
+      let next;
+      try {
+        next = applyParam(settings, id, value);
+      } catch {
+        return; // fuera de dominio: los controles acotados no lo generan
+      }
+      settings = next;
+      spinMode = next.spin;
+      canvas.setAttribute('data-spin', String(spinMode));
+      canvas.setAttribute('data-bh-model', spinMode > 0 ? 'kerr' : 'schwarzschild');
+      stepsValue = qualityPresetById(next.quality).steps;
+      applySceneScale(qualityPresetById(next.quality).aa);
+      const mp = MASS_PRESETS.find((p) => p.mSolar === next.massSun);
+      if (mp !== undefined) hud.setMassPresetById(mp.id);
+      try { saveSettings(window.localStorage, settings); } catch { /* best-effort */ }
+      panel.refreshParams();
+    },
   });
   canvas.setAttribute('data-panel', '0');
   const togglePanel = () => {
@@ -778,6 +828,12 @@ float kerrPhid(float ri, float lam, float a) {
     input.mouseDY = 0;
     hudT = Number.NaN;
   };
+  // Hook &panel=1 (T22.6b): abre el overlay al arranque (captura del gate con
+  // panel visible); el loop lo congela mientras esté abierto (guard T22.4b).
+  if (hooks.panel === 1) {
+    panel.open();
+    canvas.setAttribute('data-panel', '1');
+  }
   window.addEventListener('keydown', (e) => {
     audio.ensureStarted();
     // Editor (T22.5): en modo captura la tecla se asigna (Esc cancela) y no
@@ -814,7 +870,9 @@ float kerrPhid(float ri, float lam, float a) {
     canvas.width = size.width;
     canvas.height = size.height;
     const hs = halfSize(size.width, size.height);
-    resizeFramebuffer(gl, fboScene, size.width, size.height);
+    // Escena a resolución SSAA (T22.6b: el resize conservaba el aaScale inicial;
+    // antes perdía el supersampling al redimensionar la ventana).
+    resizeFramebuffer(gl, fboScene, size.width * aaScale, size.height * aaScale);
     resizeFramebuffer(gl, fboBright, hs.width, hs.height);
     resizeFramebuffer(gl, fboBlur, hs.width, hs.height);
     gl.viewport(0, 0, canvas.width, canvas.height);

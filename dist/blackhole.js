@@ -3326,7 +3326,7 @@
     const {geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit} = __req('units.js');
     const {PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase} = __req('state.js');
     const {DEFAULT_KEYMAP, remapBinding} = __req('keymap.js');
-    const {PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions} = __req('panel.js');
+    const {PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions, buildParamsPanel} = __req('panel.js');
 
     // Valida el DTO de telemetry(sim): números finitos + fase conocida; claves derivadas de FIELD_SPECS (B8/T6.3c).
     function assertTelemetry(t) {
@@ -3671,6 +3671,15 @@
         massIdx = (massIdx + 1) % MASS_PRESETS.length;
         renderMass();
       };
+      // Selector programático (T22.6b): lo usa el panel (vía main.js) para
+      // sincronizar la masa de display con un preset; id desconocido => false.
+      const setMassPresetById = (id) => {
+        const idx = MASS_PRESETS.findIndex((p) => p.id === id);
+        if (idx < 0) return false;
+        massIdx = idx;
+        renderMass();
+        return true;
+      };
       renderMass();
       root.appendChild(massEl);
 
@@ -3920,7 +3929,7 @@
         probeEl.style.display = 'block';
       }
 
-      return Object.freeze({ root, update, updateOverlays, updatePointerProbe });
+      return Object.freeze({ root, update, updateOverlays, updatePointerProbe, setMassPresetById });
     }
 
     // ---------------------------------------------------------------------------
@@ -3936,9 +3945,9 @@
         throw new Error('createPanel: documento inválido (use document del navegador)');
       }
       if (hooks === null || typeof hooks !== 'object') {
-        throw new Error('createPanel: hooks debe ser un objeto { onRebind, onReset }');
+        throw new Error('createPanel: hooks debe ser un objeto { onRebind, onReset, getSettings, onParam }');
       }
-      for (const name of ['onRebind', 'onReset']) {
+      for (const name of ['onRebind', 'onReset', 'getSettings', 'onParam']) {
         if (hooks[name] !== undefined && typeof hooks[name] !== 'function') {
           throw new Error(`createPanel: hooks.${name} debe ser función`);
         }
@@ -4064,13 +4073,119 @@
         panes.instrucciones.appendChild(h);
         panes.instrucciones.appendChild(p);
       }
-      // Pestaña Parámetros: instantánea de lectura del contrato vigente (la edición
-      // en vivo —modelo/spin/masa/calidad— llega en T22.6).
+      // Pestaña Parámetros (T22.6b): controles en vivo cuando el cableador aporta
+      // getSettings (modelo/spin/masa/calidad; los clicks emiten onParam(id, valor)
+      // y el cableador aplica vía applyParam de panel.js). Sin getSettings =>
+      // snapshot estático de lectura (compat T22.4b/T22.5).
       const params = makeEl(doc, 'div');
       params.setAttribute('data-panel-params', '1');
-      params.textContent = 'Modelo: Schwarzschild (a* = 0) · masa de display: 1 M☉ · '
-        + 'calidad: media (384 pasos, SSAA 1). Edición en vivo: T22.6.';
       panes.parametros.appendChild(params);
+      const paramBtns = { models: {}, masses: {}, qualities: {}, spinPresets: {} };
+      let spinSlider = null;
+      let paramsSnapshotEl = null;
+      let paramsSpinValEl = null;
+      const paramButton = (label, onClick) => {
+        const b = makeEl(doc, 'button');
+        b.textContent = label;
+        Object.assign(b.style, {
+          background: 'none', border: '1px solid #2a3550', borderRadius: '4px',
+          color: '#cfd8ff', padding: '3px 8px', margin: '2px 4px 2px 0',
+          cursor: 'pointer', fontFamily: 'inherit', fontSize: 'inherit',
+        });
+        b.addEventListener('click', onClick);
+        return b;
+      };
+      const emitParam = (id, value) => {
+        if (typeof hooks.onParam === 'function') hooks.onParam(id, value);
+      };
+      // Construcción única (T22.6b): el conjunto de controles es estático (fuentes
+      // puras); sólo los valores/marcas activas cambian => refreshParams.
+      const buildParams = () => {
+        const desc = buildParamsPanel(hooks.getSettings()); // valida settings (fail-fast)
+        paramsSnapshotEl = makeEl(doc, 'div');
+        paramsSnapshotEl.setAttribute('data-panel-params-snapshot', '1');
+        Object.assign(paramsSnapshotEl.style, { whiteSpace: 'pre', marginBottom: '8px', color: '#ffd28a' });
+        params.appendChild(paramsSnapshotEl);
+        // Modelo: un botón por BH_MODELS.
+        const modelRow = makeEl(doc, 'div');
+        modelRow.setAttribute('data-panel-group', 'bhModel');
+        for (const m of desc.models) {
+          const b = paramButton(m.label, () => emitParam('bhModel', m.id));
+          b.setAttribute('data-panel-param', 'bhModel');
+          b.setAttribute('data-panel-value', m.id);
+          modelRow.appendChild(b);
+          paramBtns.models[m.id] = b;
+        }
+        params.appendChild(modelRow);
+        // Spin: slider [min, max] con step + presets ancla (panel.js).
+        const spinRow = makeEl(doc, 'div');
+        spinRow.setAttribute('data-panel-group', 'spin');
+        spinSlider = makeEl(doc, 'input');
+        spinSlider.setAttribute('type', 'range');
+        spinSlider.setAttribute('data-panel-spin', '1');
+        spinSlider.setAttribute('min', String(desc.spin.min));
+        spinSlider.setAttribute('max', String(desc.spin.max));
+        spinSlider.setAttribute('step', String(desc.spin.step));
+        spinSlider.value = String(desc.spin.value);
+        spinSlider.addEventListener('input', () => emitParam('spin', Number(spinSlider.value)));
+        spinRow.appendChild(spinSlider);
+        paramsSpinValEl = makeEl(doc, 'span');
+        paramsSpinValEl.setAttribute('data-panel-spin-value', '1');
+        spinRow.appendChild(paramsSpinValEl);
+        params.appendChild(spinRow);
+        const spinPresetRow = makeEl(doc, 'div');
+        for (const p of desc.spin.presets) {
+          const b = paramButton(p.label, () => emitParam('spin', p.value));
+          b.setAttribute('data-panel-spin-preset', String(p.value));
+          spinPresetRow.appendChild(b);
+          paramBtns.spinPresets[p.value] = b;
+        }
+        params.appendChild(spinPresetRow);
+        // Masa de display: presets de units.js (fuente canónica con distKpc).
+        const massRow = makeEl(doc, 'div');
+        massRow.setAttribute('data-panel-group', 'massSun');
+        for (const p of desc.masses) {
+          const b = paramButton(p.label, () => emitParam('massSun', p.mSolar));
+          b.setAttribute('data-panel-mass', p.id);
+          massRow.appendChild(b);
+          paramBtns.masses[p.id] = b;
+        }
+        params.appendChild(massRow);
+        // Calidad: presets de config.js (steps + SSAA; 'media' = contrato del gate).
+        const qualityRow = makeEl(doc, 'div');
+        qualityRow.setAttribute('data-panel-group', 'quality');
+        for (const q of desc.qualities) {
+          const b = paramButton(`${q.label} (${q.steps} pasos, SSAA ${q.aa})`, () => emitParam('quality', q.id));
+          b.setAttribute('data-panel-quality', q.id);
+          qualityRow.appendChild(b);
+          paramBtns.qualities[q.id] = b;
+        }
+        params.appendChild(qualityRow);
+        refreshParams();
+      };
+      // Refresco en vivo (T22.6b): snapshot, slider y marcas activas reflejan el
+      // settings vigente de getSettings. No-op en modo snapshot estático.
+      function refreshParams() {
+        if (paramsSnapshotEl === null) return;
+        const settings = hooks.getSettings();
+        const desc = buildParamsPanel(settings);
+        paramsSnapshotEl.textContent = desc.snapshot;
+        spinSlider.value = String(desc.spin.value);
+        paramsSpinValEl.textContent = `a* = ${desc.spin.value}`;
+        const markActive = (el, on) => {
+          if (on) el.setAttribute('data-active', '1');
+          else el.removeAttribute('data-active');
+        };
+        for (const m of desc.models) markActive(paramBtns.models[m.id], m.id === settings.bhModel);
+        for (const p of desc.masses) markActive(paramBtns.masses[p.id], p.mSolar === settings.massSun);
+        for (const q of desc.qualities) markActive(paramBtns.qualities[q.id], q.id === settings.quality);
+      }
+      if (typeof hooks.getSettings === 'function') {
+        buildParams();
+      } else {
+        params.textContent = 'Modelo: Schwarzschild (a* = 0) · masa de display: 1 M☉ · '
+          + 'calidad: media (384 pasos, SSAA 1).';
+      }
 
       let panelOpen = false;
       let activeTab = null;
@@ -4167,6 +4282,7 @@
       return Object.freeze({
         root, toggleBtn, open, close, toggle, showTab,
         startCapture, cancelCapture, captureKey,
+        refreshParams,
         isOpen: () => panelOpen,
         isCapturing: () => capturingId,
         getActiveTab: () => activeTab,
@@ -5125,7 +5241,7 @@
   };
   __modules["hooks.js"] = function (__req, __exports) {
     "use strict";
-    // Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 13 hooks del gate headless.
+    // Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 14 hooks del gate headless.
     const {RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP, KERR_A_STAR_MAX} = __req('config.js');
 
     // Hook entero `nombre=<dígitos>`; null si no hay match (fronteras ?/&).
@@ -5156,6 +5272,7 @@
       const lensRaw = intHook(query, 'lens');
       const gravRaw = intHook(query, 'grav');
       const spinRaw = intHook(query, 'spin');
+      const panelRaw = intHook(query, 'panel');
       return Object.freeze({
         probe: probeRaw === null ? null : Math.min(probeRaw, PROBE_CAP),
         steps: stepsRaw === null ? RENDER_STEPS : Math.min(Math.max(stepsRaw, 1), RENDER_STEPS_CAP),
@@ -5173,6 +5290,10 @@
         // Spin de Kerr (T20.3): &spin=NNN (entero 0–999) ⇒ a* = NNN/1000 ∈ [0, KERR_A_STAR_MAX];
         // null = default (Schwarzschild). Clameado al tope del dominio.
         spin: spinRaw === null ? null : Math.min(spinRaw, Math.round(KERR_A_STAR_MAX * 1000)) / 1000,
+        // Panel de control (T22.6b): &panel=1 abre el overlay al arranque (captura
+        // del gate con panel visible; el loop lo congela mientras esté abierto).
+        // null/0 = cerrado (default — gates bit-idénticos).
+        panel: panelRaw === null ? null : (panelRaw !== 0 ? 1 : 0),
       });
     }
     __exports["parseProbeQuery"] = parseProbeQuery;
@@ -5180,7 +5301,7 @@
   __modules["main.js"] = function (__req, __exports) {
     "use strict";
     // Bootstrap del runtime (T4.3): capa de plataforma (DOM + WebGL); el resto vive en módulos puros.
-    const {DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED, HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT, ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL, RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX, DISK_H_SCALE, DISK_KAPPA, DISK_VOL_SAMPLES, DISK_ZMAX, HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH, HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE, AA_SUPERSAMPLE_DEFAULT, AA_SUPERSAMPLE_MAX, KERR_A_STAR} = __req('config.js');
+    const {DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED, HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT, ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL, RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX, DISK_H_SCALE, DISK_KAPPA, DISK_VOL_SAMPLES, DISK_ZMAX, HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH, HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE, AA_SUPERSAMPLE_MAX} = __req('config.js');
     const {createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel} = __req('sim.js');
     const {createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer} = __req('gl.js');
     const {SCENE_UNIFORMS, frameSize, drawFrame} = __req('render.js');
@@ -5193,6 +5314,9 @@
     const {loadKeymap, saveKeymap, DEFAULT_KEYMAP} = __req('keymap.js');
     const {HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL} = __req('shaders.js');
     const {parseProbeQuery} = __req('hooks.js');
+    const {loadSettings, saveSettings, qualityPresetById} = __req('settings.js');
+    const {applyParam} = __req('panel.js');
+    const {MASS_PRESETS} = __req('units.js');
 
     (function main() {
       'use strict';
@@ -5440,7 +5564,15 @@
       const query = window.location.search;
       const hooks = parseProbeQuery(query);
       const probe = hooks.probe;            // ticks simulados sin rAF (tope PROBE_CAP)
-      const stepsValue = hooks.steps;       // budget de raymarching (&steps, acotado)
+      // Ajustes persistentes (T22.6b): schema v1 (settings.js). Prioridad de
+      // arranque: hooks URL (&spin/&steps/&aa) > persistencia > default. Los hooks
+      // sólo fijan el estado inicial; una edición del panel aplica en vivo y se
+      // persiste (best-effort).
+      let settings = loadSettings(window.localStorage);
+      // &steps explícito? (hooks.steps trae default RENDER_STEPS — no distingue).
+      const stepsHookExplicit = /(?:^|[?&])steps=\d+(?:&|$)/.test(query);
+      let stepsValue = stepsHookExplicit ? hooks.steps
+        : qualityPresetById(settings.quality).steps; // budget de raymarching (calidad del ajuste)
       const diskViewValue = hooks.disk;     // &disk: vista de solo-emisión del disco
       const camProbeMode = hooks.cam;       // &cam=ship|free (modo de cámara sonda)
       const camposPos = hooks.campos;       // &campos=x,y,z (cámara libre; no finito → null)
@@ -5451,10 +5583,12 @@
       const lensHook = hooks.lens;          // &lens=0/1: cielo rectilíneo/lensado (T15.6c1)
       const gravHook = hooks.grav;          // &grav=0/1: newtoniana/GR (T15.6c1)
       const spinHook = hooks.spin;          // &spin=NNN (0–999 ⇒ a* = NNN/1000; T20.3)
-      // Preset de calidad SS (T15.5b): &aa=2 activa el FBO de escena 2×2; default 1 (gate-safe).
+      // Preset de calidad SS (T15.5b): &aa=2 activa el FBO de escena 2×2; default
+      // = calidad del ajuste persistido (T22.6b; 'media' => 1, gate-safe).
       const aaMatch = /(?:^|[?&])aa=(\d+)(?:&|$)/.exec(query);
-      const aaScale = aaMatch === null ? AA_SUPERSAMPLE_DEFAULT
-        : Math.min(AA_SUPERSAMPLE_MAX, Math.max(1, parseInt(aaMatch[1], 10)));
+      let aaScale = aaMatch !== null
+        ? Math.min(AA_SUPERSAMPLE_MAX, Math.max(1, parseInt(aaMatch[1], 10)))
+        : qualityPresetById(settings.quality).aa;
       // Frame neutral para el hook de sonda: ceros en todos los ejes (updateCamera exige la forma completa).
       const CAMERA_NEUTRAL_FRAME = Object.freeze({
         thrustForward: 0, thrustLeft: 0, thrustUp: 0, brake: 0,
@@ -5654,6 +5788,18 @@
       composePipeline.set('uSceneTexel', [1 / fboScene.width, 1 / fboScene.height]);
       composePipeline.set('uAA', aaScale);
 
+      // Cambio de escala de escena en vivo (T22.6b): re-dimensiona el FBO HDR al
+      // nuevo SSAA in situ y refresca los uniforms de compose (uSceneTexel/uAA se
+      // fijan una sola vez; el compose por frame sólo enlaza texturas).
+      const applySceneScale = (nextScale) => {
+        if (nextScale === aaScale) return;
+        aaScale = nextScale;
+        resizeFramebuffer(gl, fboScene, canvas.width * aaScale, canvas.height * aaScale);
+        composePipeline.use();
+        composePipeline.set('uSceneTexel', [1 / fboScene.width, 1 / fboScene.height]);
+        composePipeline.set('uAA', aaScale);
+      };
+
       // Un frame completo (T14.8): escena -> HDR FBO -> bright -> blur H -> blur V -> compose ACES -> canvas.
       // flash = nivel de captura [0,1] (T5.3b); la alpha de la escena es la máscara de sombra del bloom.
       const renderFrame = (cam, flash = 0) => {
@@ -5836,11 +5982,14 @@
       // 1 = comportamiento canónico (cielo lensado + GR; overlays apagados).
       let lensMode = lensHook === null ? 1 : lensHook;
       let gravMode = gravHook === null ? 1 : gravHook;
-      let spinMode = spinHook === null ? KERR_A_STAR : spinHook; // a* de Kerr (T20.3)
+      let spinMode = spinHook === null ? settings.spin : spinHook; // a* de Kerr (T20.3/T22.6b: default del ajuste persistido)
       let overlaysOn = overlayHook !== null && overlayHook !== 0;
       canvas.setAttribute('data-lens', String(lensMode));
       canvas.setAttribute('data-grav', String(gravMode));
       canvas.setAttribute('data-spin', String(spinMode));
+      // Modelo efectivo (T22.6b): geometría derivada de a* (a*=0 => Schwarzschild
+      // exacta); el label del panel refleja la intención persistida (settings).
+      canvas.setAttribute('data-bh-model', spinMode > 0 ? 'kerr' : 'schwarzschild');
       canvas.setAttribute('data-overlay', overlaysOn ? '1' : '0');
       canvas.setAttribute('data-pointer', '0');
       canvas.setAttribute('data-export', '0');
@@ -5933,6 +6082,29 @@
       const panel = createPanel(document, input.map, {
         onRebind: applyKeymap,
         onReset: () => applyKeymap(DEFAULT_KEYMAP),
+        // Parámetros en vivo (T22.6b): el panel lee el settings vigente y emite
+        // cambios; aquí se aplica (applyParam valida/congruencia), se publica a
+        // canvas/HUD y se persiste best-effort. Una edición del panel manda sobre
+        // el hook URL inicial (acción explícita del usuario).
+        getSettings: () => settings,
+        onParam: (id, value) => {
+          let next;
+          try {
+            next = applyParam(settings, id, value);
+          } catch {
+            return; // fuera de dominio: los controles acotados no lo generan
+          }
+          settings = next;
+          spinMode = next.spin;
+          canvas.setAttribute('data-spin', String(spinMode));
+          canvas.setAttribute('data-bh-model', spinMode > 0 ? 'kerr' : 'schwarzschild');
+          stepsValue = qualityPresetById(next.quality).steps;
+          applySceneScale(qualityPresetById(next.quality).aa);
+          const mp = MASS_PRESETS.find((p) => p.mSolar === next.massSun);
+          if (mp !== undefined) hud.setMassPresetById(mp.id);
+          try { saveSettings(window.localStorage, settings); } catch { /* best-effort */ }
+          panel.refreshParams();
+        },
       });
       canvas.setAttribute('data-panel', '0');
       const togglePanel = () => {
@@ -5947,6 +6119,12 @@
         input.mouseDY = 0;
         hudT = Number.NaN;
       };
+      // Hook &panel=1 (T22.6b): abre el overlay al arranque (captura del gate con
+      // panel visible); el loop lo congela mientras esté abierto (guard T22.4b).
+      if (hooks.panel === 1) {
+        panel.open();
+        canvas.setAttribute('data-panel', '1');
+      }
       window.addEventListener('keydown', (e) => {
         audio.ensureStarted();
         // Editor (T22.5): en modo captura la tecla se asigna (Esc cancela) y no
@@ -5983,7 +6161,9 @@
         canvas.width = size.width;
         canvas.height = size.height;
         const hs = halfSize(size.width, size.height);
-        resizeFramebuffer(gl, fboScene, size.width, size.height);
+        // Escena a resolución SSAA (T22.6b: el resize conservaba el aaScale inicial;
+        // antes perdía el supersampling al redimensionar la ventana).
+        resizeFramebuffer(gl, fboScene, size.width * aaScale, size.height * aaScale);
         resizeFramebuffer(gl, fboBright, hs.width, hs.height);
         resizeFramebuffer(gl, fboBlur, hs.width, hs.height);
         gl.viewport(0, 0, canvas.width, canvas.height);

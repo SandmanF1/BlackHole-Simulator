@@ -97,6 +97,7 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
   const winListeners = {};
   const canvasListeners = {};
   const docListeners = {};
+  const store = new Map(); // localStorage stub (T22.6b)
   const canvas = {
     width: 0,
     height: 0,
@@ -136,6 +137,11 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
     location: { search },
     requestAnimationFrame: (fn) => { raf.push(fn); return raf.length; },
     addEventListener: (type, fn) => { (winListeners[type] ??= []).push(fn); },
+    // Persistencia inyectable (T22.6b/T22.3): keymap + settings best-effort.
+    localStorage: {
+      getItem: (k) => (store.has(k) ? store.get(k) : null),
+      setItem: (k, v) => { store.set(k, String(v)); },
+    },
   };
   const consoleStub = { error: (...args) => errors.push(args.join(' ')), log: () => {} };
   const context = vm.createContext({
@@ -147,7 +153,7 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
   // Grafo real cableado vía bundler (T4.2): el mismo IIFE que carga index.html.
   const code = buildBundle({ entry: join(srcDir, 'main.js') });
   vm.runInContext(code, context, { filename: 'blackhole.bundle.js' });
-  return { attrs, calls, errors, raf, canvas, document, windowStub, winListeners, canvasListeners, docListeners, body, gl: stub };
+  return { attrs, calls, errors, raf, canvas, document, windowStub, winListeners, canvasListeners, docListeners, body, store, gl: stub };
 }
 
 export default function () {
@@ -853,5 +859,67 @@ export default function () {
     winListeners.keydown[0]({ code: 'Escape' });
     raf[0](96);
     assert.equal(attrs['data-panel'], '0', 'Esc cierra de nuevo');
+  }
+
+  // --- T22.6b: parámetros en vivo — &panel=1 abre al arranque; el panel aplica
+  // spin/modelo/masa/calidad (data-* + persistencia best-effort + FBO 2×) ---
+  {
+    const { raf, attrs, calls, store, body } = runMain({ search: '&panel=1' });
+    assert.equal(attrs['data-panel'], '1', '&panel=1 abre el overlay al arranque');
+    assert.equal(attrs['data-spin'], '0');
+    assert.equal(attrs['data-bh-model'], 'schwarzschild', 'a*=0 => Schwarzschild');
+    const findBtn = (attr, value) => {
+      const walk = (el) => {
+        if (el.attrs && el.attrs[attr] === value) return el;
+        for (const c of el.children) {
+          const r = walk(c);
+          if (r !== null) return r;
+        }
+        return null;
+      };
+      return walk(body);
+    };
+    const findParam = (id, value) => {
+      const walk = (el) => {
+        if (el.attrs && el.attrs['data-panel-param'] === id && el.attrs['data-panel-value'] === value) return el;
+        for (const c of el.children) {
+          const r = walk(c);
+          if (r !== null) return r;
+        }
+        return null;
+      };
+      return walk(body);
+    };
+    // Spin 0.9 desde el panel: data-spin/data-bh-model en vivo + persistencia.
+    findBtn('data-panel-spin-preset', '0.9').listeners.click[0]();
+    assert.equal(attrs['data-spin'], '0.9', 'spin aplicado en vivo');
+    assert.equal(attrs['data-bh-model'], 'kerr', 'modelo efectivo derivado de a*');
+    const raw = store.get('alone.settings.v1');
+    assert.equal(typeof raw, 'string', 'settings persistidos (best-effort)');
+    assert.equal(JSON.parse(raw).spin, 0.9);
+    // Modelo Schwarzschild desde el panel: spin forzado a 0 (invariante cruzado).
+    findParam('bhModel', 'schwarzschild').listeners.click[0]();
+    assert.equal(attrs['data-spin'], '0', 'schwarzschild fuerza spin 0');
+    assert.equal(attrs['data-bh-model'], 'schwarzschild');
+    // Masa: preset Sgr A* sincroniza el selector del HUD + persiste mSolar.
+    findBtn('data-panel-mass', 'sgra').listeners.click[0]();
+    assert.match(findBtn('data-hud-mass', 'selector').textContent, /Sgr A\*/);
+    assert.equal(JSON.parse(store.get('alone.settings.v1')).massSun, 4.3e6);
+    // Calidad alta: FBO de escena a 2× (canvas 1280×720 => texImage2D 2560×1440).
+    findBtn('data-panel-quality', 'alta').listeners.click[0]();
+    assert.ok(
+      calls.some((c) => c[0] === 'texImage2D' && c[2] === 2560 && c[3] === 1440),
+      'FBO de escena re-dimensionado a SSAA 2',
+    );
+    assert.equal(JSON.parse(store.get('alone.settings.v1')).quality, 'alta');
+  }
+
+  // --- T22.6b: run default (sin &panel) — panel cerrado, sin persistencia ---
+  {
+    const { raf, attrs, store } = runMain({ search: '' });
+    assert.equal(attrs['data-panel'], '0', 'panel cerrado por defecto');
+    assert.equal(attrs['data-bh-model'], 'schwarzschild');
+    for (let t = 0; t <= 16; t += 16) raf[0](t);
+    assert.equal(store.size, 0, 'sin interacción => nada persistido');
   }
 }

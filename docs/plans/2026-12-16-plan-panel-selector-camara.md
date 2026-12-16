@@ -286,3 +286,57 @@ Subdivisión de T22.6 commitada antes (42d5162): excedía ≤3 src/≤250 línea
   [819,1100] disco=0.5154 — bit-idénticos; Run 5 spin ratio 3.58/3.54;
   bundle 25 módulos.
 - Pendientes: T22.6b (DOM+cableado vivo) → T22.7 (cierre).
+
+### T22.6b — DOM + cableado en vivo (HECHA 2026-12-16)
+- `src/hooks.js`: hook `&panel=1` (14 hooks del gate): abre el overlay al
+  arranque (captura del gate con panel visible; el loop lo congela — guard
+  T22.4b). null/0 = cerrado (default, gates bit-idénticos).
+- `src/hud.js`:
+  - `createHud` += `setMassPresetById(id)`: sincroniza el selector de masa con
+    un preset por id (id desconocido => false, no muta). Lo consume main.js.
+  - `createPanel` pestaña Parámetros INTERACTIVA cuando el cableador aporta
+    `getSettings` (hooks += getSettings/onParam con fail-fast): snapshot
+    `data-panel-params-snapshot`, modelos `data-panel-param/value`, slider a*
+    `data-panel-spin` (min/max/step del contrato) + 5 presets
+    `data-panel-spin-preset`, 3 masas `data-panel-mass` (units.js canónica),
+    3 calidades `data-panel-quality` (config.js); clicks emiten
+    `onParam(id, valor)`; `refreshParams()` refleja snapshot/slider/marcas
+    `data-active` del settings vigente. Sin `getSettings` => snapshot estático
+    (compat T22.4b/T22.5). API += refreshParams.
+- `src/main.js`:
+  - Estado `settings = loadSettings(window.localStorage)`. Prioridad de
+    arranque: hooks URL (`&spin`/`&steps` explícitos/`&aa`) > persistencia >
+    default. `stepsValue`/`aaScale` const→let (default = calidad del ajuste);
+    `spinMode` desde `settings.spin`; `data-bh-model` = modelo EFECTIVO
+    derivado de a* (a*=0 => Schwarzschild exacta).
+  - `applySceneScale(next)`: resizeFramebuffer IN SITU del FBO de escena +
+    `composePipeline.use()` + `uSceneTexel`/`uAA` (se fijan una sola vez; el
+    compose por frame sólo enlaza texturas).
+  - **Fix resize (bug preexistente):** el handler de ventana redimensionaba
+    `fboScene` sin `aaScale` (`frameSize` no lo incluye) => perdía el SSAA al
+    redimensionar; invisible al gate (ventana fija). Corregido quirúrgicamente.
+  - Panel hooks `getSettings`/`onParam`: applyParam => publica data-spin/
+    data-bh-model + stepsValue + applySceneScale + sync masa HUD (si coincide
+    preset) + `saveSettings` best-effort + `panel.refreshParams()`. Una edición
+    del panel manda sobre el hook URL inicial (acción explícita del usuario).
+    Throw de applyParam => no-op (controles acotados).
+  - `&panel=1`: `panel.open()` + `data-panel=1` al arranque.
+- Tests (sin archivo nuevo): `main.test.mjs` — stub `localStorage` (Map) en
+  runMain + bloque T22.6b: &panel=1 abre al arranque; preset a*=0.9 =>
+  data-spin 0.9 + data-bh-model kerr + persistencia JSON; modelo
+  schwarzschild => spin 0 (invariante); masa sgra => HUD /Sgr A*/ + mSolar
+  4.3e6; calidad alta => texImage2D 2560×1440 (FBO 2× con canvas 1280×720);
+  run default: panel cerrado + store vacío. `hud.test.mjs` — parámetros en vivo
+  (controles construidos, emissions deepEqual, refreshParams marcas/slider/
+  snapshot, masa 1 M☉ sin marca, modo estático, fail-fast hooks) +
+  setMassPresetById (válidos/inválido).
+- Verificación: verify 30 suites + oráculo 12/212 exit 0; gates 780×580
+  frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde
+  [819,1100] disco=0.5154 — bit-idénticos; Run 5 spin ratio 3.58/3.54;
+  `?panel=1` en Brave: data-panel=1 (root+canvas), box/snapshot/5 presets en
+  DOM, 0 errores (solo INFO "GPU stall due to ReadPixels" del driver GL,
+  presente también en run normal); bundle 25 módulos (sin deriva de grafo).
+- Límites documentados: sync masa unidireccional (panel => settings => HUD;
+  el cycler del HUD sigue display-only, write-back = refinamiento futuro);
+  overlays ISCO/fotones spin-aware => T21.2.
+- Pendientes: T22.7 (cierre).

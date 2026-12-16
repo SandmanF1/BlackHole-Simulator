@@ -1,4 +1,4 @@
-// Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 13 hooks del gate headless.
+// Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 14 hooks del gate headless.
 import { RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP, KERR_A_STAR_MAX } from './config.js';
 
 // Hook entero `nombre=<dígitos>`; null si no hay match (fronteras ?/&).
@@ -29,6 +29,7 @@ export function parseProbeQuery(query) {
   const lensRaw = intHook(query, 'lens');
   const gravRaw = intHook(query, 'grav');
   const spinRaw = intHook(query, 'spin');
+  const panelRaw = intHook(query, 'panel');
   return Object.freeze({
     probe: probeRaw === null ? null : Math.min(probeRaw, PROBE_CAP),
     steps: stepsRaw === null ? RENDER_STEPS : Math.min(Math.max(stepsRaw, 1), RENDER_STEPS_CAP),
@@ -46,5 +47,9 @@ export function parseProbeQuery(query) {
     // Spin de Kerr (T20.3): &spin=NNN (entero 0–999) ⇒ a* = NNN/1000 ∈ [0, KERR_A_STAR_MAX];
     // null = default (Schwarzschild). Clameado al tope del dominio.
     spin: spinRaw === null ? null : Math.min(spinRaw, Math.round(KERR_A_STAR_MAX * 1000)) / 1000,
+    // Panel de control (T22.6b): &panel=1 abre el overlay al arranque (captura
+    // del gate con panel visible; el loop lo congela mientras esté abierto).
+    // null/0 = cerrado (default — gates bit-idénticos).
+    panel: panelRaw === null ? null : (panelRaw !== 0 ? 1 : 0),
   });
 }
