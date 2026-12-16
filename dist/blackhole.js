@@ -1,5 +1,5 @@
 // dist/blackhole.js — generado por tools/bundle.mjs (T4.5). NO editar.
-// Entrada: main.js — 22 módulo(s), orden topológico (dependientes primero).
+// Entrada: main.js — 23 módulo(s), orden topológico (dependientes primero).
 (function () {
   var __modules = Object.create(null);
   var __cache = Object.create(null);
@@ -3246,9 +3246,16 @@
     }
     __exports["createAudio"] = createAudio;
   };
-  __modules["input.js"] = function (__req, __exports) {
+  __modules["keymap.js"] = function (__req, __exports) {
     "use strict";
-    // Capa de input (T4.1): capa PURA sin DOM — traduce teclas/ratón a comandos abstractos; sin estado de juego.
+    // Keymap puro (T22.2a): fuente única de las tablas de mapeo (input.js las
+    // re-exporta por compatibilidad — contrato de controles bit-idéntico), tabla de
+    // acciones con labels ES, detección de conflictos, validación, serialización
+    // versionada determinista y persistencia inyectable. Capa pura (A1): sin DOM;
+    // storage = {getItem,setItem}.
+
+    const KEYMAP_VERSION = 1;
+    const KEYMAP_STORAGE_KEY = 'alone.keymap.v1';
 
     // --- Tablas de mapeo congeladas (contrato de controles, AGENTS.md) ---
     // T11.2a: las flechas pasan de propulsores a cámara (redundancia del ratón);
@@ -3291,6 +3298,214 @@
       KeyG: 'gravToggle',
       KeyE: 'exportToggle',
     });
+
+    // Conjuntos válidos derivados de las tablas de arriba (fuente única).
+    const AXIS_NAMES = Object.freeze([...new Set([
+      ...Object.values(THRUST_KEYS), ...Object.values(CAM_KEY_BINDINGS),
+    ].map((b) => b.axis))]);
+    const EDGE_ACTIONS = Object.freeze([...new Set(Object.values(EDGE_KEYS))]);
+
+    // Default derivado: axes = code -> {axis, sign}; brake = códigos; edges = code -> acción.
+    const DEFAULT_KEYMAP = Object.freeze({
+      version: KEYMAP_VERSION,
+      axes: Object.freeze({
+        ...Object.fromEntries(Object.entries(THRUST_KEYS).map(([c, b]) => [c, Object.freeze({ axis: b.axis, sign: b.sign })])),
+        ...Object.fromEntries(Object.entries(CAM_KEY_BINDINGS).map(([c, b]) => [c, Object.freeze({ axis: b.axis, sign: b.sign })])),
+      }),
+      brake: Object.freeze([...BRAKE_KEYS]),
+      edges: Object.freeze({ ...EDGE_KEYS }),
+    });
+
+    // Acciones para la UI del panel (T22.4/T22.5): una entrada por binding físico.
+    // kind 'axis' = nivel firmado [-1,1]; 'brake' = nivel 1 mientras sostengan;
+    // 'edge' = flanco único por pulsación. WASD/Space/X son duales: empuje en modo
+    // ship y traslación de cámara en modo free (el enrutamiento vive en main.js, T22.1).
+    const KEYMAP_ACTIONS = Object.freeze([
+      Object.freeze({ id: 'thrust-forward', label: 'Vuelo: adelante', kind: 'axis', code: 'KeyW', axis: 'thrustForward', sign: 1 }),
+      Object.freeze({ id: 'thrust-back', label: 'Vuelo: atrás', kind: 'axis', code: 'KeyS', axis: 'thrustForward', sign: -1 }),
+      Object.freeze({ id: 'thrust-left', label: 'Vuelo: izquierda', kind: 'axis', code: 'KeyA', axis: 'thrustLeft', sign: 1 }),
+      Object.freeze({ id: 'thrust-right', label: 'Vuelo: derecha', kind: 'axis', code: 'KeyD', axis: 'thrustLeft', sign: -1 }),
+      Object.freeze({ id: 'thrust-up', label: 'Vuelo: arriba', kind: 'axis', code: 'Space', axis: 'thrustUp', sign: 1 }),
+      Object.freeze({ id: 'thrust-down', label: 'Vuelo: abajo', kind: 'axis', code: 'KeyX', axis: 'thrustUp', sign: -1 }),
+      Object.freeze({ id: 'brake', label: 'Freno', kind: 'brake', codes: Object.freeze(['ShiftLeft', 'ShiftRight']) }),
+      Object.freeze({ id: 'cam-look-up', label: 'Cámara: mirar arriba', kind: 'axis', code: 'ArrowUp', axis: 'camPitch', sign: -1 }),
+      Object.freeze({ id: 'cam-look-down', label: 'Cámara: mirar abajo', kind: 'axis', code: 'ArrowDown', axis: 'camPitch', sign: 1 }),
+      Object.freeze({ id: 'cam-look-left', label: 'Cámara: girar a la izquierda', kind: 'axis', code: 'ArrowLeft', axis: 'camYaw', sign: -1 }),
+      Object.freeze({ id: 'cam-look-right', label: 'Cámara: girar a la derecha', kind: 'axis', code: 'ArrowRight', axis: 'camYaw', sign: 1 }),
+      Object.freeze({ id: 'camera-toggle', label: 'Cambiar cámara (nave/libre)', kind: 'edge', code: 'KeyC', action: 'cameraToggle' }),
+      Object.freeze({ id: 'pause', label: 'Pausa', kind: 'edge', code: 'KeyP', action: 'pause' }),
+      Object.freeze({ id: 'confirm', label: 'Confirmar (tras captura)', kind: 'edge', code: 'Enter', action: 'confirm' }),
+      Object.freeze({ id: 'restart', label: 'Reiniciar', kind: 'edge', code: 'KeyR', action: 'restart' }),
+      Object.freeze({ id: 'preset-1', label: 'Preset órbita 1 (circular)', kind: 'edge', code: 'Digit1', action: 'preset1' }),
+      Object.freeze({ id: 'preset-2', label: 'Preset órbita 2 (elíptica)', kind: 'edge', code: 'Digit2', action: 'preset2' }),
+      Object.freeze({ id: 'preset-3', label: 'Preset órbita 3 (hiperbólica)', kind: 'edge', code: 'Digit3', action: 'preset3' }),
+      Object.freeze({ id: 'preset-4', label: 'Preset órbita 4 (caída radial)', kind: 'edge', code: 'Digit4', action: 'preset4' }),
+      Object.freeze({ id: 'mute', label: 'Silenciar audio', kind: 'edge', code: 'KeyM', action: 'muteToggle' }),
+      Object.freeze({ id: 'physics-panel', label: 'Panel de física', kind: 'edge', code: 'KeyF', action: 'physicsToggle' }),
+      Object.freeze({ id: 'overlays', label: 'Overlays geométricos', kind: 'edge', code: 'KeyO', action: 'overlayToggle' }),
+      Object.freeze({ id: 'lens', label: 'Cielo lensado/rectilíneo', kind: 'edge', code: 'KeyL', action: 'lensToggle' }),
+      Object.freeze({ id: 'gravity', label: 'Gravedad GR/newtoniana', kind: 'edge', code: 'KeyG', action: 'gravToggle' }),
+      Object.freeze({ id: 'export', label: 'Exportar estado', kind: 'edge', code: 'KeyE', action: 'exportToggle' }),
+    ]);
+
+    const isCode = (c) => typeof c === 'string' && c.length > 0;
+
+    // Validación estricta de forma (lanza con mensaje; no muta). Devuelve el map.
+    function validateKeymap(map, where = 'keymap') {
+      if (map === null || typeof map !== 'object' || Array.isArray(map)) {
+        throw new Error(`${where}: keymap debe ser un objeto, recibido: ${String(map)}`);
+      }
+      if (map.version !== KEYMAP_VERSION) {
+        throw new Error(`${where}: version esperada ${KEYMAP_VERSION}, recibida: ${String(map.version)}`);
+      }
+      for (const key of Object.keys(map)) {
+        if (!['version', 'axes', 'brake', 'edges'].includes(key)) {
+          throw new Error(`${where}: clave desconocida '${key}'`);
+        }
+      }
+      if (map.axes === null || typeof map.axes !== 'object' || Array.isArray(map.axes)) {
+        throw new Error(`${where}: axes debe ser un objeto`);
+      }
+      for (const code of Object.keys(map.axes)) {
+        const b = map.axes[code];
+        if (!isCode(code)) throw new Error(`${where}: código de tecla vacío en axes`);
+        if (b === null || typeof b !== 'object' || !AXIS_NAMES.includes(b.axis)
+            || !(b.sign === 1 || b.sign === -1)) {
+          throw new Error(`${where}: binding inválido para '${code}': ${JSON.stringify(b)}`);
+        }
+      }
+      if (!Array.isArray(map.brake) || map.brake.some((c) => !isCode(c))) {
+        throw new Error(`${where}: brake debe ser un array de códigos no vacíos`);
+      }
+      if (map.edges === null || typeof map.edges !== 'object' || Array.isArray(map.edges)) {
+        throw new Error(`${where}: edges debe ser un objeto`);
+      }
+      for (const code of Object.keys(map.edges)) {
+        if (!isCode(code) || !EDGE_ACTIONS.includes(map.edges[code])) {
+          throw new Error(`${where}: edge inválido para '${code}': ${String(map.edges[code])}`);
+        }
+      }
+      return map;
+    }
+
+    // Conflictos: un código usado en dos secciones (axes/brake/edges) o repetido en
+    // brake. Default limpio; el editor (T22.5) lo usa al reasignar.
+    function findConflicts(map) {
+      validateKeymap(map, 'findConflicts');
+      const seen = new Map();
+      const out = [];
+      const note = (code, section) => {
+        const prev = seen.get(code);
+        if (prev === undefined) seen.set(code, section);
+        else out.push(Object.freeze({ code, sections: Object.freeze([prev, section]) }));
+      };
+      for (const code of Object.keys(map.axes)) note(code, 'axes');
+      for (const code of map.brake) note(code, 'brake');
+      for (const code of Object.keys(map.edges)) note(code, 'edges');
+      return Object.freeze(out);
+    }
+
+    // Serialización determinista: claves ordenadas (mismo map => mismo string).
+    function serializeKeymap(map) {
+      validateKeymap(map, 'serializeKeymap');
+      const axes = {};
+      for (const code of Object.keys(map.axes).sort()) axes[code] = map.axes[code];
+      const edges = {};
+      for (const code of Object.keys(map.edges).sort()) edges[code] = map.edges[code];
+      return JSON.stringify({
+        version: KEYMAP_VERSION,
+        axes,
+        brake: [...map.brake].sort(),
+        edges,
+      });
+    }
+
+    // Parseo estricto: JSON válido + forma + versión; devuelve map congelado nuevo.
+    function parseKeymap(json) {
+      if (typeof json !== 'string') {
+        throw new Error(`parseKeymap: se esperaba string, recibido: ${String(json)}`);
+      }
+      let data;
+      try {
+        data = JSON.parse(json);
+      } catch (err) {
+        throw new Error(`parseKeymap: JSON inválido: ${String(err.message ?? err)}`);
+      }
+      if (data === null || typeof data !== 'object' || Array.isArray(data)) {
+        throw new Error('parseKeymap: la raíz del JSON debe ser un objeto');
+      }
+      for (const key of Object.keys(data)) {
+        if (!['version', 'axes', 'brake', 'edges'].includes(key)) {
+          throw new Error(`parseKeymap: clave desconocida '${key}'`);
+        }
+      }
+      const map = Object.freeze({
+        version: data.version,
+        axes: Object.freeze(data.axes !== null && typeof data.axes === 'object' && !Array.isArray(data.axes)
+          ? Object.fromEntries(Object.entries(data.axes).map(([c, b]) => [c, Object.freeze({ ...(b ?? {}) })]))
+          : data.axes),
+        brake: Array.isArray(data.brake) ? Object.freeze([...data.brake]) : data.brake,
+        edges: Object.freeze(data.edges !== null && typeof data.edges === 'object' && !Array.isArray(data.edges)
+          ? { ...data.edges } : data.edges),
+      });
+      validateKeymap(map, 'parseKeymap');
+      return map;
+    }
+
+    // Persistencia inyectable (sin DOM): load es best-effort (cualquier fallo =>
+    // default); save valida antes de escribir y reporta éxito.
+    function loadKeymap(storage) {
+      if (storage === null || storage === undefined || typeof storage.getItem !== 'function') {
+        return DEFAULT_KEYMAP;
+      }
+      let raw;
+      try {
+        raw = storage.getItem(KEYMAP_STORAGE_KEY);
+      } catch {
+        return DEFAULT_KEYMAP;
+      }
+      if (typeof raw !== 'string' || raw.length === 0) return DEFAULT_KEYMAP;
+      try {
+        return parseKeymap(raw);
+      } catch {
+        return DEFAULT_KEYMAP;
+      }
+    }
+
+    function saveKeymap(storage, map) {
+      if (storage === null || storage === undefined || typeof storage.setItem !== 'function') {
+        return false;
+      }
+      validateKeymap(map, 'saveKeymap');
+      try {
+        storage.setItem(KEYMAP_STORAGE_KEY, serializeKeymap(map));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+    __exports["KEYMAP_VERSION"] = KEYMAP_VERSION;
+    __exports["KEYMAP_STORAGE_KEY"] = KEYMAP_STORAGE_KEY;
+    __exports["THRUST_KEYS"] = THRUST_KEYS;
+    __exports["CAM_KEY_BINDINGS"] = CAM_KEY_BINDINGS;
+    __exports["BRAKE_KEYS"] = BRAKE_KEYS;
+    __exports["EDGE_KEYS"] = EDGE_KEYS;
+    __exports["DEFAULT_KEYMAP"] = DEFAULT_KEYMAP;
+    __exports["KEYMAP_ACTIONS"] = KEYMAP_ACTIONS;
+    __exports["validateKeymap"] = validateKeymap;
+    __exports["findConflicts"] = findConflicts;
+    __exports["serializeKeymap"] = serializeKeymap;
+    __exports["parseKeymap"] = parseKeymap;
+    __exports["loadKeymap"] = loadKeymap;
+    __exports["saveKeymap"] = saveKeymap;
+  };
+  __modules["input.js"] = function (__req, __exports) {
+    "use strict";
+    // Capa de input (T4.1): capa PURA sin DOM — traduce teclas/ratón a comandos abstractos; sin estado de juego.
+
+    // T22.2a: las tablas de mapeo viven en keymap.js (fuente única pura — A1: los
+    // módulos puros no importan plataforma, la dirección correcta es esta).
+    const {THRUST_KEYS, CAM_KEY_BINDINGS, BRAKE_KEYS, EDGE_KEYS} = __req('keymap.js');
 
     // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress; buildFrame lo drena).
     function createInput() {
@@ -3425,10 +3640,6 @@
       });
     }
 
-    __exports["THRUST_KEYS"] = THRUST_KEYS;
-    __exports["CAM_KEY_BINDINGS"] = CAM_KEY_BINDINGS;
-    __exports["BRAKE_KEYS"] = BRAKE_KEYS;
-    __exports["EDGE_KEYS"] = EDGE_KEYS;
     __exports["createInput"] = createInput;
     __exports["keyPress"] = keyPress;
     __exports["keyRelease"] = keyRelease;

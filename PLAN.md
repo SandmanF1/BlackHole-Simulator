@@ -944,13 +944,24 @@ Origen: EXPANSIONS §10 (pedido usuario 2026-12-16). Plan atómico:
   W/A/S/D/Space/Shift oprimidos: `ship.pos`, fase y captura no cambian; marcador
   oculto; al volver a `ship` responde). Gates verdes; default bit-idéntico.
   **CA:** verify + gates verdes; commit `T22.1`.
-- [ ] **T22.2a — Módulo puro `src/keymap.js`** *(subdividido de T22.2 el
-  2026-12-16: keymap + settings juntos exceden ~250 líneas netas con tests)*.
-  Tabla de acciones con labels ES, defaults bit-idénticos a las tablas de
-  `input.js` (THRUST_KEYS/CAM_KEY_BINDINGS/BRAKE_KEYS/EDGE_KEYS), detección de
-  conflictos, validación, serialización versionada y persistencia inyectable
-  (storage `{getItem,setItem}`, clave `alone.keymap.v1`); tests puros en
-  `tests/keymap.test.mjs` (incluye espejo contra `input.js` — contrato T22.3).
+- [x] **T22.2a — Módulo puro `src/keymap.js`** *(cerrada 2026-12-16)*. *(La
+  subdivisión planeaba defaults derivados de `input.js`, pero el audit A1
+  (plataforma no se importa desde puros) obliga la dirección inversa: las tablas
+  `THRUST_KEYS`/`CAM_KEY_BINDINGS`/`BRAKE_KEYS`/`EDGE_KEYS` se **mudaron** a
+  `keymap.js` como fuente única; `input.js` (plataforma) las importa — sin
+  re-export, el bundler sólo admite exports nombrados. `tests/input.test.mjs`
+  redirige sus aserciones de tablas al nuevo dueño (mismas aserciones);
+  `tests/bundle.test.mjs` pin reconocido 22→23 módulos (`keymap.js` entra al
+  grafo vía `input.js`); `tests/keymap.test.mjs` nuevo (1): derivación del
+  default, acciones ids/labels únicos con cobertura exacta, validación
+  estricta, conflictos, serialización determinista round-trip, persistencia
+  inyectable best-effort, congelamiento profundo. Verificación: 28 suites +
+  oráculo 12/212 exit 0; gates 780×580 frac=0.0401 borde [324,455] disco=0.5382
+  y 1080p frac=0.0347 borde [819,1100] disco=0.5154 — bit-idénticos; bundle 23
+  módulos.)* Keymap puro: tabla de acciones con labels ES
+  (`KEYMAP_ACTIONS`, 26 entradas kind axis/brake/edge), detección de conflictos,
+  validación, serialización versionada y persistencia inyectable
+  (storage `{getItem,setItem}`, clave `alone.keymap.v1`).
 - [ ] **T22.2b — Módulo puro `src/settings.js`** (defaults, validación de
   bhModel/spin/masa/calidad/toggles, serialización versionada, persistencia
   inyectable `alone.settings.v1`; tests puros).
@@ -985,9 +996,9 @@ Origen: EXPANSIONS §10 (pedido usuario 2026-12-16). Plan atómico:
 ## Estado actual
 
 - **Fase activa:** **HITO 22 — SELECTOR + PANEL + FIX CÁMARA LIBRE** (formalizado 2026-12-16; plan: `docs/plans/2026-12-16-plan-panel-selector-camara.md`). Hitos 0–6, 8, 10–17, 19–20 completos; Hito 7 OMITIDO. Hito 21 (Gargantua, §9) formalizado con plan; GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
-- **Siguiente tarea:** **T22.2a** (módulo puro `src/keymap.js`: acciones+labels ES, defaults bit-idénticos a `input.js`, conflictos, serialización versionada, persistencia inyectable; tests puros con espejo contra `input.js`). T22.2 subdividida 2026-12-16 (keymap+settings juntos exceden el presupuesto ~250 líneas): T22.2a keymap → T22.2b settings. T22.1 cerrada 2026-12-16 (fix cámara libre P0: enrutamiento exclusivo por `cam.mode`, nave fuera de la ecuación en `free`, start step en free evita deadlock del toggle, marcador oculto, limpieza de input + refresh HUD al cambiar de modo, `data-cam`; verify + gates bit-idénticos). T20.5 cerrada 2026-12-16 (docs Kerr por `@general`: 7 ítems nuevos + `chg-hito20` + conteos 22 módulos/27 suites/13 hooks/23 uniforms; DOC_VERIFY 95 items 0 dup/0 refs rotas; consola `file://` 0 errores; Kerr renderizado en DOM). **Hito 20 CERRADO; EXPANSIONS §7.4 CERRADO.** Cola tras T22.x: EXPANSIONS §9 (T21.1/T21.2/T21.5 veracidad física → refinamientos) → §7.5–§7.9 → §8 GRMHD.
+- **Siguiente tarea:** **T22.2b** (módulo puro `src/settings.js`: defaults, validación de bhModel/spin/masa/calidad/toggles, serialización versionada, persistencia inyectable `alone.settings.v1`; tests puros). T22.2a cerrada 2026-12-16 (keymap.js fuente única de las tablas de mapeo — mudadas desde `input.js` por A1; KEYMAP_ACTIONS 26 entradas; conflictos/validación/serialización/persistencia inyectable; tests/keymap.test.mjs nuevo; pin bundle 22→23 reconocido; verify + gates bit-idénticos). T22.1 cerrada 2026-12-16 (fix cámara libre P0: enrutamiento exclusivo por `cam.mode`, nave fuera de la ecuación en `free`, start step en free evita deadlock del toggle, marcador oculto, limpieza de input + refresh HUD al cambiar de modo, `data-cam`; verify + gates bit-idénticos). T20.5 cerrada 2026-12-16 (docs Kerr por `@general`: 7 ítems nuevos + `chg-hito20` + conteos 22 módulos/27 suites/13 hooks/23 uniforms; DOC_VERIFY 95 items 0 dup/0 refs rotas; consola `file://` 0 errores; Kerr renderizado en DOM). **Hito 20 CERRADO; EXPANSIONS §7.4 CERRADO.** Cola tras T22.x: EXPANSIONS §9 (T21.1/T21.2/T21.5 veracidad física → refinamientos) → §7.5–§7.9 → §8 GRMHD.
 - **Bloqueos:** ninguno.
 - **Referencia visual vigente:** `Example.jpg` (Kerr, 3 paneles; sustituye a `Example.webp`, 2026-12-15 por petición del usuario). Fidelidad y alcance se guidan por ella; el default sigue a*=0 por contrato de gate bit-idéntico (Kerr vía `&spin=NNN`; evidencia asimétrica en T20.4a/b).
-- **Última verificación:** T22.1 (verify 27 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde [819,1100] disco=0.5154 — bit-idénticos al baseline a*=0; Run 5 spin=999 ratio L/R=3.58/3.54, ready=1, glsl-log="", 0 errores; bundle 22 módulos).
+- **Última verificación:** T22.2a (verify 28 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde [819,1100] disco=0.5154 — bit-idénticos al baseline a*=0; Run 5 spin=999 ratio L/R=3.58/3.54, ready=1, glsl-log="", 0 errores; bundle 23 módulos).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 95 items y 22 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 20: 7 ítems Kerr nuevos + `chg-hito20`).
 - **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; Schwarzschild exacto por default con Kerr parametrizado a* (Hito 20, D1 etiquetado: geodésica ecuatorial exacta, fuera del plano aproximación); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

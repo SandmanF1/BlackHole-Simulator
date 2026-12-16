@@ -1,46 +1,8 @@
 // Capa de input (T4.1): capa PURA sin DOM — traduce teclas/ratón a comandos abstractos; sin estado de juego.
 
-// --- Tablas de mapeo congeladas (contrato de controles, AGENTS.md) ---
-// T11.2a: las flechas pasan de propulsores a cámara (redundancia del ratón);
-// WASD/Space siguen siendo los propulsores.
-export const THRUST_KEYS = Object.freeze({
-  KeyW: Object.freeze({ axis: 'thrustForward', sign: 1 }),
-  KeyS: Object.freeze({ axis: 'thrustForward', sign: -1 }),
-  KeyA: Object.freeze({ axis: 'thrustLeft', sign: 1 }),
-  KeyD: Object.freeze({ axis: 'thrustLeft', sign: -1 }),
-  Space: Object.freeze({ axis: 'thrustUp', sign: 1 }),
-  KeyX: Object.freeze({ axis: 'thrustUp', sign: -1 }), // T15.8a: abajo
-});
-
-// Flechas = cámara libre (mismo espacio de deltas que el ratón: +camYaw mira a
-// +right, +camPitch mira abajo; camera.js los integra con CAM_KEY_RATE·dt).
-export const CAM_KEY_BINDINGS = Object.freeze({
-  ArrowUp: Object.freeze({ axis: 'camPitch', sign: -1 }),
-  ArrowDown: Object.freeze({ axis: 'camPitch', sign: 1 }),
-  ArrowLeft: Object.freeze({ axis: 'camYaw', sign: -1 }),
-  ArrowRight: Object.freeze({ axis: 'camYaw', sign: 1 }),
-});
-
-// Brake: Shift izquierdo o derecho (nivel 1 mientras estén oprimidos).
-export const BRAKE_KEYS = Object.freeze(['ShiftLeft', 'ShiftRight']);
-
-// --- Teclas de flanco (UNA vez por pulsación física; se consumen en buildFrame) ---
-export const EDGE_KEYS = Object.freeze({
-  KeyC: 'cameraToggle',
-  KeyP: 'pause',
-  Enter: 'confirm',
-  KeyR: 'restart',
-  Digit1: 'preset1',
-  Digit2: 'preset2',
-  Digit3: 'preset3',
-  Digit4: 'preset4',
-  KeyM: 'muteToggle',
-  KeyF: 'physicsToggle',
-  KeyO: 'overlayToggle',
-  KeyL: 'lensToggle',
-  KeyG: 'gravToggle',
-  KeyE: 'exportToggle',
-});
+// T22.2a: las tablas de mapeo viven en keymap.js (fuente única pura — A1: los
+// módulos puros no importan plataforma, la dirección correcta es esta).
+import { THRUST_KEYS, CAM_KEY_BINDINGS, BRAKE_KEYS, EDGE_KEYS } from './keymap.js';
 
 // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress; buildFrame lo drena).
 export function createInput() {

@@ -72,3 +72,29 @@ Cada una ≤3 `src/`, ≤1 test nuevo, ~250 líneas netas, ≤4 lecturas; subdiv
     bit-idénticos al baseline (frac 0.0401/0.0347, disco 0.5382/0.5154); Run 5
     spin ratio 3.58/3.54 intacto.
 - Pendientes: T22.2 (módulo puro keymap/settings) → T22.3–T22.6 → T22.7 (cierre).
+- **T22.2a HECHA (2026-12-16).** Módulo puro `src/keymap.js` (fuente única de las
+  tablas de mapeo):
+  - **Inversión de dirección (impuesta por audit A1):** las tablas
+    `THRUST_KEYS`/`CAM_KEY_BINDINGS`/`BRAKE_KEYS`/`EDGE_KEYS` se mudaron de
+    `input.js` (plataforma según `tests/audit.test.mjs`) a `keymap.js` (puro);
+    `input.js` las importa. Un puro no puede importar plataforma, así que el
+    plan original ("defaults derivados de input.js") era imposible sin violar A1.
+    Sin re-export: `tools/bundle.mjs` sólo admite exports nombrados
+    (`export const/function/class`), no `export { ... }`.
+  - `KEYMAP_ACTIONS`: 26 entradas UI (kind axis/brake/edge) con ids/labels ES
+    únicos y cobertura exacta del default (T22.4/T22.5 las consumirán).
+  - `validateKeymap` (estricto: versión, claves conocidas, formas), `findConflicts`
+    (código en dos secciones / duplicado en brake), `serializeKeymap`
+    (determinista: claves ordenadas), `parseKeymap` (JSON + forma + versión),
+    `loadKeymap`/`saveKeymap` (persistencia inyectable best-effort;
+    `alone.keymap.v1`; cualquier fallo => default). `DEFAULT_KEYMAP` congelado
+    profundamente, derivado de las tablas.
+  - Tests: `tests/keymap.test.mjs` nuevo (derivación, acciones, validación,
+    conflictos, serialización round-trip, persistencia, congelamiento);
+    `tests/input.test.mjs` redirige sus aserciones de tablas a `keymap.js`
+    (mismas aserciones, nuevo dueño); `tests/bundle.test.mjs` pin reconocido
+    22→23 módulos (`keymap.js` entra al grafo vía `input.js`) — deriva intencional
+    reconocerse, no relajación.
+  - Verificación: 28 suites + oráculo 12/212 exit 0; gates 780×580 y 1080p
+    bit-idénticos al baseline (runtime intacto: mismas tablas congeladas); bundle
+    23 módulos.

@@ -9,48 +9,51 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import * as input from '../src/input.js';
+import { THRUST_KEYS, CAM_KEY_BINDINGS, BRAKE_KEYS, EDGE_KEYS } from '../src/keymap.js';
 import { createSim, stepSim, simSnapshot } from '../src/sim.js';
 import { FUEL_MAX_KG } from '../src/config.js';
 
+// T22.2a: las tablas de mapeo viven en keymap.js (fuente única); las aserciones
+// de forma/contenidos son las mismas, redirigidas al nuevo dueño.
 test('input: tablas de mapeo congeladas', () => {
-  assert.ok(Object.isFrozen(input.THRUST_KEYS));
-  assert.ok(Object.isFrozen(input.BRAKE_KEYS));
-  assert.ok(Object.isFrozen(input.EDGE_KEYS));
-  assert.equal(input.EDGE_KEYS.KeyC, 'cameraToggle');
-  assert.equal(input.EDGE_KEYS.KeyP, 'pause');
-  assert.equal(input.EDGE_KEYS.Enter, 'confirm');
-  assert.equal(input.EDGE_KEYS.KeyR, 'restart');
-  assert.equal(input.EDGE_KEYS.Digit1, 'preset1');
-  assert.equal(input.EDGE_KEYS.Digit2, 'preset2');
-  assert.equal(input.EDGE_KEYS.Digit3, 'preset3');
-  assert.equal(input.EDGE_KEYS.Digit4, 'preset4');
-  assert.equal(input.EDGE_KEYS.KeyM, 'muteToggle');
-  assert.equal(input.EDGE_KEYS.KeyF, 'physicsToggle');
-  assert.equal(input.EDGE_KEYS.KeyO, 'overlayToggle');
-  assert.equal(input.EDGE_KEYS.KeyL, 'lensToggle');
-  assert.equal(input.EDGE_KEYS.KeyG, 'gravToggle');
-  assert.equal(input.EDGE_KEYS.KeyE, 'exportToggle');
-  assert.deepEqual(input.BRAKE_KEYS, ['ShiftLeft', 'ShiftRight']);
-  for (const binding of Object.values(input.THRUST_KEYS)) {
+  assert.ok(Object.isFrozen(THRUST_KEYS));
+  assert.ok(Object.isFrozen(BRAKE_KEYS));
+  assert.ok(Object.isFrozen(EDGE_KEYS));
+  assert.equal(EDGE_KEYS.KeyC, 'cameraToggle');
+  assert.equal(EDGE_KEYS.KeyP, 'pause');
+  assert.equal(EDGE_KEYS.Enter, 'confirm');
+  assert.equal(EDGE_KEYS.KeyR, 'restart');
+  assert.equal(EDGE_KEYS.Digit1, 'preset1');
+  assert.equal(EDGE_KEYS.Digit2, 'preset2');
+  assert.equal(EDGE_KEYS.Digit3, 'preset3');
+  assert.equal(EDGE_KEYS.Digit4, 'preset4');
+  assert.equal(EDGE_KEYS.KeyM, 'muteToggle');
+  assert.equal(EDGE_KEYS.KeyF, 'physicsToggle');
+  assert.equal(EDGE_KEYS.KeyO, 'overlayToggle');
+  assert.equal(EDGE_KEYS.KeyL, 'lensToggle');
+  assert.equal(EDGE_KEYS.KeyG, 'gravToggle');
+  assert.equal(EDGE_KEYS.KeyE, 'exportToggle');
+  assert.deepEqual(BRAKE_KEYS, ['ShiftLeft', 'ShiftRight']);
+  for (const binding of Object.values(THRUST_KEYS)) {
     assert.ok(Object.isFrozen(binding));
     assert.ok(['thrustForward', 'thrustLeft', 'thrustUp'].includes(binding.axis));
     assert.ok(binding.sign === 1 || binding.sign === -1);
   }
   // T11.2a: las flechas ya NO son propulsores (pasaron a cámara).
   for (const code of ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']) {
-    assert.ok(!Object.hasOwn(input.THRUST_KEYS, code), `${code} fuera de THRUST_KEYS`);
+    assert.ok(!Object.hasOwn(THRUST_KEYS, code), `${code} fuera de THRUST_KEYS`);
   }
-  assert.ok(Object.isFrozen(input.CAM_KEY_BINDINGS));
-  for (const binding of Object.values(input.CAM_KEY_BINDINGS)) {
+  assert.ok(Object.isFrozen(CAM_KEY_BINDINGS));
+  for (const binding of Object.values(CAM_KEY_BINDINGS)) {
     assert.ok(Object.isFrozen(binding));
     assert.ok(['camYaw', 'camPitch'].includes(binding.axis));
     assert.ok(binding.sign === 1 || binding.sign === -1);
   }
   // Signos en el espacio de deltas del ratón: +camYaw => +right, +camPitch => abajo.
-  assert.equal(input.CAM_KEY_BINDINGS.ArrowRight.sign, 1);
-  assert.equal(input.CAM_KEY_BINDINGS.ArrowLeft.sign, -1);
-  assert.equal(input.CAM_KEY_BINDINGS.ArrowUp.sign, -1);
-  assert.equal(input.CAM_KEY_BINDINGS.ArrowDown.sign, 1);
+  assert.equal(CAM_KEY_BINDINGS.ArrowRight.sign, 1);
+  assert.equal(CAM_KEY_BINDINGS.ArrowLeft.sign, -1);
+  assert.equal(CAM_KEY_BINDINGS.ArrowUp.sign, -1);
+  assert.equal(CAM_KEY_BINDINGS.ArrowDown.sign, 1);
 });
 
 test('input: niveles sostenidos — held persiste entre builds; Shift = brake', () => {
