@@ -132,6 +132,8 @@ export function buildFrame(input) {
     lensToggle: input.pendingEdges.has('lensToggle'),
     gravToggle: input.pendingEdges.has('gravToggle'),
     exportToggle: input.pendingEdges.has('exportToggle'),
+    // T22.4a: flanco del panel de control (default F1; el loop lo consume en T22.4b).
+    panelToggle: input.pendingEdges.has('panelToggle'),
     // Preset de órbita (T5.1b): índice 1–4; 0 = ninguno; si varias caen en el mismo frame gana la mayor (determinista).
     preset: input.pendingEdges.has('preset4') ? 4
       : input.pendingEdges.has('preset3') ? 3

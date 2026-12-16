@@ -3318,6 +3318,8 @@
       KeyL: 'lensToggle',
       KeyG: 'gravToggle',
       KeyE: 'exportToggle',
+      // T22.4a: apertura/cierre del panel de control (default F1; editable T22.5).
+      F1: 'panelToggle',
     });
 
     // Conjuntos válidos derivados de las tablas de arriba (fuente única).
@@ -3367,6 +3369,7 @@
       Object.freeze({ id: 'lens', label: 'Cielo lensado/rectilíneo', kind: 'edge', code: 'KeyL', action: 'lensToggle' }),
       Object.freeze({ id: 'gravity', label: 'Gravedad GR/newtoniana', kind: 'edge', code: 'KeyG', action: 'gravToggle' }),
       Object.freeze({ id: 'export', label: 'Exportar estado', kind: 'edge', code: 'KeyE', action: 'exportToggle' }),
+      Object.freeze({ id: 'panel', label: 'Panel de control', kind: 'edge', code: 'F1', action: 'panelToggle' }),
     ]);
 
     const isCode = (c) => typeof c === 'string' && c.length > 0;
@@ -3662,6 +3665,8 @@
         lensToggle: input.pendingEdges.has('lensToggle'),
         gravToggle: input.pendingEdges.has('gravToggle'),
         exportToggle: input.pendingEdges.has('exportToggle'),
+        // T22.4a: flanco del panel de control (default F1; el loop lo consume en T22.4b).
+        panelToggle: input.pendingEdges.has('panelToggle'),
         // Preset de órbita (T5.1b): índice 1–4; 0 = ninguno; si varias caen en el mismo frame gana la mayor (determinista).
         preset: input.pendingEdges.has('preset4') ? 4
           : input.pendingEdges.has('preset3') ? 3

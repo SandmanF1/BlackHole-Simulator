@@ -148,3 +148,34 @@ Cada una ≤3 `src/`, ≤1 test nuevo, ~250 líneas netas, ≤4 lecturas; subdiv
   contra un frame donde la tecla de empuje custom ya estaba oprimida.
 - Verificación: 29 suites + oráculo 12/212 exit 0; gates 780×580 y 1080p
   bit-idénticos; bundle 23 módulos (keymap.js ya estaba en el grafo).
+
+### T22.4 — Shell del panel + Instrucciones (subdividida)
+El alcance completo (~410 netas: panel.js puro + createPanel DOM en hud.js +
+cableado main.js + tests) excede ~250 => subdivisión reconocida en PLAN.md:
+- **T22.4a** (HECHA 2026-12-16): módulo puro `src/panel.js` + tests.
+- **T22.4b** (pendiente): shell DOM (`createPanel(doc)` en `hud.js`) + cableado
+  `main.js` (flanco F1, guard del loop, `data-panel`) + gates.
+
+### T22.4a — Módulo puro panel.js (HECHA 2026-12-16)
+- `src/panel.js` (puro, A1): `PANEL_TABS` ('controles'|'instrucciones'|'parametros')
+  + `PANEL_TAB_LABELS` ES; `keyName(code)` determinista (tabla cerrada: letras,
+  dígitos, F1–F12, especiales con nombres ES — Espacio/Mayús/Intro/flechas —;
+  fallback quita prefijos Key/Digit/Arrow/Numpad; fail-fast code vacío/no-string);
+  `buildControlsTable(map)` derivada del keymap activo: una fila por
+  KEYMAP_ACTIONS con teclas actuales resueltas (axis por axis+sign, brake por
+  lista, edge por acción), nombres unidos ' / ', sin binding => '—' (bound false),
+  categorías vuelo/cámara/ui derivadas del id; `buildInstructions()` 4 secciones
+  ES congeladas cacheadas (misión, cámaras ship/free, toggles/comparaciones,
+  unidades geométricas↔display).
+- Contrato: acción `panel` (id 'panel', label 'Panel de control', edge F1 =>
+  'panelToggle') en KEYMAP_ACTIONS (27) + `F1: 'panelToggle'` en EDGE_KEYS +
+  campo `panelToggle` en el frame de input.js. Aditivo: ningún test pinea la
+  forma exacta del frame ni el conteo de acciones; cobertura del default
+  preservada (EDGE_KEYS deriva DEFAULT_KEYMAP y EDGE_ACTIONS).
+- `tests/panel.test.mjs` nuevo (5 bloques: pestañas; keyName tabla/fallback/
+  fail-fast; tabla default completa 27 filas toda enlazada + categorías 7/4/16 +
+  filas concretas W/↑/Shift/Intro/F1; custom con reasignación W→Q y export sin
+  binding '—' + inválidos throw; instrucciones congeladas/deterministas/temáticas).
+- Verificación: 30 suites + oráculo 12/212 exit 0; gates 780×580 y 1080p
+  bit-idénticos; bundle 23 módulos (panel.js sin importadores aún — T22.4b).
+- Pendientes: T22.4b (DOM + cableado) → T22.5–T22.7.
