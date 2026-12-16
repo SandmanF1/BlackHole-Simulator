@@ -84,3 +84,69 @@ export function frameDragOmega(r, aStar, M) {
   const a = aStar * M;
   return 2 * M * a / (r * r * r + a * a * r + 2 * M * a * a);
 }
+
+// --- Disco de acreción: cinemática de órbitas circulares ecuatoriales (T21.1a) ---
+
+// Ω kepleriana de Kerr (prograda, ecuador): Ω = √M/(r^{3/2} + a√M), a = a*·M.
+// a*=0 ⇒ √M/r^{3/2} exacto (Schwarzschild); estrictamente decreciente en r.
+export function diskOmegaKerr(r, aStar, M) {
+  assertAStar(aStar);
+  assertPositiveM(M);
+  if (!(typeof r === 'number' && Number.isFinite(r) && r > 0)) {
+    throw new Error(`r debe ser finito y > 0, recibido: ${String(r)}`);
+  }
+  const a = aStar * M;
+  return Math.sqrt(M) / (r * Math.sqrt(r) + a * Math.sqrt(M));
+}
+
+// Factor radial D(x, a*) = x^{3/2} − 3x^{1/2} + 2a* bajo la raíz de u^t y g
+// (x = r/M adimensional). Compartido para que u^t y g sean bit-coherentes.
+function diskRadialFactor(x, aStar) {
+  const xh = Math.sqrt(x);
+  return x * xh - 3 * xh + 2 * aStar;
+}
+
+// u^t = dt/dτ de la órbita circular ecuatorial prograda de Kerr. Con x = r/M y
+// D = diskRadialFactor: u^t = (x^{3/2}+a*)/(x^{3/4}·√D) — adimensional.
+// Dominio: D > 0 (fuera del radio donde la raíz se anula; en el anillo del disco
+// siempre se cumple). a*=0 ⇒ √(r/(r−3M)) (Schwarzschild, ±fp). Diverge hacia
+// adelante al disminuir r hasta D→0.
+export function diskUtauKerr(r, aStar, M) {
+  assertAStar(aStar);
+  assertPositiveM(M);
+  if (!(typeof r === 'number' && Number.isFinite(r) && r > 0)) {
+    throw new Error(`r debe ser finito y > 0, recibido: ${String(r)}`);
+  }
+  const x = r / M;
+  const D = diskRadialFactor(x, aStar);
+  if (!(D > 0)) {
+    throw new Error(`diskUtauKerr: D ≤ 0 en r=${String(r)} (a*=${String(aStar)}) — órbita circular sin interpretación`);
+  }
+  const xh = Math.sqrt(x);
+  return (x * xh + aStar) / (xh * Math.sqrt(xh) * Math.sqrt(D));
+}
+
+// Factor relativista completo del emisor (Doppler + gravitatorio) hacia un
+// observador estático en el infinito: g = 1/(u^t·(1 − Ω·b)), b el parámetro de
+// impacto del fotón (longitud). Forma cerrada: g = x^{3/4}·√D/(x^{3/2}+a*−b/M).
+// a*=0 ⇒ √(1−3M/r)/(1−Ω_Schw·b) — la cerrada de diskEmit (±fp). Dominio: D > 0;
+// el denominador x^{3/2}+a*−b/M puede anularse o volverse negativo (polo / lado
+// recesivo): la función devuelve el ratio crudo sin clamp — el shader clampea.
+export function diskGFactorKerr(r, aStar, M, b) {
+  assertAStar(aStar);
+  assertPositiveM(M);
+  if (!(typeof r === 'number' && Number.isFinite(r) && r > 0)) {
+    throw new Error(`r debe ser finito y > 0, recibido: ${String(r)}`);
+  }
+  if (!(typeof b === 'number' && Number.isFinite(b))) {
+    throw new Error(`b debe ser finito, recibido: ${String(b)}`);
+  }
+  const x = r / M;
+  const D = diskRadialFactor(x, aStar);
+  if (!(D > 0)) {
+    throw new Error(`diskGFactorKerr: D ≤ 0 en r=${String(r)} (a*=${String(aStar)}) — órbita circular sin interpretación`);
+  }
+  const xh = Math.sqrt(x);
+  return (xh * Math.sqrt(xh) * Math.sqrt(D)) / (x * xh + aStar - b / M);
+}
+

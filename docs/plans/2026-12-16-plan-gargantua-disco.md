@@ -26,3 +26,38 @@ Cada tarea respeta el presupuesto anti-compaction (≤3 src, ≤1 test nuevo, ~2
 - **Máximo impacto de rigor:** T21.1 (disco Kerr/NT/Page–Thorne) + T21.2 (Kerr 3D con Carter) + T21.5 (n≥2 y convergencia) + validación numérica (E,L,Q por rayo, sombra de Kerr analítica, comparación con referencia). T21.3/T21.4 (disco fino filamentario/flujo) deben justificarse físicamente (disco delgado/GRMHD), no solo como textura.
 - **GRMHD (Hito 18):** aporta turbulencia magnetizada realista; ideal para la componente de gas no estacionaria, pero es GRMHD ideal sin radiación acoplada: documentar y post-procesar emisión.
 - **Separación de modos:** `Científico` (default) vs `Artístico/Gargantua` (opcional); los campos procedurales de nubes/motas y el bloom agresivo no deben presentarse como física real.
+
+## 4. Registro de ejecución
+
+### T21.1 subdividida (2026-12-16, commit `ab9b71c`)
+Presupuesto anti-compaction: T21.1 tocaba 4 archivos src (kerr.js, shaders.js,
+hud.js espejo pointerProbe, main.js call site) + tests → T21.1a (puro) +
+T21.1b (cableado) + T21.1c (perfil NT/Page–Thorne, verificar fórmula primero).
+
+### T21.1a — Física del disco Kerr puro (HECHA 2026-12-16)
+- `src/kerr.js`: `diskOmegaKerr(r,a*,M)` = √M/(r^{3/2}+a√M); `diskUtauKerr`
+  (u^t = (x^{3/2}+a*)/(x^{3/4}√D), D = x^{3/2}−3x^{1/2}+2a* vía helper privado
+  `diskRadialFactor` compartido — bit-coherencia u^t/g; dominio D>0 lanza);
+  `diskGFactorKerr(r,a*,M,b)` = x^{3/4}√D/(x^{3/2}+a*−b/M) (ratio crudo; el
+  clamp del denominador es del shader, T21.1b). Guards estilo kerr.js.
+- `tests/kerr.test.mjs` §(10a–10h): anclas a*=0 vs cerradas del shader actual
+  ±fp; Ω_ISCO(Schw) = 1/(6√6·M); **normalización métrica BL ecuatorial
+  g_μνu^μu^ν = −1** en grilla 201 spins × 49 radios (tol 1e-11); monotonía Ω
+  + límite kepleriano (Ω·r^{3/2}/√M → 1); homogeneidad en M (Ω ~ 1/λ ±fp;
+  u^t/g bit-exactas por invariancia de x=r/M y b/M); a*→MAX (D(1)=−0.002 lanza;
+  D(1.06)≈6.5e-4 ⇒ u^t≈79 finito>50); fronteras (r≤0/NaN, a*∉[0,MAX], b no
+  finito, M≤0 — todos lanzan); g finito>0 en anillo [6,24] con b∈{0,r/2,r}
+  a*=0.999; determinismo ===.
+- **Verificación simbólica (MCP `math-physics` — sympy local no disponible):**
+  (1) ecuación geodésica radial ∂_r g_tt + 2Ω∂_r g_tφ + Ω²∂_r g_φφ = **0 exacto**
+  (prueba que la órbita es geodésica, no sólo normalizada); (2) normalización
+  = **0 exacto**; (3) forma cerrada de g == 1/(u^t(1−Ωb)) = **0 exacto**;
+  (4) límites a→0: Ω y g **0 exacto**, u^t cero numérico en r∈{4,6.5,10,24,100}
+  (residuo simbólico = artefacto de ramas de radical de sympy, documentado).
+- Verify: 30 suites + oráculo 12/212 exit 0; gates 780×580 (frac=0.0401, borde
+  [324,455], disco=0.5382, ratio 3.58) y 1080p (frac=0.0347, borde [819,1100],
+  disco=0.5154, ratio 3.54) bit-idénticos; bundle 25 módulos (kerr.js ya estaba
+  en el grafo; sin cambio de pin).
+- Nota: el dominio de u^t/g es D>0 (raíz de D para a*=0.999 en x≈1.052, muy
+  por debajo del anillo del disco x≥6) — NO coincide con r_ph_pro; documentado
+  en el comentario de `diskUtauKerr`.
