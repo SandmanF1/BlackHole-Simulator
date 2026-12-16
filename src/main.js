@@ -21,6 +21,7 @@ import { PHASE_FLYING, PHASE_CAPTURED } from './state.js';
 import {
   createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands,
 } from './input.js';
+import { loadKeymap } from './keymap.js';
 import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from './shaders.js';
 import { parseProbeQuery } from './hooks.js';
 
@@ -742,7 +743,9 @@ float kerrPhid(float ri, float lam, float a) {
   let muted = false;
 
   // --- Cableado de input DOM (T4.3): eventos -> input.js puro ---
-  const input = createInput();
+  // T22.3: keymap activo desde persistencia (best-effort: ausente/corrupto/
+  // conflictivo => DEFAULT_KEYMAP; storage vacío en gates => bit-idéntico).
+  const input = createInput(loadKeymap(window.localStorage));
   window.addEventListener('keydown', (e) => { audio.ensureStarted(); keyPress(input, e.code); });
   window.addEventListener('keyup', (e) => keyRelease(input, e.code));
   // Primer gesto de usuario: materializa el AudioContext (idempotente).

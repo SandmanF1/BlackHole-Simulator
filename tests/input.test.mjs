@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import * as input from '../src/input.js';
-import { THRUST_KEYS, CAM_KEY_BINDINGS, BRAKE_KEYS, EDGE_KEYS } from '../src/keymap.js';
+import { THRUST_KEYS, CAM_KEY_BINDINGS, BRAKE_KEYS, EDGE_KEYS, DEFAULT_KEYMAP } from '../src/keymap.js';
 import { createSim, stepSim, simSnapshot } from '../src/sim.js';
 import { FUEL_MAX_KG } from '../src/config.js';
 
@@ -317,4 +317,64 @@ test('input: eventos sintéticos → frame → stepSim responde (integración)',
     sW2 = stepSim(sW2, { commands: input.toShipCommands(input.buildFrame(stW2)) });
   }
   assert.equal(JSON.stringify(simSnapshot(sW2)), JSON.stringify(simSnapshot(sW)));
+});
+
+// --- T22.3 — keymap activo en el input: el estado porta `input.map`
+// (default DEFAULT_KEYMAP = contrato vigente bit-idéntico); mapas custom
+// rutean ejes/freno/flancos; inválido o conflictivo => throw en la construcción;
+// input artesanal sin mapa => fail-fast en el uso. ---
+test('input: T22.3 keymap activo — default y mapa custom', () => {
+  // Default: misma referencia que DEFAULT_KEYMAP (el resto de la suite ya
+  // cubre el comportamiento con las tablas vigentes).
+  const d = input.createInput();
+  assert.equal(d.map, DEFAULT_KEYMAP, 'default = DEFAULT_KEYMAP (misma referencia)');
+
+  // Mapa custom limpio (códigos disjuntos entre secciones):
+  // W rota la cámara (ya no empuja), I es el nuevo adelante, B frena,
+  // V conmuta cámara (C queda inerte), P conserva pausa.
+  const custom = Object.freeze({
+    version: 1,
+    axes: Object.freeze({
+      KeyW: Object.freeze({ axis: 'camYaw', sign: 1 }),
+      KeyI: Object.freeze({ axis: 'thrustForward', sign: 1 }),
+    }),
+    brake: Object.freeze(['KeyB']),
+    edges: Object.freeze({ KeyV: 'cameraToggle', KeyP: 'pause' }),
+  });
+  const st = input.createInput(custom);
+  assert.equal(st.map, custom, 'el estado porta el mapa activo');
+  input.keyPress(st, 'KeyW');
+  input.keyPress(st, 'KeyB');
+  input.keyPress(st, 'ShiftLeft'); // ya NO es freno en este mapa
+  input.keyPress(st, 'KeyV');
+  input.keyPress(st, 'KeyC');      // flanco viejo: inerte
+  let f = input.buildFrame(st);
+  assert.equal(f.camYaw, 1, 'KeyW rutea a camYaw');
+  assert.equal(f.thrustForward, 0, 'W ya no empuja (sin KeyI oprimida)');
+  assert.equal(f.brake, 1, 'KeyB frena');
+  assert.equal(f.cameraToggle, true, 'KeyV es el nuevo cameraToggle');
+  assert.equal(f.pause, false, 'KeyC inerte: sin flanco de pausa');
+  // El nuevo empuje: KeyI = adelante; W sigue siendo solo yaw.
+  input.keyPress(st, 'KeyI');
+  f = input.buildFrame(st);
+  assert.equal(f.thrustForward, 1, 'KeyI = adelante en el custom');
+  assert.equal(f.camYaw, 1, 'W conserva camYaw');
+  input.keyRelease(st, 'KeyI');
+  assert.equal(input.buildFrame(st).thrustForward, 0, 'I liberado => sin empuje');
+
+  // Inválido o conflictivo => throw en createInput (nunca llega al runtime).
+  assert.throws(() => input.createInput(null), /createInput/);
+  assert.throws(() => input.createInput({ ...DEFAULT_KEYMAP, version: 99 }), /version/);
+  const clash = Object.freeze({
+    version: 1,
+    axes: Object.freeze({ KeyC: Object.freeze({ axis: 'thrustForward', sign: 1 }) }),
+    brake: Object.freeze([]),
+    edges: Object.freeze({ KeyC: 'cameraToggle' }),
+  });
+  assert.throws(() => input.createInput(clash), /conflic/i, 'código en dos secciones');
+
+  // Input artesanal sin mapa: fail-fast con mensaje claro.
+  const bogus = { heldKeys: new Set(), pendingEdges: new Set(), mouseDX: 0, mouseDY: 0, mouseButtons: new Set() };
+  assert.throws(() => input.keyPress(bogus, 'KeyW'), /input\.map/);
+  assert.throws(() => input.buildFrame(bogus), /input\.map/);
 });

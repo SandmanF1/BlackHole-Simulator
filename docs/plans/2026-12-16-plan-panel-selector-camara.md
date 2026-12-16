@@ -125,3 +125,26 @@ Cada una ≤3 `src/`, ≤1 test nuevo, ~250 líneas netas, ≤4 lecturas; subdiv
   - Verificación: 29 suites + oráculo 12/212 exit 0; gates 780×580 y 1080p
     bit-idénticos al baseline; bundle 23 módulos.
 - Pendientes: T22.3 (integración keybindings en input) → T22.4–T22.6 → T22.7 (cierre).
+
+### T22.3 — Integración del keymap activo en input (HECHA 2026-12-16)
+- `src/input.js`: `createInput(keymap = DEFAULT_KEYMAP)` valida forma
+  (`validateKeymap`) Y conflictos (`findConflicts`) en la construcción — un mapa
+  inválido/conflictivo nunca llega al runtime (throw con lista de códigos). El
+  estado porta `map` (default = misma referencia congelada de `DEFAULT_KEYMAP`).
+  `keyPress` encola flancos desde `input.map.edges`; `buildFrame` rutea ejes
+  desde `input.map.axes` (unificación thrust+cam: el default fusiona ambas
+  tablas con códigos disjuntos => resultados idénticos a las dos búsquedas
+  separadas previas) y freno desde `input.map.brake`. `assertMap` fail-fast en
+  keyPress/buildFrame para estados artesanales sin mapa.
+- `src/keymap.js` (endurecimiento): `loadKeymap` descarta mapas persistidos con
+  conflictos (=> DEFAULT_KEYMAP; el arranque no puede morir por storage);
+  `saveKeymap` lanza si el mapa tiene conflictos (resolver antes de persistir).
+- `src/main.js`: `createInput(loadKeymap(window.localStorage))` — best-effort;
+  storage vacío/corrupto en gates => DEFAULT_KEYMAP => bit-idéntico.
+- Tests: bloque T22.3 en `tests/input.test.mjs` (default por referencia; custom
+  con W=>camYaw, I=>adelante, B=>freno, V=>cameraToggle: enrutamiento completo,
+  ShiftLeft/C inertes; conflictos/versión inválida => throw; artesanal sin mapa
+  => fail-fast). Bug propio corregido durante la corrida: aserción de thrust
+  contra un frame donde la tecla de empuje custom ya estaba oprimida.
+- Verificación: 29 suites + oráculo 12/212 exit 0; gates 780×580 y 1080p
+  bit-idénticos; bundle 23 módulos (keymap.js ya estaba en el grafo).

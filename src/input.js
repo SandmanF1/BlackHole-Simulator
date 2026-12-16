@@ -1,18 +1,38 @@
 // Capa de input (T4.1): capa PURA sin DOM — traduce teclas/ratón a comandos abstractos; sin estado de juego.
 
-// T22.2a: las tablas de mapeo viven en keymap.js (fuente única pura — A1: los
-// módulos puros no importan plataforma, la dirección correcta es esta).
-import { THRUST_KEYS, CAM_KEY_BINDINGS, BRAKE_KEYS, EDGE_KEYS } from './keymap.js';
+// T22.2a/T22.3: las tablas de mapeo viven en keymap.js (fuente única pura — A1:
+// los módulos puros no importan plataforma). El input porta el mapa activo en
+// `input.map` (default DEFAULT_KEYMAP = contrato vigente bit-idéntico);
+// keymap.js además provee load/save para la persistencia (T22.5).
+import { DEFAULT_KEYMAP, validateKeymap, findConflicts } from './keymap.js';
 
 // Estado mutable del input (lo mutan keyPress/keyRelease/mouseMove/mousePress; buildFrame lo drena).
-export function createInput() {
+// T22.3: `keymap` opcional (default DEFAULT_KEYMAP), validado en la construcción
+// (forma + sin conflictos) — un mapa inválido nunca llega al runtime.
+export function createInput(keymap = DEFAULT_KEYMAP) {
+  validateKeymap(keymap, 'createInput');
+  const conflicts = findConflicts(keymap);
+  if (conflicts.length > 0) {
+    throw new Error(`createInput: keymap con conflictos: ${conflicts.map((c) => c.code).join(', ')}`);
+  }
   return {
     heldKeys: new Set(),      // teclas físicamente oprimidas ahora
     pendingEdges: new Set(),  // acciones de flanco pendientes de consumir
     mouseDX: 0,               // delta acumulado del ratón (consumido al build)
     mouseDY: 0,
     mouseButtons: new Set(),  // botones del ratón oprimidos ahora
+    map: keymap,              // T22.3: keymap activo (congelado en el origen)
   };
+}
+
+// T22.3: guardia ligero de que el input porta un keymap (la validación completa
+// ocurre en createInput; las funciones por frame no re-validan el mapa).
+function assertMap(input, where) {
+  const m = input === null || typeof input !== 'object' ? undefined : input.map;
+  if (m === null || typeof m !== 'object' || m.axes === null || typeof m.axes !== 'object'
+      || !Array.isArray(m.brake) || m.edges === null || typeof m.edges !== 'object') {
+    throw new Error(`${where}: input.map inválido (use createInput)`);
+  }
 }
 
 function assertCode(code) {
@@ -21,14 +41,16 @@ function assertCode(code) {
   }
 }
 
-// Tecla oprimida: la agrega a heldKeys; si mapea a flanco, encola el flanco (aunque se suelte antes del build).
+// Tecla oprimida: la agrega a heldKeys; si mapea a flanco en el mapa activo, encola el flanco (aunque se suelte antes del build).
 export function keyPress(input, code) {
   assertCode(code);
   if (input === null || typeof input !== 'object' || !(input.heldKeys instanceof Set)) {
     throw new Error('keyPress: input inválido (use createInput)');
   }
+  assertMap(input, 'keyPress');
   input.heldKeys.add(code);
-  const action = Object.hasOwn(EDGE_KEYS, code) ? EDGE_KEYS[code] : null;
+  const edges = input.map.edges;
+  const action = Object.hasOwn(edges, code) ? edges[code] : null;
   if (action !== null) input.pendingEdges.add(action);
 }
 
@@ -77,15 +99,17 @@ export function buildFrame(input) {
       || !(input.mouseButtons instanceof Set)) {
     throw new Error('buildFrame: input inválido (use createInput)');
   }
+  assertMap(input, 'buildFrame');
   const levels = { thrustForward: 0, thrustLeft: 0, thrustUp: 0, camYaw: 0, camPitch: 0 };
+  // T22.3: ejes unificados del mapa activo (el default fusiona THRUST+CAM con
+  // códigos disjuntos => idéntico a las dos búsquedas previas separadas).
+  const axes = input.map.axes;
   for (const code of input.heldKeys) {
-    const binding = Object.hasOwn(THRUST_KEYS, code) ? THRUST_KEYS[code] : null;
+    const binding = Object.hasOwn(axes, code) ? axes[code] : null;
     if (binding !== null) levels[binding.axis] += binding.sign;
-    const camBinding = Object.hasOwn(CAM_KEY_BINDINGS, code) ? CAM_KEY_BINDINGS[code] : null;
-    if (camBinding !== null) levels[camBinding.axis] += camBinding.sign;
   }
   let brake = 0;
-  for (const code of BRAKE_KEYS) {
+  for (const code of input.map.brake) {
     if (input.heldKeys.has(code)) { brake = 1; break; }
   }
   const frame = Object.freeze({

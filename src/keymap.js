@@ -203,7 +203,9 @@ export function parseKeymap(json) {
 }
 
 // Persistencia inyectable (sin DOM): load es best-effort (cualquier fallo =>
-// default); save valida antes de escribir y reporta éxito.
+// default; un mapa con conflictos persistido se descarta — createInput lo
+// rechazaría y el arranque no debe poder morir por storage); save valida forma
+// Y conflictos antes de escribir y reporta éxito.
 export function loadKeymap(storage) {
   if (storage === null || storage === undefined || typeof storage.getItem !== 'function') {
     return DEFAULT_KEYMAP;
@@ -216,7 +218,8 @@ export function loadKeymap(storage) {
   }
   if (typeof raw !== 'string' || raw.length === 0) return DEFAULT_KEYMAP;
   try {
-    return parseKeymap(raw);
+    const map = parseKeymap(raw);
+    return findConflicts(map).length === 0 ? map : DEFAULT_KEYMAP;
   } catch {
     return DEFAULT_KEYMAP;
   }
@@ -227,6 +230,9 @@ export function saveKeymap(storage, map) {
     return false;
   }
   validateKeymap(map, 'saveKeymap');
+  if (findConflicts(map).length > 0) {
+    throw new Error('saveKeymap: keymap con conflictos (resolver antes de persistir)');
+  }
   try {
     storage.setItem(KEYMAP_STORAGE_KEY, serializeKeymap(map));
     return true;
