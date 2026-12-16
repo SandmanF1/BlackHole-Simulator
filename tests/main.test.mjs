@@ -89,7 +89,7 @@ function makeStubGL({ compileOk = true, linkOk = true, fill = 255, pattern = nul
 // Ejecuta el bundle de src/main.js en un vm con stubs. Devuelve attrs del
 // canvas, llamadas GL grabadas, errores de consola, callbacks rAF pendientes
 // y los listener registrados (window/canvas) para eventos sintéticos (T4.3).
-function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h = 720, perfNow = 0 } = {}) {
+function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h = 720, perfNow = 0, store = new Map() } = {}) {
   const { stub, calls } = makeStubGL(glOpts);
   const attrs = {};
   const errors = [];
@@ -97,7 +97,6 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
   const winListeners = {};
   const canvasListeners = {};
   const docListeners = {};
-  const store = new Map(); // localStorage stub (T22.6b)
   const canvas = {
     width: 0,
     height: 0,
@@ -921,6 +920,37 @@ export default function () {
     assert.equal(attrs['data-bh-model'], 'schwarzschild');
     for (let t = 0; t <= 16; t += 16) raf[0](t);
     assert.equal(store.size, 0, 'sin interacción => nada persistido');
+  }
+
+  // --- final-review: settings persistidos al arrancar — toggles iniciales y
+  // masa de display se aplican al HUD/canvas sin abrir el panel; L/G/O persisten ---
+  {
+    const store = new Map();
+    store.set('alone.settings.v1', JSON.stringify({
+      version: 1, bhModel: 'kerr', spin: 0.5, massSun: 4.3e6, quality: 'media',
+      toggles: { lens: false, grav: false, overlays: true },
+    }));
+    const { attrs, raf, winListeners, body } = runMain({ search: '', store });
+    assert.equal(attrs['data-spin'], '0.5', 'spin persistido aplicado al arrancar');
+    assert.equal(attrs['data-bh-model'], 'kerr', 'modelo persistido derivado de a*');
+    assert.equal(attrs['data-lens'], '0', 'toggle lens persistido aplicado');
+    assert.equal(attrs['data-grav'], '0', 'toggle grav persistido aplicado');
+    assert.equal(attrs['data-overlay'], '1', 'toggle overlays persistido aplicado');
+    const findMass = (root) => {
+      if (root.attrs && root.attrs['data-hud-mass'] === 'selector') return root;
+      for (const c of root.children) {
+        const r = findMass(c);
+        if (r !== null) return r;
+      }
+      return null;
+    };
+    assert.match(findMass(body).textContent, /Sgr A\*/, 'preset de masa persistido sincronizado al HUD');
+    for (let t = 0; t <= 16; t += 16) raf[0](t);
+    winListeners.keydown[0]({ code: 'KeyL' });
+    raf[0](32);
+    assert.equal(attrs['data-lens'], '1', 'L conmuta y persiste el toggle');
+    assert.deepEqual(JSON.parse(store.get('alone.settings.v1')).toggles,
+      { lens: true, grav: false, overlays: true }, 'settings.toggles escrito al conmutar');
   }
 
   // --- T22.1b (U1): reloj visual del disco — cámara libre (default) sin ticks:

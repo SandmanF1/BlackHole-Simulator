@@ -13,10 +13,12 @@ tools/shadow-edge.mjs   # borde de sombra analítico (criterio exacto de captura
 tools/purge-docs.mjs + purge-map.json   # purga de comentarios src→docs (T8.1): scan/check/apply
 dist/blackhole.js       # bundle generado, versionado
 src/config.js units.js rng.js state.js gravity.js integrator.js observables.js
-    checks.js vec.js ship.js sim.js  # capa PURA (física/sim); checks = aserciones compartidas (B4/T6.2c), vec = álgebra vectorial única (B5/T6.2d)
-src/shaders.js camera.js audio.js hooks.js   # GLSL canónico puro, cámara pura, audio con guard, parseo de hooks de sonda
-src/input.js gl.js render.js hud.js main.js   # capa DOM (input y hooks son puras/testables; hooks.js = parseo de hooks de sonda B9/T6.3d)
-tests/run.mjs oracle.mjs harness.mjs bench.mjs *.test.mjs
+    checks.js vec.js ship.js sim.js kerr.js spectrum.js keymap.js settings.js panel.js
+    # capa PURA (física/sim/Kerr/disco espectral/UI pura); checks = aserciones compartidas (B4/T6.2c),
+    # vec = álgebra vectorial única (B5/T6.2d); panel/spectrum/keymap/settings sin DOM
+src/shaders.js camera.js audio.js hooks.js   # GLSL canónico puro, cámara pura, audio con guard, parseo de hooks
+src/input.js gl.js render.js hud.js main.js   # capa DOM/plataforma (input y hooks son puras/testables)
+tests/run.mjs oracle.mjs harness.mjs bench.mjs *.test.mjs   # 30 suites + oráculo 12/212 + bench
 ```
 
 ## Flags del gate browser (ver `progress.md`)
@@ -25,7 +27,7 @@ tests/run.mjs oracle.mjs harness.mjs bench.mjs *.test.mjs
 Exit 0 solo si: sin errores de consola (cualquier `CONSOLE` en stderr — Brave loguea `console.error` como `INFO:CONSOLE`) + `data-ready="1"` + `data-glsl-log=""` + `data-probe="N"` en el canvas.
 
 ## Controles
-WASD/Space = propulsores · flechas = cámara (modo libre; redundancia del ratón) · click = capturar ratón (pointer lock) / Esc = soltar · Shift = freno · C = cámara (nave/libre) · P = pausa · Enter = confirmar/reiniciar · 1–4 = presets de órbita · F = panel de física · M = mute audio. (F12 = fotografía era T7.2 del Hito 7: OMITIDO por decisión del usuario.)
+Keybindings por defecto (editables en el panel F1; persistidos en `alone.keymap.v1`): WASD/Space/X = propulsores/abajo · flechas = cámara (modo libre; redundancia del ratón) · click = capturar ratón / Esc = soltar · Shift = freno · C = cámara (nave/libre; en libre la nave sale de la ecuación) · P = pausa · Enter = confirmar · R = reiniciar · 1–4 = presets de órbita · F = panel de física · O = overlays · L = lente sí/no · G = GR/newtoniana · E = export · M = mute · F1 = panel de control (Controles/Instrucciones/Parámetros) · Esc cierra panel. Selector de masa en HUD (click cicla `MASS_PRESETS`, solo display). Parámetros del panel (`alone.settings.v1`): Schwarzschild/Kerr + spin a*, masa de display, calidad (pasos/SSAA). (F12 = fotografía era T7.2 del Hito 7: OMITIDO.)
 
 ## Documentación técnica (HTML v2, desde T8.1)
 - Punto de entrada `Documentación.html` (+ symlink ASCII `Documentacion.html`); datos en `docs/data-*.js` (`window.DOC_SITE` / `window.DOC_CHANGELOG`), renderer genérico `docs/app.js` con `window.DOC_VERIFY()`. 100% offline `file://`: cero fetch/CDN/build.

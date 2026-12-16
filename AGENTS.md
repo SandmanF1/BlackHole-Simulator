@@ -1,6 +1,6 @@
 # AGENTS.md — BlackHole/Alone
 
-Simulación navegable de agujero negro Schwarzschild. Entrada: `index.html` (100% offline, `file://`, cero dependencias externas). **Plan maestro: `PLAN.md` (raíz).** Cada corrida lee `PLAN.md` + `progress.md` + este archivo y ejecuta **una sola tarea atómica**. Detalle extendido (estructura, controles, flujo de docs/purga, física, flags del gate) en `docs/REFERENCIA.md`.
+Simulación navegable de agujero negro Schwarzschild/Kerr parametrizado. Entrada: `index.html` (100% offline, `file://`, cero dependencias externas). **Plan maestro: `PLAN.md` (raíz).** Cada corrida lee `PLAN.md` + `progress.md` + este archivo y ejecuta **una sola tarea atómica**. Detalle extendido (estructura, controles, flujo de docs/purga, física, flags del gate) en `docs/REFERENCIA.md`.
 
 ## Comandos
 | Comando | Uso |
@@ -11,7 +11,7 @@ Simulación navegable de agujero negro Schwarzschild. Entrada: `index.html` (100
 | `bash tools/browser-check.sh` | gate headless Brave/Chrome sobre `file://` + `?probe=N` (arg4 windowSize = 1080p) |
 
 ## Lectura de documentos (regla usuario 2026-12-16)
-Prohibido leer `.md` completos (infla el contexto): usar `grep`/`sed -n` con offset para localizar y leer solo el tramo necesario; ediciones quirúrgicas (nunca reescribir archivos enteros salvo necesidad absoluta). Para information de documentos grandes, delegar a un subagente `@explore`.
+Prohibido leer `.md` completos (infla el contexto): usar `grep`/`sed -n` con offset para localizar y leer solo el tramo necesario; ediciones quirúrgicas (nunca reescribir archivos enteros salvo necesidad absoluta). Para información de documentos grandes, delegar a un subagente `@explore`.
 
 ## Reglas de arquitectura (no negociables, detalle en `PLAN.md` §0)
 - **A1.** Física/simulación = módulos puros sin DOM/WebGL; render solo consume estado (solo lectura).
@@ -38,6 +38,19 @@ Prohibido leer `.md` completos (infla el contexto): usar `grep`/`sed -n` con off
 - Entrada `Documentación.html` (+ symlink `Documentacion.html`), datos en `docs/data-*.js` (`window.DOC_SITE`/`window.DOC_CHANGELOG`), 100% offline.
 - En `src/` solo títulos cortos; el detalle técnico vive en docs con `source: { file, lines, symbols }`.
 - Antes de cerrar cambios de docs: `node --check docs/*.js`, DOC_VERIFY sin duplicados/refs rotas, 0 errores de consola `file://`. Flujo de purga y secciones en `docs/REFERENCIA.md`.
+
+## Higiene de contexto al cerrar hito
+- Al cerrar un hito (no por subtarea), incluir en la misma delegación de docs a `@general`:
+  1. Copiar literalmente `PLAN.md` y `progress.md` a
+     `docs/plans/archive/AAAA-MM-DD-hitoN-{PLAN,progress}.md` (evidencia intacta).
+  2. Reescribir los activos: `PLAN.md` con metadatos, resumen de una línea por hito
+     cerrado, protocolo, `Estado actual` y tareas abiertas; `progress.md` con lecciones
+     clave y puntero al archivo. Objetivo: PLAN ≤ ~15 KB, progress ≤ ~10 KB.
+  3. Actualizar `EXPANSIONS.md`/`docs/REFERENCIA.md` solo si cambió el alcance o la
+     arquitectura; conservar commits, hashes, CA y enlaces.
+  4. No modificar `src/`, tests, `verify.sh` ni el oráculo.
+- El agente principal verifica `./verify.sh`, DOC_VERIFY/`node --check`, revisa el diff
+  y commitea. Si el subagente falla o hay dudas, se conserva el archivo completo.
 
 ## Estado
 Marcadores y siguiente tarea: sección **Estado actual** de `PLAN.md`. Bugs: `bugs.md`. Lecciones: `progress.md`.

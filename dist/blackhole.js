@@ -5755,6 +5755,10 @@
       // sólo fijan el estado inicial; una edición del panel aplica en vivo y se
       // persiste (best-effort).
       let settings = loadSettings(window.localStorage);
+      // T22.6b/final-review: sincroniza el selector de masa del HUD con el preset
+      // persistido (settings.massSun) al arrancar, sin esperar a una edición del panel.
+      const savedMassPreset = MASS_PRESETS.find((p) => p.mSolar === settings.massSun);
+      if (savedMassPreset !== undefined) hud.setMassPresetById(savedMassPreset.id);
       // &steps explícito? (hooks.steps trae default RENDER_STEPS — no distingue).
       const stepsHookExplicit = /(?:^|[?&])steps=\d+(?:&|$)/.test(query);
       let stepsValue = stepsHookExplicit ? hooks.steps
@@ -6165,11 +6169,12 @@
       let cam = createCamera();
       // Modos de comparación y overlays (T15.6b/T15.6c1): inicializables por hook de
       // sonda; declarados antes del path de sonda (render único en init → TDZ).
-      // 1 = comportamiento canónico (cielo lensado + GR; overlays apagados).
-      let lensMode = lensHook === null ? 1 : lensHook;
-      let gravMode = gravHook === null ? 1 : gravHook;
+      // Defaults persistentes de settings.toggles cuando no hay hook URL; los hooks
+      // de sonda siguen teniendo prioridad (sólo fijan el estado inicial).
+      let lensMode = lensHook === null ? (settings.toggles.lens ? 1 : 0) : lensHook;
+      let gravMode = gravHook === null ? (settings.toggles.grav ? 1 : 0) : gravHook;
       let spinMode = spinHook === null ? settings.spin : spinHook; // a* de Kerr (T20.3/T22.6b: default del ajuste persistido)
-      let overlaysOn = overlayHook !== null && overlayHook !== 0;
+      let overlaysOn = overlayHook !== null ? overlayHook !== 0 : settings.toggles.overlays;
       // Reloj visual del disco (T22.1b/U1): avanza con reloj de pared mientras la
       // escena corre (sin pausa y con el panel cerrado); free camera y fase captured
       // congelan simTime, pero el disco debe seguir orbitando. El path de sonda lo
@@ -6313,6 +6318,16 @@
         input.mouseDY = 0;
         hudT = Number.NaN;
       };
+      // Persiste los toggles L/G/O en settings v1 (best-effort): el schema incluye
+      // toggles iniciales; al recargar se conservan (los hooks URL tienen prioridad
+      // sólo en el arranque de sonda).
+      const persistToggles = () => {
+        settings = Object.freeze({
+          ...settings,
+          toggles: Object.freeze({ lens: lensMode === 1, grav: gravMode === 1, overlays: overlaysOn }),
+        });
+        try { saveSettings(window.localStorage, settings); } catch { /* best-effort */ }
+      };
       // Hook &panel=1 (T22.6b): abre el overlay al arranque (captura del gate con
       // panel visible); el loop lo congela mientras esté abierto (guard T22.4b).
       if (hooks.panel === 1) {
@@ -6430,16 +6445,19 @@
         if (frame.overlayToggle) {
           overlaysOn = !overlaysOn;
           canvas.setAttribute('data-overlay', overlaysOn ? '1' : '0');
+          persistToggles();
         }
         // Modos de comparación (T15.6b): L conmuta cielo lensado/rectilíneo; G conmuta
         // GR/newtoniana. Estado publicado al canvas; el shader ramifica por uniform.
         if (frame.lensToggle) {
           lensMode = lensMode === 1 ? 0 : 1;
           canvas.setAttribute('data-lens', String(lensMode));
+          persistToggles();
         }
         if (frame.gravToggle) {
           gravMode = gravMode === 1 ? 0 : 1;
           canvas.setAttribute('data-grav', String(gravMode));
+          persistToggles();
         }
         // Export (T15.6c3): flanco E publica telemetry + captura.
         if (frame.exportToggle) exportNow();
