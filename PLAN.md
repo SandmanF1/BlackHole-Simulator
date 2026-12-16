@@ -877,11 +877,71 @@ GRMHD sigue al final (Hito 18, §8).
   ecuatorial `&cam=free&campos=x,y,0`: sombra asimétrica acotada (centroide/borde vs
   a=0), métricas propias en el gate (no relajan el default). **CA:** gates verdes;
   commit `T20.4b`.
-- [ ] **T20.5 — Cierre visual + docs.** Docs por subagente `@general` (solo `docs/`):
-  items Kerr + `chg-hito20` (incluye el límite D1: fuera del plano es aproximación;
-  la asimetría exacta vive en el plano ecuatorial); DOC_VERIFY 0 duplicados/refs;
-  consola `file://` verde. **CA:** commit `T20.5`; Hito 20 CERRADO; EXPANSIONS §7.4
-  CERRADO.
+- [x] **T20.5 — Cierre visual + docs.** *(Cerrada 2026-12-16. Docs por subagente
+  `@general` (solo `docs/`): ítems `phys-kerr-module`, `phys-kerr-geodesic`,
+  `phys-kerr-d1` (límites D1: fuera del plano ≈, ergosfera solo ecuatorial, banda
+  ecuatorial oscura → T21.1/T21.2, `g` Schwarzschild en `diskEmit`/`uDiskIn` fijo,
+  jet fuera de alcance, a*=0 bit-idéntico), `plat-kerr-shader` (rama Kerr GLSL +
+  fix `uDiskIn`), `tst-kerr-anchors`, `tst-kerr-geodesic`, `tst-spin-gate` (Run 5);
+  `chg-hito20` (15 items); conteos actualizados y verificados contra fuentes:
+  22 módulos src (13 puros + 9 plataforma), 27+12 suites, 13 hooks, 23 uniforms
+  (`uSpin`); overview/pills/nota del jet refleja Kerr vía `&spin=NNN` con default
+  a*=0. Verificación: `node --check docs/*.js` OK; DOC_VERIFY 95 items/22
+  changelogs, 0 duplicados, 0 refs rotas, todos los ids nuevos con `source`
+  completo, `chg-hito20` presente; consola `file://` 0 errores (baseline y
+  post-cambio), Kerr renderizado en el DOM (baseline 0 menciones).)* Docs por
+  subagente `@general` (solo `docs/`): items Kerr + `chg-hito20` (incluye el límite
+  D1: fuera del plano es aproximación; la asimetría exacta vive en el plano
+  ecuatorial); DOC_VERIFY 0 duplicados/refs; consola `file://` verde. **CA:**
+  commit `T20.5`; Hito 20 CERRADO; EXPANSIONS §7.4 CERRADO.
+
+---
+
+## Hito 21 — Brecha hacia Gargantua: comportamiento del disco (formalizado 2026-12-16)
+
+Origen: EXPANSIONS §9 (pedido usuario 2026-12-16). Plan atómico:
+`docs/plans/2026-12-16-plan-gargantua-disco.md` (T21.1–T21.7). **Aclaración de
+prioridad (usuario):** veracidad física por delante del look cinematográfico —
+`Example.jpg` es solo guía visual; el default debe ser científicamente correcto
+(Kerr 3D exacto, disco NT/Page–Thorne en Kerr, `g` de Kerr con g⁴ real, Planck por
+banda, sin paletas arbitrarias). Orden dentro del hito: T21.1/T21.2/T21.5 →
+refinamientos visuales (T21.3/T21.4/T21.6/T21.7). GRMHD (Hito 18, §8) puede aportar
+turbulencia real como capa opcional pero no sustituye al disco fino. Tasks:
+ver plan (T21.1 Kerr físico del disco · T21.2 geodésica Kerr 3D con Carter ·
+T21.3 disco fino filamentario · T21.4 flujo arremolinado · T21.5 anillos n≥2 ·
+T21.6 color/presets · T21.7 cierre docs/gates).
+
+## Hito 22 — Selector Schwarzschild/Kerr, panel de control y fix cámara libre (formalizado 2026-12-16)
+
+Origen: EXPANSIONS §10 (pedido usuario 2026-12-16). Plan atómico:
+`docs/plans/2026-12-16-plan-panel-selector-camara.md` (T22.1–T22.7). Prioridad:
+**T22.1 primero (P0 — bug funcional)**, luego T22.2–T22.6, cierre T22.7.
+- [ ] **T22.1 — Fix cámara libre (P0).** Diagnóstico (plan §1): `main.js` pasa el
+  mismo `frame = buildFrame(input)` a `toShipCommands(frame)` (nave) y
+  `updateCamera(cam, frame, ...)` (cámara), y aplica `basisToShipOrient(cam.basis)`
+  a la nave aun en modo `free` ⇒ WASD/ratón en libre empujan/giran la nave, la
+  llevan a `PHASE_CAPTURED` y congelan la sim ("cayó dentro del horizonte").
+  Fix: enrutar input exclusivamente por `cam.mode`; en `free` la nave no recibe
+  comandos/orientación ni se integra/captura (sale de la ecuación, marcador
+  oculto); en `ship` solo responde la nave y la cámara hace chase/aim; limpiar
+  teclas/flancos al cambiar de modo. Tests de regresión puros (en `free` con
+  W/A/S/D/Space/Shift oprimidos: `ship.pos`, fase y captura no cambian; marcador
+  oculto; al volver a `ship` responde). Gates verdes; default bit-idéntico.
+  **CA:** verify + gates verdes; commit `T22.1`.
+- [ ] **T22.2 — Módulo puro keymap/settings** (defaults, acciones, conflictos,
+  parseo/serialización, persistencia inyectable; tests puros).
+- [ ] **T22.3 — Integración keybindings en input** (`input.js`/`main.js` consumen
+  mapa activo; defaults bit-idénticos al contrato actual).
+- [ ] **T22.4 — Shell del panel + pestaña Instrucciones** (apertura/cierre con foco
+  y pausa/input-guard, DOM offline, tabla de controles dinámica).
+- [ ] **T22.5 — Editor de keybindings** (captura de tecla, conflictos, reset,
+  persistencia `localStorage`, reflejo en instrucciones).
+- [ ] **T22.6 — Selector Schwarzschild/Kerr + parámetros** (control vivo de
+  `uSpin`/horizon/ISCO sin recargar, presets a* 0/0.5/0.9/0.998/0.999 + slider,
+  masa de display/calidad, `data-bh-model`/`data-spin`; coordinar cobertura 3D con
+  T21.2; default a*=0 bit-idéntico).
+- [ ] **T22.7 — Cierre:** humo (verify, gates 780×580/1080p con panel cerrado
+  bit-idéntico, captura con panel abierto), docs HTML/changelog/EXPANSIONS.
 
 ---
 
@@ -900,10 +960,10 @@ GRMHD sigue al final (Hito 18, §8).
 
 ## Estado actual
 
-- **Fase activa:** **HITO 20 — KERR PARAMETRIZADO** (formalizado 2026-12-15; plan: `docs/plans/2026-12-15-hito20-kerr.md`). Hitos 0–6, 8, 10–17, 19 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
-- **Siguiente tarea:** **T20.5** (cierre visual + docs: items Kerr + `chg-hito20` vía `@general`, incluir límite D1 y la nota de aplazamiento del borde ISCO de T20.4b; DOC_VERIFY 0 duplicados/refs; consola `file://` verde; Hito 20 CERRADO; EXPANSIONS §7.4 CERRADO). T20.4b cerrada 2026-12-16 (Run 5 con asimetría acotada ratio 3.58/3.54, bordes ≈ λ_crit±, default bit-idéntico; fix `uDiskIn=DISK_INNER_R` restaura el disco visible bajo spin 0.0000→0.0246/0.0214 con guardia en el gate; banda ecuatorial oscura = límite D1, difiere a T21.1/T21.2).
+- **Fase activa:** **HITO 22 — SELECTOR + PANEL + FIX CÁMARA LIBRE** (formalizado 2026-12-16; plan: `docs/plans/2026-12-16-plan-panel-selector-camara.md`). Hitos 0–6, 8, 10–17, 19–20 completos; Hito 7 OMITIDO. Hito 21 (Gargantua, §9) formalizado con plan; GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
+- **Siguiente tarea:** **T22.1** (P0 — fix cámara libre: enrutar input exclusivamente por `cam.mode`; en `free` la nave sale de la ecuación — sin comandos/orientación/integración/captura, marcador oculto —; limpieza de teclas al cambiar de modo; tests de regresión; gates verdes, default bit-idéntico). T20.5 cerrada 2026-12-16 (docs Kerr por `@general`: 7 ítems nuevos + `chg-hito20` + conteos 22 módulos/27 suites/13 hooks/23 uniforms; DOC_VERIFY 95 items 0 dup/0 refs rotas; consola `file://` 0 errores; Kerr renderizado en DOM). **Hito 20 CERRADO; EXPANSIONS §7.4 CERRADO.** Cola tras T22.x: EXPANSIONS §9 (T21.1/T21.2/T21.5 veracidad física → refinamientos) → §7.5–§7.9 → §8 GRMHD.
 - **Bloqueos:** ninguno.
 - **Referencia visual vigente:** `Example.jpg` (Kerr, 3 paneles; sustituye a `Example.webp`, 2026-12-15 por petición del usuario). Fidelidad y alcance se guidan por ella; el default sigue a*=0 por contrato de gate bit-idéntico (Kerr vía `&spin=NNN`; evidencia asimétrica en T20.4a/b).
-- **Última verificación:** T20.4b (verify 27 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde [819,1100] disco=0.5154 — bit-idénticos al baseline a*=0; Run 5 spin=999 disco=1: sombra frac=0.0094/0.0081, cy=−0.0023/−0.0011, ratio L/R=3.58/3.54, disco frac=0.0246/0.0214, ready=1, glsl-log="", 0 errores).
-- **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 88 items y 21 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 19: 5 items nuevos + `chg-hito19`).
-- **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.
+- **Última verificación:** T20.5 (docs: `node --check docs/*.js` OK; DOC_VERIFY 95 items/22 changelogs, 0 duplicados, 0 refs rotas, 7 ítems Kerr con `source` completo, `chg-hito20` presente; consola `file://` 0 errores pre/post y Kerr renderizado en DOM). Última verificación runtime: T20.4b (verify 27 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde [819,1100] disco=0.5154 — bit-idénticos al baseline a*=0; Run 5 spin=999 disco=1: sombra frac=0.0094/0.0081, cy=−0.0023/−0.0011, ratio L/R=3.58/3.54, disco frac=0.0246/0.0214, ready=1, glsl-log="", 0 errores).
+- **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 95 items y 22 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 20: 7 ítems Kerr nuevos + `chg-hito20`).
+- **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; Schwarzschild exacto por default con Kerr parametrizado a* (Hito 20, D1 etiquetado: geodésica ecuatorial exacta, fuera del plano aproximación); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

@@ -202,13 +202,15 @@ el usuario eligió **radiación espectral/polarización** como dirección del hi
    anillo, ponderado T⁴); cierre de docs T16.4. **Quedan para hito posterior:** polarización/
    sincrotrón y path tracer CPU offline que genere imágenes/golden tests de sombra, disco y
    anillo para comparar con el raymarcher (D2/D6 de la auditoría).
-4. **[FORMALIZADO 2026-12-15 — Hito 20, T20.0–T20.5; plan
+4. **[CERRADO 2026-12-16 — Hito 20 completo (T20.0–T20.5); plan
 `docs/plans/2026-12-15-hito20-kerr.md`] [P1 — física] Kerr parametrizado:** `a*` como parámetro (0 = Schwarzschild exacto),
    arrastre de marcos, ergosfera, sombra asimétrica, ISCO y esfera de fotones dependientes
    de spin, disco asimétrico; anclas analíticas y etiquetar aproximaciones (D1).
    *(Geodésica ecuatorial exacta en BL —Carter Q=0—; fuera del plano, aproximación
-   etiquetada; spin por hook `&spin=NNN`; a=0 bit-idéntico en todos los gates. Jet
-   sigue fuera de alcance.)*
+   etiquetada (D1: banda ecuatorial oscura sin arcos lensados → T21.1/T21.2); spin por
+   hook `&spin=NNN`; a=0 bit-idéntico en todos los gates; Run 5 con asimetría acotada
+   ratio L/R 3.58/3.54 ≈ λ_crit±; `uDiskIn=DISK_INNER_R` fijo — borde ISCO aplazado al
+   hito de física del disco. Jet sigue fuera de alcance.)*
 5. **[P2 — rigor/tiempo] Tiempo de vuelo y simultaneidad:** retardo de luz del disco,
    distinción coordenado/propio/observador, frentes de luz o líneas de simultaneidad
    visualizables para clase (D5).
