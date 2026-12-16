@@ -8,7 +8,7 @@ window.DOC_SITE.sections.push({
   "navLabel": "Núcleo Físicas",
   "icon": "◉",
   "accent": "#38bdf8",
-  "kicker": "src/ puros · física, Kerr, disco, simulación, arquitectura y tests",
+  "kicker": "src/physics/ puros + tests · física, Kerr, disco, simulación, arquitectura W0–W4",
   "title": "Núcleo Físicas",
   "desc": "Métricas y geodésicas (Schwarzschild y Kerr parametrizado), núcleo analítico de Bardeen, nave relativista y reloj coordinado, disco de acreción NT/Page–Thorne con radiación espectral, nubes, hotspots y Doppler, simulación/estado/PRNG deterministas, soporte puro, arquitectura A1–A8, tests y oráculo. GRMHD (Hito 18) queda planificado en HOLD pre-refactor Rust.",
   "itemsHeading": "⚙️ Especificaciones, Reglas y Detalles — Núcleo Físicas",
@@ -37,7 +37,7 @@ window.DOC_SITE.sections.push({
       "tag": "capa pura",
       "status": "vigente",
       "source": {
-        "file": "src/gravity.js",
+        "file": "src/physics/gravity.js",
         "lines": "1-8",
         "symbols": [
           "photonAccel",
@@ -46,7 +46,7 @@ window.DOC_SITE.sections.push({
       },
       "bullets": [
         "Unidades geométricas G = c = 1; vectores como arrays planos [x, y, z].",
-        "Álgebra vectorial con fuente única en src/vec.js (B5/T6.2d); vSub/vAdd/vScale no se usan aquí — sus consumidores los importan directamente de vec.js."
+        "Álgebra vectorial con fuente única en src/physics/vec.js (B5/T6.2d); vSub/vAdd/vScale no se usan aquí — sus consumidores los importan directamente de vec.js."
       ],
       "tab": "fisica"
     },
@@ -56,7 +56,7 @@ window.DOC_SITE.sections.push({
       "tag": "fotones",
       "status": "vigente",
       "source": {
-        "file": "src/gravity.js",
+        "file": "src/physics/gravity.js",
         "lines": "10-13",
         "symbols": [
           "photonAccel",
@@ -77,7 +77,7 @@ window.DOC_SITE.sections.push({
       "tag": "fotones",
       "status": "vigente",
       "source": {
-        "file": "src/gravity.js",
+        "file": "src/physics/gravity.js",
         "lines": "37-40",
         "symbols": [
           "tracePhotonRay"
@@ -97,7 +97,7 @@ window.DOC_SITE.sections.push({
       "tag": "fotones",
       "status": "vigente",
       "source": {
-        "file": "src/gravity.js",
+        "file": "src/physics/gravity.js",
         "lines": "93-96",
         "symbols": [
           "deflectAngle"
@@ -116,7 +116,7 @@ window.DOC_SITE.sections.push({
       "tag": "capa pura",
       "status": "vigente",
       "source": {
-        "file": "src/kerr.js",
+        "file": "src/physics/kerr.js",
         "lines": "1-86",
         "symbols": [
           "aOf",
@@ -153,7 +153,7 @@ window.DOC_SITE.sections.push({
       "tag": "fotones",
       "status": "vigente",
       "source": {
-        "file": "src/gravity.js",
+        "file": "src/physics/gravity.js",
         "lines": "86-210",
         "symbols": [
           "photonStateKerr",
@@ -182,7 +182,7 @@ window.DOC_SITE.sections.push({
       "tag": "límite D1",
       "status": "vigente",
       "source": {
-        "file": "src/gravity.js",
+        "file": "src/physics/gravity.js",
         "lines": "95-97, 157-161",
         "symbols": [
           "tracePhotonRayKerr",
@@ -213,7 +213,7 @@ window.DOC_SITE.sections.push({
       "tag": "fotones",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "42-95",
         "symbols": [
           "fsMain"
@@ -237,7 +237,7 @@ window.DOC_SITE.sections.push({
       "tag": "integración",
       "status": "vigente",
       "source": {
-        "file": "src/integrator.js",
+        "file": "src/physics/integrator.js",
         "lines": "1-4",
         "symbols": [
           "step",
@@ -258,7 +258,7 @@ window.DOC_SITE.sections.push({
       "tag": "soporte",
       "status": "vigente",
       "source": {
-        "file": "src/vec.js",
+        "file": "src/physics/vec.js",
         "lines": "1-13",
         "symbols": [
           "vSub",
@@ -286,7 +286,7 @@ window.DOC_SITE.sections.push({
       "tag": "soporte",
       "status": "vigente",
       "source": {
-        "file": "src/units.js",
+        "file": "src/physics/units.js",
         "lines": "1-12",
         "symbols": [
           "kmPerGeomUnit",
@@ -314,7 +314,7 @@ window.DOC_SITE.sections.push({
       "tag": "soporte",
       "status": "vigente",
       "source": {
-        "file": "src/checks.js",
+        "file": "src/physics/checks.js",
         "lines": "1-6",
         "symbols": [
           "assertUint32",
@@ -338,7 +338,7 @@ window.DOC_SITE.sections.push({
       "tag": "config",
       "status": "vigente",
       "source": {
-        "file": "src/config.js",
+        "file": "src/physics/config.js",
         "lines": "1-149",
         "symbols": [
           "M",
@@ -389,7 +389,7 @@ window.DOC_SITE.sections.push({
       "tag": "observables",
       "status": "vigente",
       "source": {
-        "file": "src/observables.js",
+        "file": "src/physics/observables.js",
         "lines": "1-12",
         "symbols": [
           "gravRedshift",
@@ -415,7 +415,7 @@ window.DOC_SITE.sections.push({
       "tag": "observables",
       "status": "vigente",
       "source": {
-        "file": "src/observables.js",
+        "file": "src/physics/observables.js",
         "lines": "29-33",
         "symbols": [
           "gravRedshift"
@@ -434,7 +434,7 @@ window.DOC_SITE.sections.push({
       "tag": "observables",
       "status": "vigente",
       "source": {
-        "file": "src/observables.js",
+        "file": "src/physics/observables.js",
         "lines": "42-46",
         "symbols": [
           "timeDilation"
@@ -453,7 +453,7 @@ window.DOC_SITE.sections.push({
       "tag": "observables",
       "status": "vigente",
       "source": {
-        "file": "src/observables.js",
+        "file": "src/physics/observables.js",
         "lines": "56-71",
         "symbols": [
           "tidalMagnitude",
@@ -475,7 +475,7 @@ window.DOC_SITE.sections.push({
       "tag": "observables",
       "status": "vigente",
       "source": {
-        "file": "src/observables.js",
+        "file": "src/physics/observables.js",
         "lines": "93-105",
         "symbols": [
           "isInsideHorizon",
@@ -495,7 +495,7 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/shaders.js",
+        "file": "src/render/shaders.js",
         "lines": "440-450",
         "symbols": [
           "diskEmit"
@@ -521,7 +521,7 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/shaders.js",
+        "file": "src/render/shaders.js",
         "lines": "362-367, 420-508",
         "symbols": [
           "diskEmit",
@@ -559,7 +559,7 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/spectrum.js",
+        "file": "src/physics/spectrum.js",
         "lines": "1-80",
         "symbols": [
           "planckSpectralRadiance",
@@ -578,7 +578,7 @@ window.DOC_SITE.sections.push({
         "phys-planck-band-glsl"
       ],
       "bullets": [
-        "`planckSpectralRadiance(λ, T)`: radiancia espectral de cuerpo negro con constantes CODATA en `src/config.js` (`H_PLANCK`, `C_LIGHT`, `K_BOLTZ`); λ en nm, piso `max(T, 1)` y exponente `min(x, 700)` contra desbordamiento.",
+        "`planckSpectralRadiance(λ, T)`: radiancia espectral de cuerpo negro con constantes CODATA en `src/physics/config.js` (`H_PLANCK`, `C_LIGHT`, `K_BOLTZ`); λ en nm, piso `max(T, 1)` y exponente `min(x, 700)` contra desbordamiento.",
         "Funciones de matching CIE 1931 aprox. Wyman et al. (2013): gaussianas troceadas `cieX/cieY/cieZ` con σ distinto a cada lado de μ.",
         "`planckBandXYZ(T, N=400)`: cuadratura de Simpson de `B_λ·cmf` sobre la banda visible `[VIS_BAND_MIN_NM, VIS_BAND_MAX_NM] = [380, 780] nm`; `xyzToLinearSRGB` aplica `SRGB_MATRIX_D65` (exportada, fuente única para la generación GLSL de T16.2).",
         "`planckBandRGB(T, N=400)`: sRGB lineal normalizado por el máximo (contrato de hue; la intensidad se escala fuera en `diskEmit`). Módulo puro (A1/A3): sin estado ni DOM.",
@@ -593,7 +593,7 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/shaders.js",
+        "file": "src/render/shaders.js",
         "lines": "83-186, 188-197",
         "symbols": [
           "PLANCK_C1_PER_NM",
@@ -614,7 +614,7 @@ window.DOC_SITE.sections.push({
       ],
       "bullets": [
         "Reemplaza `planckRGB` (3 λ discretas) en `DISK_GLSL`: `planckBand(T)` integra `B_λ(T)` contra el cmf CIE y convierte a sRGB D65 con la misma matriz que `spectrum.js`; `diskEmit` consume `planckBand(g·T)*I` manteniendo el contrato de hue normalizado y la intensidad fuera (`I = g⁴·shape·turb·gain`).",
-        "Cuadratura Simpson N=32 horneada compile-time: `C2L[33]` con `(hc/k)/λ_i` y `KL[99]` aplanado (`i*3+c`, canales R/G/B) con `w_i·cmf_c(λ_i)·2hc²/λ_i⁵`; coeficientes derivados de `src/config.js` (`VIS_BAND_*_NM`, `PLANCK_QUAD_N`) y de `src/spectrum.js` (cmf y `SRGB_MATRIX_D65` como fuente única). Los arrays GLSL se aplanan porque GLSL ES 3.00 no admite arrays de arrays (error real del gate browser en T16.2).",
+        "Cuadratura Simpson N=32 horneada compile-time: `C2L[33]` con `(hc/k)/λ_i` y `KL[99]` aplanado (`i*3+c`, canales R/G/B) con `w_i·cmf_c(λ_i)·2hc²/λ_i⁵`; coeficientes derivados de `src/physics/config.js` (`VIS_BAND_*_NM`, `PLANCK_QUAD_N`) y de `src/physics/spectrum.js` (cmf y `SRGB_MATRIX_D65` como fuente única). Los arrays GLSL se aplanan porque GLSL ES 3.00 no admite arrays de arrays (error real del gate browser en T16.2).",
         "Guards numéricos float32: `max(T, PLANCK_T_FLOOR=200)`, `min(C2L[i]·invT, PLANCK_X_CLAMP=80)` (`exp(80) < 3.4e38`) y piso de normalización `PLANCK_NORM_FLOOR=1e-30`; sin clamp de x para `T ≥ 468 K` (x(380 nm, 468 K) = 80).",
         "Mirror JS `planckBandJS(T)` (float64, no bit-exacto con float32) con la misma cuadratura y guards: ancla vs `spectrum.planckBandRGB(T, 400)` con maxErr 5.6e-3 en T ∈ [500, 30000] K (tol ±0.01); monotonía 3000→10000 K, piso de T determinista y extremos 1e6/1e9 finitos en `tests/shaders.test.mjs`.",
         "T19.3 añade `dopplerMixJS(T, sigma)` (mirror JS de la mezcla Doppler de 2 puntos en ln T sobre `planckBandJS`; `σ=0` ⇒ idéntico a `planckBandJS`) sin alterar `planckBand`/`planckBandJS` (detalle en phys-doppler-broad).",
@@ -628,7 +628,7 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/shaders.js",
+        "file": "src/render/shaders.js",
         "lines": "420-468",
         "symbols": [
           "GN3",
@@ -645,10 +645,10 @@ window.DOC_SITE.sections.push({
         "phys-doppler-broad"
       ],
       "bullets": [
-        "`diskEmit` integra el elemento radial resuelto `[r−ds/2, r+ds/2]` clippeado al anillo `[rIn, rOut]` con Gauss–Legendre 3 puntos: nodos `±√(3/5)` y pesos normalizados Σ=1 (`5/18, 4/9, 5/18`) en `src/config.js` como `DISK_TEMP_NODE/W_EDGE/W_MID` (GLSL `GN3/GW3` inyectados).",
+        "`diskEmit` integra el elemento radial resuelto `[r−ds/2, r+ds/2]` clippeado al anillo `[rIn, rOut]` con Gauss–Legendre 3 puntos: nodos `±√(3/5)` y pesos normalizados Σ=1 (`5/18, 4/9, 5/18`) en `src/physics/config.js` como `DISK_TEMP_NODE/W_EDGE/W_MID` (GLSL `GN3/GW3` inyectados).",
         "Hue ponderado por `T⁴` (flujo del perfil NT): `emT = Σ_q w_q·(shape_q/shapePeak)·½·(planckBand(Tb_q·e^{−σ}) + planckBand(Tb_q·e^{+σ}))`, con `tempQ = T_peak·(shape_q/shapePeak)^{1/4}` y `Tb_q = g·tempQ` observado en cada nodo (T19.3: mezcla Doppler de 2 puntos en ln T, phys-doppler-broad); el límite `ds→0` colapsa a la fórmula puntual (idempotencia ≤1e-8) y `σ=0` reproduce T16.3 bit a bit.",
         "`g`/Doppler (`g = √(1−3M/r)/(1−Ω·b)` con `b` firmado), textura (turbulencia, ondas espirales, motas) y óptica del slab (transmitancia) siguen siendo puntuales: solo se integra el color/temperatura del elemento radial.",
-        "`src/main.js` pasa `ds = |pos−pPrev|/DISK_VOL_SAMPLES` (longitud de cada sub-muestra del segmento RK4 dentro del slab) a `diskEmit`, junto con `uDiskTemp`/`uDiskGain`, `rho` (T17.2) y `hs` (T19.2).",
+        "`src/frontend/main.js` pasa `ds = |pos−pPrev|/DISK_VOL_SAMPLES` (longitud de cada sub-muestra del segmento RK4 dentro del slab) a `diskEmit`, junto con `uDiskTemp`/`uDiskGain`, `rho` (T17.2) y `hs` (T19.2).",
         "Ancla `tests/shaders.test.mjs` (bloque 6): Gauss-3 vs Simpson N=400 independiente ≤0.01 en grilla r×ds que incluye el kink de `rIn` y ds reales 0.04–0.5 (error calibrado ≤7e-4; Gauss-2 insuficiente 2.3e-2); desde T19.3 la referencia y el integrando GLSL incluyen la mezcla Doppler de 2 puntos (TOL 0.01 sin relajar); idempotencia ds→0 ≤1e-8 y determinismo. Límites: T(r) es el perfil NT de disco delgado (aproximación sin correcciones relativistas del transporte vertical) y la cuadratura GLSL Gauss-3 está calibrada en ese dominio de ds y radios del disco."
       ],
       "tab": "disco"
@@ -659,7 +659,7 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/shaders.js",
+        "file": "src/render/shaders.js",
         "lines": "182-228, 278-302",
         "symbols": [
           "cloudDensity",
@@ -676,9 +676,9 @@ window.DOC_SITE.sections.push({
       ],
       "bullets": [
         "`cloudDensity(vec3 qz)` en `DISK_GLSL`: domain-warp de 3 canales de `vnoise3` (offsets 31.7/57.3/91.1; canal z con permutación zyx×1.31; amplitud `CLOUD_WARP`), ridged fbm de 3 octavas sobre `vnoise3` (ridge², ganancia 0.5, lacunaridad 2.07) y `smoothstep(CLOUD_LO, CLOUD_HI, sum/norm)`; salida [0,1] determinista vía `hash13` (A3/A4).",
-        "Constantes en `src/config.js` inyectadas compile-time (`toFixed(2)`): `CLOUD_FREQ=0.7`, `CLOUD_WARP=0.7`, `CLOUD_LO=0.35`, `CLOUD_HI=0.7`.",
+        "Constantes en `src/physics/config.js` inyectadas compile-time (`toFixed(2)`): `CLOUD_FREQ=0.7`, `CLOUD_WARP=0.7`, `CLOUD_LO=0.35`, `CLOUD_HI=0.7`.",
         "Calibración en el anillo (tests/shaders.test.mjs bloque 7, LCG fijo, 2000 muestras): media 0.458, contraste p99−p50 0.603, voids (ρ<0.05) 0.297, grumos (ρ>0.7) 0.367; anclas exigidas: media ∈ [0.35, 0.58], p99−p50 ≥ 0.45, voids ≥ 20%, grumos ≥ 28%.",
-        "Mirror JS `cloudDensityJS(x,y,z)` + `vnoise3JS` (float64, no bit-exacto con float32) en `src/shaders.js`; verifica rango [0,1] en grilla y fronteras (q=0, z=0, coords 1e4, 1e-9), determinismo estricto. La entrada es el marco co-rotante q de `diskCloudRho`; el campo no advecta por sí mismo.",
+        "Mirror JS `cloudDensityJS(x,y,z)` + `vnoise3JS` (float64, no bit-exacto con float32) en `src/render/shaders.js`; verifica rango [0,1] en grilla y fronteras (q=0, z=0, coords 1e4, 1e-9), determinismo estricto. La entrada es el marco co-rotante q de `diskCloudRho`; el campo no advecta por sí mismo.",
         "Historia: el diagnóstico §7.10 detectó que la turbulencia previa modulaba solo brillo con ruido suave sin umbrales; T17.1 introduce campo+mirror+tests sin cambiar render (gates bit-idénticos)."
       ],
       "tab": "disco"
@@ -689,7 +689,7 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/shaders.js",
+        "file": "src/render/shaders.js",
         "lines": "332-357, 371-379, 439-508",
         "symbols": [
           "cloudOpacity",
@@ -709,7 +709,7 @@ window.DOC_SITE.sections.push({
       "bullets": [
         "`cloudOpacity(rho) = 0.15 + 0.85·rho` (`CLOUD_RHO_FLOOR=0.15`): piso de gas en voids; ρ=1 ⇒ opacidad 1 exacta (compositing T15.2b intacto: `trans=exp(−Σκ·dens·ds)`) y ρ=0 ⇒ piso apenas absorbente (ancla analítica en tests bloque 8).",
         "`diskCloudRho(p, rIn, rOut, time)`: densidad de nube en el marco co-rotante (rota p.xy por `diskAdvPhase` y evalúa `cloudDensity(vec3(q, p.z))`); devuelve 0 fuera del anillo [rIn, rOut].",
-        "Loop volumétrico (`src/main.js` FS_SOURCE): por sub-muestra `rho = diskCloudRho(sp, uDiskIn, uDiskOut, uTime)`; desde T19.2 también `hs = hotspotField(sp, uDiskIn, uDiskOut, tRet)` (retardo de vuelo, phys-time-delay); `diskEmit(..., ds, rho, hs)` y profundidad óptica `w = κ·dens·cloudOpacity(rho)·ds`; `trans *= exp(−w)` y `diskAcc += em·w·trans` ⇒ auto-oclusión coherente (lanes/voids oscuros donde ρ baja).",
+        "Loop volumétrico (`src/frontend/main.js` FS_SOURCE): por sub-muestra `rho = diskCloudRho(sp, uDiskIn, uDiskOut, uTime)`; desde T19.2 también `hs = hotspotField(sp, uDiskIn, uDiskOut, tRet)` (retardo de vuelo, phys-time-delay); `diskEmit(..., ds, rho, hs)` y profundidad óptica `w = κ·dens·cloudOpacity(rho)·ds`; `trans *= exp(−w)` y `diskAcc += em·w·trans` ⇒ auto-oclusión coherente (lanes/voids oscuros donde ρ baja).",
         "Emisión: `I = g⁴·(turb·cloudOpacity(rho)·CLOUD_EMIT_NORM + PARTICLE_AMP·pk + hs)·outer·gain` con `CLOUD_EMIT_NORM=1.85` (compensación de luminancia media 1/0.54); hue `planckBand`/multi-temperatura T16.2–T16.3 con mezcla Doppler T19.3 (phys-doppler-broad), g⁴ y perfil NT intactos; motas aditivas T15.9b (`pk`) y hotspots (`hs`, T19.2) aditivos.",
         "Gates T17.2: sombra bit-idéntica (alpha del FBO intacta), disco 0.5383/0.5153 (780×580 / 1080p), dentro de [0.30, 0.85]; captura con lanes de auto-oclusión."
       ],
@@ -721,7 +721,7 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/shaders.js",
+        "file": "src/render/shaders.js",
         "lines": "310-330, 383-386, 409-411",
         "symbols": [
           "diskAdvPhase",
@@ -740,7 +740,7 @@ window.DOC_SITE.sections.push({
         "Límite t→0: tanh lineal ⇒ `6·r^-3/2·t`, exactamente la fase kepleriana previa (test ≤1e-12 en r∈{rIn, 8, 12, rOut}); en r=rC el diferencial es nulo para todo t y coincide con la rígida.",
         "Acota el diferencial |φ−rigid| ≤ π para todo t (probado t∈{1,10,100,1e4,1e6} en todo el anillo); elimina estrías radiales/aliasing por enrollado de cizalla a uTime grande.",
         "Consumida por `diskEmit` (marco co-rotante de motas/turbulencia y espirales `sin(2φ − 2·diskAdvPhase + 5·ln r)`, que conserva el límite t→0 `12·r^-3/2·t`), por `diskCloudRho` (misma fase ⇒ nube y emisión giran coherentes) y por `hotspotField` (T19.1: cada mancha co-rota a su radio `ri`).",
-        "Config: `DISK_ADV_RC = 49/36`, `DISK_ADV_WCAP = π` en `src/config.js`; retirada la fase sin cota `6·pow(r,−1.5)·time` (pin negativo en tests bloque 9)."
+        "Config: `DISK_ADV_RC = 49/36`, `DISK_ADV_WCAP = π` en `src/physics/config.js`; retirada la fase sin cota `6·pow(r,−1.5)·time` (pin negativo en tests bloque 9)."
       ],
       "tab": "disco"
     },
@@ -750,7 +750,7 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/shaders.js",
+        "file": "src/render/shaders.js",
         "lines": "247-277, 381-407, 435-436, 504-505",
         "symbols": [
           "hotspotField",
@@ -768,7 +768,7 @@ window.DOC_SITE.sections.push({
       ],
       "bullets": [
         "`hotspotField(vec3 p, float rIn, float rOut, float time)` en `DISK_GLSL`: campo de `HOTSPOT_N = 5` manchas gaussianas 2D (columna sobre el plano; el espesor vertical lo da el slab), co-rotantes a su radio `ri` vía `ph + diskAdvPhase(ri, rIn, time)` (cizalla acotada T17.3) y nulas fuera del anillo `[rIn, rOut]`.",
-        "Parámetros deterministas por `hash13(vec3(fi, HOTSPOT_SEED = 17.3, ·))` con offsets 1.7/5.3/9.1/3.9 (A3, sin estado): radio `ri = mix(rIn + 0.10w, rOut − 0.10w, h0)` ∈ [rIn+0.10w, rOut−0.10w] (`w = rOut−rIn`), fase `ph = 2π·h1`, amplitud `amp = HOTSPOT_AMP·(0.45 + 0.55·h2)` ∈ [0.45, 1.0]·HOTSPOT_AMP y sigma `sig = HOTSPOT_SIGMA·(0.7 + 0.6·h3)` ∈ [0.7, 1.3]·HOTSPOT_SIGMA (`HOTSPOT_AMP = 0.85`, `HOTSPOT_SIGMA = 1.1` en `src/config.js`).",
+        "Parámetros deterministas por `hash13(vec3(fi, HOTSPOT_SEED = 17.3, ·))` con offsets 1.7/5.3/9.1/3.9 (A3, sin estado): radio `ri = mix(rIn + 0.10w, rOut − 0.10w, h0)` ∈ [rIn+0.10w, rOut−0.10w] (`w = rOut−rIn`), fase `ph = 2π·h1`, amplitud `amp = HOTSPOT_AMP·(0.45 + 0.55·h2)` ∈ [0.45, 1.0]·HOTSPOT_AMP y sigma `sig = HOTSPOT_SIGMA·(0.7 + 0.6·h3)` ∈ [0.7, 1.3]·HOTSPOT_SIGMA (`HOTSPOT_AMP = 0.85`, `HOTSPOT_SIGMA = 1.1` en `src/physics/config.js`).",
         "Suma gaussiana `amp·exp(−|p.xy − c|²/sig²)` recortada a `HOTSPOT_AMP` (los solapes no divergen) ⇒ rango [0, HOTSPOT_AMP].",
         "Brillo aditivo: `hs` entra en `diskEmit` sumado dentro de `I = g⁴·(turb·cloudOpacity(ρ)·1.85 + PARTICLE_AMP·pk + hs)·outer·gain`; NO modifica opacidad/transmitancia ni alpha (`alpha = captured`) ⇒ sombra y cobertura del gate bit-idénticas.",
         "Mirror JS `hotspotFieldJS(x, y, z, rIn, rOut, time)` + helper privado `advPhaseJS` replican la generación `hash13` (`hashStarJS`) y `diskAdvPhase` en float64 (NO bit-exacto con float32); anclas de determinismo/rango/fronteras/co-rotación en tests bloque 11 (tst-hito19-anchors)."
@@ -781,7 +781,7 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "61, 79, 83-84, 97-101",
         "symbols": [
           "fsMain",
@@ -814,7 +814,7 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/shaders.js",
+        "file": "src/render/shaders.js",
         "lines": "116-120, 188-197, 462-468",
         "symbols": [
           "DOPPLER_EM",
@@ -831,7 +831,7 @@ window.DOC_SITE.sections.push({
         "tst-hito19-anchors"
       ],
       "bullets": [
-        "Mecanismo: stencil simétrico de 2 puntos en `ln T` por nodo Gauss–Legendre del elemento radial (T16.3) sobre la temperatura observada `Tb = g·tempQ`; nodos `Tb·e^{∓σ}` con peso ½ y coeficientes compile-time `DOPPLER_EM = e^{−σ}`, `DOPPLER_EP = e^{+σ}` a 6 decimales derivados de `DOPPLER_SIGMA = 0.06` (`src/config.js`, A4).",
+        "Mecanismo: stencil simétrico de 2 puntos en `ln T` por nodo Gauss–Legendre del elemento radial (T16.3) sobre la temperatura observada `Tb = g·tempQ`; nodos `Tb·e^{∓σ}` con peso ½ y coeficientes compile-time `DOPPLER_EM = e^{−σ}`, `DOPPLER_EP = e^{+σ}` a 6 decimales derivados de `DOPPLER_SIGMA = 0.06` (`src/physics/config.js`, A4).",
         "Propiedades: media 0 en ln T y varianza σ² exacta (anchura espectral local); convexidad por pesos positivos Σ=1 y simetría de nodos; continuidad σ→0 con desviación O(σ²); frontera T→0 / T=1e-9 cae al piso `PLANCK_T_FLOOR` sin NaN/Inf.",
         "Límite σ=0: `0.5·(planckBand(Tb) + planckBand(Tb)) = planckBand(Tb)` exacto en FP ⇒ bit-idéntico a T16.3 sin rama; el ancla T16.3 (bloque 6) se actualizó con la misma mezcla (Gauss-3/Simpson/point, TOL 0.01 sin relajar).",
         "Mirror JS `dopplerMixJS(T, sigma)` sobre `planckBandJS` (float64, NO bit-exacto con float32): `σ=0` devuelve deepEqual exacto a `planckBandJS(T)`; ancla numérica de varianza σ², convexidad/simetría y continuidad en tests bloque 11 (tst-hito19-anchors).",
@@ -846,7 +846,7 @@ window.DOC_SITE.sections.push({
       "tag": "unidades",
       "status": "vigente",
       "source": {
-        "file": "src/units.js",
+        "file": "src/physics/units.js",
         "lines": "87-114",
         "symbols": [
           "MASS_PRESETS",
@@ -878,7 +878,7 @@ window.DOC_SITE.sections.push({
       "tag": "nave",
       "status": "vigente",
       "source": {
-        "file": "src/gravity.js",
+        "file": "src/physics/gravity.js",
         "lines": "130-153",
         "symbols": [
           "shipAccel",
@@ -901,7 +901,7 @@ window.DOC_SITE.sections.push({
       "tag": "nave",
       "status": "vigente",
       "source": {
-        "file": "src/gravity.js",
+        "file": "src/physics/gravity.js",
         "lines": "159-169",
         "symbols": [
           "shipEnergy"
@@ -921,7 +921,7 @@ window.DOC_SITE.sections.push({
       "tag": "nave",
       "status": "vigente",
       "source": {
-        "file": "src/gravity.js",
+        "file": "src/physics/gravity.js",
         "lines": "184-263",
         "symbols": [
           "propagateShip"
@@ -942,7 +942,7 @@ window.DOC_SITE.sections.push({
       "tag": "nave",
       "status": "vigente",
       "source": {
-        "file": "src/gravity.js",
+        "file": "src/physics/gravity.js",
         "lines": "166-213",
         "symbols": [
           "shipThrustBoost"
@@ -968,7 +968,7 @@ window.DOC_SITE.sections.push({
       "tag": "nave",
       "status": "vigente",
       "source": {
-        "file": "src/gravity.js",
+        "file": "src/physics/gravity.js",
         "lines": "215-263",
         "symbols": [
           "propagateShip"
@@ -995,7 +995,7 @@ window.DOC_SITE.sections.push({
       "tag": "nave",
       "status": "vigente",
       "source": {
-        "file": "src/gravity.js",
+        "file": "src/physics/gravity.js",
         "lines": "228-246",
         "symbols": [
           "shipCircularL",
@@ -1016,7 +1016,7 @@ window.DOC_SITE.sections.push({
       "tag": "nave",
       "status": "vigente",
       "source": {
-        "file": "src/observables.js",
+        "file": "src/physics/observables.js",
         "lines": "84-129",
         "symbols": [
           "escapeSpeedLocal",
@@ -1045,7 +1045,7 @@ window.DOC_SITE.sections.push({
       "tag": "nave",
       "status": "vigente",
       "source": {
-        "file": "src/ship.js",
+        "file": "src/physics/ship.js",
         "lines": "1-34",
         "symbols": [
           "createShip"
@@ -1067,7 +1067,7 @@ window.DOC_SITE.sections.push({
       "tag": "nave",
       "status": "vigente",
       "source": {
-        "file": "src/ship.js",
+        "file": "src/physics/ship.js",
         "lines": "18-26",
         "symbols": [
           "IDENTITY_ORIENT"
@@ -1085,7 +1085,7 @@ window.DOC_SITE.sections.push({
       "tag": "nave",
       "status": "vigente",
       "source": {
-        "file": "src/ship.js",
+        "file": "src/physics/ship.js",
         "lines": "61-66",
         "symbols": [
           "createShip",
@@ -1103,7 +1103,7 @@ window.DOC_SITE.sections.push({
       "tag": "nave",
       "status": "vigente",
       "source": {
-        "file": "src/ship.js",
+        "file": "src/physics/ship.js",
         "lines": "216-236",
         "symbols": [
           "stepShip"
@@ -1126,7 +1126,7 @@ window.DOC_SITE.sections.push({
       "tag": "eventos",
       "status": "vigente",
       "source": {
-        "file": "src/ship.js",
+        "file": "src/physics/ship.js",
         "lines": "308-310",
         "symbols": [
           "shipConsumedEvent"
@@ -1144,7 +1144,7 @@ window.DOC_SITE.sections.push({
       "tag": "PRNG",
       "status": "vigente",
       "source": {
-        "file": "src/rng.js",
+        "file": "src/physics/rng.js",
         "lines": "1-2",
         "symbols": [
           "rngNext",
@@ -1169,7 +1169,7 @@ window.DOC_SITE.sections.push({
       "tag": "estado",
       "status": "vigente",
       "source": {
-        "file": "src/state.js",
+        "file": "src/physics/state.js",
         "lines": "1-28",
         "symbols": [
           "isKnownPhase",
@@ -1192,7 +1192,7 @@ window.DOC_SITE.sections.push({
       "tag": "estado",
       "status": "vigente",
       "source": {
-        "file": "src/state.js",
+        "file": "src/physics/state.js",
         "lines": "77-79",
         "symbols": [
           "transition"
@@ -1210,7 +1210,7 @@ window.DOC_SITE.sections.push({
       "tag": "estado",
       "status": "vigente",
       "source": {
-        "file": "src/state.js",
+        "file": "src/physics/state.js",
         "lines": "87-109",
         "symbols": [
           "canonicalState"
@@ -1228,7 +1228,7 @@ window.DOC_SITE.sections.push({
       "tag": "sim",
       "status": "vigente",
       "source": {
-        "file": "src/sim.js",
+        "file": "src/physics/sim.js",
         "lines": "1-27",
         "symbols": [
           "stepSim",
@@ -1252,7 +1252,7 @@ window.DOC_SITE.sections.push({
       "tag": "sim",
       "status": "vigente",
       "source": {
-        "file": "src/sim.js",
+        "file": "src/physics/sim.js",
         "lines": "59-116",
         "symbols": [
           "createSim",
@@ -1273,7 +1273,7 @@ window.DOC_SITE.sections.push({
       "tag": "sim",
       "status": "vigente",
       "source": {
-        "file": "src/sim.js",
+        "file": "src/physics/sim.js",
         "lines": "223-234",
         "symbols": [
           "advanceAccumulator"
@@ -1294,19 +1294,47 @@ window.DOC_SITE.sections.push({
       "tag": "arquitectura",
       "status": "cerrado",
       "source": {
-        "file": "src/",
+        "file": "src/physics/",
         "symbols": [
           "gravity.js",
           "sim.js",
-          "state.js",
-          "main.js",
-          "render.js"
+          "state.js"
         ]
       },
+      "related": [
+        "gen-web-layers"
+      ],
       "bullets": [
         "Física/simulación = módulos puros sin DOM/WebGL; el render solo consume estado (solo lectura).",
-        "Plataforma: main, input, audio, hud, gl; render.js cuenta puro (pipeline por parámetro, T3.6).",
-        "Enforcedado por el check 6 de tests/audit.test.mjs (DAG de imports: puros no importan plataforma)."
+        "Plataforma: frontend/main, input, audio, hud y render/gl; render.js cuenta puro (pipeline por parámetro, T3.6).",
+        "Enforcedado por el check 6 de tests/audit.test.mjs (DAG de imports: puros no importan plataforma); desde W1 se organiza en las capas src/physics/, src/render/ y src/frontend/ (ver gen-web-layers)."
+      ],
+      "tab": "contrato-tests"
+    },
+    {
+      "id": "gen-web-layers",
+      "title": "Arquitectura Web vigente: capas physics / render / frontend (W1 · plan W0–W4)",
+      "tag": "arquitectura",
+      "status": "vigente",
+      "source": {
+        "file": "tests/audit.test.mjs",
+        "lines": "126-153",
+        "symbols": [
+          "LAYERS",
+          "PLATFORM"
+        ]
+      },
+      "related": [
+        "gen-layers",
+        "tst-suites",
+        "gl-module",
+        "hooks-module"
+      ],
+      "bullets": [
+        "src/ se divide en tres capas: src/physics/ (13 módulos puros: checks, config, gravity, integrator, kerr, observables, rng, ship, sim, spectrum, state, units, vec; contenido byte-idéntico al baseline), src/render/ (camera, gl, render, shaders) y src/frontend/ (audio, hooks, hud, input, keymap, main, panel, settings).",
+        "Frontera enforcedada por tests/audit.test.mjs (check 6): physics/* solo importa physics/*; render/* importa render/* y physics/*; frontend/* puede importar las tres capas; única plataforma permitida: render/gl.js y frontend/{main,input,audio,hud}.js.",
+        "Bundle: tools/bundle.mjs usa entrada src/frontend/main.js y root src/ (default del repo); dist/blackhole.js registra 25 módulos con IDs por capa (physics/*, render/*, frontend/*), pineados por tests/bundle.test.mjs.",
+        "Plan maestro activo PLAN.md: refactor Web W0–W4 — W0 planificación/baseline, W1 reorganización modular (completado, commit 762f488; 30 suites + oráculo 12/212 verdes y gates bit-idénticos), W2 Render a WebGPU/WGSL, W3 Frontend a WASM, W4 cierre y documentación. La plantilla Rust+WGPU quedó pospuesta en docs/plans/archive/2026-12-16-pre-web-refactor-*."
       ],
       "tab": "contrato-tests"
     },
@@ -1316,7 +1344,7 @@ window.DOC_SITE.sections.push({
       "tag": "arquitectura",
       "status": "cerrado",
       "source": {
-        "file": "src/config.js",
+        "file": "src/physics/config.js",
         "symbols": [
           "DT"
         ]
@@ -1333,7 +1361,7 @@ window.DOC_SITE.sections.push({
       "tag": "arquitectura",
       "status": "cerrado",
       "source": {
-        "file": "src/rng.js",
+        "file": "src/physics/rng.js",
         "symbols": [
           "rngNext",
           "streamState",
@@ -1352,7 +1380,7 @@ window.DOC_SITE.sections.push({
       "tag": "arquitectura",
       "status": "cerrado",
       "source": {
-        "file": "src/config.js",
+        "file": "src/physics/config.js",
         "lines": "43-47",
         "symbols": [
           "RENDER_STEPS",
@@ -1371,7 +1399,7 @@ window.DOC_SITE.sections.push({
       "tag": "arquitectura",
       "status": "cerrado",
       "source": {
-        "file": "src/input.js",
+        "file": "src/frontend/input.js",
         "symbols": [
           "buildFrame"
         ]

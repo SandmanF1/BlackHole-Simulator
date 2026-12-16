@@ -7,7 +7,7 @@ window.DOC_SITE.sections.push({
   "navLabel": "Render y visuales",
   "icon": "◈",
   "accent": "#f472b6",
-  "kicker": "src/ GPU · gl, render, shaders, cámara, postFX, gates visuales",
+  "kicker": "src/render/ GPU · gl, render, shaders, cámara, postFX, gates visuales",
   "title": "Render y visuales",
   "desc": "Primitivas WebGL2 y framebuffers HDR, composición de escena, fuentes GLSL canónicas (lente gravitacional, disco volumétrico, cielo lensado), shader Kerr ecuatorial, post-proceso (bloom/ACES/SSAA), cámara dinámica, estrellas espectrales, toggles de comparación y gates visuales. Incluye la curiosidad documentada del bug SwiftShader/ANGLE en la LUT NT.",
   "callouts": [
@@ -39,7 +39,7 @@ window.DOC_SITE.sections.push({
       "tag": "GPU",
       "status": "vigente",
       "source": {
-        "file": "src/gl.js",
+        "file": "src/render/gl.js",
         "lines": "1-235",
         "symbols": [
           "createGLContext",
@@ -53,7 +53,7 @@ window.DOC_SITE.sections.push({
         ]
       },
       "bullets": [
-        "Capa GPU: el único módulo de src/ que toca la GPU (lint de capa en tests/gl.test.mjs; main.js conserva el bootstrap DOM). SIN LÓGICA DE JUEGO: cero imports — solo contexto, shaders, quad a pantalla completa y pipeline de uniforms. Estilo fail-fast: errores con el log del driver.",
+        "Capa GPU: el único módulo de src/ que toca la GPU (src/render/gl.js; lint de capa en tests/audit.test.mjs y tests/gl.test.mjs; src/frontend/main.js conserva el bootstrap DOM). SIN LÓGICA DE JUEGO: cero imports — solo contexto, shaders, quad a pantalla completa y pipeline de uniforms. Estilo fail-fast: errores con el log del driver.",
         "WebGL2 / GLSL ES 3.00 (T13.1, Hito 13): contexto único `getContext('webgl2')` con fail-fast explícito (\"WebGL2 no disponible\"), SIN fallback a WebGL1. VS con `in`; FS con `#version 300 es` como primera línea + `out vec4 outColor`. El algoritmo de render NO cambió: métricas del gate browser idénticas bit a bit. Desbloquea (EXPANSIONS.md): multi-pase/MRT limpio, bucles dinámicos, textureLod.",
         "createGLContext(canvas, attrs): attrs se reenvía tal cual a getContext (compatible WebGL2: alpha/antialias/depth/stencil).",
         "compileShader: compila un shader; aborta con el info log del driver y libera el objeto. createProgram: programa linkado desde fuentes GLSL ES; los shaders se liberan tras el link (el programa conserva el código compilado); aborta con el log del driver.",
@@ -69,7 +69,7 @@ window.DOC_SITE.sections.push({
       "tag": "render",
       "status": "vigente",
       "source": {
-        "file": "src/render.js",
+        "file": "src/render/render.js",
         "lines": "1-191",
         "symbols": [
           "SCENE_UNIFORMS",
@@ -96,7 +96,7 @@ window.DOC_SITE.sections.push({
       "tag": "GLSL",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "41-80, 94-158, 283, 500-503, 663-669",
         "symbols": [
           "kerrRdd",
@@ -116,11 +116,11 @@ window.DOC_SITE.sections.push({
         "tst-spin-gate"
       ],
       "bullets": [
-        "Uniform `uSpin` (= a*, 23º de `SCENE_UNIFORMS`) validado y despachado por `drawFrame` (`src/render.js`: [0, KERR_A_STAR_MAX], `uHorizonR = r_h(a*)` con a*=0 ⇒ RS exacto); rama GLSL explícita `if (uSpin > 0.0)` (sin mix): a*=0 ejecuta la rama cartesiana Schwarzschild/newtoniana original bit-idéntica. `kerrRdd`/`kerrPhid` son espejos 1:1 de `photonStateKerr` (guard Δ ≤ 0 ⇒ 0).",
+        "Uniform `uSpin` (= a*, 23º de `SCENE_UNIFORMS`) validado y despachado por `drawFrame` (`src/render/render.js`: [0, KERR_A_STAR_MAX], `uHorizonR = r_h(a*)` con a*=0 ⇒ RS exacto); rama GLSL explícita `if (uSpin > 0.0)` (sin mix): a*=0 ejecuta la rama cartesiana Schwarzschild/newtoniana original bit-idéntica. `kerrRdd`/`kerrPhid` son espejos 1:1 de `photonStateKerr` (guard Δ ≤ 0 ⇒ 0).",
         "Rama Kerr: integración RK4 propia en (ri, φ, ṙ) con λ = (p×v)·ẑ congelado y condición nula exacta ṙ0 = ±√R̃(r0)/r0²; φ y z acumulados; fuera del plano, transporte axial D1 (z̈ = 0, velocidad axial congelada); reconstrucción cartesiana (pos, vel) para disco, captura (`r < uHorizonR`), escape y cielo.",
         "Diseño rechazado por medición: proyección cartesiana con λ congelado (`r²φ̇` no se conserva en Kerr; ΔminR 0.09–0.38 vs `tracePhotonRayKerr`). Anclas medidas a a*=0.999 (r0=20): minR pro 10.094 vs ret 9.566; λ_crit+ = +2.078 vs λ_crit− = −6.998; dt adaptativo del shader validado sin sub-pasos (ΔminR ≤ 0.0016 vs dt=0.002).",
         "`uDiskIn = DISK_INNER_R` para todo spin (fix T20.4b): el ancla ISCO_pro(a*) en a*→1 metía el pico NT (49/36)·rIn dentro de la sombra y enfriaba el anillo visible r∈[6,24] a ~1.2–3 kK (cola Wien ⇒ emisión visible ≈ 0; disco frac 0.0540→0.0000); el spin actúa sobre geodésica/sombra/horizonte y el borde ISCO se difiere al hito de física del disco (perfil Ṁ fijo).",
-        "Hook `&spin=NNN` en `src/hooks.js` (entero 0–999 ⇒ a* = NNN/1000 clampeado a KERR_A_STAR_MAX; 13 hooks) y atributo `data-spin` publicado en el canvas (`spin` también viaja en el payload de export). Excepción de presupuesto documentada en T20.3: 4 archivos src por atomicidad del uniform (gl.js lanza si se declara sin referenciar en GLSL). La rama gravitomagnética inicial `a*·cross(2M·p/r⁵, v̂)` se midió ⊥-plano (Δ deflexión pro/retrógrado = 0 exacto en T20.4) y fue reemplazada en T20.4a."
+        "Hook `&spin=NNN` en `src/frontend/hooks.js` (entero 0–999 ⇒ a* = NNN/1000 clampeado a KERR_A_STAR_MAX; 13 hooks) y atributo `data-spin` publicado en el canvas (`spin` también viaja en el payload de export). Excepción de presupuesto documentada en T20.3: 4 archivos src por atomicidad del uniform (gl.js lanza si se declara sin referenciar en GLSL). La rama gravitomagnética inicial `a*·cross(2M·p/r⁵, v̂)` se midió ⊥-plano (Δ deflexión pro/retrógrado = 0 exacto en T20.4) y fue reemplazada en T20.4a."
       ],
       "tab": "shaders"
     },
@@ -130,7 +130,7 @@ window.DOC_SITE.sections.push({
       "tag": "GLSL",
       "status": "vigente",
       "source": {
-        "file": "src/shaders.js",
+        "file": "src/render/shaders.js",
         "lines": "1-570",
         "symbols": [
           "HASH_GLSL",
@@ -174,7 +174,7 @@ window.DOC_SITE.sections.push({
       "tag": "plataforma",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "40-152",
         "symbols": [
           "FS_SOURCE",
@@ -200,7 +200,7 @@ window.DOC_SITE.sections.push({
       "tag": "post-proceso",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "295-377",
         "symbols": [
           "COMPOSITE_FS",
@@ -222,7 +222,7 @@ window.DOC_SITE.sections.push({
       "tag": "fotones",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "33-95",
         "symbols": [
           "NULL_ACCEL_GLSL",
@@ -250,7 +250,7 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "78-98",
         "symbols": [
           "fsMain",
@@ -279,7 +279,7 @@ window.DOC_SITE.sections.push({
       "tag": "post-proceso",
       "status": "vigente",
       "source": {
-        "file": "src/config.js",
+        "file": "src/physics/config.js",
         "lines": "80-86",
         "symbols": [
           "HDR_BLOOM_THRESHOLD",
@@ -297,7 +297,7 @@ window.DOC_SITE.sections.push({
       "bullets": [
         "Config-only (T17.5): `HDR_BLOOM_THRESHOLD` 0.75 → 0.90 y `HDR_BLOOM_STRENGTH` 0.55 → 0.40; `HDR_EXPOSURE = 2.0` y ACES (Narkowicz) intactos, al igual que `HDR_BLOOM_KNEE=0.35`, `SCALE=2`, `SIGMA=2.2`.",
         "Extracción solo de picos (umbral alto) y adición contenida: el detalle interno del disco (grumos/voids/filamentos T17.1–T17.2) queda legible y el halo controlado; el bloom sigue suprimido dentro de la sombra por la alpha del FBO (T14.8).",
-        "Consumo sin cambios en `src/main.js`: `brightPipeline.set('uThreshold', HDR_BLOOM_THRESHOLD)` y `composePipeline.set('uStrength', HDR_BLOOM_STRENGTH)`; pipeline, uniforms y shaders sin tocar.",
+        "Consumo sin cambios en `src/frontend/main.js`: `brightPipeline.set('uThreshold', HDR_BLOOM_THRESHOLD)` y `composePipeline.set('uStrength', HDR_BLOOM_STRENGTH)`; pipeline, uniforms y shaders sin tocar.",
         "Historia: los valores previos 0.75/0.55 (T14.8) difuminaban el núcleo del disco con `HDR_EXPOSURE=2.0` + ACES."
       ],
       "tab": "shaders"
@@ -308,7 +308,7 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/shaders.js",
+        "file": "src/render/shaders.js",
         "lines": "282-509",
         "symbols": [
           "DISK_GLSL",
@@ -352,7 +352,7 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/shaders.js",
+        "file": "src/render/shaders.js",
         "lines": "358-421",
         "symbols": [
           "diskEmit",
@@ -383,7 +383,7 @@ window.DOC_SITE.sections.push({
       "tag": "cámara",
       "status": "vigente",
       "source": {
-        "file": "src/camera.js",
+        "file": "src/render/camera.js",
         "lines": "1-185",
         "symbols": [
           "lookAt",
@@ -413,7 +413,7 @@ window.DOC_SITE.sections.push({
       "tag": "plataforma",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "477-554",
         "symbols": [
           "publishMask"
@@ -434,7 +434,7 @@ window.DOC_SITE.sections.push({
       "tag": "GLSL",
       "status": "vigente",
       "source": {
-        "file": "src/shaders.js",
+        "file": "src/render/shaders.js",
         "lines": "15-36",
         "symbols": [
           "STAR_GLSL",
@@ -460,7 +460,7 @@ window.DOC_SITE.sections.push({
       "tag": "render",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "38-46",
         "symbols": [
           "NULL_ACCEL_GLSL",
@@ -483,7 +483,7 @@ window.DOC_SITE.sections.push({
       "tag": "plataforma",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "527, 694-700, 749-752, 994-996, 1038-1043",
         "symbols": [
           "visualTime",
@@ -529,7 +529,7 @@ window.DOC_SITE.sections.push({
       "tag": "gates",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "477-513",
         "symbols": [
           "publishMask",

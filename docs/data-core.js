@@ -63,6 +63,9 @@ window.DOC_SITE = {
         "label": "bundle IIFE 25 módulos"
       },
       {
+        "label": "capas physics / render / frontend"
+      },
+      {
         "label": "gates browser 780×580 + 1080p"
       }
     ],
@@ -70,7 +73,7 @@ window.DOC_SITE = {
       {
         "value": "25",
         "label": "módulos src",
-        "sub": "16 puros (física/sim/panel) + 9 de plataforma (DOM/WebGL)"
+        "sub": "13 physics + 4 render + 8 frontend (W1, IDs por capa)"
       },
       {
         "value": "30+12",
@@ -92,15 +95,15 @@ window.DOC_SITE = {
       {
         "viewId": "sec-nucleo-fisicas",
         "title": "Núcleo Físicas",
-        "sub": "src/ puros · física, Kerr, disco, simulación, tests",
+        "sub": "src/physics/ puros + tests · física, Kerr, disco, simulación, arquitectura",
         "desc": "Métricas y geodésicas (Schwarzschild y Kerr parametrizado), núcleo analítico de Bardeen, nave relativista, disco de acreción NT/Page–Thorne con radiación espectral, nubes, hotspots y Doppler, simulación/estado/PRNG, soporte puro, arquitectura A1–A8, tests y oráculo. GRMHD (Hito 18) planificado en HOLD.",
-        "badge": "data-nucleo-fisicas.js · 60 ítems",
+        "badge": "data-nucleo-fisicas.js · 61 ítems",
         "accent": "#38bdf8"
       },
       {
         "viewId": "sec-interface",
         "title": "Interface",
-        "sub": "src/ DOM · HUD, panel, keymap, settings, input, runtime",
+        "sub": "src/frontend/ DOM · HUD, panel, keymap, settings, input, runtime",
         "desc": "HUD y panel de control offline (keybindings editables, instrucciones ES y parámetros Schwarzschild/Kerr en vivo), keymap/settings/panel puros, input con mapa activo, bootstrap/loop del runtime, sonda de hooks, audio, telemetría y export.",
         "badge": "data-interface.js · 23 ítems",
         "accent": "#4ade80"
@@ -108,7 +111,7 @@ window.DOC_SITE = {
       {
         "viewId": "sec-render-visuales",
         "title": "Render y visuales",
-        "sub": "src/ GPU · gl, render, shaders, cámara, postFX, gates",
+        "sub": "src/render/ GPU · gl, render, shaders, cámara, postFX, gates",
         "desc": "Primitivas WebGL2 + framebuffers HDR, composición de escena, fuentes GLSL canónicas (lente, disco volumétrico, cielo lensado), shader Kerr ecuatorial, post-proceso (bloom/ACES/SSAA), cámara, estrellas espectrales, toggles y gates visuales; incluye la curiosidad SwiftShader/ANGLE de la LUT NT.",
         "badge": "data-render-visuales.js · 20 ítems",
         "accent": "#f472b6"
@@ -117,8 +120,13 @@ window.DOC_SITE = {
     "callouts": [
       {
         "kind": "gold",
-        "title": "Estado 2026-12-16 (pre-refactor)",
-        "html": "Repo verde en <code>6134a8a</code> (T21.1c-ii-a); la cola de expansiones queda en <strong>HOLD</strong> por la modularización y el paso del núcleo físico a Rust. T21.1c-ii-b quedó enterrada por el bug SwiftShader/ANGLE documentado en <em>Render y visuales</em>. Historial completo en <code>docs/plans/archive/2026-12-16-pre-refactor-{PLAN,progress}.md</code>."
+        "title": "Arquitectura vigente (W1 · refactor Web, 2026-12-16)",
+        "html": "Plan activo <code>PLAN.md</code> (W0–W4): refactor Web antes de la migración Rust. W1 completado en <code>762f488</code>: <code>src/physics/</code> (13 módulos puros, byte-idénticos), <code>src/render/</code> (camera, gl, render, shaders) y <code>src/frontend/</code> (audio, hooks, hud, input, keymap, main, panel, settings). Bundle <code>dist/blackhole.js</code> con entrada <code>src/frontend/main.js</code>, root <code>src</code> e IDs por capa (25 módulos); frontera <code>physics↛render↛frontend</code> enforcedada por <code>tests/audit.test.mjs</code>. Siguiente fase: W2 (Render a WebGPU/WGSL)."
+      },
+      {
+        "kind": "gold",
+        "title": "Estado pre-refactor (archivo histórico)",
+        "html": "Base verde en <code>6134a8a</code> (T21.1c-ii-a); T21.1c-ii-b quedó enterrada por el bug SwiftShader/ANGLE documentado en <em>Render y visuales</em>. Plantilla Rust+WGPU pospuesta e historial completo en <code>docs/plans/archive/2026-12-16-pre-web-refactor-{PLAN,progress,AGENTS}.md</code> y <code>docs/plans/archive/2026-12-16-pre-refactor-{PLAN,progress}.md</code>."
       }
     ]
   },

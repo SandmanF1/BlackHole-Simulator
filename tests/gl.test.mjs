@@ -269,7 +269,7 @@ export default function () {
   //     pipeline por parámetro, sin DOM propio). Crece en T4.x (input/hud
   //     cableado). ---
   {
-    const ALLOWED = new Set(['render/gl.js', 'frontend/main.js', 'render/render.js', 'frontend/hud.js', 'render/shaders.js']);
+    const ALLOWED = new Set(['render/gl.js', 'render/gpu.js', 'frontend/main.js', 'render/render.js', 'frontend/hud.js', 'render/shaders.js']);
     const TOKENS = ['document', 'window', 'navigator', 'requestAnimationFrame', 'WebGL'];
     const files = readdirSync(srcDir, { recursive: true }).filter((f) => f.endsWith('.js')).map((f) => f.split('\\').join('/')).sort();
     assert.ok(files.includes('render/gl.js'), 'render/gl.js existe');

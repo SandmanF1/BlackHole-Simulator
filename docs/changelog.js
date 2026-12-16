@@ -314,4 +314,17 @@ window.DOC_CHANGELOG = [
     why: 'El usuario decidió modularizar el proyecto y pasar el núcleo físico a Rust (GRMHD inviable en JS/TS+WebGL2); la cola de expansiones queda en HOLD. Se preserva la evidencia histórica intacta y se deja la documentación activa compacta y organizada por temática/pertinencia antes del refactor.',
     items: [],
   },
+  {
+    id: 'chg-w1',
+    version: 'W1 — Refactor Web (Physics / Render / Frontend)',
+    date: '2026-12-16',
+    commit: '762f488',
+    type: 'refactor',
+    category: 'Arquitectura',
+    impact: 'src/ separado en tres capas (13 physics puros byte-idénticos + 4 render + 8 frontend), bundle con IDs por capa y frontera physics↛render↛frontend enforcedada por auditoría; sin cambios de comportamiento (30 suites + oráculo 12/212 verdes y gates bit-idénticos)',
+    title: 'W1: reorganización modular de src/ en physics, render y frontend',
+    what: 'W1.1 movimiento de los 25 módulos de src/*.js a src/physics/ (checks, config, gravity, integrator, kerr, observables, rng, ship, sim, spectrum, state, units, vec; byte-idénticos al baseline W0), src/render/ (camera, gl, render, shaders) y src/frontend/ (audio, hooks, hud, input, keymap, main, panel, settings). W1.2 imports relativos actualizados en render/frontend, tests y tools; tools/bundle.mjs con entry=src/frontend/main.js y root=src ⇒ dist/blackhole.js con IDs physics/*, render/* y frontend/* (25 módulos). W1.3 tests/audit.test.mjs escanea recursivamente por capa, enforcea frontera physics↛render↛frontend y allowlist de plataforma (render/gl.js, frontend/{main,input,audio,hud}.js); tests/bundle.test.mjs pinea los 25 IDs por capa. W1.4 ./verify.sh (30 suites + oráculo 12/212), bundle y gate browser WebGL2 780×580 verdes con baseline bit-idéntica (frac=0.0401).',
+    why: 'Preparar el refactor Web activo (PLAN.md W0–W4) antes de la migración final Rust+WGPU: aislar el motor physics intacto, separar render y frontend por capas y dejar la frontera verificada por tests para poder sustituir después WebGL2 por WebGPU (W2) y la lógica de frontend por WASM (W3) sin tocar física.',
+    items: ['gen-web-layers', 'gen-layers', 'tst-suites', 'gl-module', 'hooks-module', 'plat-hud-module'],
+  },
 ];

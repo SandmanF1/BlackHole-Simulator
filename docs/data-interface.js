@@ -7,7 +7,7 @@ window.DOC_SITE.sections.push({
   "navLabel": "Interface",
   "icon": "▣",
   "accent": "#4ade80",
-  "kicker": "src/ DOM · HUD, panel, keymap, settings, input, main, telemetría",
+  "kicker": "src/frontend/ DOM · HUD, panel, keymap, settings, input, main, telemetría",
   "title": "Interface",
   "desc": "HUD y panel de control offline (keybindings editables, instrucciones ES y parámetros Schwarzschild/Kerr en vivo), keymap/settings/panel puros, input con mapa activo, bootstrap/loop del runtime, sonda de hooks, audio procedural, telemetría y export.",
   "itemsHeading": "⚙️ Especificaciones, Reglas y Detalles — Interface",
@@ -36,7 +36,7 @@ window.DOC_SITE.sections.push({
       "tag": "plataforma",
       "status": "vigente",
       "source": {
-        "file": "src/hud.js",
+        "file": "src/frontend/hud.js",
         "lines": "1-969",
         "symbols": [
           "createHud",
@@ -73,7 +73,7 @@ window.DOC_SITE.sections.push({
       "tag": "HUD",
       "status": "vigente",
       "source": {
-        "file": "src/hud.js",
+        "file": "src/frontend/hud.js",
         "lines": "157-203",
         "symbols": [
           "OVERLAY_CIRCLES",
@@ -95,7 +95,7 @@ window.DOC_SITE.sections.push({
       "tag": "capa pura",
       "status": "vigente",
       "source": {
-        "file": "src/panel.js",
+        "file": "src/frontend/panel.js",
         "lines": "1-245",
         "symbols": [
           "PANEL_TABS",
@@ -128,7 +128,7 @@ window.DOC_SITE.sections.push({
       "tag": "plataforma",
       "status": "vigente",
       "source": {
-        "file": "src/hud.js",
+        "file": "src/frontend/hud.js",
         "lines": "353-361, 614-970",
         "symbols": [
           "createPanel",
@@ -157,7 +157,7 @@ window.DOC_SITE.sections.push({
       "tag": "plataforma",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "276-310, 500-510, 782-859, 875-887, 924-943, 1009-1043",
         "symbols": [
           "settings",
@@ -197,7 +197,7 @@ window.DOC_SITE.sections.push({
       "tag": "plataforma",
       "status": "vigente",
       "source": {
-        "file": "src/input.js",
+        "file": "src/frontend/input.js",
         "lines": "1-164",
         "symbols": [
           "createInput",
@@ -212,7 +212,7 @@ window.DOC_SITE.sections.push({
       },
       "bullets": [
         "Capa PURA sin DOM: recibe eventos sintéticos (códigos de tecla, deltas de ratón) y produce comandos abstractos. El cableado real (listeners) lo hace main.js. Sin estado de juego: solo traduce teclas/ratón. Estilo fail-fast homólogo al resto de src/.",
-        "Tablas de mapeo congeladas (contrato de controles, AGENTS.md): ejes de empuje {axis, sign}. Claves opuestas del mismo eje se cancelan (suma con signo + clamp [−1,1], clamp11): W+S → thrustForward = 0. Ejes firmados T15.8a: S/D = retro-empuje (−1), tecla X = thrustUp −1 (abajo). Desde T22.2a las tablas viven en `src/keymap.js` (fuente única pura, ver plat-keymap-module) y `input.js` porta el mapa activo en `input.map` (T22.3, ver plat-input-keymap).",
+        "Tablas de mapeo congeladas (contrato de controles, AGENTS.md): ejes de empuje {axis, sign}. Claves opuestas del mismo eje se cancelan (suma con signo + clamp [−1,1], clamp11): W+S → thrustForward = 0. Ejes firmados T15.8a: S/D = retro-empuje (−1), tecla X = thrustUp −1 (abajo). Desde T22.2a las tablas viven en `src/frontend/keymap.js` (fuente única pura, ver plat-keymap-module) y `input.js` porta el mapa activo en `input.map` (T22.3, ver plat-input-keymap).",
         "Flechas = cámara (T11.2a): CAM_KEY_BINDINGS congelada (ArrowUp/Down → camPitch −1/+1, ArrowLeft/Right → camYaw −1/+1, en el espacio de deltas del ratón: +yaw→+derecha, +pitch→abajo); flechas fuera de THRUST_KEYS — WASD/Space quedan como propulsores. buildFrame emite camYaw/camPitch clampeados [−1,1] (niveles de tecla sostenida).",
         "Brake: Shift izquierdo o derecho (nivel 1 mientras estén oprimidos).",
         "Teclas de flanco (disparan UNA vez por pulsación física; el flanco se consume en buildFrame): C = cámara, P = pausa, Enter = confirmar, R = reinicio con la misma semilla (T4.8; solo activo en captured), 1–4 = presets de órbita (T5.1b; frame.preset con el índice mayor), M = mute de audio (T5.4b), F = panel de física (T5.5), O = overlays (T15.6a), L = cielo lensado/rectilíneo (T15.6b), G = gravedad GR/newtoniana (T15.6b), E = export (T15.6c3), F1 = panel de control (T22.4a).",
@@ -230,7 +230,7 @@ window.DOC_SITE.sections.push({
       "tag": "plataforma",
       "status": "vigente",
       "source": {
-        "file": "src/input.js",
+        "file": "src/frontend/input.js",
         "lines": "1-164",
         "symbols": [
           "createInput",
@@ -263,7 +263,7 @@ window.DOC_SITE.sections.push({
       "tag": "capa pura",
       "status": "vigente",
       "source": {
-        "file": "src/keymap.js",
+        "file": "src/frontend/keymap.js",
         "lines": "1-299",
         "symbols": [
           "KEYMAP_VERSION",
@@ -303,7 +303,7 @@ window.DOC_SITE.sections.push({
       "tag": "capa pura",
       "status": "vigente",
       "source": {
-        "file": "src/settings.js",
+        "file": "src/frontend/settings.js",
         "lines": "1-170",
         "symbols": [
           "SETTINGS_VERSION",
@@ -339,7 +339,7 @@ window.DOC_SITE.sections.push({
       "tag": "plataforma",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "309-310, 567-571, 745-746, 1004-1037",
         "symbols": [
           "NO_SHIP_COMMANDS",
@@ -369,7 +369,7 @@ window.DOC_SITE.sections.push({
       "tag": "control",
       "status": "vigente",
       "source": {
-        "file": "src/ship.js",
+        "file": "src/physics/ship.js",
         "lines": "90-94",
         "symbols": [
           "shipThrustAccel"
@@ -389,7 +389,7 @@ window.DOC_SITE.sections.push({
       "tag": "control",
       "status": "vigente",
       "source": {
-        "file": "src/camera.js",
+        "file": "src/render/camera.js",
         "lines": "104-196",
         "symbols": [
           "updateCamera",
@@ -419,13 +419,13 @@ window.DOC_SITE.sections.push({
       "tag": "plataforma",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "1-35"
       },
       "bullets": [
         "Script ES cableado al grafo real vía bundler (tools/bundle.mjs). Capa de plataforma: DOM + WebGL. Todo lo demás vive en módulos puros: física (sim.js), input puro (input.js), render (render.js + gl.js), GLSL canónico (shaders.js), constantes (config.js).",
         "Espejos temporales eliminados: CFG (T4.2) y GLSL inline (T4.3 — FS_SOURCE se compone de HASH_GLSL/STAR_GLSL/DISK_GLSL + main(); las declaraciones de uniforms se derivan de SCENE_UNIFORMS, fuente única con el pipeline).",
-        "Escena: raymarching de geodésicas null por píxel — integración d²r⃗/dλ² = −3M·b²·r⃗/r⁵ con b² = |r⃗×d|² congelado al inicio (mismo contrato que src/gravity.js); leapfrog simpéctico.",
+        "Escena: raymarching de geodésicas null por píxel — integración d²r⃗/dλ² = −3M·b²·r⃗/r⁵ con b² = |r⃗×d|² congelado al inicio (mismo contrato que src/physics/gravity.js); leapfrog simpéctico.",
         "Máscara de sombra: captura (r < horizonte dentro del budget) → negro puro; escape (r > R_escape con velocidad radial exterior) o budget agotado → fondo. Cámara estática en el plano ecuatorial mirando al origen (modos de cámara: T4.7).",
         "Simulación (T4.2/T4.3): loop de timestep fijo con acumulador (advanceAccumulator); el rAF inyecta elapsed real troceado en ticks de DT_SIM (tope MAX_TICKS_PER_FRAME/frame). Auto-arranque provisional: el primer tick pasa phaseCommand start (boot → flying).",
         "Modo sonda `?probe=N`: simula exactamente N ticks (el tick de arranque cuenta como el primero) SIN rAF, renderiza un frame y publica en el canvas: data-probe, data-phase, data-ready, data-glsl-log, data-black-frac, data-black-cx/cy, data-shadow-left/right, data-bg-max.",
@@ -439,7 +439,7 @@ window.DOC_SITE.sections.push({
       "tag": "plataforma",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "143-262",
         "symbols": [
           "FRAMEBUFFER"
@@ -447,7 +447,7 @@ window.DOC_SITE.sections.push({
       },
       "bullets": [
         "HUD (T4.4): se monta sobre el canvas y se actualiza SOLO desde telemetry(sim); en el loop se refresca a HUD_UPDATE_HZ (config.js).",
-        "Modo sonda: parseo de los 13 hooks en una sola llamada (src/hooks.js, B9/T6.3d — topes PROBE_CAP/FLASH_CAP y validación consolidados); sin match ⇒ modo rAF normal.",
+        "Modo sonda: parseo de los 13 hooks en una sola llamada (src/frontend/hooks.js, B9/T6.3d — topes PROBE_CAP/FLASH_CAP y validación consolidados); sin match ⇒ modo rAF normal.",
         "Frame neutral para el hook de sonda: ceros en todos los ejes (updateCamera exige la forma completa de buildFrame).",
         "Un frame de escena: uniforms vía pipeline (render.js drawFrame) + draw del quad. La cámara (estado congelado de camera.js) aporta posición y base; en el arranque (y modo sonda) es createCamera() default = CAM_POS + base look-at al origen (idéntico al baseline del gate).",
         "flash = nivel de captura [0,1] (T5.3b): redshift directo y stretch con ganancia de config; 0 en vuelo normal (baseline del gate intacto).",
@@ -462,7 +462,7 @@ window.DOC_SITE.sections.push({
       "tag": "plataforma",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "277-467"
       },
       "bullets": [
@@ -489,7 +489,7 @@ window.DOC_SITE.sections.push({
       "tag": "plataforma",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "357-429"
       },
       "bullets": [
@@ -508,7 +508,7 @@ window.DOC_SITE.sections.push({
       "tag": "audio",
       "status": "vigente",
       "source": {
-        "file": "src/audio.js",
+        "file": "src/frontend/audio.js",
         "lines": "1-83",
         "symbols": [
           "createAudio"
@@ -531,7 +531,7 @@ window.DOC_SITE.sections.push({
       "tag": "sonda",
       "status": "vigente",
       "source": {
-        "file": "src/hooks.js",
+        "file": "src/frontend/hooks.js",
         "lines": "1-54",
         "symbols": [
           "parseProbeQuery",
@@ -558,7 +558,7 @@ window.DOC_SITE.sections.push({
       "tag": "telemetría",
       "status": "vigente",
       "source": {
-        "file": "src/sim.js",
+        "file": "src/physics/sim.js",
         "lines": "162-174",
         "symbols": [
           "telemetry"
@@ -580,7 +580,7 @@ window.DOC_SITE.sections.push({
       "tag": "telemetría",
       "status": "vigente",
       "source": {
-        "file": "src/sim.js",
+        "file": "src/physics/sim.js",
         "lines": "193-207",
         "symbols": [
           "simSnapshot"
@@ -598,7 +598,7 @@ window.DOC_SITE.sections.push({
       "tag": "telemetría",
       "status": "vigente",
       "source": {
-        "file": "src/sim.js",
+        "file": "src/physics/sim.js",
         "lines": "212-215",
         "symbols": [
           "captureFlashLevel"
@@ -616,7 +616,7 @@ window.DOC_SITE.sections.push({
       "tag": "observables",
       "status": "vigente",
       "source": {
-        "file": "src/hud.js",
+        "file": "src/frontend/hud.js",
         "lines": "205-263",
         "symbols": [
           "pointerProbe",
@@ -645,7 +645,7 @@ window.DOC_SITE.sections.push({
       "tag": "plataforma",
       "status": "vigente",
       "source": {
-        "file": "src/main.js",
+        "file": "src/frontend/main.js",
         "lines": "651-674",
         "symbols": [
           "exportNow",

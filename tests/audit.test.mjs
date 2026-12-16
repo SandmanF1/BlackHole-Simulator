@@ -125,7 +125,7 @@ export default function () {
     // physics nunca importa render/frontend; render nunca importa frontend.
     const LAYERS = new Set(['physics', 'render', 'frontend']);
     const PLATFORM = new Set([
-      'render/gl.js', 'frontend/main.js', 'frontend/input.js', 'frontend/audio.js', 'frontend/hud.js',
+      'render/gl.js', 'render/gpu.js', 'frontend/main.js', 'frontend/input.js', 'frontend/audio.js', 'frontend/hud.js',
     ]);
     const fromRe = /\bimport\s+(?:[^;'"]*?)\bfrom\s*'([^']+)'/g;
     const bareRe = /\bimport\s*'([^']+)'/g;
