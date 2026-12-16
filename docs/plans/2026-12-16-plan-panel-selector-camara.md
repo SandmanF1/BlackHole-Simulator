@@ -98,3 +98,30 @@ Cada una ≤3 `src/`, ≤1 test nuevo, ~250 líneas netas, ≤4 lecturas; subdiv
   - Verificación: 28 suites + oráculo 12/212 exit 0; gates 780×580 y 1080p
     bit-idénticos al baseline (runtime intacto: mismas tablas congeladas); bundle
     23 módulos.
+- **T22.2b HECHA (2026-12-16).** Módulo puro `src/settings.js` + presets en
+  `src/config.js` (A4):
+  - Schema v1: `bhModel` ('schwarzschild'|'kerr'), `spin` a* ∈ [0,
+    `KERR_A_STAR_MAX`] con **invariante cruzado** `schwarzschild` ⇒ spin === 0
+    (el selector Schwarzschild significa a*=0, rama explícita existente),
+    `massSun` de display (default 1 = contrato HUD vigente `geomToKm(r, 1)`;
+    los presets 10/Sgr A*/M87* son sugerencias de UI para T22.6, no el default),
+    `quality` ('baja'|'media'|'alta'; **media = default del gate**: RENDER_STEPS
+    384 pasos + SSAA 1 — bit-idéntico), `toggles` iniciales {lens: true, grav:
+    true, overlays: false} (claves cerradas).
+  - API espejo de keymap.js: `validateSettings` (forma/rangos/claves
+    desconocidas), `qualityPresetById`, `serializeSettings` (determinista,
+    orden fijo), `parseSettings` (JSON+forma+versión, congelado),
+    `loadSettings`/`saveSettings` (best-effort, `alone.settings.v1`, cualquier
+    fallo => default). `DEFAULT_SETTINGS` congelado profundamente.
+  - `config.js`: `QUALITY_PRESETS` (baja 192/aa1, media 384/aa1, alta 512/aa2),
+    `MASS_PRESETS` (estelar-10, sgr-a 4.3e6, m87 6.5e9), `DISPLAY_MASS_SUN = 1`.
+    Constantes inertes: nada las consume aún (T22.6 cablea) — dist +21 líneas.
+  - `settings.js` **no entra al grafo del bundle** (sin importadores): bundle
+    sigue 23 módulos; pin de bundle.test intacto.
+  - Tests: `tests/settings.test.mjs` nuevo (7 bloques: defaults+congelamiento,
+    BH_MODELS, validación con 22 casos malos + 3 buenos frontera, serialización
+    round-trip/estricta, persistencia best-effort, contrato QUALITY_PRESETS
+    (media == valores del gate), contrato MASS_PRESETS).
+  - Verificación: 29 suites + oráculo 12/212 exit 0; gates 780×580 y 1080p
+    bit-idénticos al baseline; bundle 23 módulos.
+- Pendientes: T22.3 (integración keybindings en input) → T22.4–T22.6 → T22.7 (cierre).

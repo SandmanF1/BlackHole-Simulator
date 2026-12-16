@@ -80,6 +80,24 @@ export const STAR_AMP_MIN = 0.3;       // piso de amplitud para estrellas tenues
 export const AA_SUPERSAMPLE_DEFAULT = 1; // factor SS del FBO de escena por defecto: gate-safe (T15.5b)
 export const AA_SUPERSAMPLE_MAX = 2;     // tope del preset de calidad 2×2 (T15.5b)
 
+// --- Presets de calidad + masa de display (T22.2b) ---
+// Calidad: budget de pasos de raymarching + factor SS. 'media' == default vigente
+// del gate (RENDER_STEPS pasos, SSAA 1) — bit-idéntico al baseline.
+export const QUALITY_PRESETS = Object.freeze([
+  Object.freeze({ id: 'baja', label: 'Baja', steps: RENDER_STEPS / 2, aa: AA_SUPERSAMPLE_DEFAULT }),
+  Object.freeze({ id: 'media', label: 'Media', steps: RENDER_STEPS, aa: AA_SUPERSAMPLE_DEFAULT }),
+  Object.freeze({ id: 'alta', label: 'Alta', steps: RENDER_STEPS_CAP, aa: AA_SUPERSAMPLE_MAX }),
+]);
+
+// Masa de display en M☉ para el selector (T22.6): la física usa unidades
+// geométricas M=1 inamovible; esto sólo escala el texto km/s del HUD.
+export const DISPLAY_MASS_SUN = 1;       // masa de display por defecto (M☉): contrato HUD vigente
+export const MASS_PRESETS = Object.freeze([
+  Object.freeze({ id: 'estelar-10', label: 'Estelar 10 M☉', massSun: 10 }),
+  Object.freeze({ id: 'sgr-a', label: 'Sgr A* 4.3×10⁶ M☉', massSun: 4.3e6 }),
+  Object.freeze({ id: 'm87', label: 'M87* 6.5×10⁹ M☉', massSun: 6.5e9 }),
+]);
+
 // --- Fondo estelar + nebula (T5.2 → T15.1: negro real, sin parallax) ---
 export const STAR_BG_DENSITY = 7;      // rejilla de la segunda capa estelar (más espaciada que STAR_DENSITY)
 export const STAR_BG_GAIN = 0.6;       // atenuación lineal de la segunda capa

@@ -96,6 +96,24 @@
     const AA_SUPERSAMPLE_DEFAULT = 1; // factor SS del FBO de escena por defecto: gate-safe (T15.5b)
     const AA_SUPERSAMPLE_MAX = 2;     // tope del preset de calidad 2×2 (T15.5b)
 
+    // --- Presets de calidad + masa de display (T22.2b) ---
+    // Calidad: budget de pasos de raymarching + factor SS. 'media' == default vigente
+    // del gate (RENDER_STEPS pasos, SSAA 1) — bit-idéntico al baseline.
+    const QUALITY_PRESETS = Object.freeze([
+      Object.freeze({ id: 'baja', label: 'Baja', steps: RENDER_STEPS / 2, aa: AA_SUPERSAMPLE_DEFAULT }),
+      Object.freeze({ id: 'media', label: 'Media', steps: RENDER_STEPS, aa: AA_SUPERSAMPLE_DEFAULT }),
+      Object.freeze({ id: 'alta', label: 'Alta', steps: RENDER_STEPS_CAP, aa: AA_SUPERSAMPLE_MAX }),
+    ]);
+
+    // Masa de display en M☉ para el selector (T22.6): la física usa unidades
+    // geométricas M=1 inamovible; esto sólo escala el texto km/s del HUD.
+    const DISPLAY_MASS_SUN = 1;       // masa de display por defecto (M☉): contrato HUD vigente
+    const MASS_PRESETS = Object.freeze([
+      Object.freeze({ id: 'estelar-10', label: 'Estelar 10 M☉', massSun: 10 }),
+      Object.freeze({ id: 'sgr-a', label: 'Sgr A* 4.3×10⁶ M☉', massSun: 4.3e6 }),
+      Object.freeze({ id: 'm87', label: 'M87* 6.5×10⁹ M☉', massSun: 6.5e9 }),
+    ]);
+
     // --- Fondo estelar + nebula (T5.2 → T15.1: negro real, sin parallax) ---
     const STAR_BG_DENSITY = 7;      // rejilla de la segunda capa estelar (más espaciada que STAR_DENSITY)
     const STAR_BG_GAIN = 0.6;       // atenuación lineal de la segunda capa
@@ -227,6 +245,9 @@
     __exports["STAR_AMP_MIN"] = STAR_AMP_MIN;
     __exports["AA_SUPERSAMPLE_DEFAULT"] = AA_SUPERSAMPLE_DEFAULT;
     __exports["AA_SUPERSAMPLE_MAX"] = AA_SUPERSAMPLE_MAX;
+    __exports["QUALITY_PRESETS"] = QUALITY_PRESETS;
+    __exports["DISPLAY_MASS_SUN"] = DISPLAY_MASS_SUN;
+    __exports["MASS_PRESETS"] = MASS_PRESETS;
     __exports["STAR_BG_DENSITY"] = STAR_BG_DENSITY;
     __exports["STAR_BG_GAIN"] = STAR_BG_GAIN;
     __exports["NEBULA_STRENGTH"] = NEBULA_STRENGTH;
