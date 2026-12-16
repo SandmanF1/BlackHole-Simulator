@@ -3389,13 +3389,14 @@
   __modules["hud.js"] = function (__req, __exports) {
     "use strict";
     // HUD en pantalla (T4.4): capa de plataforma (DOM); se actualiza SOLO desde telemetry(sim), cero estado propio.
-    const {M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, RENDER_FOCAL} = __req('config.js');
+    const {M, RS, FUEL_MAX_KG, HUD_Z_CLAMP, PHOTON_SPHERE, ISCO, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, RENDER_FOCAL, KERR_A_STAR_MAX} = __req('config.js');
     const {projectToScreen} = __req('camera.js');
     const {escapeSpeedLocal, circAngMom, localSpeed, gravRedshift} = __req('observables.js');
     const {geomToKm, geomToSeconds, MASS_PRESETS, rsKm, diskTempK, shadowDiamUas, secondsPerGeomUnit} = __req('units.js');
     const {PHASE_BOOT, PHASE_FLYING, PHASE_CAPTURED, isKnownPhase} = __req('state.js');
     const {DEFAULT_KEYMAP, remapBinding} = __req('keymap.js');
     const {PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions, buildParamsPanel} = __req('panel.js');
+    const {diskOmegaKerr, diskGFactorKerr} = __req('kerr.js');
 
     // Valida el DTO de telemetry(sim): números finitos + fase conocida; claves derivadas de FIELD_SPECS (B8/T6.3c).
     function assertTelemetry(t) {
@@ -3600,11 +3601,13 @@
 
     // Medición al puntero (T15.6c2): rayo rectilíneo píxel→mundo (aprox. sin lensar —
     // no integra geodésicas) y cruce con el plano del disco z=0. Si el cruce cae en la
-    // anilla [DISK_INNER_R, DISK_OUTER_R] devuelve observables de Schwarzschild exactos
-    // (espejo de diskEmit con velocidad del rayo recto); si no, null.
-    // px/py en px CSS; w/h el viewport (el NDC coincide con la proporción del shader).
-    // Puro: sin DOM.
-    function pointerProbe(camPos, basis, px, py, w, h) {
+    // anilla [DISK_INNER_R, DISK_OUTER_R] devuelve observables (espejo de diskEmit con
+    // velocidad del rayo recto); si no, null. spin (T21.1b, opcional, default 0):
+    // spin=0 ⇒ Schwarzschild exacto (bit-idéntico); spin>0 ⇒ g y P∞ espejo Kerr
+    // (kerr.js); vOrb/z1p quedan como estimación Schwarzschild de observador estático
+    // (límite documentado). px/py en px CSS; w/h el viewport (el NDC coincide con la
+    // proporción del shader). Puro: sin DOM.
+    function pointerProbe(camPos, basis, px, py, w, h, spin = 0) {
       if (!Array.isArray(basis) || basis.length !== 9
           || !basis.every((n) => typeof n === 'number' && Number.isFinite(n))) {
         throw new Error('hud: pointerProbe basis inválida (mat3 de 9 finitos)');
@@ -3615,6 +3618,9 @@
       }
       if (![px, py, w, h].every((v) => typeof v === 'number' && Number.isFinite(v)) || !(w > 0 && h > 0)) {
         throw new Error(`hud: pointerProbe px/py/w/h inválidos: ${String(px)}, ${String(py)}, ${String(w)}, ${String(h)}`);
+      }
+      if (!Number.isFinite(spin) || spin < 0 || spin > KERR_A_STAR_MAX) {
+        throw new Error(`hud: pointerProbe spin inválido: ${String(spin)}`);
       }
       // NDC como fsMain (y bottom-up); dir = basis·(ndc, focal), base column-major right|up|fwd.
       const aspect = w / h;
@@ -3634,14 +3640,24 @@
       const r = Math.hypot(x, y);
       if (!(r >= DISK_INNER_R && r <= DISK_OUTER_R)) return null; // fuera de la anilla del disco
       // Espejo de diskEmit (shaders.js): b (parámetro de impacto), g (Doppler+gravitatorio), T(r).
-      const f = 1 - RS / r;
-      const vr = (dx * x + dy * y) / r; // v̂·r̂, con r̂ = p/r
       const hz = x * dy - y * dx; // (p × v̂)_z
-      const vt = hz / r;
-      const E2 = Math.max(vr * vr + f * vt * vt, 1e-12);
-      const b = -hz / Math.sqrt(E2);
-      const om = Math.sqrt(M / (r * r * r)); // Ω kepleriana (exacta en Schwarzschild)
-      const g = Math.sqrt(Math.max(1 - 3 * M / r, 0)) / Math.max(1 - om * b, 0.2);
+      let b, om, g;
+      if (spin > 0) {
+        // Rama Kerr (espejo de diskEmit uSpin>0): b = −hz (E=1 exacto, cv.z = −L_fotón en
+        // rayo inward — T20.4a), Ω y g de kerr.js. vOrb/z1p quedan como estimación
+        // Schwarzschild de observador estático (límite documentado, no Kerr).
+        b = -hz;
+        om = diskOmegaKerr(r, spin, M);
+        g = diskGFactorKerr(r, spin, M, b);
+      } else {
+        const f = 1 - RS / r;
+        const vr = (dx * x + dy * y) / r; // v̂·r̂, con r̂ = p/r
+        const vt = hz / r;
+        const E2 = Math.max(vr * vr + f * vt * vt, 1e-12);
+        b = -hz / Math.sqrt(E2);
+        om = Math.sqrt(M / (r * r * r)); // Ω kepleriana (exacta en Schwarzschild)
+        g = Math.sqrt(Math.max(1 - 3 * M / r, 0)) / Math.max(1 - om * b, 0.2);
+      }
       const shape = (DISK_INNER_R / r) ** 3 * (1 - Math.sqrt(DISK_INNER_R / r));
       const tLocal = DISK_T_PEAK * (shape / DISK_SHAPE_PEAK) ** 0.25;
       return Object.freeze({
@@ -3649,7 +3665,7 @@
         tLocal,
         tObs: g * tLocal,
         vOrb: Math.sqrt(M / (r - 2 * M)), // velocidad orbital local (observador estático)
-        periodGeom: 2 * Math.PI * Math.sqrt((r * r * r) / M), // P∞ = 2π/Ω (tiempo coordenado)
+        periodGeom: spin > 0 ? 2 * Math.PI / om : 2 * Math.PI * Math.sqrt((r * r * r) / M), // P∞ = 2π/Ω
         z1p: 1 + gravRedshift(r, M), // 1 + corrimiento gravitatorio
       });
     }
@@ -5166,15 +5182,40 @@
     vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds, float rho, float hs) {
       float r = length(p.xy);
       if (r < rIn || r > rOut) return vec3(0.0);
-      float f = 1.0 - 2.0 * M / r;
-      vec3 rhat = p / max(length(p), 1e-6);
-      float vr = dot(vel, rhat);
-      float vt = hz / r;
-      float E2 = max(vr * vr + f * vt * vt, 1e-12);
-      // El rayo se integra cámara→disco: h = x×v_shader = −L_fotón => b = −h_z/E.
-      float b = -hz / sqrt(E2);
-      float Om = sqrt(M / (r * r * r)); // Ω kepleriana exacta (Schwarzschild)
-      float g = sqrt(max(1.0 - 3.0 * M / r, 0.0)) / max(1.0 - Om * b, 0.2);
+      // T21.1b: emisor Kerr (uSpin>0) vs Schwarzschild (uSpin=0 — bit-idéntico al
+      // baseline). Kerr ecuatorial exacto (rama T20.4a): E=1 y cv.z = −L_fotón en el
+      // rayo inward ⇒ b = −h_z exacto (la estimación E2 de la rama Schwarzschild sólo
+      // es exacta ahí). g = 1/(u^t(1−Ωb)) en forma cerrada (mirror de kerr.js, T21.1a;
+      // cerrada ≡ definicional verificada simbólicamente): con x = r/M y
+      // D = x^{3/2}−3x^{1/2}+2a*, g = x^{3/4}√D/(x^{3/2}+a*−b/M). Denominador
+      // clampeado a 0.2 (mismo guard que la rama Schwarzschild; en el anillo x≥6 el
+      // denominador es ≳8, el clamp sólo cubre fp/polo). La forma NT no depende de a*
+      // (anillo fijo, T20.4b). Ramas con condiciones complementarias (==0.0 /
+      // !=0.0) en vez de if/else: el conector "} else {" es token de control flow
+      // genérico que también vive en la integración de rayos de main.js y el cheque
+      // anti-espejo T4.3 compara líneas canónicas (falso positivo); semántica
+      // idéntica para uSpin ∈ [0, 0.999]. g inicializada para evitar aviso
+      // "posiblemente no inicializada" en ANGLE (gate glsl-log="").
+      float g = 0.0;
+      if (uSpin == 0.0) {
+        float f = 1.0 - 2.0 * M / r;
+        vec3 rhat = p / max(length(p), 1e-6);
+        float vr = dot(vel, rhat);
+        float vt = hz / r;
+        float E2 = max(vr * vr + f * vt * vt, 1e-12);
+        // El rayo se integra cámara→disco: h = x×v_shader = −L_fotón => b = −h_z/E.
+        float b = -hz / sqrt(E2);
+        float Om = sqrt(M / (r * r * r)); // Ω kepleriana exacta (Schwarzschild)
+        g = sqrt(max(1.0 - 3.0 * M / r, 0.0)) / max(1.0 - Om * b, 0.2);
+      }
+      if (uSpin != 0.0) {
+        float aK = uSpin; // a* adimensional
+        float x = r / M;
+        float xh = sqrt(x);
+        float D = x * xh - 3.0 * xh + 2.0 * aK;
+        float b = -hz; // E=1: b = L_fotón exacto — cv.z = −L_fotón en rayo inward (T20.4a)
+        g = xh * sqrt(xh) * sqrt(max(D, 0.0)) / max(x * xh + aK - b / M, 0.2);
+      }
       float shapePeak = pow(36.0 / 49.0, 3.0) * (1.0 / 7.0); // valor de shape en r = (49/36) rIn
       // T16.3: elemento radial clippeado al anillo + Gauss–Legendre 3 puntos.
       float ea = max(r - 0.5 * ds, rIn);
@@ -6423,7 +6464,7 @@
         // cruce en la anilla. data-pointer expone el estado al gate.
         const probe = pointerPx === null || snapShip.phase !== PHASE_FLYING ? null
           : pointerProbe(cam.pos, cam.basis, pointerPx.x, pointerPx.y,
-              window.innerWidth, window.innerHeight);
+              window.innerWidth, window.innerHeight, spinMode);
         hud.updatePointerProbe(probe === null ? null
           : { probe, u: pointerPx.x / window.innerWidth, v: pointerPx.y / window.innerHeight });
         canvas.setAttribute('data-pointer', probe === null ? '0' : '1');

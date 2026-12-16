@@ -10,6 +10,9 @@ Simulación navegable de agujero negro Schwarzschild. Entrada: `index.html` (100
 | `npm run build` | `node tools/bundle.mjs` → `dist/blackhole.js` (bundle versionado que carga `index.html`) |
 | `bash tools/browser-check.sh` | gate headless Brave/Chrome sobre `file://` + `?probe=N` (arg4 windowSize = 1080p) |
 
+## Lectura de documentos (regla usuario 2026-12-16)
+Prohibido leer `.md` completos (infla el contexto): usar `grep`/`sed -n` con offset para localizar y leer solo el tramo necesario; ediciones quirúrgicas (nunca reescribir archivos enteros salvo necesidad absoluta). Para information de documentos grandes, delegar a un subagente `@explore`.
+
 ## Reglas de arquitectura (no negociables, detalle en `PLAN.md` §0)
 - **A1.** Física/simulación = módulos puros sin DOM/WebGL; render solo consume estado (solo lectura).
 - **A2.** Timestep fijo `dt = 1/120 s`; el loop inyecta dt; shader = función pura del estado.

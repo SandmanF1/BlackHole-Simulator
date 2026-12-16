@@ -1063,7 +1063,7 @@ float kerrPhid(float ri, float lam, float a) {
     // cruce en la anilla. data-pointer expone el estado al gate.
     const probe = pointerPx === null || snapShip.phase !== PHASE_FLYING ? null
       : pointerProbe(cam.pos, cam.basis, pointerPx.x, pointerPx.y,
-          window.innerWidth, window.innerHeight);
+          window.innerWidth, window.innerHeight, spinMode);
     hud.updatePointerProbe(probe === null ? null
       : { probe, u: pointerPx.x / window.innerWidth, v: pointerPx.y / window.innerHeight });
     canvas.setAttribute('data-pointer', probe === null ? '0' : '1');

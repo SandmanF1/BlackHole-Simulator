@@ -61,3 +61,44 @@ T21.1b (cableado) + T21.1c (perfil NT/Page–Thorne, verificar fórmula primero)
 - Nota: el dominio de u^t/g es D>0 (raíz de D para a*=0.999 en x≈1.052, muy
   por debajo del anillo del disco x≥6) — NO coincide con r_ph_pro; documentado
   en el comentario de `diskUtauKerr`.
+
+### T21.1b — Cableado del disco Kerr (HECHA 2026-12-16)
+- **Alcance (3 archivos src):** `shaders.js` (`diskEmit` rama Kerr), `hud.js`
+  (`pointerProbe(..., spin=0)` + guard fail-fast), `main.js` (pasa `spinMode`).
+- **Shader:** rama `uSpin != 0.0` con `b = −hz` exacto (E=1) y
+  `g = x^{3/4}√D/max(x^{3/2}+a*−b/M, 0.2)` — mirror GLSL de `diskGFactorKerr`
+  (T21.1a). La rama `uSpin == 0.0` quedó byte-idéntica (gate bit-idéntico).
+- **Signo de b verificado dos vías (MCP `math-physics`):** (1) sympy:
+  `R_shader(λ=L_std(E=1,L)) = R_std` exacto y `R_shader(λ=−L) − R_std = −8LMar`
+  (la rama estándar usa L del fotón outward); (2) shooting numérico desde
+  C=(26,0,0) hacia el disco (a*=0.9): el fotón que regres a p→C solo hits con
+  `L = −cv.z` para ψ=±12 (`+cv.z` False, `−cv.z` True en ambos) — coherente con
+  `v_ray ∝ −v_fotón` en espacio plano. Conclusión: `b = −hz` en la rama Kerr.
+- **Fix de álgebra previo al commit:** `Om` tenía `sqrt(M)` donde la álgebra
+  exacta da `M` (Ω = √M/(r^{3/2}+a√M) = 1/(M(x^{3/2}+a*))); M=1 inamovible
+  enmascaraba el factor, pero la fórmula debía ser correcta para M general.
+  `Om` resultó además código muerto (la forma cerrada de g absorbe Ω) — retirado.
+- **Pin T4.3 (anti-espejo, NO relajado):** `if (uSpin > 0.0) {` de DISK_GLSL
+  colisionaba con la integración de rayos de main.js y `} else {` también
+  (token genérico presente en ambos). Fix en el código: ramas con condiciones
+  complementarias `== 0.0` / `!= 0.0` (semántica idéntica para uSpin ∈
+  [0, 0.999]) + `float g = 0.0;` (evita aviso ANGLE de variable posiblemente
+  no inicializada; el gate pinea `glsl-log=""`). Las comillas invertidas de los
+  comentarios GLSL rompían el template literal JS — retiradas.
+- **HUD:** guard `spin` fail-fast (no finito / <0 / >KERR_A_STAR_MAX — el
+  clamp inactivo del shader es inactivo también aquí: |hz| ≤ r ⇒ den ≥
+  x^{3/2}−x ≥ 8.7 en el anillo, luego `diskGFactorKerr` crudo ≡ g clampeado del
+  shader bit a bit). vOrb/z1p siguen siendo estimación Schwarzschild de
+  observador estático (límite documentado en el comentario y en el test).
+- **Test nuevo (hud.test.mjs):** cruce fuera del plano xz (T=[10,8,0] ⇒ hz≠0,
+  b=−208/√345 analítico), spin=0 explícito ≡ default (deepEqual), g/P∞ contra
+  forma cerrada ±fp, paridad exacta con `diskOmegaKerr`/`diskGFactorKerr`,
+  `notEqual` contra la rama Schwarz, tLocal/vOrb/z1p invariantes, den > 0.2,
+  fail-fast (NaN/−0.1/1.5).
+- **Verificación:** verify 30 suites + oráculo 12/212 exit 0; gates default
+  bit-idénticos (780×580 frac=0.0401 borde [324,455] disco=0.5382 ratio 3.58;
+  1080p frac=0.0347 borde [819,1100] disco=0.5154 ratio 3.54); run spin=999
+  disk-frac 0.0246→0.0249 / 0.0214→0.0216 (banda [0.015,0.035]) — la emisión
+  Kerr cambió los píxeles del disco bajo spin; el ratio de sombra (3.58/3.54)
+  no se mueve porque el gate compone el disco en negro (ignora diskAcc).
+  glsl-log="" y 0 errores de consola; bundle 25 módulos.

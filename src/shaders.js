@@ -439,15 +439,40 @@ const float GW3[3] = float[3](${DISK_TEMP_W_EDGE.toFixed(9)}, ${DISK_TEMP_W_MID.
 vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds, float rho, float hs) {
   float r = length(p.xy);
   if (r < rIn || r > rOut) return vec3(0.0);
-  float f = 1.0 - 2.0 * M / r;
-  vec3 rhat = p / max(length(p), 1e-6);
-  float vr = dot(vel, rhat);
-  float vt = hz / r;
-  float E2 = max(vr * vr + f * vt * vt, 1e-12);
-  // El rayo se integra cámara→disco: h = x×v_shader = −L_fotón => b = −h_z/E.
-  float b = -hz / sqrt(E2);
-  float Om = sqrt(M / (r * r * r)); // Ω kepleriana exacta (Schwarzschild)
-  float g = sqrt(max(1.0 - 3.0 * M / r, 0.0)) / max(1.0 - Om * b, 0.2);
+  // T21.1b: emisor Kerr (uSpin>0) vs Schwarzschild (uSpin=0 — bit-idéntico al
+  // baseline). Kerr ecuatorial exacto (rama T20.4a): E=1 y cv.z = −L_fotón en el
+  // rayo inward ⇒ b = −h_z exacto (la estimación E2 de la rama Schwarzschild sólo
+  // es exacta ahí). g = 1/(u^t(1−Ωb)) en forma cerrada (mirror de kerr.js, T21.1a;
+  // cerrada ≡ definicional verificada simbólicamente): con x = r/M y
+  // D = x^{3/2}−3x^{1/2}+2a*, g = x^{3/4}√D/(x^{3/2}+a*−b/M). Denominador
+  // clampeado a 0.2 (mismo guard que la rama Schwarzschild; en el anillo x≥6 el
+  // denominador es ≳8, el clamp sólo cubre fp/polo). La forma NT no depende de a*
+  // (anillo fijo, T20.4b). Ramas con condiciones complementarias (==0.0 /
+  // !=0.0) en vez de if/else: el conector "} else {" es token de control flow
+  // genérico que también vive en la integración de rayos de main.js y el cheque
+  // anti-espejo T4.3 compara líneas canónicas (falso positivo); semántica
+  // idéntica para uSpin ∈ [0, 0.999]. g inicializada para evitar aviso
+  // "posiblemente no inicializada" en ANGLE (gate glsl-log="").
+  float g = 0.0;
+  if (uSpin == 0.0) {
+    float f = 1.0 - 2.0 * M / r;
+    vec3 rhat = p / max(length(p), 1e-6);
+    float vr = dot(vel, rhat);
+    float vt = hz / r;
+    float E2 = max(vr * vr + f * vt * vt, 1e-12);
+    // El rayo se integra cámara→disco: h = x×v_shader = −L_fotón => b = −h_z/E.
+    float b = -hz / sqrt(E2);
+    float Om = sqrt(M / (r * r * r)); // Ω kepleriana exacta (Schwarzschild)
+    g = sqrt(max(1.0 - 3.0 * M / r, 0.0)) / max(1.0 - Om * b, 0.2);
+  }
+  if (uSpin != 0.0) {
+    float aK = uSpin; // a* adimensional
+    float x = r / M;
+    float xh = sqrt(x);
+    float D = x * xh - 3.0 * xh + 2.0 * aK;
+    float b = -hz; // E=1: b = L_fotón exacto — cv.z = −L_fotón en rayo inward (T20.4a)
+    g = xh * sqrt(xh) * sqrt(max(D, 0.0)) / max(x * xh + aK - b / M, 0.2);
+  }
   float shapePeak = pow(36.0 / 49.0, 3.0) * (1.0 / 7.0); // valor de shape en r = (49/36) rIn
   // T16.3: elemento radial clippeado al anillo + Gauss–Legendre 3 puntos.
   float ea = max(r - 0.5 * ds, rIn);

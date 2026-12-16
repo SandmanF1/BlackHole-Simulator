@@ -15,6 +15,7 @@ import { PANEL_TABS, PANEL_TAB_LABELS, buildControlsTable, buildInstructions, ap
 import { DEFAULT_SETTINGS } from '../src/settings.js';
 import { RS, FUEL_MAX_KG, HUD_Z_CLAMP, DEFAULT_SEED, PHOTON_SPHERE, ISCO, M, CAM_POS, DISK_INNER_R, DISK_T_PEAK, RENDER_FOCAL } from '../src/config.js';
 import { cameraBasis } from '../src/render.js';
+import { diskOmegaKerr, diskGFactorKerr } from '../src/kerr.js';
 import { createSim, stepSim, telemetry } from '../src/sim.js';
 
 // Stub DOM mínimo homólogo al de main.test.mjs: elementos con attrs/style/
@@ -569,6 +570,72 @@ test('hud: pointerProbe — observables exactos en la anilla; null fuera de domi
   // Fail-fast: basis inválida / px no finito.
   assert.throws(() => pointerProbe(CAM_POS, [1, 0, 0], W / 2, H / 2, W, H), /basis/);
   assert.throws(() => pointerProbe(CAM_POS, basis, Number.NaN, 0, W, H), /px/);
+});
+
+test('hud: pointerProbe — rama Kerr (spin>0) espeja kerr.js; spin=0 bit-idéntico (T21.1b)', () => {
+  // Misma geometría anclada que T15.6c2, pero con cruce FUERA del plano xz
+  // (T = [10, 8, 0]) para que hz ≠ 0 y la rama Kerr quede probada con b ≠ 0.
+  const basis = cameraBasis(CAM_POS);
+  const W = 800, H = 600;
+  const dot = (a, b2) => a[0] * b2[0] + a[1] * b2[1] + a[2] * b2[2];
+  const right = [basis[0], basis[1], basis[2]];
+  const up = [basis[3], basis[4], basis[5]];
+  const fwd = [basis[6], basis[7], basis[8]];
+  const aspect = W / H;
+  const pixelFor = (target) => {
+    const d = [target[0] - CAM_POS[0], target[1] - CAM_POS[1], target[2] - CAM_POS[2]];
+    const dl = Math.hypot(d[0], d[1], d[2]);
+    const u = d.map((x) => x / dl);
+    const nx = RENDER_FOCAL * dot(u, right) / dot(u, fwd);
+    const ny = RENDER_FOCAL * dot(u, up) / dot(u, fwd);
+    return [((nx / aspect) + 1) / 2 * W, (1 - ny) / 2 * H];
+  };
+  const spin = 0.9;
+  const [px, py] = pixelFor([10, 8, 0]);
+  // Recálculo analítico independiente: dir del rayo ∝ T − CAM_POS (pixelFor es
+  // su mapa inverso exacto) y T cae en el plano z=0 ⇒ el cruce ES T.
+  const dT = [10 - CAM_POS[0], 8 - CAM_POS[1], -CAM_POS[2]];
+  const dln = Math.hypot(dT[0], dT[1], dT[2]);
+  const ux = dT[0] / dln, uy = dT[1] / dln;
+  const rExp = Math.hypot(10, 8);
+  const hzExp = 10 * uy - 8 * ux; // (p × v̂)_z con v̂ = (ux, uy, uz)
+  const bExp = -hzExp; // E=1: b = −hz exacto (T20.4a/T21.1a)
+
+  const p0 = pointerProbe(CAM_POS, basis, px, py, W, H);
+  const p0z = pointerProbe(CAM_POS, basis, px, py, W, H, 0);
+  assert.ok(p0 !== null && p0z !== null, 'el rayo cruza la anilla');
+  assert.deepEqual(p0, p0z, 'spin=0 explícito ≡ default (bit-idéntico)');
+
+  const pK = pointerProbe(CAM_POS, basis, px, py, W, H, spin);
+  assert.ok(Math.abs(pK.r - rExp) < 1e-9);
+  assert.ok(Math.abs(pK.b - bExp) < 1e-12, 'b = −hz exacto (E=1, sin normalización E2)');
+  // Forma cerrada kerr.js (M = 1): Ω = 1/(x^{3/2}+a*), g = x^{3/4}√D/(x^{3/2}+a*−b).
+  const x = rExp, xh = Math.sqrt(x);
+  const D = x * xh - 3 * xh + 2 * spin;
+  const omExp = 1 / (x * xh + spin);
+  const gExp = xh * Math.sqrt(xh) * Math.sqrt(D) / (x * xh + spin - bExp);
+  assert.ok(Math.abs(pK.g - gExp) < 1e-12, 'g espeja la forma cerrada Kerr');
+  assert.ok(Math.abs(pK.periodGeom - 2 * Math.PI / omExp) < 1e-9, 'P∞ = 2π/Ω_Kerr');
+  // Paridad exacta con los exports de kerr.js (fuente única de la forma cerrada).
+  assert.equal(pK.g, diskGFactorKerr(pK.r, spin, M, pK.b));
+  assert.equal(pK.periodGeom, 2 * Math.PI / diskOmegaKerr(pK.r, spin, M));
+  // La rama Kerr está cableada: difiere de Schwarzschild en el mismo píxel.
+  assert.notEqual(pK.g, p0.g);
+  assert.notEqual(pK.b, p0.b, 'rama Schwarz normaliza por E2; Kerr usa −hz crudo');
+  // Límites documentados: vOrb/z1p siguen siendo estimación Schwarzschild de
+  // observador estático; T_local (perfil NT, anillo fijo T20.4b) no depende de a*.
+  assert.equal(pK.vOrb, p0.vOrb);
+  assert.equal(pK.z1p, p0.z1p);
+  assert.equal(pK.tLocal, p0.tLocal);
+  assert.ok(Math.abs(pK.tObs - pK.g * pK.tLocal) < 1e-9, 'T_obs = g·T_local');
+  // El clamp max(den, 0.2) del shader es inactivo en la anilla (|hz| ≤ r ⇒
+  // den ≥ x^{3/2}−x ≥ 8.7 en x ≥ 6): g crudo ≡ g clampeado bit a bit.
+  const den = x * xh + spin - bExp;
+  assert.ok(den > 0.2, `denominator inactivo al clamp: ${den}`);
+  // Fail-fast: spin fuera de [0, KERR_A_STAR_MAX] o no finito.
+  assert.throws(() => pointerProbe(CAM_POS, basis, px, py, W, H, Number.NaN), /spin/);
+  assert.throws(() => pointerProbe(CAM_POS, basis, px, py, W, H, -0.1), /spin/);
+  assert.throws(() => pointerProbe(CAM_POS, basis, px, py, W, H, 1.5), /spin/);
 });
 
 test('hud: updatePointerProbe — mostrar/ocultar, volteo en bordes, fail-fast (T15.6c2)', () => {
