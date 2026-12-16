@@ -524,7 +524,7 @@ float kerrPhid(float ri, float lam, float a) {
       diskView: diskViewValue,
       redshift: flash,
       stretch: flash * STRETCH_GAIN,
-      time: sim.state.simTime, // advección del disco (T11.3); determinista por ticks
+      time: visualTime, // advección del disco (T11.3/T22.1b): reloj de pared vivo; sonda = simTime
       lens: lensMode, // cielo lensado/rectilíneo (T15.6b)
       grav: gravMode, // GR/newtoniana (T15.6b)
       spin: spinMode, // a* de Kerr (T20.3; 0 = Schwarzschild)
@@ -693,6 +693,11 @@ float kerrPhid(float ri, float lam, float a) {
   let gravMode = gravHook === null ? 1 : gravHook;
   let spinMode = spinHook === null ? settings.spin : spinHook; // a* de Kerr (T20.3/T22.6b: default del ajuste persistido)
   let overlaysOn = overlayHook !== null && overlayHook !== 0;
+  // Reloj visual del disco (T22.1b/U1): avanza con reloj de pared mientras la
+  // escena corre (sin pausa y con el panel cerrado); free camera y fase captured
+  // congelan simTime, pero el disco debe seguir orbitando. El path de sonda lo
+  // fija a simTime (determinismo por ticks del gate).
+  let visualTime = 0;
   canvas.setAttribute('data-lens', String(lensMode));
   canvas.setAttribute('data-grav', String(gravMode));
   canvas.setAttribute('data-spin', String(spinMode));
@@ -741,6 +746,9 @@ float kerrPhid(float ri, float lam, float a) {
     canvas.setAttribute('data-cam', cam.mode);
     // Nivel de flash (T5.3b): en sonda lo fuerza &flash=K; sin hook, 0.
     const probeFlash = flashValue === null ? 0 : captureFlashLevel(flashValue);
+    // Sonda (T22.1b): reloj visual del disco = simTime — determinismo por ticks
+    // del gate (bit-idéntico al baseline a*=0).
+    visualTime = sim.state.simTime;
     renderFrame(cam, probeFlash);
     canvas.setAttribute('data-flash', probeFlash.toFixed(3));
     // Overlays (T15.6c1): el path de sonda no corre el loop; refresco único de la capa.
@@ -983,10 +991,13 @@ float kerrPhid(float ri, float lam, float a) {
       last = now; // drena el acumulador (sin ticks dobles en este frame)
     }
     let ticks = 0;
+    // Wall time del frame ≥ 0 (reloj visual T22.1b): el primer timestamp rAF puede
+    // ser ANTERIOR al performance.now() de evaluación del script (vsync de Chromium).
+    const elapsed = Math.max(0, (now - last) / 1000);
     if (paused) {
       last = now;
     } else {
-      const adv = advanceAccumulator(accState, (now - last) / 1000);
+      const adv = advanceAccumulator(accState, elapsed);
       accState = adv;
       last = now;
       ticks = adv.ticks;
@@ -1024,6 +1035,12 @@ float kerrPhid(float ri, float lam, float a) {
       hudT = Number.NaN;
     }
     canvas.setAttribute('data-cam', cam.mode);
+    // Reloj visual del disco (T22.1b/U1): avanza con reloj de pared acotado a
+    // MAX_TICKS_PER_FRAME·DT_SIM mientras no haya pausa — free camera (sin
+    // ticks) y fase captured (simTime congelado) dejan el disco quieto sin él.
+    if (!paused) {
+      visualTime += Math.min(elapsed, MAX_TICKS_PER_FRAME * DT_SIM);
+    }
     // Flash de captura (T5.3b): cuenta frames renderizados en captured y decae lineal; se limpia en reinicio/preset.
     if (sim.state.phase === PHASE_CAPTURED) {
       captureFrames = captureFrames === null ? 0 : captureFrames + 1;

@@ -89,7 +89,7 @@ function makeStubGL({ compileOk = true, linkOk = true, fill = 255, pattern = nul
 // Ejecuta el bundle de src/main.js en un vm con stubs. Devuelve attrs del
 // canvas, llamadas GL grabadas, errores de consola, callbacks rAF pendientes
 // y los listener registrados (window/canvas) para eventos sintéticos (T4.3).
-function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h = 720 } = {}) {
+function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h = 720, perfNow = 0 } = {}) {
   const { stub, calls } = makeStubGL(glOpts);
   const attrs = {};
   const errors = [];
@@ -148,7 +148,7 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
     document,
     window: windowStub,
     console: consoleStub,
-    performance: { now: () => 0 }, // referencia temporal del loop rAF (T4.2)
+    performance: { now: () => perfNow }, // referencia temporal del loop rAF (T4.2)
   });
   // Grafo real cableado vía bundler (T4.2): el mismo IIFE que carga index.html.
   const code = buildBundle({ entry: join(srcDir, 'main.js') });
@@ -921,5 +921,46 @@ export default function () {
     assert.equal(attrs['data-bh-model'], 'schwarzschild');
     for (let t = 0; t <= 16; t += 16) raf[0](t);
     assert.equal(store.size, 0, 'sin interacción => nada persistido');
+  }
+
+  // --- T22.1b (U1): reloj visual del disco — cámara libre (default) sin ticks:
+  // uTime avanza con reloj de pared acotado (el disco rota al arrancar); pausa
+  // lo congela. Regresión: simTime congelado en free NO debe congelar uTime.
+  {
+    const { calls, raf, winListeners } = runMain({ search: '' });
+    const uTimes = () => calls.filter((c) => c[0] === 'uniform1f' && c[1] === 'uTime').map((c) => c[2]);
+    raf[0](16); // frame 1: wall 16 ms => reloj = 0.016 s (además tick de arranque)
+    let t = uTimes();
+    assert.ok(Math.abs(t[t.length - 1] - 0.016) < 1e-9, 'frame 1: uTime = wall del frame');
+    raf[0](1016); // +1 s de pared => clampeado a MAX_TICKS_PER_FRAME·DT_SIM = 8/120
+    const t2 = uTimes().pop();
+    assert.ok(t2 > 0.016, 'free camera: uTime progresa sin simTime (U1)');
+    assert.ok(Math.abs(t2 - (0.016 + 8 / 120)) < 1e-9, 'tope por frame MAX_TICKS_PER_FRAME·DT_SIM');
+    // Pausa (KeyP; fase flying ya alcanzada en el frame 1): reloj congelado.
+    winListeners.keydown[0]({ code: 'KeyP' });
+    raf[0](1032);
+    const t3 = uTimes().pop();
+    raf[0](1048);
+    assert.equal(uTimes().pop(), t3, 'pausa congela el reloj visual');
+    assert.ok(Math.abs(t3 - t2) < 1e-9, 'el frame pausado conserva el reloj');
+  }
+
+  // --- T22.1b: sonda &probe=30 — uTime = simTime = 30/120 (gate bit-idéntico:
+  // el path de sonda fija el reloj a simTime, determinismo por ticks).
+  {
+    const { calls } = runMain({ search: '&probe=30' });
+    const t = calls.filter((c) => c[0] === 'uniform1f' && c[1] === 'uTime').map((c) => c[2]);
+    assert.ok(Math.abs(t[t.length - 1] - 30 / 120) < 1e-9, 'sonda: uTime = simTime');
+  }
+
+  // --- T22.1b: regresión real (Brave headless) — el primer timestamp rAF puede
+  // ser ANTERIOR al performance.now() de evaluación (vsync de Chromium) => elapsed
+  // negativo; sin clampeo, visualTime < 0 revienta la validación de drawFrame.
+  {
+    const { raf, calls, errors } = runMain({ search: '', perfNow: 100 });
+    raf[0](16); // now=16 < perfNow=100 => elapsed negativo => clampeado a 0
+    assert.deepEqual(errors, [], 'sin errores de consola');
+    const t = calls.filter((c) => c[0] === 'uniform1f' && c[1] === 'uTime').map((c) => c[2]);
+    assert.equal(t[t.length - 1], 0, 'elapsed negativo => reloj 0 (nunca negativo)');
   }
 }
