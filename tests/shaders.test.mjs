@@ -146,6 +146,12 @@ export default function shadersTests() {
     assert.ok(mainSrc.includes('if (uGrav > 0.5)'), 'rama GR/newtoniana en nullAccel (T15.6b)');
     assert.ok(mainSrc.includes('uLens > 0.5 ? normalize(vel) : normalize(vel0)'),
       'rama cielo lensado/rectilíneo (T15.6b)');
+    // T20.3: rama Kerr gravitomagnética (uSpin>0) — aceleración explícita; a=0 omite
+    // la rama (bit-idéntico a Schwarzschild). El RK4 pasa la velocidad del stage.
+    assert.ok(mainSrc.includes('if (uSpin > 0.0) acc += uSpin * cross(2.0 * uM * p / r5, normalize(v));'),
+      'rama Kerr gravitomagnética en nullAccel (T20.3)');
+    assert.ok(mainSrc.includes('nullAccel(pos, h2, normalize(vel))'),
+      'RK4 pasa velocidad normalizada del stage a nullAccel (T20.3)');
     // T15.9b: motas redondeadas — rejilla 2D co-rotante con kernel de soporte compacto
     // (smoothstep que se anula en dist >= r_p) y vecindario 3×3; sin gaussiana sin
     // soporte (dibujaba tiles cuadrados) y sin capa en z. Constantes compile-time.

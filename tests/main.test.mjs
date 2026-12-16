@@ -500,6 +500,11 @@ export default function () {
     assert.equal(plain.attrs['data-overlay'], '0', 'default: capa apagada');
     assert.equal(plain.attrs['data-lens'], '1', 'default: cielo lensado');
     assert.equal(plain.attrs['data-grav'], '1', 'default: GR');
+    assert.equal(plain.attrs['data-spin'], '0', 'default: Schwarzschild (a* = 0)');
+    // T20.3: &spin=NNN publica data-spin con a* = NNN/1000.
+    const spinRun = runMain({ search: '?probe=1&spin=500' });
+    assert.equal(spinRun.attrs['data-spin'], '0.5', '&spin=500 ⇒ a* = 0.5');
+    assert.deepEqual(spinRun.errors, [], 'sin errores de consola con spin');
     assert.deepEqual(hook.errors, [], 'sin errores de consola en sonda');
   }
 

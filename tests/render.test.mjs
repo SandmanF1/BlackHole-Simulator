@@ -17,8 +17,9 @@ import {
   M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R,
   RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_GAIN,
   STAR_BG_DENSITY, STAR_BG_GAIN, NEBULA_STRENGTH,
-  CAM_POS,
+  CAM_POS, KERR_A_STAR, KERR_A_STAR_MAX,
 } from '../src/config.js';
+import { horizonR, iscoPro } from '../src/kerr.js';
 
 // Stub grabador de llamadas GL (mínimo para uniformPipeline).
 const makeRecordingGL = () => {
@@ -67,19 +68,20 @@ const BASIS_EXPECTED = basisOf(CAM_POS);
 // T15.1 (Hito 15): -1 uStarBgDepth — retirado el parallax falso de starLayerPar
 // (deriva reconocida del contrato T5.2; las estrellas no tienen parallax observable).
 // T15.6b: +2 uLens/uGrav (modos de comparación render-only).
-test('render: spec de uniforms completa (22, espejo de main.js)', () => {
+// T20.3: +1 uSpin (spin adimensional a* de Kerr; 0 = Schwarzschild).
+test('render: spec de uniforms completa (23, espejo de main.js)', () => {
   const names = Object.keys(render.SCENE_UNIFORMS);
-  assert.equal(names.length, 22);
+  assert.equal(names.length, 23);
   for (const required of ['uCamPos', 'uCamBasis', 'uM', 'uHorizonR', 'uFocal', 'uEscapeR',
     'uSteps', 'uResolution', 'uStarDensity', 'uStarBgDensity', 'uStarBgGain',
     'uNebula', 'uRedshift', 'uStretch', 'uDiskIn', 'uDiskOut', 'uDiskView', 'uDiskTemp', 'uDiskGain', 'uTime',
-    'uLens', 'uGrav']) {
+    'uLens', 'uGrav', 'uSpin']) {
     assert.ok(names.includes(required), `falta ${required}`);
   }
   assert.ok(Object.isFrozen(render.SCENE_UNIFORMS));
 });
 
-test('render: drawFrame despacha use + 22 uniforms en orden exacto', () => {
+test('render: drawFrame despacha use + 23 uniforms en orden exacto', () => {
   const { pipeline, calls } = makeRecordingPipeline();
   render.drawFrame(pipeline, { camPos: CAM_POS, width: 780, height: 443 });
   assert.deepEqual(calls, [
@@ -106,17 +108,29 @@ test('render: drawFrame despacha use + 22 uniforms en orden exacto', () => {
     ['set', 'uTime', 0],
     ['set', 'uLens', 1],
     ['set', 'uGrav', 1],
+    ['set', 'uSpin', 0],
   ]);
 });
 
-test('render: lens/grav estrictos 0/1 con default 1; fuera de dominio lanza (T15.6b)', () => {
+test('render: lens/grav/spin estrictos; fuera de dominio lanza; uniforms dependientes de spin (T15.6b/T20.3)', () => {
   const { pipeline, calls } = makeRecordingPipeline();
   assert.throws(() => render.drawFrame(pipeline, { camPos: CAM_POS, width: 8, height: 8, lens: 2 }), /lens/);
   assert.throws(() => render.drawFrame(pipeline, { camPos: CAM_POS, width: 8, height: 8, grav: 0.5 }), /grav/);
+  assert.throws(() => render.drawFrame(pipeline, { camPos: CAM_POS, width: 8, height: 8, spin: -0.1 }), /spin/);
+  assert.throws(() => render.drawFrame(pipeline, { camPos: CAM_POS, width: 8, height: 8, spin: KERR_A_STAR_MAX + 1e-6 }), /spin/);
+  assert.throws(() => render.drawFrame(pipeline, { camPos: CAM_POS, width: 8, height: 8, spin: Number.NaN }), /spin/);
   render.drawFrame(pipeline, { camPos: CAM_POS, width: 8, height: 8, lens: 0, grav: 0 });
   const byName = Object.fromEntries(calls.filter(([k]) => k === 'set').map(([, n, v]) => [n, v]));
   assert.equal(byName.uLens, 0);
   assert.equal(byName.uGrav, 0);
+  assert.equal(byName.uSpin, KERR_A_STAR, 'spin default 0 (Schwarzschild)');
+  // T20.3: spin > 0 ⇒ horizonte r_h(a*) y borde interior ISCO_pro(a*).
+  const kerr = makeRecordingPipeline();
+  render.drawFrame(kerr.pipeline, { camPos: CAM_POS, width: 8, height: 8, spin: 0.5 });
+  const kby = Object.fromEntries(kerr.calls.filter(([k]) => k === 'set').map(([, n, v]) => [n, v]));
+  assert.equal(kby.uSpin, 0.5);
+  assert.equal(kby.uHorizonR, horizonR(0.5, M), 'uHorizonR = r_h(a*)');
+  assert.equal(kby.uDiskIn, iscoPro(0.5, M), 'uDiskIn = ISCO_pro(a*)');
 });
 
 test('render: steps se clampea al bound compile-time; disco y resolución parametrizables', () => {
@@ -213,7 +227,7 @@ test('render: integración con el pipeline real de gl.js — uniforms wire-level
   assert.deepEqual(get('uniform1f', 'uDiskView'), ['uniform1f', 'uDiskView', 1]);
   assert.deepEqual(get('uniform1f', 'uLens'), ['uniform1f', 'uLens', 1]);
   assert.deepEqual(get('uniform1f', 'uGrav'), ['uniform1f', 'uGrav', 1]);
-  assert.equal(calls.length, 23, '1 useProgram + 22 uniforms (T15.6b: +uLens/uGrav), sin llamadas extra');
+  assert.equal(calls.length, 24, '1 useProgram + 23 uniforms (T20.3: +uSpin), sin llamadas extra');
 });
 
 test('render: cero mutación del sim — snapshot idéntico byte a byte tras drawFrame', () => {

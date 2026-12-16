@@ -14,7 +14,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseProbeQuery } from '../src/hooks.js';
-import { RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP } from '../src/config.js';
+import { RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP, KERR_A_STAR_MAX } from '../src/config.js';
 
 const rootDir = join(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -34,6 +34,7 @@ export default function () {
     assert.equal(h.overlay, null);
     assert.equal(h.lens, null);
     assert.equal(h.grav, null);
+    assert.equal(h.spin, null);
     assert.ok(Object.isFrozen(h), 'resultado congelado');
   }
 
@@ -60,6 +61,16 @@ export default function () {
     assert.equal(parseProbeQuery('?lens=abc').lens, null, 'no entero => null');
     assert.equal(parseProbeQuery('?overlay=7').overlay, 1, 'no cero => 1');
     assert.equal(parseProbeQuery('?grav=0').grav, 0);
+  }
+
+  // --- T20.3: spin — entero 0–999 ⇒ a* = NNN/1000; clampeo al tope del dominio ---
+  {
+    assert.equal(parseProbeQuery('?spin=500').spin, 0.5);
+    assert.equal(parseProbeQuery('?spin=0').spin, 0, 'spin=0 explícito (Schwarzschild)');
+    assert.equal(parseProbeQuery('?spin=999').spin, 0.999);
+    assert.equal(parseProbeQuery('?spin=1500').spin, KERR_A_STAR_MAX, 'clampeo a KERR_A_STAR_MAX');
+    assert.equal(parseProbeQuery('?spin=abc').spin, null, 'no entero => null');
+    assert.equal(parseProbeQuery('?spin=-1').spin, null, 'regex \\d+ sin signo');
   }
 
   // --- Topes (el corazón de B9): clamp en el parse, sin ejecutar ticks ---

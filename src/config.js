@@ -8,6 +8,7 @@ export const ISCO = 6 * M;             // última órbita circular estable (3 r_
 export const B_CRIT = Math.sqrt(27) * M; // parámetro de impacto crítico de captura
 export const KERR_A_STAR_MAX = 0.999;    // tope de a* (evita el límite extremal numérico), T20.1
 export const KERR_EQ_TOL = 1e-9;         // tolerancia relativa de planitud ecuatorial (D1), T20.2
+export const KERR_A_STAR = 0.0;          // spin adimensional por defecto (Schwarzschild), T20.3
 
 // --- Simulación ---
 export const DT_SIM = 1 / 120;         // timestep fijo de simulación (s)

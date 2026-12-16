@@ -4,10 +4,11 @@ import {
   M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R,
   RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_GAIN,
   STAR_BG_DENSITY, STAR_BG_GAIN, NEBULA_STRENGTH,
-  CAM_POS, CAM_WORLD_UP,
+  CAM_POS, CAM_WORLD_UP, KERR_A_STAR, KERR_A_STAR_MAX,
 } from './config.js';
 import { assertVec3 } from './checks.js';
 import { vSub, vCross, vNormOrZero } from './vec.js';
+import { horizonR as kerrHorizonR, iscoPro as kerrIscoPro } from './kerr.js';
 // uRedshift/uStretch llegan por view (nivel de captura, T5.3b): estado de frame, no constantes de escena.
 
 // Spec de uniforms de la escena (fuente única con el pipeline).
@@ -34,6 +35,7 @@ export const SCENE_UNIFORMS = Object.freeze({
   uTime: 'f1',
   uLens: 'f1',
   uGrav: 'f1',
+  uSpin: 'f1', // spin adimensional a* de Kerr (T20.3): 0 = Schwarzschild (rama explícita)
 });
 
 // Base de cámara column-major (right | up | forward; REP-103: forward hacia el objetivo).
@@ -145,12 +147,20 @@ export function drawFrame(pipeline, view) {
   if (grav !== 0 && grav !== 1) {
     throw new Error(`drawFrame: grav debe ser 0 o 1, recibido: ${String(grav)}`);
   }
+  // Spin de Kerr (T20.3): a* ∈ [0, KERR_A_STAR_MAX]; default KERR_A_STAR (0 = Schwarzschild).
+  // a*=0 ⇒ rama explícita (uHorizonR = RS, uDiskIn = DISK_INNER_R): bit-idéntico al baseline.
+  const spin = view.spin === undefined ? KERR_A_STAR : view.spin;
+  if (!(typeof spin === 'number' && Number.isFinite(spin) && spin >= 0 && spin <= KERR_A_STAR_MAX)) {
+    throw new Error(`drawFrame: spin debe ser finito en [0, ${KERR_A_STAR_MAX}], recibido: ${String(spin)}`);
+  }
+  const horizonR = spin === 0 ? RS : kerrHorizonR(spin, M);
+  const diskIn = spin === 0 ? DISK_INNER_R : kerrIscoPro(spin, M);
 
   pipeline.use();
   pipeline.set('uCamPos', camPos);
   pipeline.set('uCamBasis', basis === null ? cameraBasis(camPos) : basis);
   pipeline.set('uM', M);
-  pipeline.set('uHorizonR', RS);
+  pipeline.set('uHorizonR', horizonR); // r_h(a*) (T20.3); a*=0 ⇒ RS exacto
   pipeline.set('uFocal', RENDER_FOCAL);
   pipeline.set('uEscapeR', RENDER_ESCAPE_R);
   pipeline.set('uSteps', steps);
@@ -162,7 +172,7 @@ export function drawFrame(pipeline, view) {
   pipeline.set('uNebula', NEBULA_STRENGTH);
   pipeline.set('uRedshift', redshift);
   pipeline.set('uStretch', stretch);
-  pipeline.set('uDiskIn', DISK_INNER_R);
+  pipeline.set('uDiskIn', diskIn); // ISCO_pro(a*) (T20.3); a*=0 ⇒ DISK_INNER_R exacto
   pipeline.set('uDiskOut', DISK_OUTER_R);
   pipeline.set('uDiskView', diskView);
   pipeline.set('uDiskTemp', DISK_T_PEAK);
@@ -172,4 +182,6 @@ export function drawFrame(pipeline, view) {
   // Modos de comparación (T15.6b): cielo lensado/rectilíneo y GR/Newton.
   pipeline.set('uLens', lens);
   pipeline.set('uGrav', grav);
+  // Spin de Kerr (T20.3): a* despachado al shader (rama gravitomagnética uSpin>0).
+  pipeline.set('uSpin', spin);
 }

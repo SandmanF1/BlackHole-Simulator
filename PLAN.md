@@ -803,10 +803,18 @@ GRMHD sigue al final (Hito 18, §8).
   opción local de `tracePhotonRay`); `tests/bundle.test.mjs` pins 21→22 módulos (kerr.js entra
   al grafo vía gravity.js). Nota: rama `R̃(r0)<0` defensiva — inalcanzable con dirección
   unitaria (|λ|≤r0 ⇒ R̃>0, barrido mínimo ≈3.06), no se asserta por API.
-- [ ] **T20.3 — Spin en el render.** `src/main.js` (uniform `uSpin`, rama Kerr en
+- [x] **T20.3 — Spin en el render.** `src/main.js` (uniform `uSpin`, rama Kerr en
   `nullAccel`, captura `r_h(a*)`, `uDiskIn` = ISCO pro) + `src/hooks.js` (`&spin=NNN`).
   a=0 bit-idéntico (rama explícita). **CA:** verify + gates verdes, sombra bit-idéntica;
   commit `T20.3`.
+  *(Cerrada 2026-12-15: verify 27 suites + oráculo 12/212 exit 0; gates 780×580 y 1080p
+  bit-idénticos al baseline (frac=0.0401/0.0347, borde [324,455]/[819,1100],
+  disco=0.5382/0.5154). 4 archivos src (excepción documentada: atomicidad del uniform —
+  gl.js lanza si `uSpin` se declara sin GLSL que lo referencie en el mismo commit).
+  23 uniforms; hook `spin` 0–999 ⇒ a* clampeado (13 hooks); `data-spin` publicado;
+  rama GLSL `a_Kerr = a_GR + a*·cross(2M·p/r⁵, v̂)` con v̂ del stage RK4. Bug cazado por
+  el gate browser: orden de declaración de v2/v3/v4 en el RK4 (la compilación GLSL real
+  solo la valida Brave). Smoke `&spin=999`: 0 errores, disco a ISCO≈1.07M.)*
 - [ ] **T20.4 — Evidencia de spin.** Gates/capturas `&spin=999`: sombra asimétrica
   acotada, disco asimétrico; métricas propias (no relajan el gate default).
   **CA:** gates verdes; commit `T20.4`.
@@ -832,8 +840,8 @@ GRMHD sigue al final (Hito 18, §8).
 ## Estado actual
 
 - **Fase activa:** **HITO 20 — KERR PARAMETRIZADO** (formalizado 2026-12-15; plan: `docs/plans/2026-12-15-hito20-kerr.md`). Hitos 0–6, 8, 10–17, 19 completos; Hito 7 OMITIDO. GRMHD renumerado a Hito 18 (EXPANSIONS §8, al final de la cola).
-- **Siguiente tarea:** **T20.3** (spin en el render: uniform `uSpin` + rama Kerr ecuatorial en el loop GLSL de `src/main.js` con captura `r_h(a*)` y `uDiskIn`=ISCO pro; hook `&spin=NNN` en `src/hooks.js`; a=0 bit-idéntico por rama explícita `if (uSpin > 0.0)`). T20.2 cerrada 2026-12-15.
+- **Siguiente tarea:** **T20.4** (evidencia de spin: gates/capturas `&spin=999` con sombra asimétrica acotada y disco asimétrico; métricas propias en el gate, sin relajar el default). T20.3 cerrada 2026-12-15.
 - **Bloqueos:** ninguno.
-- **Última verificación:** T19.4 (verify 25 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 probe=30/150 y 1080p exit 0, sombra bit-idéntica frac=0.0401/0.0347, disco=0.5382/0.5380/0.5154, contraste ≥ piso 0.40). Docs: DOC_VERIFY node independiente 88 items/21 changelogs, 0 duplicados/0 refs rotas; Brave `file://` `#sec-physics`/`#changelog` rc=0, 0 errores de consola.
+- **Última verificación:** T20.3 (verify 27 suites + oráculo 12 casos/212 semillados, 0 fallos; gates 780×580 frac=0.0401 borde [324,455] disco=0.5382 y 1080p frac=0.0347 borde [819,1100] disco=0.5154, contraste ≥ piso 0.40 — bit-idénticos al baseline a*=0).
 - **Documentación:** `Documentación.html` + `docs/` con 9 secciones, 88 items y 21 hitos de changelog (DOC_VERIFY 0 duplicados/0 refs rotas; Hito 19: 5 items nuevos + `chg-hito19`).
 - **Notas de diseño cerradas:** render WebGL2 raymarching + HDR/ACES/bloom con máscara de sombra por alpha; nave relativista (4-aceleración + reloj coordinado); disco NT+g+Planck; física Schwarzschild (Kerr solo extra); G=c=1, M default 1; timestep fijo 1/120 s; bundler propio para `file://`.

@@ -1,5 +1,5 @@
-// Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 12 hooks del gate headless.
-import { RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP } from './config.js';
+// Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 13 hooks del gate headless.
+import { RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP, KERR_A_STAR_MAX } from './config.js';
 
 // Hook entero `nombre=<dígitos>`; null si no hay match (fronteras ?/&).
 function intHook(query, name) {
@@ -28,6 +28,7 @@ export function parseProbeQuery(query) {
   const overlayRaw = intHook(query, 'overlay');
   const lensRaw = intHook(query, 'lens');
   const gravRaw = intHook(query, 'grav');
+  const spinRaw = intHook(query, 'spin');
   return Object.freeze({
     probe: probeRaw === null ? null : Math.min(probeRaw, PROBE_CAP),
     steps: stepsRaw === null ? RENDER_STEPS : Math.min(Math.max(stepsRaw, 1), RENDER_STEPS_CAP),
@@ -42,5 +43,8 @@ export function parseProbeQuery(query) {
     overlay: overlayRaw === null ? null : (overlayRaw !== 0 ? 1 : 0),
     lens: lensRaw === null ? null : (lensRaw !== 0 ? 1 : 0),
     grav: gravRaw === null ? null : (gravRaw !== 0 ? 1 : 0),
+    // Spin de Kerr (T20.3): &spin=NNN (entero 0–999) ⇒ a* = NNN/1000 ∈ [0, KERR_A_STAR_MAX];
+    // null = default (Schwarzschild). Clameado al tope del dominio.
+    spin: spinRaw === null ? null : Math.min(spinRaw, Math.round(KERR_A_STAR_MAX * 1000)) / 1000,
   });
 }

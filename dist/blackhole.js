@@ -24,6 +24,7 @@
     const B_CRIT = Math.sqrt(27) * M; // parámetro de impacto crítico de captura
     const KERR_A_STAR_MAX = 0.999;    // tope de a* (evita el límite extremal numérico), T20.1
     const KERR_EQ_TOL = 1e-9;         // tolerancia relativa de planitud ecuatorial (D1), T20.2
+    const KERR_A_STAR = 0.0;          // spin adimensional por defecto (Schwarzschild), T20.3
 
     // --- Simulación ---
     const DT_SIM = 1 / 120;         // timestep fijo de simulación (s)
@@ -170,6 +171,7 @@
     __exports["B_CRIT"] = B_CRIT;
     __exports["KERR_A_STAR_MAX"] = KERR_A_STAR_MAX;
     __exports["KERR_EQ_TOL"] = KERR_EQ_TOL;
+    __exports["KERR_A_STAR"] = KERR_A_STAR;
     __exports["DT_SIM"] = DT_SIM;
     __exports["MAX_TICKS_PER_FRAME"] = MAX_TICKS_PER_FRAME;
     __exports["SHIP_SPAWN_R"] = SHIP_SPAWN_R;
@@ -2025,9 +2027,10 @@
     "use strict";
     // Composición de escena (T3.6): render por frame desde snapshot de solo lectura; cero estado de juego (A1), sin DOM.
 
-    const {M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R, RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_GAIN, STAR_BG_DENSITY, STAR_BG_GAIN, NEBULA_STRENGTH, CAM_POS, CAM_WORLD_UP} = __req('config.js');
+    const {M, RS, RENDER_STEPS, RENDER_STEPS_CAP, RENDER_FOCAL, RENDER_ESCAPE_R, RENDER_DPR_CAP, STAR_DENSITY, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISK_GAIN, STAR_BG_DENSITY, STAR_BG_GAIN, NEBULA_STRENGTH, CAM_POS, CAM_WORLD_UP, KERR_A_STAR, KERR_A_STAR_MAX} = __req('config.js');
     const {assertVec3} = __req('checks.js');
     const {vSub, vCross, vNormOrZero} = __req('vec.js');
+    const {horizonR: kerrHorizonR, iscoPro: kerrIscoPro} = __req('kerr.js');
     // uRedshift/uStretch llegan por view (nivel de captura, T5.3b): estado de frame, no constantes de escena.
 
     // Spec de uniforms de la escena (fuente única con el pipeline).
@@ -2054,6 +2057,7 @@
       uTime: 'f1',
       uLens: 'f1',
       uGrav: 'f1',
+      uSpin: 'f1', // spin adimensional a* de Kerr (T20.3): 0 = Schwarzschild (rama explícita)
     });
 
     // Base de cámara column-major (right | up | forward; REP-103: forward hacia el objetivo).
@@ -2165,12 +2169,20 @@
       if (grav !== 0 && grav !== 1) {
         throw new Error(`drawFrame: grav debe ser 0 o 1, recibido: ${String(grav)}`);
       }
+      // Spin de Kerr (T20.3): a* ∈ [0, KERR_A_STAR_MAX]; default KERR_A_STAR (0 = Schwarzschild).
+      // a*=0 ⇒ rama explícita (uHorizonR = RS, uDiskIn = DISK_INNER_R): bit-idéntico al baseline.
+      const spin = view.spin === undefined ? KERR_A_STAR : view.spin;
+      if (!(typeof spin === 'number' && Number.isFinite(spin) && spin >= 0 && spin <= KERR_A_STAR_MAX)) {
+        throw new Error(`drawFrame: spin debe ser finito en [0, ${KERR_A_STAR_MAX}], recibido: ${String(spin)}`);
+      }
+      const horizonR = spin === 0 ? RS : kerrHorizonR(spin, M);
+      const diskIn = spin === 0 ? DISK_INNER_R : kerrIscoPro(spin, M);
 
       pipeline.use();
       pipeline.set('uCamPos', camPos);
       pipeline.set('uCamBasis', basis === null ? cameraBasis(camPos) : basis);
       pipeline.set('uM', M);
-      pipeline.set('uHorizonR', RS);
+      pipeline.set('uHorizonR', horizonR); // r_h(a*) (T20.3); a*=0 ⇒ RS exacto
       pipeline.set('uFocal', RENDER_FOCAL);
       pipeline.set('uEscapeR', RENDER_ESCAPE_R);
       pipeline.set('uSteps', steps);
@@ -2182,7 +2194,7 @@
       pipeline.set('uNebula', NEBULA_STRENGTH);
       pipeline.set('uRedshift', redshift);
       pipeline.set('uStretch', stretch);
-      pipeline.set('uDiskIn', DISK_INNER_R);
+      pipeline.set('uDiskIn', diskIn); // ISCO_pro(a*) (T20.3); a*=0 ⇒ DISK_INNER_R exacto
       pipeline.set('uDiskOut', DISK_OUTER_R);
       pipeline.set('uDiskView', diskView);
       pipeline.set('uDiskTemp', DISK_T_PEAK);
@@ -2192,6 +2204,8 @@
       // Modos de comparación (T15.6b): cielo lensado/rectilíneo y GR/Newton.
       pipeline.set('uLens', lens);
       pipeline.set('uGrav', grav);
+      // Spin de Kerr (T20.3): a* despachado al shader (rama gravitomagnética uSpin>0).
+      pipeline.set('uSpin', spin);
     }
 
     __exports["SCENE_UNIFORMS"] = SCENE_UNIFORMS;
@@ -4098,8 +4112,8 @@
   };
   __modules["hooks.js"] = function (__req, __exports) {
     "use strict";
-    // Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 12 hooks del gate headless.
-    const {RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP} = __req('config.js');
+    // Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 13 hooks del gate headless.
+    const {RENDER_STEPS, RENDER_STEPS_CAP, PROBE_CAP, FLASH_CAP, KERR_A_STAR_MAX} = __req('config.js');
 
     // Hook entero `nombre=<dígitos>`; null si no hay match (fronteras ?/&).
     function intHook(query, name) {
@@ -4128,6 +4142,7 @@
       const overlayRaw = intHook(query, 'overlay');
       const lensRaw = intHook(query, 'lens');
       const gravRaw = intHook(query, 'grav');
+      const spinRaw = intHook(query, 'spin');
       return Object.freeze({
         probe: probeRaw === null ? null : Math.min(probeRaw, PROBE_CAP),
         steps: stepsRaw === null ? RENDER_STEPS : Math.min(Math.max(stepsRaw, 1), RENDER_STEPS_CAP),
@@ -4142,6 +4157,9 @@
         overlay: overlayRaw === null ? null : (overlayRaw !== 0 ? 1 : 0),
         lens: lensRaw === null ? null : (lensRaw !== 0 ? 1 : 0),
         grav: gravRaw === null ? null : (gravRaw !== 0 ? 1 : 0),
+        // Spin de Kerr (T20.3): &spin=NNN (entero 0–999) ⇒ a* = NNN/1000 ∈ [0, KERR_A_STAR_MAX];
+        // null = default (Schwarzschild). Clameado al tope del dominio.
+        spin: spinRaw === null ? null : Math.min(spinRaw, Math.round(KERR_A_STAR_MAX * 1000)) / 1000,
       });
     }
     __exports["parseProbeQuery"] = parseProbeQuery;
@@ -4149,7 +4167,7 @@
   __modules["main.js"] = function (__req, __exports) {
     "use strict";
     // Bootstrap del runtime (T4.3): capa de plataforma (DOM + WebGL); el resto vive en módulos puros.
-    const {DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED, HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT, ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL, RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX, DISK_H_SCALE, DISK_KAPPA, DISK_VOL_SAMPLES, DISK_ZMAX, HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH, HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE, AA_SUPERSAMPLE_DEFAULT, AA_SUPERSAMPLE_MAX} = __req('config.js');
+    const {DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED, HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT, ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL, RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX, DISK_H_SCALE, DISK_KAPPA, DISK_VOL_SAMPLES, DISK_ZMAX, HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH, HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE, AA_SUPERSAMPLE_DEFAULT, AA_SUPERSAMPLE_MAX, KERR_A_STAR} = __req('config.js');
     const {createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel} = __req('sim.js');
     const {createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer} = __req('gl.js');
     const {SCENE_UNIFORMS, frameSize, drawFrame} = __req('render.js');
@@ -4176,11 +4194,20 @@
       // T15.6b: rama de comparación — uGrav=1 (default) GR exacta; uGrav=0 newtoniana
       // (Soldner: desviación a la mitad de la GR). Ramas explícitas: el default queda
       // bit-idéntico (mix IEEE podría voltear el signo de componentes ±0).
+      // T20.3: rama Kerr ecuatorial (uSpin>0) — arrastre de marcos gravitomagnético
+      // a_Kerr = a_GR + a*·cross(2M·p/r⁵, v̂), v̂ = velocity normalizada del stage RK4.
+      // Equivale a la geodésica ecuatorial exacta con E=1 (término 2Ma/r de dφ/dλ);
+      // fuera del plano es aproximación etiquetada D1. uSpin=0 ⇒ rama omitida: a=0
+      // bit-idéntico a Schwarzschild (rama explícita, sin mix).
       const NULL_ACCEL_GLSL = `
-    vec3 nullAccel(vec3 p, float h2) {
+    vec3 nullAccel(vec3 p, float h2, vec3 v) {
       float r2 = dot(p, p);
-      if (uGrav > 0.5) return -3.0 * uM * h2 * p / (r2 * r2 * sqrt(r2));
-      return -uM * p / (r2 * sqrt(r2));
+      float r5 = r2 * r2 * sqrt(r2);
+      vec3 acc;
+      if (uGrav > 0.5) acc = -3.0 * uM * h2 * p / r5;
+      else acc = -uM * p / (r2 * sqrt(r2));
+      if (uSpin > 0.0) acc += uSpin * cross(2.0 * uM * p / r5, normalize(v));
+      return acc;
     }
     `;
 
@@ -4206,13 +4233,13 @@
         '    float dt = clamp(' + RENDER_DT_COEFF + ' * r, ' + RENDER_DT_MIN + ', ' + RENDER_DT_MAX + ');',
         '    vec3 pPrev = pos;',
         '    float pz = pos.z;',
-        '    vec3 a1 = nullAccel(pos, h2);',
-        '    vec3 a2 = nullAccel(pos + 0.5 * dt * vel, h2);',
+        '    vec3 a1 = nullAccel(pos, h2, normalize(vel));',
         '    vec3 v2 = vel + 0.5 * dt * a1;',
-        '    vec3 a3 = nullAccel(pos + 0.5 * dt * v2, h2);',
+        '    vec3 a2 = nullAccel(pos + 0.5 * dt * vel, h2, normalize(v2));',
         '    vec3 v3 = vel + 0.5 * dt * a2;',
-        '    vec3 a4 = nullAccel(pos + dt * v3, h2);',
+        '    vec3 a3 = nullAccel(pos + 0.5 * dt * v2, h2, normalize(v3));',
         '    vec3 v4 = vel + dt * a3;',
+        '    vec3 a4 = nullAccel(pos + dt * v3, h2, normalize(v4));',
         '    pos = pos + (dt / 6.0) * (vel + 2.0 * v2 + 2.0 * v3 + v4);',
         '    vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);',
         '    sPrev += length(pos - pPrev);', // T19.2: longitud del segmento RK4 (siempre, cruce o no del slab)
@@ -4328,6 +4355,7 @@
       const overlayHook = hooks.overlay;    // &overlay=1: capa geométrica en sonda (T15.6c1)
       const lensHook = hooks.lens;          // &lens=0/1: cielo rectilíneo/lensado (T15.6c1)
       const gravHook = hooks.grav;          // &grav=0/1: newtoniana/GR (T15.6c1)
+      const spinHook = hooks.spin;          // &spin=NNN (0–999 ⇒ a* = NNN/1000; T20.3)
       // Preset de calidad SS (T15.5b): &aa=2 activa el FBO de escena 2×2; default 1 (gate-safe).
       const aaMatch = /(?:^|[?&])aa=(\d+)(?:&|$)/.exec(query);
       const aaScale = aaMatch === null ? AA_SUPERSAMPLE_DEFAULT
@@ -4546,6 +4574,7 @@
           time: sim.state.simTime, // advección del disco (T11.3); determinista por ticks
           lens: lensMode, // cielo lensado/rectilíneo (T15.6b)
           grav: gravMode, // GR/newtoniana (T15.6b)
+          spin: spinMode, // a* de Kerr (T20.3; 0 = Schwarzschild)
         });
         drawQuad(gl, program, quad);
         // Bright pass -> A (resolución media).
@@ -4708,9 +4737,11 @@
       // 1 = comportamiento canónico (cielo lensado + GR; overlays apagados).
       let lensMode = lensHook === null ? 1 : lensHook;
       let gravMode = gravHook === null ? 1 : gravHook;
+      let spinMode = spinHook === null ? KERR_A_STAR : spinHook; // a* de Kerr (T20.3)
       let overlaysOn = overlayHook !== null && overlayHook !== 0;
       canvas.setAttribute('data-lens', String(lensMode));
       canvas.setAttribute('data-grav', String(gravMode));
+      canvas.setAttribute('data-spin', String(spinMode));
       canvas.setAttribute('data-overlay', overlaysOn ? '1' : '0');
       canvas.setAttribute('data-pointer', '0');
       canvas.setAttribute('data-export', '0');
@@ -4826,7 +4857,7 @@
           seed: sim.state.seed,
           phase: sim.state.phase,
           simTime: sim.state.simTime,
-          render: { lens: lensMode, grav: gravMode, overlays: overlaysOn },
+          render: { lens: lensMode, grav: gravMode, spin: spinMode, overlays: overlaysOn },
           telemetry: telemetry(sim),
         });
         canvas.setAttribute('data-export', '1');

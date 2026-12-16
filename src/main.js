@@ -8,6 +8,7 @@ import {
   HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH,
   HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE,
   AA_SUPERSAMPLE_DEFAULT, AA_SUPERSAMPLE_MAX,
+  KERR_A_STAR,
 } from './config.js';
 import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } from './sim.js';
 import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer } from './gl.js';
@@ -37,11 +38,20 @@ import { parseProbeQuery } from './hooks.js';
   // T15.6b: rama de comparación — uGrav=1 (default) GR exacta; uGrav=0 newtoniana
   // (Soldner: desviación a la mitad de la GR). Ramas explícitas: el default queda
   // bit-idéntico (mix IEEE podría voltear el signo de componentes ±0).
+  // T20.3: rama Kerr ecuatorial (uSpin>0) — arrastre de marcos gravitomagnético
+  // a_Kerr = a_GR + a*·cross(2M·p/r⁵, v̂), v̂ = velocity normalizada del stage RK4.
+  // Equivale a la geodésica ecuatorial exacta con E=1 (término 2Ma/r de dφ/dλ);
+  // fuera del plano es aproximación etiquetada D1. uSpin=0 ⇒ rama omitida: a=0
+  // bit-idéntico a Schwarzschild (rama explícita, sin mix).
   const NULL_ACCEL_GLSL = `
-vec3 nullAccel(vec3 p, float h2) {
+vec3 nullAccel(vec3 p, float h2, vec3 v) {
   float r2 = dot(p, p);
-  if (uGrav > 0.5) return -3.0 * uM * h2 * p / (r2 * r2 * sqrt(r2));
-  return -uM * p / (r2 * sqrt(r2));
+  float r5 = r2 * r2 * sqrt(r2);
+  vec3 acc;
+  if (uGrav > 0.5) acc = -3.0 * uM * h2 * p / r5;
+  else acc = -uM * p / (r2 * sqrt(r2));
+  if (uSpin > 0.0) acc += uSpin * cross(2.0 * uM * p / r5, normalize(v));
+  return acc;
 }
 `;
 
@@ -67,13 +77,13 @@ vec3 nullAccel(vec3 p, float h2) {
     '    float dt = clamp(' + RENDER_DT_COEFF + ' * r, ' + RENDER_DT_MIN + ', ' + RENDER_DT_MAX + ');',
     '    vec3 pPrev = pos;',
     '    float pz = pos.z;',
-    '    vec3 a1 = nullAccel(pos, h2);',
-    '    vec3 a2 = nullAccel(pos + 0.5 * dt * vel, h2);',
+    '    vec3 a1 = nullAccel(pos, h2, normalize(vel));',
     '    vec3 v2 = vel + 0.5 * dt * a1;',
-    '    vec3 a3 = nullAccel(pos + 0.5 * dt * v2, h2);',
+    '    vec3 a2 = nullAccel(pos + 0.5 * dt * vel, h2, normalize(v2));',
     '    vec3 v3 = vel + 0.5 * dt * a2;',
-    '    vec3 a4 = nullAccel(pos + dt * v3, h2);',
+    '    vec3 a3 = nullAccel(pos + 0.5 * dt * v2, h2, normalize(v3));',
     '    vec3 v4 = vel + dt * a3;',
+    '    vec3 a4 = nullAccel(pos + dt * v3, h2, normalize(v4));',
     '    pos = pos + (dt / 6.0) * (vel + 2.0 * v2 + 2.0 * v3 + v4);',
     '    vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);',
     '    sPrev += length(pos - pPrev);', // T19.2: longitud del segmento RK4 (siempre, cruce o no del slab)
@@ -189,6 +199,7 @@ vec3 nullAccel(vec3 p, float h2) {
   const overlayHook = hooks.overlay;    // &overlay=1: capa geométrica en sonda (T15.6c1)
   const lensHook = hooks.lens;          // &lens=0/1: cielo rectilíneo/lensado (T15.6c1)
   const gravHook = hooks.grav;          // &grav=0/1: newtoniana/GR (T15.6c1)
+  const spinHook = hooks.spin;          // &spin=NNN (0–999 ⇒ a* = NNN/1000; T20.3)
   // Preset de calidad SS (T15.5b): &aa=2 activa el FBO de escena 2×2; default 1 (gate-safe).
   const aaMatch = /(?:^|[?&])aa=(\d+)(?:&|$)/.exec(query);
   const aaScale = aaMatch === null ? AA_SUPERSAMPLE_DEFAULT
@@ -407,6 +418,7 @@ vec3 nullAccel(vec3 p, float h2) {
       time: sim.state.simTime, // advección del disco (T11.3); determinista por ticks
       lens: lensMode, // cielo lensado/rectilíneo (T15.6b)
       grav: gravMode, // GR/newtoniana (T15.6b)
+      spin: spinMode, // a* de Kerr (T20.3; 0 = Schwarzschild)
     });
     drawQuad(gl, program, quad);
     // Bright pass -> A (resolución media).
@@ -569,9 +581,11 @@ vec3 nullAccel(vec3 p, float h2) {
   // 1 = comportamiento canónico (cielo lensado + GR; overlays apagados).
   let lensMode = lensHook === null ? 1 : lensHook;
   let gravMode = gravHook === null ? 1 : gravHook;
+  let spinMode = spinHook === null ? KERR_A_STAR : spinHook; // a* de Kerr (T20.3)
   let overlaysOn = overlayHook !== null && overlayHook !== 0;
   canvas.setAttribute('data-lens', String(lensMode));
   canvas.setAttribute('data-grav', String(gravMode));
+  canvas.setAttribute('data-spin', String(spinMode));
   canvas.setAttribute('data-overlay', overlaysOn ? '1' : '0');
   canvas.setAttribute('data-pointer', '0');
   canvas.setAttribute('data-export', '0');
@@ -687,7 +701,7 @@ vec3 nullAccel(vec3 p, float h2) {
       seed: sim.state.seed,
       phase: sim.state.phase,
       simTime: sim.state.simTime,
-      render: { lens: lensMode, grav: gravMode, overlays: overlaysOn },
+      render: { lens: lensMode, grav: gravMode, spin: spinMode, overlays: overlaysOn },
       telemetry: telemetry(sim),
     });
     canvas.setAttribute('data-export', '1');
