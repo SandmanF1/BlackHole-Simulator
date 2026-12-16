@@ -1,56 +1,33 @@
-# AGENTS.md — BlackHole/Alone
+# AGENTS.md — BlackHole/Alone (Rust + WGPU)
 
-Simulación navegable de agujero negro Schwarzschild/Kerr parametrizado. Entrada: `index.html` (100% offline, `file://`, cero dependencias externas). **Plan maestro: `PLAN.md` (raíz).** Cada corrida lee `PLAN.md` + `progress.md` + este archivo y ejecuta **una sola tarea atómica**. Detalle extendido (estructura, controles, flujo de docs/purga, física, flags del gate) en `docs/REFERENCIA.md`.
+Simulador relativista navegable de agujero negro Schwarzschild/Kerr con rigor físico. **Plan maestro: `PLAN.md`.** Cada corrida lee `PLAN.md` + `progress.md` + este archivo y ejecuta **una sola tarea atómica** con verificación verde.
 
-## Comandos
-| Comando | Uso |
-|---|---|
-| `npm test` | `node tests/run.mjs` — descubre `tests/*.test.mjs`, exit ≠ 0 ante fallo |
-| `./verify.sh` | contrato estricto: `node tests/run.mjs && node tests/oracle.mjs` |
-| `npm run build` | `node tools/bundle.mjs` → `dist/blackhole.js` (bundle versionado que carga `index.html`) |
-| `bash tools/browser-check.sh` | gate headless Brave/Chrome sobre `file://` + `?probe=N` (arg4 windowSize = 1080p) |
+## Reglas de trabajo
+- **No leer `.md` completos** (infla contexto): usar `grep`/`rg`/`sed -n` con offset para localizar y leer solo el tramo necesario; ediciones quirúrgicas; para informes amplios delegar a un subagente `@explore`/`@general`.
+- **Tarea atómica:** máx ~3 archivos de núcleo, ~250 líneas netas, presupuesto de contexto ≤ ~40k tokens por tarea; si excede, subdividir en `PLAN.md` antes de implementar. No empezar tarea si el contexto está bajo: actualizar `progress.md` con checkpoint y compactar primero.
+- **Commits:** uno por tarea completada, mensaje `R<fase>.<n> <resumen>`; repo verde en cada commit (tests/anclas + fmt/clippy/build).
+- **Sin atajos:** no silenciar fallos, no relajar tests/contratos, no `|| true`, no `unwrap()` sin justificación en dominios externos; validación fail-fast de dominios.
+- **Respaldos** de configuración/artefactos fuera del repo en `~/.local/state/backups/`.
+- **Higiene al cerrar fase:** archivar evidencia extensa/obsoleta en `docs/plans/archive/` y mantener `PLAN.md`/`progress.md` compactos; no mantener referencias a tecnologías retiradas en documentos activos.
 
-## Lectura de documentos (regla usuario 2026-12-16)
-Prohibido leer `.md` completos (infla el contexto): usar `grep`/`sed -n` con offset para localizar y leer solo el tramo necesario; ediciones quirúrgicas (nunca reescribir archivos enteros salvo necesidad absoluta). Para información de documentos grandes, delegar a un subagente `@explore`.
+## Arquitectura y física (resumen; detalle en `PLAN.md`)
+- **Núcleo Rust puro (`f64`)**: física/simulación sin UI, GPU, red ni I/O; render solo consume estado (solo lectura). Unidades geométricas `G=c=1`, `M` parametrizada (default 1), conversión física CODATA en presentación.
+- **Determinismo:** PRNG con semilla inyectada; estado serializable canónico; doble replay idéntico; `-0`→`0`; `NaN` aborta; errores explícitos.
+- **Separación ciencia/arte:** por defecto modo científico físicamente justificado (Kerr 3D exacto con Carter, disco Page–Thorne/NT para `a*`, factor `g` exacto, `I_obs=g⁴I_em`, `T_obs=gT`, Planck por banda visible, transferencia emisión/absorción); tintes/bloom agresivo/procedural artístico solo en presets opcionales etiquetados.
+- **Legacy:** el prototipo anterior está congelado como especificación de comportamiento en `docs/plans/archive/`; no extender su código ni copiar sus aproximaciones (Kerr ecuatorial D1, disco incompleto, procedural heurístico). Portar sus anclas físicas y el oráculo determinista a Rust.
+- **WGPU/web:** frontend web en **WGPU (`wgpu`/WGSL, Rust→WASM)** con optimizaciones desde el diseño (compute por tiles, LUTs en GPU, LOD/early-out, resolución dinámica, acumulación progresiva/TAA, post-proceso barato, buffers/bind groups reutilizados). La lógica física vive en el crate de núcleo; el frontend solo orquesta/renderiza.
+- **GRMHD:** offline precomputado con código externo (HARM3D/Athena++/BHAC) → snapshots compactos → texturas 3D WGPU; nunca solver GRMHD en vivo en el navegador. Documentar límites (ideal, sin enfriamiento/electrones no térmicos/polarización hasta fase dedicada).
 
-## Reglas de arquitectura (no negociables, detalle en `PLAN.md` §0)
-- **A1.** Física/simulación = módulos puros sin DOM/WebGL; render solo consume estado (solo lectura).
-- **A2.** Timestep fijo `dt = 1/120 s`; el loop inyecta dt; shader = función pura del estado.
-- **A3.** Toda aleatoriedad por PRNG con semilla inyectada (`src/rng.js`); `Math.random` prohibido en lógica.
-- **A4.** Magic numbers prohibidos en lógica: viven en `src/config.js`.
-- **A5.** Cero `new` por frame en steady-state (pooling); shader sin allocations.
-- **A6.** Commit por tarea completada: `T<id> <resumen>`; repo verde en cada commit.
-- **A7.** GLSL validado con `node --check` del string JS; compilación real en el gate browser.
-- **A8.** Nada de `fetch`/CDN/módulos ES en runtime: `file://` con un solo `<script>` (IIFE del bundle).
+## Verificación (contrato)
+- Doble replay con semilla fija → estado canónico y hash idénticos; semillas distintas divergen.
+- Invariantes con cientos de entradas variadas: NaN/Infinity, geometría, conservación (`L`,`Ẽ`,`E`,`Q`), captura idempotente (evento 1×), sin muertos residuales, paso determinista.
+- Fronteras: `ticks=0`, listas vacías, `seconds=0`, esquinas exactas (`r=r_s`, `b=b_crit`), dominios inválidos.
+- Anti reward-hacking: runners/tests/archivos de invariantes son contrato; ante fallo se corrige el código, nunca se relaja la prueba; en fallo reportar invariante + semilla/parámetros exactos + comando mínimo.
+- Render: validación WGSL sin errores, golden/paridad con referencia, presets de calidad y benchmark GPU reproducible; no considerar un render válido solo por compilar.
+- `cargo test` + oráculo + checks de formato/lint/build deben quedar verdes antes de cerrar cada tarea.
 
-## Verificación (oráculo `tests/oracle.mjs`)
-- Doble replay con la misma semilla → `canonicalState` idéntico (string exacto + sha256); semillas distintas divergen.
-- Invariantes: sin NaN/Infinity, `r ≥ 0`, conservación de `L`/`Ẽ` sin empuje, captura idempotente (evento 1×), sin muertos residuales, paso determinista.
-- Frontera obligatoria: `ticks=0`, listas vacías, esquinas exactas (`r = r_s`, `b = b_crit`).
-- Exit 0 solo si todo pasa; nunca `|| true`. Anti reward hacking: tests/oráculo son contratos; ante fallo se corrige el código, nunca se relaja la prueba.
-- Sabotajes bilaterales solo en `tmp-sabotage/` dentro del repo (gitignore), borrada tras la prueba.
-- Gate browser: sin errores de consola + `data-ready="1"` + `data-glsl-log=""` + `data-probe="N"`.
-
-## Presupuesto anti-compaction (contrato duro, detalle en `PLAN.md` §0)
-≤ 3 archivos `src/` por tarea · ≤ 1 test nuevo · ~250 líneas netas (código+tests) · ≤ 4 lecturas para entender la tarea. Si excede: **subdividir en `PLAN.md` primero** (commit de la subdivisión) y ejecutar solo la primera sub-tarea. Higiene: cambios quirúrgicos, `./verify.sh` (salida compacta), no volcar archivos enteros. Tarea enterrada a mitad → dejar `[~]` con nota exacta en `progress.md`.
-
-## Documentación técnica (HTML v2)
-- Entrada `Documentación.html` (+ symlink `Documentacion.html`), datos en `docs/data-*.js` (`window.DOC_SITE`/`window.DOC_CHANGELOG`), 100% offline.
-- En `src/` solo títulos cortos; el detalle técnico vive en docs con `source: { file, lines, symbols }`.
-- Antes de cerrar cambios de docs: `node --check docs/*.js`, DOC_VERIFY sin duplicados/refs rotas, 0 errores de consola `file://`. Flujo de purga y secciones en `docs/REFERENCIA.md`.
-
-## Higiene de contexto al cerrar hito
-- Al cerrar un hito (no por subtarea), incluir en la misma delegación de docs a `@general`:
-  1. Copiar literalmente `PLAN.md` y `progress.md` a
-     `docs/plans/archive/AAAA-MM-DD-hitoN-{PLAN,progress}.md` (evidencia intacta).
-  2. Reescribir los activos: `PLAN.md` con metadatos, resumen de una línea por hito
-     cerrado, protocolo, `Estado actual` y tareas abiertas; `progress.md` con lecciones
-     clave y puntero al archivo. Objetivo: PLAN ≤ ~15 KB, progress ≤ ~10 KB.
-  3. Actualizar `EXPANSIONS.md`/`docs/REFERENCIA.md` solo si cambió el alcance o la
-     arquitectura; conservar commits, hashes, CA y enlaces.
-  4. No modificar `src/`, tests, `verify.sh` ni el oráculo.
-- El agente principal verifica `./verify.sh`, DOC_VERIFY/`node --check`, revisa el diff
-  y commitea. Si el subagente falla o hay dudas, se conserva el archivo completo.
-
-## Estado
-Marcadores y siguiente tarea: sección **Estado actual** de `PLAN.md`. Bugs: `bugs.md`. Lecciones: `progress.md`.
+## Referencias
+- `PLAN.md` — alcance, arquitectura objetivo, roadmap R0–R7, plan de rendimiento WGPU y contrato de verificación.
+- `progress.md` — estado corto y lecciones clave.
+- `EXPANSIONS.md` — backlog activo (Kerr 3D/Page–Thorne, GRMHD offline, rendimiento, UI).
+- `docs/plans/archive/` — evidencia histórica del prototipo legacy (consultar solo un tramo/ancla puntual).

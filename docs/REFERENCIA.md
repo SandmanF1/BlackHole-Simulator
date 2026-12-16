@@ -1,6 +1,8 @@
-# Referencia técnica — BlackHole/Alone
+# Referencia técnica — BlackHole/Alone (prototipo legacy archivado)
 
-Detalle movido desde `AGENTS.md` para mantener el contexto del agente compacto. Consultar solo cuando la tarea lo requiera.
+> **Documento histórico del prototipo anterior.** No es la guía activa del refactor Rust + WGPU; la planificación activa está en `PLAN.md`, `AGENTS.md`, `progress.md` y `EXPANSIONS.md`. Consultar solo si se porta una fórmula/decisión concreta.
+
+Detalle de la implementación anterior. Consultar solo cuando la tarea lo requiera.
 
 ## Estructura
 ```text
