@@ -70,6 +70,7 @@
     const DISK_TEMP_W_EDGE = 5 / 18;           // pesos Gauss–Legendre 3 normalizados (Σ=1), T16.3
     const DISK_TEMP_W_MID = 4 / 9;             // (idéntico límite puntual que el disco previo)
     const NT_FLUX_SIMPSON_N = 1024;            // intervalos Simpson compuestos de la cuadratura NT (T21.1c-i; convergencia ≤3.3e-9 rel en el anillo x∈[6,24])
+    const NT_LUT_N = 65;                       // nodos de la LUT del perfil NT en el anillo fijo x∈[6,24]M (T21.1c-ii-a; interp lineal ≤4.4e-3·F_pico)
     const CLOUD_FREQ = 0.7;                    // frecuencia base del campo de nubes (celdas/unidad), T17.1
     const CLOUD_WARP = 0.7;                    // amplitud del domain-warp, T17.1
     const CLOUD_LO = 0.35;                     // umbral inferior del smoothstep de contraste, T17.1
@@ -218,6 +219,7 @@
     __exports["DISK_TEMP_W_EDGE"] = DISK_TEMP_W_EDGE;
     __exports["DISK_TEMP_W_MID"] = DISK_TEMP_W_MID;
     __exports["NT_FLUX_SIMPSON_N"] = NT_FLUX_SIMPSON_N;
+    __exports["NT_LUT_N"] = NT_LUT_N;
     __exports["CLOUD_FREQ"] = CLOUD_FREQ;
     __exports["CLOUD_WARP"] = CLOUD_WARP;
     __exports["CLOUD_LO"] = CLOUD_LO;
@@ -2032,6 +2034,7 @@
       v4: { glsl: 'vec4', size: 4 },
       m3: { glsl: 'mat3', size: 9 },
       m4: { glsl: 'mat4', size: 16 },
+      arr: { glsl: 'float[]', size: null }, // array flotante de longitud libre (uniform1fv; T21.1c-ii-a)
     });
 
     function assertFiniteArray(name, value, size, type) {
@@ -2101,6 +2104,7 @@
             else if (type === 'v3') gl.uniform3fv(loc, value);
             else if (type === 'v4') gl.uniform4fv(loc, value);
             else if (type === 'm3') gl.uniformMatrix3fv(loc, false, value);
+            else if (type === 'arr') gl.uniform1fv(loc, value); // array flotante de longitud libre (T21.1c-ii-a)
             else gl.uniformMatrix4fv(loc, false, value);
           }
         }

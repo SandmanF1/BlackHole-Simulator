@@ -8,6 +8,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as gl from '../src/gl.js';
+import { NT_LUT_N } from '../src/config.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
@@ -60,6 +61,7 @@ function makeStubGL({ compileOk = true, linkOk = true, attribOk = true, uniformO
     getUniformLocation: (p, name) => { calls.push(['getUniformLocation', p.id, name]); return uniformOk ? { ...obj('uloc'), name } : null; },
     uniform1f: (loc, v) => { calls.push(['uniform1f', loc.name, v]); },
     uniform1i: (loc, v) => { calls.push(['uniform1i', loc.name, v]); },
+    uniform1fv: (loc, v) => { calls.push(['uniform1fv', loc.name, Array.from(v)]); },
     uniform2fv: (loc, v) => { calls.push(['uniform2fv', loc.name, Array.from(v)]); },
     uniform3fv: (loc, v) => { calls.push(['uniform3fv', loc.name, Array.from(v)]); },
     uniform4fv: (loc, v) => { calls.push(['uniform4fv', loc.name, Array.from(v)]); },
@@ -196,6 +198,32 @@ export default function () {
     const pipe2 = gl.uniformPipeline(opt.stub, prog, { unused: 'f1' });
     assert.throws(() => pipe2.set('unused', 1), /optimizado fuera/);
     assert.ok(Object.isFrozen(pipe2));
+  }
+
+  // --- T21.1c-ii-a: uniform array flotante 'arr' (uniform1fv, longitud libre) ---
+  {
+    const { stub, calls } = makeStubGL();
+    const prog = gl.createProgram(stub, VS, FS);
+    const pipe = gl.uniformPipeline(stub, prog, { lut: 'arr' });
+    pipe.set('lut', [0.1, 0.5, 1]);
+    assert.deepEqual(calls.at(-1), ['uniform1fv', 'lut', [0.1, 0.5, 1]], 'dispatch arr');
+    // Longitud libre: 1 y NT_LUT_N componentes aceptados (a diferencia de v2/m3).
+    pipe.set('lut', [0.25]);
+    assert.deepEqual(calls.at(-1), ['uniform1fv', 'lut', [0.25]], 'arr longitud 1');
+    const big = new Array(NT_LUT_N).fill(0.5);
+    pipe.set('lut', big);
+    assert.deepEqual(calls.at(-1), ['uniform1fv', 'lut', big], `arr longitud ${NT_LUT_N}`);
+    // Float32Array aceptado (assertFiniteArray lo admite; uniform1fv también).
+    pipe.set('lut', new Float32Array([0, 1]));
+    assert.deepEqual(calls.at(-1), ['uniform1fv', 'lut', [0, 1]], 'arr Float32Array');
+    // Fail-fast: no-array y componentes no finitos.
+    assert.throws(() => pipe.set('lut', 5), /se esperaba array/);
+    assert.throws(() => pipe.set('lut', 'abc'), /se esperaba array/);
+    assert.throws(() => pipe.set('lut', [1, Number.NaN]), /no finito/);
+    assert.throws(() => pipe.set('lut', [1, Infinity]), /no finito/);
+    assert.throws(() => pipe.set('lut', [1, '2']), /no finito/);
+    // El tipo 'arr' figura en el mensaje de tipos conocidos.
+    assert.throws(() => gl.uniformPipeline(stub, prog, { x: 'zz' }), /arr/);
   }
 
   // --- T14.8: framebuffers — RGBA16F con extensión, fallback RGBA8, resize y abortos ---

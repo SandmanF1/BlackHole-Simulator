@@ -131,3 +131,19 @@ T21.1b (cableado) + T21.1c (perfil NT/Page–Thorne, verificar fórmula primero)
   + vía de subida (verificar tipos de uniform del pipeline render.js/gl.js) +
   rama a*>0 en `diskEmit` reemplazando la shape fija de T16.3; rama a*=0
   bit-idéntica; contrato banda disk-frac spin=999 [0.015,0.035].
+
+### T21.1c-ii-a — Pipeline uniform array `arr` (HECHA 2026-12-16)
+- **Subdivisión de T21.1c-ii** (commit `53bb4cd`): cableado completo = 5 src →
+  c-ii-a (mecánica: config+gl+tests) y c-ii-b (cableado: render+main+shaders+tests).
+- **Diseño fijado con datos empíricos:** `NT_LUT_N=65` (interp lineal ≤4.4e-3·F_pico
+  en a*∈{0.3,0.5,0.9,0.999}; pico NT 7.85M→6.00M según a*); 65 ntFluxKerr ≈1.2 ms
+  cacheable por a* (spin entero 0–999).
+- **Implementación:** `NT_LUT_N=65` config.js; tipo `arr` UNIFORM_TYPES gl.js
+  (`uniform1fv`, longitud libre vía assertFiniteArray size=null).
+- **Tests:** gl.test.mjs stub `uniform1fv` + bloque arr (dispatch/longitudes/
+  Float32Array/fail-fast). Verify 30 suites + oráculo exit 0; gates bit-idénticos;
+  bundle 25 módulos.
+- **Siguiente:** T21.1c-ii-b — LUT pico-normalizada cacheada en render.js +
+  `uNTLUT: 'arr'` SCENE_UNIFORMS + declaración array main.js + `ntShapeQ` y rama
+  complementaria `shapeQ = ntShapeQ(rq)·shapePeak` en diskEmit (líneas compartidas
+  T16.3 intactas); a*=0 bit-idéntica; banda disk-frac [0.015,0.035].

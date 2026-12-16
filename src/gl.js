@@ -95,6 +95,7 @@ const UNIFORM_TYPES = Object.freeze({
   v4: { glsl: 'vec4', size: 4 },
   m3: { glsl: 'mat3', size: 9 },
   m4: { glsl: 'mat4', size: 16 },
+  arr: { glsl: 'float[]', size: null }, // array flotante de longitud libre (uniform1fv; T21.1c-ii-a)
 });
 
 function assertFiniteArray(name, value, size, type) {
@@ -164,6 +165,7 @@ export function uniformPipeline(gl, program, spec) {
         else if (type === 'v3') gl.uniform3fv(loc, value);
         else if (type === 'v4') gl.uniform4fv(loc, value);
         else if (type === 'm3') gl.uniformMatrix3fv(loc, false, value);
+        else if (type === 'arr') gl.uniform1fv(loc, value); // array flotante de longitud libre (T21.1c-ii-a)
         else gl.uniformMatrix4fv(loc, false, value);
       }
     }
