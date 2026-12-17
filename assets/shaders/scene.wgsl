@@ -562,18 +562,38 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
             let gGrav = sqrt(max(1.0 - 2.0 * U.uM / max(rr, U.uHorizonR * 1.02), 0.05));
             // vel apunta desde la cámara hacia el emisor (-k_phys), luego k_phys·e_phi = -dot(nDir, ePhi)
             let g = clamp(gGrav / (gamma * max(1.0 + beta * dot(nDir, ePhi), 0.15)), 0.12, 3.8);
-            let tObs = max(tempN * U.uGrmhdParams.z * g, 300.0);
-            let col = planckBand(tObs);
-            let g2 = g * g;
-            let g4 = g2 * g2;
             let styleId = U.uGrmhdBlend.z;
             let isTextured = styleId > 0.5 && styleId < 1.5;
             let med = select(vec2<f32>(1.0, 1.0), realisticMediumFactor(sp, rCyl, phiBase, U.uTime), isTextured);
-            let intensity = g4 * rho * med.y * (0.45 + 0.85 * bMag) * U.uDiskGain;
-            let em = min(applyGasStyle(col, intensity, styleId), vec3<f32>(250.0));
-            let dTau = min(rho * med.x * U.uGrmhdParams.w * ds, 8.0);
-            diskAcc += em * dTau * trans;
-            trans *= exp(-dTau);
+            let synchMode = U.uGrmhdBlend.w > 0.5;
+            if (synchMode) {
+              // Emisión sincrotrón térmica relativista ópticamente delgada (aprox. Leung/Dexter/EHT, R12):
+              // j_nu ~ n_e * B^2 * theta_e^2 * exp(-1.8899 * X^(1/3)), I_obs = g^3 * j_nu_em * ds
+              let thetaE = max(0.25 + 3.6 * tempN, 0.12);
+              let bField = max(bMag, 0.02);
+              let xFreq = clamp(1.2 / max(g * bField * thetaE * thetaE, 1e-3), 0.02, 40.0);
+              let synchKernel = exp(-1.8899 * pow(xFreq, 0.333333)) * (1.0 + 0.45 * inverseSqrt(xFreq));
+              let g3 = g * g * g;
+              let jNu = g3 * rho * med.y * (bField * bField) * (thetaE * thetaE) * synchKernel * U.uDiskGain * 2.4;
+              // Espectro sincrotrón sub-mm / RIAF (ámbar-naranja-blanco según xFreq y beaming g)
+              let specWarm = mix(vec3<f32>(1.0, 0.28, 0.06), vec3<f32>(1.0, 0.86, 0.68), clamp(1.0 / (0.35 + xFreq), 0.0, 1.0));
+              let em = min(applyGasStyle(specWarm, jNu, styleId), vec3<f32>(250.0));
+              // Auto-absorción sincrotrón ópticamente delgada (permite ver anillos de fotones n>=1)
+              let alphaNu = (rho * med.x * (0.20 + 0.65 * bField)) / max(thetaE * thetaE * g, 0.10);
+              let dTau = min(alphaNu * U.uGrmhdParams.w * 0.28 * ds, 3.0);
+              diskAcc += em * ds * trans;
+              trans *= exp(-dTau);
+            } else {
+              let tObs = max(tempN * U.uGrmhdParams.z * g, 300.0);
+              let col = planckBand(tObs);
+              let g2 = g * g;
+              let g4 = g2 * g2;
+              let intensity = g4 * rho * med.y * (0.45 + 0.85 * bMag) * U.uDiskGain;
+              let em = min(applyGasStyle(col, intensity, styleId), vec3<f32>(250.0));
+              let dTau = min(rho * med.x * U.uGrmhdParams.w * ds, 8.0);
+              diskAcc += em * dTau * trans;
+              trans *= exp(-dTau);
+            }
           }
         }
       }

@@ -213,3 +213,28 @@ fn live_fluid_2d_200_steps_is_cfl_stable_and_renders_cleanly() {
         rep.beaming_cx
     );
 }
+
+#[test]
+fn grmhd_4d_synchrotron_renders_without_nan_and_preserves_shadow() {
+    let rep = bh_native::probe::probe_grmhd_synchrotron(400, 300, false)
+        .expect("sonda sincrotrón GRMHD headless");
+    assert_eq!(
+        rep.scene_non_finite_pixels, 0,
+        "NaN/Inf detectados en emisión sincrotrón GRMHD"
+    );
+    assert!(
+        rep.dark_sky_frac > 0.35,
+        "cielo oscuro perdido en sincrotrón GRMHD: dark_sky_frac={:.4}",
+        rep.dark_sky_frac
+    );
+    assert!(
+        (0.02..=0.12).contains(&rep.black_frac),
+        "sombra fuera de rango en sincrotrón GRMHD: black_frac={:.4}",
+        rep.black_frac
+    );
+    assert!(
+        rep.lit_pixels > 500,
+        "emisión sincrotrón demasiado baja: {} px",
+        rep.lit_pixels
+    );
+}

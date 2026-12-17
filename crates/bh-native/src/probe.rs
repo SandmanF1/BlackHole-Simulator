@@ -1239,6 +1239,88 @@ pub fn probe_live_fluid_2d(
     })
 }
 
+/// Sonda headless para emisión sincrotrón térmica relativista en modo `Grmhd4D` (R12).
+pub fn probe_grmhd_synchrotron(
+    width: u32,
+    height: u32,
+    force_software: bool,
+) -> Result<GrmhdProbeReport, String> {
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        1,
+    );
+    let hdr = renderer.grmhd_header();
+    let (out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-grmhd-synch-out",
+    );
+    let mut u = SceneUniforms::default_for_resolution(width, height);
+    u.u_spin = hdr.spin_a;
+    u.u_horizon_r = kerr_horizon_r(f64::from(hdr.spin_a), M)
+        .map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
+    u.u_grmhd_enabled = 1.0;
+    u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 1.1];
+    u.u_grmhd_blend = [0.0, 12.0, 0.0, 1.0];
+
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("bh-grmhd-synch-enc"),
+        });
+    renderer.render_to_view(&gpu.queue, &mut encoder, &out_view, &u);
+    let img_rb = encode_readback(&gpu.device, &mut encoder, &out_tex, width, height, 4);
+    let (scene_tex, sw, sh) = renderer.scene_texture();
+    let scene_rb = encode_readback(&gpu.device, &mut encoder, scene_tex, sw, sh, 8);
+    gpu.queue.submit(Some(encoder.finish()));
+
+    let img_bytes = map_readback_sync(&gpu.device, &img_rb)?;
+    let scene_bytes = map_readback_sync(&gpu.device, &scene_rb)?;
+
+    let mut non_finite = 0usize;
+    let mut black_count = 0usize;
+    let total = (sw as usize) * (sh as usize);
+    for px in scene_bytes.as_chunks::<8>().0 {
+        let r = half_to_f32(u16::from_le_bytes([px[0], px[1]]));
+        let g = half_to_f32(u16::from_le_bytes([px[2], px[3]]));
+        let b = half_to_f32(u16::from_le_bytes([px[4], px[5]]));
+        let a = half_to_f32(u16::from_le_bytes([px[6], px[7]]));
+        if !r.is_finite() || !g.is_finite() || !b.is_finite() || !a.is_finite() {
+            non_finite += 1;
+        }
+        if a < 0.5 {
+            black_count += 1;
+        }
+    }
+    let mut lit_pixels = 0usize;
+    let mut dark_sky = 0usize;
+    for px in img_bytes.as_chunks::<4>().0 {
+        let mx = px[0].max(px[1]).max(px[2]);
+        if mx > 18 {
+            lit_pixels += 1;
+        }
+        if mx < 28 {
+            dark_sky += 1;
+        }
+    }
+    Ok(GrmhdProbeReport {
+        scene_non_finite_pixels: non_finite,
+        lit_pixels,
+        total_pixels: total,
+        dark_sky_frac: (dark_sky as f64) / (total.max(1) as f64),
+        black_frac: (black_count as f64) / (total.max(1) as f64),
+        div_b_max: hdr.div_b_max,
+        regime_label: hdr.regime_label(),
+    })
+}
+
 /// Valida el reporte contra el contrato de `tools/browser-check.sh` para cualquier resolución.
 pub fn assert_probe_contract(report: &ProbeReport) -> Result<(), String> {
     let b = &report.baseline;

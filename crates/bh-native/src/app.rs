@@ -13,7 +13,8 @@ use bh_frontend_core::presets::{
     builtin_astrophysical_presets, AstrophysicalProfile, PresetCamera, UserProfileStore,
 };
 use bh_frontend_core::settings::{
-    format_geom_time_physical, AdvancedParams, DiskEvolutionMode, GasVisualStyle, Settings,
+    format_geom_time_physical, AdvancedParams, DiskEvolutionMode, GasVisualStyle,
+    GrmhdEmissionModel, Settings,
     TonemapMode, TIME_SPEED_MAX_M_PER_S, TIME_SPEED_PRESETS,
 };
 use bh_grmhd::{generate_grmhd_preset_sequence, BhVolSequence, GrmhdPreset};
@@ -459,7 +460,11 @@ impl InteractiveApp {
             u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, op_param];
         }
         u.u_grmhd_blend[2] = self.settings.gas_style.as_shader_id();
-        u.u_grmhd_blend[3] = adv.disk_aspect_h_r.clamp(0.008, 0.20) as f32;
+        u.u_grmhd_blend[3] = if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
+            adv.grmhd_emission.as_shader_id()
+        } else {
+            adv.disk_aspect_h_r.clamp(0.008, 0.20) as f32
+        };
         if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
             if let Some(seq) = self.grmhd_seq.as_ref() {
                 let (_, _, alpha, dt_frame) = seq.sample_pair(self.visual_time, self.grmhd_loop);
@@ -1038,6 +1043,20 @@ impl InteractiveApp {
                                         .clicked()
                                     {
                                         preset_req = Some(pr);
+                                    }
+                                }
+                            });
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Emisión GRMHD:");
+                                for em in GrmhdEmissionModel::ALL {
+                                    if ui
+                                        .selectable_label(
+                                            settings.advanced.grmhd_emission == em,
+                                            em.label(),
+                                        )
+                                        .clicked()
+                                    {
+                                        settings.advanced.grmhd_emission = em;
                                     }
                                 }
                             });

@@ -147,6 +147,34 @@ impl TonemapMode {
     }
 }
 
+/// Modelo de emisión radiativa para volúmenes GRMHD 3D/4D (`Grmhd4D`, R12).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum GrmhdEmissionModel {
+    /// Emisión térmica de cuerpo negro de Planck (`T_obs = g T_em`, `I_obs = g⁴ I_em`).
+    #[default]
+    ThermalPlanck,
+    /// Emisión sincrotrón térmica relativista ópticamente delgada (`j_ν(n_e, T_e, |B|)`, estilo EHT).
+    ThermalSynchrotron,
+}
+
+impl GrmhdEmissionModel {
+    pub const ALL: [Self; 2] = [Self::ThermalPlanck, Self::ThermalSynchrotron];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ThermalPlanck => "Planck térmico",
+            Self::ThermalSynchrotron => "Sincrotrón térmico (EHT)",
+        }
+    }
+
+    pub fn as_shader_id(self) -> f32 {
+        match self {
+            Self::ThermalPlanck => 0.0,
+            Self::ThermalSynchrotron => 1.0,
+        }
+    }
+}
+
 /// Parámetros avanzados editables en vivo (materia/disco, fluido 2D, cielo y post-proceso HDR).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -173,6 +201,8 @@ pub struct AdvancedParams {
     pub gas_opacity: f64,
     /// Escala interna de renderizado (`0.50`–`1.00`, R11) para modo Interactivo vs Científico.
     pub render_scale: f64,
+    /// Modelo de emisión radiativa en modo `Grmhd4D` (Planck térmico vs sincrotrón térmico, R12).
+    pub grmhd_emission: GrmhdEmissionModel,
 }
 
 impl Default for AdvancedParams {
@@ -199,6 +229,7 @@ impl Default for AdvancedParams {
             disk_aspect_h_r: 0.025,
             gas_opacity: 0.45,
             render_scale: 1.0,
+            grmhd_emission: GrmhdEmissionModel::ThermalPlanck,
         }
     }
 }

@@ -75,7 +75,7 @@ Verificar visualmente en `bh-native` el perfil delgado `H/R = 0.025` de `R7.7-fi
 
 ---
 
-## [ ] R12 — GRMHD real y emisión no térmica (sincrotrón)
+## [x] R12 — GRMHD real y emisión no térmica (sincrotrón)
 **Objetivo:** Habilitar visualización de datos GRMHD reales (Athena++ / BHAC / HARM3D) con emisión físicamente acorde a flujos ópticamente delgados.
 
 - **Archivos:** `tools/hdf5_to_bhvol.py`, `crates/bh-grmhd/`, `assets/shaders/scene.wgsl`.
