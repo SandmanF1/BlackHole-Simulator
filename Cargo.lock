@@ -220,6 +220,7 @@ dependencies = [
  "bh-frontend-core",
  "bh-grmhd",
  "bh-physics",
+ "bh-ref-cpu",
  "bh-render",
  "clap",
  "egui",
@@ -245,6 +246,7 @@ dependencies = [
 name = "bh-ref-cpu"
 version = "0.1.0"
 dependencies = [
+ "bh-grmhd",
  "bh-physics",
  "png",
  "rayon",

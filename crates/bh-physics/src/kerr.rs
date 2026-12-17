@@ -165,6 +165,96 @@ fn nt_d_lambda(x: f64, a_star: f64) -> f64 {
     fc / (2.0 * xh * cs) + (xh * fc_p) / cs - (xh * fc * c_p) / (2.0 * c * cs)
 }
 
+/// Energía específica `E_ISCO` y momento angular específico `L_ISCO` de la órbita circular prógrada en el ISCO.
+pub fn isco_energy_angmom(a_star: f64, m: f64) -> PhysicsResult<(f64, f64)> {
+    assert_a_star(a_star)?;
+    assert_positive_m(m)?;
+    let x = isco_pro(a_star, m)? / m;
+    let xh = x.sqrt();
+    let d = disk_radial_factor(x, a_star);
+    if !d.is_finite() || d <= 0.0 {
+        return Err(PhysicsError::new(format!(
+            "isco_energy_angmom: D <= 0 en x_ISCO={x} (a*={a_star})"
+        )));
+    }
+    let denom = xh * xh.sqrt() * d.sqrt();
+    let e_isco = (x * xh - 2.0 * xh + a_star) / denom;
+    let l_isco = m * (x * x - 2.0 * a_star * xh + a_star * a_star) / denom;
+    Ok((e_isco, l_isco))
+}
+
+/// Cuadri-velocidad contravariante ecuatorial `u^μ = [u^t, u^r, 0, u^φ]` del gas del disco en Kerr:
+/// - Para `r >= r_ISCO`: órbita circular prógrada exacta (`u^r = 0`).
+/// - Para `r_+ < r < r_ISCO`: caída geodésica balística exacta de Cunningham (1975) conservando `(E_ISCO, L_ISCO)` con `u^r < 0`.
+pub fn disk_four_velocity_kerr(r: f64, a_star: f64, m: f64) -> PhysicsResult<[f64; 4]> {
+    assert_a_star(a_star)?;
+    assert_positive_m(m)?;
+    assert_positive_r(r)?;
+    let r_h = horizon_r(a_star, m)?;
+    if r <= r_h {
+        return Err(PhysicsError::new(format!(
+            "disk_four_velocity_kerr: r={r} debe ser > r_+={r_h}"
+        )));
+    }
+    let r_ms = isco_pro(a_star, m)?;
+    if r >= r_ms {
+        let x = r / m;
+        let xh = x.sqrt();
+        let d = disk_radial_factor(x, a_star);
+        if !d.is_finite() || d <= 0.0 {
+            return Err(PhysicsError::new(format!(
+                "disk_four_velocity_kerr: D <= 0 en r={r}"
+            )));
+        }
+        let denom = xh * xh.sqrt() * d.sqrt();
+        let u_t = (x * xh + a_star) / denom;
+        let u_phi = 1.0 / (m * denom);
+        Ok([u_t, 0.0, 0.0, u_phi])
+    } else {
+        let (e_ms, l_ms) = isco_energy_angmom(a_star, m)?;
+        let a = a_star * m;
+        let r2 = r * r;
+        let a2 = a * a;
+        let delta = r2 - 2.0 * m * r + a2;
+        let p = (r2 + a2) * e_ms - a * l_ms;
+        let l_minus_ae = l_ms - a * e_ms;
+        let u_t = ((r2 + a2) * p / delta + a * l_minus_ae) / r2;
+        let u_phi = (a * p / delta + l_minus_ae) / r2;
+        let ur2 = (p * p - delta * (r2 + l_minus_ae * l_minus_ae)) / (r2 * r2);
+        let u_r = -ur2.max(0.0).sqrt();
+        Ok([u_t, u_r, 0.0, u_phi])
+    }
+}
+
+/// Factor de corrimiento covariante exacto `g = (-k_μ u_obs^μ) / (-k_μ u_em^μ)` en el plano ecuatorial de Kerr,
+/// incluyendo el término radial `k_r u^r` en la *plunging region* (`r_+ < r < r_ISCO`).
+/// `r_dot_back` es `dr/dλ̃` del rayo trazado hacia atrás desde el observador (con `E = 1`, `L_z = lambda`).
+pub fn covariant_disk_g_kerr(
+    r: f64,
+    a_star: f64,
+    m: f64,
+    lambda: f64,
+    r_dot_back: f64,
+) -> PhysicsResult<f64> {
+    let u = disk_four_velocity_kerr(r, a_star, m)?;
+    let a = a_star * m;
+    let delta = r * r - 2.0 * m * r + a * a;
+    if delta <= 0.0 {
+        return Err(PhysicsError::new(format!(
+            "covariant_disk_g_kerr: Δ <= 0 en r={r}"
+        )));
+    }
+    // Fotón físico hacia el observador: k_t = -1, k_φ = λ, k_r = -r_dot_back / Δ
+    // => -k_μ u^μ = u^t - λ u^φ + (r_dot_back / Δ) u^r
+    let denom = u[0] - lambda * u[3] + (r_dot_back / delta) * u[1];
+    if !denom.is_finite() || denom <= 1e-9 {
+        return Err(PhysicsError::new(format!(
+            "covariant_disk_g_kerr: denominador no positivo ({denom}) en r={r}"
+        )));
+    }
+    Ok(1.0 / denom)
+}
+
 /// Flujo radial Novikov–Thorne / Page–Thorne (`Ṁ₀ = 1`, `G = c = 1`, Simpson compuesto `NT_FLUX_SIMPSON_N`).
 pub fn nt_flux_kerr(r: f64, a_star: f64, m: f64) -> PhysicsResult<f64> {
     assert_a_star(a_star)?;
@@ -231,5 +321,46 @@ mod tests {
         assert!(horizon_r(-0.1, M).is_err());
         assert!(horizon_r(1.0, M).is_err());
         assert!(ergosphere_r(0.5, M, 1.5).is_err());
+    }
+
+    #[test]
+    fn cunningham_plunging_conserves_norm_and_continuity() {
+        use crate::kerr3d::kerr_metric_bl;
+        for &a_star in &[0.0_f64, 0.5, 0.9, 0.98] {
+            let r_h = horizon_r(a_star, M).unwrap();
+            let r_ms = isco_pro(a_star, M).unwrap();
+            let a = a_star * M;
+
+            // Continuidad exacta en r = r_ISCO
+            let u_out = disk_four_velocity_kerr(r_ms, a_star, M).unwrap();
+            let u_in = disk_four_velocity_kerr(r_ms - 1e-6, a_star, M).unwrap();
+            assert!((u_out[0] - u_in[0]).abs() < 1e-3, "u^t discontinuo en ISCO para a*={a_star}");
+            assert!((u_out[3] - u_in[3]).abs() < 1e-3, "u^φ discontinuo en ISCO para a*={a_star}");
+            assert!(u_in[1] <= 0.0, "u^r debe ser <= 0 en plunging region");
+
+            // Normalización u_μ u^μ = -1 a precisión de máquina en toda la región de caída y disco
+            for &frac in &[0.15, 0.5, 0.85, 1.0, 1.5, 3.0] {
+                let r = if frac < 1.0 {
+                    r_h + frac * (r_ms - r_h)
+                } else {
+                    r_ms * frac
+                };
+                let u = disk_four_velocity_kerr(r, a_star, M).unwrap();
+                let g_met = kerr_metric_bl(r, core::f64::consts::FRAC_PI_2, a, M);
+                let norm = g_met.g_tt * u[0] * u[0]
+                    + 2.0 * g_met.g_tphi * u[0] * u[3]
+                    + g_met.g_rr * u[1] * u[1]
+                    + g_met.g_phiphi * u[3] * u[3];
+                assert!(
+                    (norm + 1.0).abs() < 1e-11,
+                    "u_μ u^μ = {norm} != -1 en a*={a_star}, r={r:.4}"
+                );
+                let g_fac = covariant_disk_g_kerr(r, a_star, M, 0.0, -r * r * 0.5).unwrap();
+                assert!(
+                    g_fac.is_finite() && g_fac > 0.0 && g_fac < 5.0,
+                    "g inválido ({g_fac}) en a*={a_star}, r={r:.4}"
+                );
+            }
+        }
     }
 }

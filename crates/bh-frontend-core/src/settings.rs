@@ -21,7 +21,7 @@ pub const TIME_SPEED_PRESETS: &[(f64, &str)] = &[
     (1000.0, "1000 M/s"),
 ];
 
-/// Modo de evolución dinámica del disco de acreción (R7.4–R7.7 + modo Exacto f64 offline).
+/// Modo de evolución dinámica del disco de acreción.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum DiskEvolutionMode {
     /// Disco analítico Page–Thorne/NT con cizalladura diferencial dual-phase y hotspots.
@@ -31,7 +31,7 @@ pub enum DiskEvolutionMode {
     Grmhd4D,
     /// Solver hidrodinámico compresible 2D en tiempo real vía Compute Shader WGSL.
     LiveFluid2D,
-    /// Modo 100% primeros principios en CPU `f64` (Kerr 3D RK45 + Planck exacto + película/sondas offline).
+    /// Modo prerenderizado en CPU `f64` (perfiles Exacto covariante y Cinematográfico 3D).
     ExactOffline,
 }
 
@@ -47,17 +47,59 @@ impl DiskEvolutionMode {
         match self {
             Self::KinematicAnalytic => "Cinemático analítico",
             Self::Grmhd4D => "GRMHD 4D (.bhvol)",
-            Self::LiveFluid2D => "Fluido 2D vivo (Compute)",
-            Self::ExactOffline => "Exacto",
+            Self::LiveFluid2D => "Fluido 2D vivo",
+            Self::ExactOffline => "Prerenderizado",
         }
     }
 
     pub fn regime_label(self) -> &'static str {
         match self {
-            Self::KinematicAnalytic => "Page–Thorne / NT analítico + advección Kepleriana Kerr",
-            Self::Grmhd4D => "Volumen GRMHD 3D/4D ideal / no radiativo (emisión Planck)",
-            Self::LiveFluid2D => "Hidrodinámica compresible 2D (α-viscosidad, potencial Kerr)",
-            Self::ExactOffline => "Path-tracing volumétrico Kerr 3D RK45 f64 + Planck exacto",
+            Self::KinematicAnalytic => "Disco analítico Novikov–Thorne con advección Kerr",
+            Self::Grmhd4D => "Volumen GRMHD 3D/4D (.bhvol)",
+            Self::LiveFluid2D => "Hidrodinámica compresible 2D (α-viscosidad, Kerr)",
+            Self::ExactOffline => "Prerenderizado offline en CPU f64 (Kerr 3D RK45)",
+        }
+    }
+}
+
+/// Perfil del modo Prerenderizado: rigor físico estricto vs render volumétrico artístico.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum PrerenderProfile {
+    /// Rigor físico máximo: cero ruido procedural ni rayos euclídeos.
+    #[default]
+    Exact,
+    /// Render volumétrico 3D artístico con filamentos, corona, auto-sombreado y bloom HDR.
+    Cinematic,
+}
+
+impl PrerenderProfile {
+    pub const ALL: [Self; 2] = [Self::Exact, Self::Cinematic];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Exact => "Exacto",
+            Self::Cinematic => "Cinematográfico",
+        }
+    }
+}
+
+/// Fuente de materia física para el perfil `Prerenderizado → Exacto`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ExactMatterSource {
+    /// Disco ecuatorial delgado Novikov–Thorne / Page–Thorne + caída geodésica de Cunningham.
+    #[default]
+    NovikovThorne,
+    /// Integración covariante directa de un volumen GRMHD (`.bhvol`).
+    GrmhdVolume,
+}
+
+impl ExactMatterSource {
+    pub const ALL: [Self; 2] = [Self::NovikovThorne, Self::GrmhdVolume];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::NovikovThorne => "Disco Novikov–Thorne",
+            Self::GrmhdVolume => "Volumen GRMHD (.bhvol)",
         }
     }
 }
@@ -99,7 +141,7 @@ pub enum GasVisualStyle {
     /// Modo científico por defecto: cuerpo negro de Planck exacto (`T_obs = g T_em`, `I_obs = g⁴ I_em`).
     #[default]
     ScientificPlanck,
-    /// Preset artístico opcional estilo Interstellar / Gargantua (núcleo dorado-blanco incandescente y filamentos fibrosos).
+    /// Preset artístico opcional con medio heterogéneo filamentoso y polvo condensado.
     CinematicGargantua,
     /// Mapa científico en falso color estilo EHT (`afmhot`) sobre intensidad bolométrica logarítmica.
     EhtFalseColor,
@@ -132,10 +174,10 @@ impl GasVisualStyle {
 /// Curva de tonemapping HDR en la pasada de composición (`compose.wgsl`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum TonemapMode {
-    /// AgX (por defecto en R9.1): evita viraje a cian en picos azules de alto beaming y preserva hebras tenues.
+    /// AgX (por defecto): evita viraje a cian en picos azules de alto beaming y preserva hebras tenues.
     #[default]
     AgX,
-    /// ACES Filmic (referencia legacy R2).
+    /// ACES Filmic.
     Aces,
 }
 
@@ -157,7 +199,7 @@ impl TonemapMode {
     }
 }
 
-/// Modelo de emisión radiativa para volúmenes GRMHD 3D/4D (`Grmhd4D`, R12).
+/// Modelo de emisión radiativa para volúmenes GRMHD 3D/4D.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum GrmhdEmissionModel {
     /// Emisión térmica de cuerpo negro de Planck (`T_obs = g T_em`, `I_obs = g⁴ I_em`).
@@ -206,13 +248,13 @@ impl FluidInitialState {
     }
 }
 
-/// Modo de fondo estelar (R14.2).
+/// Modo de fondo estelar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum StarBackgroundMode {
     /// Catálogo astronómico real indexado en cubemap (`.bhcat` / anclas J2000 + Vía Láctea).
     #[default]
     RealCatalog,
-    /// Fondo estelar procedural legacy.
+    /// Fondo estelar procedural.
     Procedural,
 }
 
@@ -284,19 +326,19 @@ pub struct AdvancedParams {
     pub fluid_clumpy_inflow: bool,
     pub disk_aspect_h_r: f64,
     pub gas_opacity: f64,
-    /// Escala interna de renderizado (`0.50`–`1.00`, R11) para modo Interactivo vs Científico.
+    /// Escala interna de renderizado (`0.50`–`1.00`) para modo Interactivo vs Científico.
     pub render_scale: f64,
-    /// Modelo de emisión radiativa en modo `Grmhd4D` (Planck térmico vs sincrotrón térmico, R12).
+    /// Modelo de emisión radiativa en modo `Grmhd4D` (Planck térmico vs sincrotrón térmico).
     pub grmhd_emission: GrmhdEmissionModel,
     /// Condición inicial de `LiveFluid2D` (Supernova/Nebulosa fallback vs Disco Kepleriano).
     pub fluid_init: FluidInitialState,
-    /// Fondo estelar: catálogo real `.bhcat` vs procedural (R14.2).
+    /// Fondo estelar: catálogo real `.bhcat` vs procedural.
     pub star_background: StarBackgroundMode,
-    /// Exposición/ganancia del catálogo estelar real (`0.2`–`4.0`, R14.2).
+    /// Exposición/ganancia del catálogo estelar real (`0.2`–`4.0`).
     pub star_exposure: f64,
-    /// Banda galáctica difusa de la Vía Láctea en modo catálogo real (R14.2).
+    /// Banda galáctica difusa de la Vía Láctea en modo catálogo real.
     pub galactic_band: bool,
-    /// Intensidad independiente de la banda galáctica difusa (`0.0`–`1.0`, default `0.25`, R14.2-fix2).
+    /// Intensidad independiente de la banda galáctica difusa (`0.0`–`1.0`, default `0.25`).
     pub galactic_band_intensity: f64,
     /// Matiz opcional de la Vía Láctea (`Neutro` / `Verdoso` / `Violáceo`).
     pub galactic_tint: GalacticTint,
@@ -307,7 +349,7 @@ pub struct AdvancedParams {
     pub temp_mass_coupling: bool,
     /// Permite apagar el disco para observar lente gravitacional pura y anillos de Einstein.
     pub disk_enabled: bool,
-    /// Jet relativista bipolar Blandford–Znajek (R15.1).
+    /// Jet relativista bipolar Blandford–Znajek.
     pub jet_enabled: bool,
     /// Factor de Lorentz del jet `Γ ∈ [1.5, 15.0]`.
     pub jet_lorentz_gamma: f64,
@@ -323,6 +365,10 @@ pub struct AdvancedParams {
     pub ffx_denoise: bool,
     /// AMD FidelityFX™ RCAS (Robust Contrast-Adaptive Sharpening, `0.0..=1.0`).
     pub ffx_rcas_sharpness: f64,
+    /// Perfil activo en modo `Prerenderizado` (`Exacto` vs `Cinematográfico`).
+    pub prerender_profile: PrerenderProfile,
+    /// Fuente de materia física en `Prerenderizado → Exacto`.
+    pub exact_matter_source: ExactMatterSource,
     /// Toggles individuales de telemetría en la barra superior (HUD).
     pub hud_show_fps: bool,
     pub hud_show_metric: bool,
@@ -375,6 +421,8 @@ impl Default for AdvancedParams {
             coupled_physics: true,
             ffx_denoise: false,
             ffx_rcas_sharpness: 0.0,
+            prerender_profile: PrerenderProfile::Exact,
+            exact_matter_source: ExactMatterSource::NovikovThorne,
             hud_show_fps: true,
             hud_show_metric: true,
             hud_show_time: true,

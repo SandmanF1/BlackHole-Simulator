@@ -566,7 +566,7 @@ fn ehtAfmhot(xIn: f32) -> vec3<f32> {
   return vec3<f32>(r, g, b);
 }
 
-// Partículas dispersas, grumos orgánicos y materia condensada oscura en silueta (estilo referencia Example)
+// Partículas dispersas, grumos orgánicos y materia condensada oscura en silueta
 // advectados continuamente con cizalladura diferencial Kepleriana/Kerr en espiral logarítmica.
 fn realisticMediumFactor(sp: vec3<f32>, hr: f32, phi: f32, time: f32) -> vec2<f32> {
   let rIn = max(U.uDiskIn, 1.5 * U.uM);

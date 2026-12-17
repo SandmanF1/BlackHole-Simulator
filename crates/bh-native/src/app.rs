@@ -15,9 +15,9 @@ use bh_frontend_core::presets::{
     builtin_astrophysical_presets, AstrophysicalProfile, PresetCamera, UserProfileStore,
 };
 use bh_frontend_core::settings::{
-    format_geom_time_physical, DiskEvolutionMode, FluidInitialState, GalacticTint, GasVisualStyle,
-    GrmhdEmissionModel, Settings, StarBackgroundMode, TonemapMode, TIME_SPEED_MAX_M_PER_S,
-    TIME_SPEED_PRESETS,
+    format_geom_time_physical, DiskEvolutionMode, ExactMatterSource, FluidInitialState,
+    GalacticTint, GasVisualStyle, GrmhdEmissionModel, PrerenderProfile, Settings,
+    StarBackgroundMode, TonemapMode, TIME_SPEED_MAX_M_PER_S, TIME_SPEED_PRESETS,
 };
 use bh_grmhd::{generate_grmhd_preset_sequence, BhVolSequence, GrmhdPreset};
 use bh_physics::config::{
@@ -36,7 +36,8 @@ use bh_physics::sim::{
 use bh_physics::state::{Phase, PhaseCommand};
 use bh_physics::units::{geom_to_km, MASS_PRESETS};
 use bh_ref_cpu::exact_movie::{
-    bake_exact_sequence, ExactMovieConfig, ExactMovieSequence, ExactPixelData,
+    bake_exact_sequence, ExactMovieConfig, ExactMovieSequence, ExactPixelData, ExactSource,
+    PrerenderMode,
 };
 use bh_render::camera::{
     create_camera, look_at, project_to_screen, update_camera, CameraInput, CameraMode, CameraState,
@@ -231,7 +232,7 @@ struct InteractiveApp {
     probe_popup_open: bool,
     prev_cam_pos: [f64; 3],
     prev_cam_basis: [f64; 9],
-    // Modo 100% primeros principios (ExactOffline f64: horneo de película/snapshots y sondas exactas)
+    // Modo prerenderizado CPU f64 (perfiles Exacto y Cinematográfico, secuencias y sondas)
     exact_cfg: ExactMovieConfig,
     exact_seq: Option<ExactMovieSequence>,
     exact_tex: Option<egui::TextureHandle>,
@@ -459,6 +460,26 @@ impl InteractiveApp {
         let theta0 = (p[2] / r0).clamp(-0.999, 0.999).acos().clamp(0.05, std::f64::consts::PI - 0.05);
         let phi0 = p[1].atan2(p[0]);
         let mut cfg = self.exact_cfg.clone();
+        cfg.mode = match self.settings.advanced.prerender_profile {
+            PrerenderProfile::Exact => PrerenderMode::Exact,
+            PrerenderProfile::Cinematic => PrerenderMode::Cinematic,
+        };
+        cfg.exact_source = match self.settings.advanced.exact_matter_source {
+            ExactMatterSource::NovikovThorne => ExactSource::NovikovThorne,
+            ExactMatterSource::GrmhdVolume => ExactSource::GrmhdVolume,
+        };
+        cfg.grmhd_synchrotron =
+            self.settings.advanced.grmhd_emission == GrmhdEmissionModel::ThermalSynchrotron;
+        if cfg.mode == PrerenderMode::Exact && cfg.exact_source == ExactSource::GrmhdVolume {
+            self.ensure_grmhd_sequence();
+            cfg.grmhd_volume = self
+                .grmhd_seq
+                .as_ref()
+                .and_then(|s| s.frames.first())
+                .map(|v| Arc::new(v.clone()));
+        } else {
+            cfg.grmhd_volume = None;
+        }
         cfg.mass = M;
         cfg.spin = self.settings.spin;
         cfg.cam_r0 = r0;
@@ -484,9 +505,10 @@ impl InteractiveApp {
         self.exact_cancel = Arc::clone(&cancel);
         self.exact_rx = Some(rx);
         self.exact_baking = true;
+        let profile_lbl = self.settings.advanced.prerender_profile.label();
         self.status_msg = format!(
-            "Horneando Exacto ({}×{}, {} frames, {} spp, {} rebotes)...",
-            cfg.width, cfg.height, total, cfg.spp, cfg.path_bounces
+            "Renderizando {profile_lbl} ({}×{}, {total} frames, {} spp)...",
+            cfg.width, cfg.height, cfg.spp
         );
 
         std::thread::spawn(move || {
@@ -764,7 +786,7 @@ impl InteractiveApp {
             self.fps_smooth = 1000.0 / self.frame_ms_smooth;
         }
 
-        // Mientras se hornea Exacto en CPU, pausar 100% la simulación y los pasos GPU/compute
+        // Mientras se renderiza en CPU f64, pausar simulación y pasos GPU/compute
         if !self.exact_baking {
             self.step_simulation(dt);
 
@@ -849,7 +871,7 @@ impl InteractiveApp {
             }
         }
 
-        // Sondear si terminó el horneo Exacto f64 en segundo plano
+        // Sondear si terminó el render CPU f64 en segundo plano
         if let Some(rx) = self.exact_rx.as_ref() {
             if let Ok(seq) = rx.try_recv() {
                 let n = seq.frames.len();
@@ -860,10 +882,10 @@ impl InteractiveApp {
                 self.exact_show_baked = n > 0;
                 self.exact_baking = false;
                 self.exact_rx = None;
-                self.status_msg = format!("Película Exacta f64 lista ({n} frames). Clic derecho para sonda exacta.");
+                self.status_msg = format!("Renderizado listo ({n} frames). Clic derecho para sonda f64.");
             }
         }
-        // Avanzar reproducción de película Exacta f64 si está activa
+        // Avanzar reproducción de secuencia prerenderizada f64 si está activa
         if self.settings.evolution_mode == DiskEvolutionMode::ExactOffline
             && self.exact_show_baked
             && self.exact_playing
@@ -1145,7 +1167,7 @@ impl InteractiveApp {
                 });
 
             if exact_baking {
-                egui::Window::new("Horneando Exacto f64")
+                egui::Window::new("Renderizando (CPU f64)")
                     .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
                     .collapsible(false)
                     .resizable(false)
@@ -1155,7 +1177,7 @@ impl InteractiveApp {
                         } else {
                             0.0
                         };
-                        ui.label("Render GPU en tiempo real pausado (100% CPU para rayon).");
+                        ui.label("Render en tiempo real pausado durante el cálculo CPU.");
                         ui.add(
                             egui::ProgressBar::new(frac)
                                 .text(format!("Frame {exact_done} / {exact_total}")),
@@ -1515,11 +1537,11 @@ impl InteractiveApp {
                                         settings.gas_style = GasVisualStyle::ScientificPlanck;
                                     }
                                 } else {
-                                    ui.strong("Visualización Exacta Offline (f64)");
-                                    ui.small("Reproduciendo película/snapshot f64 con reconstrucción AMD FFX AOV-guided.");
+                                    ui.strong("Visualización Prerenderizada (f64)");
+                                    ui.small("Secuencia CPU f64 con filtro opcional AMD FFX.");
                                     ui.checkbox(
                                         &mut settings.advanced.ffx_denoise,
-                                        "AMD FFX Denoiser (próximo horneo)",
+                                        "AMD FFX Denoiser (próximo render)",
                                     );
                                     ui.add(
                                         egui::Slider::new(
@@ -1928,7 +1950,73 @@ impl InteractiveApp {
                         }
                         if settings.evolution_mode == DiskEvolutionMode::ExactOffline {
                             ui.separator();
-                            ui.strong("Exacto (Path-Tracing Volumétrico f64)");
+                            ui.strong("Prerenderizado (CPU f64)");
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Perfil:");
+                                for prof in PrerenderProfile::ALL {
+                                    if ui
+                                        .selectable_label(
+                                            settings.advanced.prerender_profile == prof,
+                                            prof.label(),
+                                        )
+                                        .clicked()
+                                    {
+                                        settings.advanced.prerender_profile = prof;
+                                    }
+                                }
+                            });
+                            let is_exact_profile =
+                                settings.advanced.prerender_profile == PrerenderProfile::Exact;
+                            if is_exact_profile {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label("Fuente física:");
+                                    for src in ExactMatterSource::ALL {
+                                        if ui
+                                            .selectable_label(
+                                                settings.advanced.exact_matter_source == src,
+                                                src.label(),
+                                            )
+                                            .clicked()
+                                        {
+                                            settings.advanced.exact_matter_source = src;
+                                        }
+                                    }
+                                });
+                                if settings.advanced.exact_matter_source
+                                    == ExactMatterSource::NovikovThorne
+                                {
+                                    ui.checkbox(
+                                        &mut exact_cfg.returning_radiation,
+                                        "Radiación de retorno (RK45)",
+                                    );
+                                } else {
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label("Emisión:");
+                                        for em in GrmhdEmissionModel::ALL {
+                                            if ui
+                                                .selectable_label(
+                                                    settings.advanced.grmhd_emission == em,
+                                                    em.label(),
+                                                )
+                                                .clicked()
+                                            {
+                                                settings.advanced.grmhd_emission = em;
+                                            }
+                                        }
+                                    });
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label("Volumen:");
+                                        for pr in GrmhdPreset::ALL {
+                                            if ui
+                                                .selectable_label(active_preset == pr, pr.label())
+                                                .clicked()
+                                            {
+                                                preset_req = Some(pr);
+                                            }
+                                        }
+                                    });
+                                }
+                            }
                             ui.horizontal_wrapped(|ui| {
                                 ui.label("Res:");
                                 for &(rw, rh, lbl) in &[
@@ -1950,21 +2038,23 @@ impl InteractiveApp {
                                     }
                                 }
                             });
-                            ui.horizontal_wrapped(|ui| {
-                                ui.label("Estilo gas:");
-                                for st in GasVisualStyle::ALL {
-                                    if ui
-                                        .selectable_label(settings.gas_style == st, st.label())
-                                        .clicked()
-                                    {
-                                        settings.gas_style = st;
+                            if !is_exact_profile {
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label("Estilo gas:");
+                                    for st in GasVisualStyle::ALL {
+                                        if ui
+                                            .selectable_label(settings.gas_style == st, st.label())
+                                            .clicked()
+                                        {
+                                            settings.gas_style = st;
+                                        }
                                     }
-                                }
-                            });
-                            ui.add(
-                                egui::Slider::new(&mut exact_cfg.path_bounces, 0..=8)
-                                    .text("Rebotes exp. (0 = geodésica pura)"),
-                            );
+                                });
+                                ui.add(
+                                    egui::Slider::new(&mut exact_cfg.path_bounces, 0..=8)
+                                        .text("Rebotes (0 = directo)"),
+                                );
+                            }
                             ui.add(
                                 egui::Slider::new(&mut exact_cfg.spp, 1..=64)
                                     .logarithmic(true)
@@ -2017,35 +2107,37 @@ impl InteractiveApp {
                                     exact_cfg.cam_orbit_sweep_rad = std::f64::consts::TAU;
                                 }
                             });
-                            ui.collapsing("Medio volumétrico (pre-horneo)", |ui| {
-                                ui.add(
-                                    egui::Slider::new(&mut exact_cfg.bloom_strength, 0.0..=0.80)
-                                        .text("Halación / Bloom HDR"),
-                                );
-                                ui.add(
-                                    egui::Slider::new(&mut exact_cfg.disk_aspect_h_r, 0.015..=0.16)
-                                        .text("Espesor H/R"),
-                                );
-                                ui.add(
-                                    egui::Slider::new(&mut exact_cfg.gas_opacity, 0.2..=3.0)
-                                        .text("Opacidad medio"),
-                                );
-                                ui.add(
-                                    egui::Slider::new(&mut exact_cfg.scatter_albedo, 0.0..=0.90)
-                                        .text("Albedo dispersión"),
-                                );
-                                ui.add(
-                                    egui::Slider::new(&mut exact_cfg.hg_anisotropy, -0.3..=0.85)
-                                        .text("Anisotropía HG"),
-                                );
-                            });
+                            if !is_exact_profile {
+                                ui.collapsing("Parámetros de render", |ui| {
+                                    ui.add(
+                                        egui::Slider::new(&mut exact_cfg.bloom_strength, 0.0..=0.80)
+                                            .text("Bloom HDR"),
+                                    );
+                                    ui.add(
+                                        egui::Slider::new(&mut exact_cfg.disk_aspect_h_r, 0.015..=0.16)
+                                            .text("Espesor H/R"),
+                                    );
+                                    ui.add(
+                                        egui::Slider::new(&mut exact_cfg.gas_opacity, 0.2..=3.0)
+                                            .text("Opacidad medio"),
+                                    );
+                                    ui.add(
+                                        egui::Slider::new(&mut exact_cfg.scatter_albedo, 0.0..=0.90)
+                                            .text("Albedo dispersión"),
+                                    );
+                                    ui.add(
+                                        egui::Slider::new(&mut exact_cfg.hg_anisotropy, -0.3..=0.85)
+                                            .text("Anisotropía HG"),
+                                    );
+                                });
+                            }
                             ui.horizontal_wrapped(|ui| {
                                 if exact_baking {
                                     if ui.button("Cancelar").clicked() {
                                         exact_cancel_bake_req = true;
                                     }
-                                    ui.label(format!("Calculando {exact_done}/{exact_total}..."));
-                                } else if ui.button("Iniciar Render Exacto").clicked() {
+                                    ui.label(format!("Renderizando {exact_done}/{exact_total}..."));
+                                } else if ui.button("Renderizar").clicked() {
                                     exact_start_bake_req = true;
                                 }
                             });
@@ -2326,7 +2418,7 @@ impl InteractiveApp {
         }
         if exact_cancel_bake_req {
             self.exact_cancel.store(true, Ordering::Relaxed);
-            self.status_msg = "Cancelando horneo Exacto f64...".to_string();
+            self.status_msg = "Cancelando renderizado...".to_string();
         }
         if exact_export_png_req {
             if let Some(f) = self
@@ -2788,7 +2880,7 @@ impl ApplicationHandler for InteractiveApp {
                         if self.settings.evolution_mode == DiskEvolutionMode::ExactOffline
                             && self.exact_show_baked
                         {
-                            // Navegación interactiva sobre la película/órbita Exacto arrastrando el ratón
+                            // Navegación interactiva sobre la secuencia prerenderizada arrastrando el ratón
                             if let Some(seq) = self.exact_seq.as_ref() {
                                 let n = seq.frames.len();
                                 if n > 1 && dx.abs() > 3.0 {
@@ -2817,7 +2909,7 @@ impl ApplicationHandler for InteractiveApp {
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
         if self.exact_baking {
-            // Limitar refresco UI a ~10 Hz durante horneo Exacto para ceder 100% CPU/GPU a rayon
+            // Limitar refresco UI a ~10 Hz durante el renderizado CPU para ceder 100% CPU/GPU a rayon
             event_loop.set_control_flow(ControlFlow::WaitUntil(
                 Instant::now() + Duration::from_millis(100),
             ));
