@@ -1,35 +1,44 @@
-# AGENTS.md — BlackHole/Alone (refactor Web: Physics / Render WebGPU / Frontend WASM)
+# AGENTS.md — BlackHole/Alone (rama `rust`: Rust-First + `wgpu` + núcleo `wasm32`-safe)
 
-Simulador relativista navegable de agujero negro Schwarzschild/Kerr con rigor físico. **Plan maestro: `PLAN.md` (W0–W4).** Cada corrida lee `PLAN.md` + `progress.md` + este archivo y ejecuta **una sola tarea atómica** con verificación verde. La migración final Rust+WGPU (R0–R7) está pospuesta en `docs/plans/archive/2026-12-16-pre-web-refactor-PLAN.md`.
+Simulador relativista navegable de agujero negro Schwarzschild/Kerr + GRMHD con rigor físico. **Plan maestro ejecutable: `PLAN.md` (`R0`–`R8`).** La versión Web completa (`W0`–`W4`) queda congelada en `master@48bd6d0`. Cada corrida lee solo el tramo necesario de `PLAN.md` + `progress.md` + `bugs.md` + este archivo y avanza por sub-hitos atómicos verificados hasta un Checkpoint o Puerta de Parada (`STOP-1..5`).
 
-## Reglas de trabajo
-- **No leer `.md` completos** (infla contexto): usar `grep`/`rg`/`sed -n` con offset para localizar y leer solo el tramo necesario; ediciones quirúrgicas; para informes amplios delegar a un subagente `@explore`/`@general`.
-- **Tarea atómica:** máx ~3 archivos de núcleo, ~250 líneas netas, presupuesto de contexto ≤ ~40k tokens por tarea; si excede, subdividir en `PLAN.md` antes de implementar. No empezar tarea si el contexto está bajo: actualizar `progress.md` con checkpoint y compactar primero.
-- **Commits:** uno por tarea completada, mensaje `W<fase>.<n> <resumen>`; repo verde en cada commit (tests/anclas + build). Planificar tareas para que una compactación no caiga a media tarea.
-- **Sin atajos:** no silenciar fallos, no relajar tests/contratos, no `|| true`, no `unwrap()` sin justificación en dominios externos; validación fail-fast de dominios.
+## Reglas de trabajo y ahorro de contexto
+- **Lectura y edición quirúrgica:** no leer `.md` ni archivos largos completos; usar `rg`/`grep`/`sed -n` con rango de líneas y ediciones mínimas. Para exploraciones amplias delegar a un subagente de solo lectura (`research`).
+- **Flujo de trabajo:** llevar el progreso en `PLAN.md` (`[x]` por sub-hito), `progress.md` (1–3 líneas por cierre: cambio, verificación y lección nueva) y `bugs.md` (solo bugs **abiertos**; los cerrados se archivan en `docs/bugs-cerrados.md`). **No editar `EXPANSIONS.md`**: lo gestiona el usuario por separado.
+- **Delegación en paralelo para ahorrar cuota:** al cerrar cada hito completo (`R1`, `R2`, `R3`, ...), delegar la actualización de `Documentación.html` y la higiene/archivo de contexto (mover históricos antiguos a `docs/plans/archive/` y bugs cerrados a `docs/bugs-cerrados.md`) a un agente externo vía `opencode run --auto --archived -m opencode-go/deepseek-v4.1-flash` (o modelo local `ollama/qwen4:35b-a3b-instruct`).
+- **Anti-atasco (Puertas de Parada):** ante un bloqueo que persista tras 3 intentos reales (`STOP-5`) o cualquier puerta `STOP-1..4` de `PLAN.md`, **detenerse sin quemar cuota**, registrar el fallo detallado (archivo, comando mínimo, error exacto, causa probable y opciones) en `bugs.md` / reporte al usuario para resolverlo con apoyo externo.
+- **Commits:** uno atómico por sub-hito completado, mensaje `R<fase>.<n>: <resumen corto>`; repo 100% verde en cada commit (`./verify-rust.sh` sin warnings).
+- **Sin atajos:** nunca silenciar fallos, nunca relajar tests/tolerancias del oráculo, nunca `|| true`, nunca editar `tests/fixtures/oracle-v1.json` para forzar un verde; validación fail-fast de dominios; evitar `unwrap()` injustificados en entradas externas.
 - **Respaldos** de configuración/artefactos fuera del repo en `~/.local/state/backups/`.
-- **Documentación:** un subagente actualiza la documentación HTML en paralelo al cerrar cada hito; no se revisa cada vez, solo al cerrar un segmento completo y si es necesario.
-- **Exploración:** delegar informes amplios a `@explore`; priorizar `grep` y ediciones quirúrgicas.
-- **Higiene al cerrar fase:** archivar evidencia extensa/obsoleta en `docs/plans/archive/` y mantener `PLAN.md`/`progress.md` compactos; no mantener referencias a tecnologías retiradas en documentos activos.
 
-## Arquitectura y física (resumen; detalle en `PLAN.md`)
-- **Tres capas independientes:** `src/physics/` (motor de físicas JS puro, **intacto**), `src/render/` (WebGPU/WGSL), `src/frontend/` (shell DOM/GPU + lógica pura compilada a `dist/frontend.wasm` desde `wasm/frontend/`). Un agente de capa solo edita `src/<capa>/**` y `tests/<capa>/**`; archivos compartidos son contrato de integración. Tests: `npm run test:physics|render|frontend|integration`. `physics` no importa capas superiores; `render` no importa `frontend`.
-- **Físicas actuales:** unidades geométricas `G=c=1`, `M` parametrizada (default 1), conversión física CODATA en presentación; sin UI, GPU, red ni I/O. Render solo consume estado (solo lectura).
-- **Determinismo:** PRNG con semilla inyectada; estado serializable canónico; doble replay idéntico; `-0`→`0`; `NaN` aborta; errores explícitos.
-- **Separación ciencia/arte:** por defecto modo científico físicamente justificado (Kerr 3D exacto con Carter, disco Page–Thorne/NT para `a*`, factor `g` exacto, `I_obs=g⁴I_em`, `T_obs=gT`, Planck por banda visible, transferencia emisión/absorción); tintes/bloom agresivo/procedural artístico solo en presets opcionales etiquetados.
-- **Legacy:** el prototipo anterior está congelado como especificación de comportamiento en `docs/plans/archive/`; no extender su código ni copiar sus aproximaciones (Kerr ecuatorial D1, disco incompleto, procedural heurístico). La migración final a Rust/WGPU (con Kerr 3D completo, GRMHD offline) está pospuesta en el plan archivado.
-- **GRMHD:** offline precomputado con código externo (HARM3D/Athena++/BHAC) → snapshots compactos → texturas 3D; nunca solver GRMHD en vivo en el navegador. Documentar límites (ideal, sin enfriamiento/electrones no térmicos/polarización hasta fase dedicada).
+## Arquitectura Rust-First (detalle en `PLAN.md`)
+- **Crates núcleo agnósticos a plataforma** (`wasm32-unknown-unknown`-safe; sin `std::fs`, `std::thread` ni relojes de OS):
+  - `crates/bh-physics/` — física pura en `f64` (`G=c=1`, `M` parametrizada, default 1; conversión CODATA en presentación).
+  - `crates/bh-render/` — pipeline `wgpu` + WGSL (`assets/shaders/*.wgsl` vía `include_str!`, 5 pasadas HDR + texturas 3D). Solo consume estado en lectura.
+  - `crates/bh-frontend-core/` — estado puro de UI/cámara/keymap/settings/panel/hooks (evolución de `wasm/frontend`).
+- **Crates nativos / puente:**
+  - `crates/bh-ref-cpu/` — integrador/path-tracer CPU (`f64` + `rayon`) para validación numérica y *golden images* (R4+).
+  - `crates/bh-grmhd/` — ingesta HDF5 offline (nativo, R7) → `.bhvol`; lector en memoria `wasm32`-safe.
+  - `crates/bh-native/` — binario nativo (`winit` + `egui-wgpu` + CLI `--probe`/`--render`).
+  - `crates/bh-web/` — stub/adaptador `wasm32` que garantiza en cada hito que los 3 crates núcleo compilan a WASM.
+- **Contratos binarios:** todo cruce `bh-physics` → `bh-render` usa structs `#[repr(C)]` con `bytemuck::Pod` + `Zeroable`.
+- **Una sola versión de `wgpu`:** mantener `wgpu 30.0.2` unificado en `Cargo.lock` (sin duplicados en `cargo tree -d`).
+- **Wrapper obligatorio:** todo comando Cargo pasa por `./tools/cargo.sh` (`CARGO_TARGET_DIR` externo fijo en `~/.cache/blackhole-sim-target`).
+- **Separación ciencia/arte:** modo científico por defecto (Bloque A: paridad exacta con `src/physics/`; Bloque B: Kerr 3D exacto con Carter, Page–Thorne/NT, factor `g` exacto, `I_obs=g⁴I_em`, `T_obs=gT`, Planck, GRMHD offline `.bhvol`). Tintes/bloom artístico solo en presets opcionales etiquetados.
 
 ## Verificación (contrato)
-- Doble replay con semilla fija → estado canónico y hash idénticos; semillas distintas divergen.
-- Invariantes con cientos de entradas variadas: NaN/Infinity, geometría, conservación (`L`,`Ẽ`,`E`,`Q`), captura idempotente (evento 1×), sin muertos residuales, paso determinista.
-- Fronteras: `ticks=0`, listas vacías, `seconds=0`, esquinas exactas (`r=r_s`, `b=b_crit`), dominios inválidos.
-- Anti reward-hacking: runners/tests/archivos de invariantes son contrato; ante fallo se corrige el código, nunca se relaja la prueba; en fallo reportar invariante + semilla/parámetros exactos + comando mínimo.
-- Render: validación WGSL sin errores, golden/paridad con referencia, presets de calidad y benchmark GPU reproducible; no considerar un render válido solo por compilar. Gate browser headless con WebGPU SwiftShader (`--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --enable-unsafe-swiftshader`).
-- `./verify.sh` (tests + oráculo) + `npm run build` (`tools/build-wasm.sh` + bundle) + gate browser deben quedar verdes antes de cerrar cada tarea.
+- `./verify-rust.sh` debe quedar verde con 0 warnings en cada sub-hito:
+  - `./tools/cargo.sh check --workspace`
+  - `./tools/cargo.sh test --workspace`
+  - `./tools/cargo.sh clippy --workspace -- -D warnings`
+  - `./tools/cargo.sh check -p bh-web --target wasm32-unknown-unknown`
+- **Paridad R1:** oráculo cruzado contra `tests/fixtures/oracle-v1.json` (12 casos / 212 semillas, `|Δ| ≤ 1e-12`), doble replay con SHA-256 idéntico, divergencia entre semillas, fronteras (`ticks=0`, `r=r_s`, `b=b_crit`, captura idempotente, 0 `NaN`/`Inf`).
+- **Paridad R2:** `bh-native --probe` (Vulkan nativo RX 7600 o fallback) a 780×580 reproduce `frac ≈ 0.0401`, borde `[324, 455]`, disco `0.5380`, spin ratio `3.58` sin errores de validación `wgpu`.
+- **Anti reward-hacking:** ante cualquier fallo se corrige el código (o se dispara `STOP-1..5`), nunca se relaja el contrato; reportar invariante + semilla/parámetros exactos + comando mínimo.
 
 ## Referencias
-- `PLAN.md` — alcance, arquitectura objetivo, roadmap W0–W4 y contrato de verificación.
-- `progress.md` — estado corto y lecciones clave.
-- `EXPANSIONS.md` — backlog activo.
-- `docs/plans/archive/` — evidencia histórica (prototipo legacy y plan Rust+WGPU pospuesto; consultar solo un tramo/ancla puntual).
+- `PLAN.md` — plan maestro ejecutable (`R0`–`R8`), gates y Puertas de Parada.
+- `progress.md` — bitácora compacta de estado y lecciones clave.
+- `bugs.md` — bugs abiertos (cerrados en `docs/bugs-cerrados.md`).
+- `EXPANSIONS.md` — backlog gestionado exclusivamente por el usuario.
+- `docs/plans/archive/` — históricos archivados (consultar solo tramos puntuales).
