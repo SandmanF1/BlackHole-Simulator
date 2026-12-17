@@ -3,6 +3,7 @@
 //! Solo nativo: trazado de rayos `f64` de referencia, exportación *golden* (PNG + HDR binario),
 //! métricas $L_2 / L_\infty$, convergencia de paso y deriva de constantes de movimiento.
 
+pub mod exact_movie;
 pub mod tracer;
 pub mod validation;
 

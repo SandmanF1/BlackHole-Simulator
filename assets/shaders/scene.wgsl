@@ -172,19 +172,45 @@ fn diskAdvPhase(r: f32, rIn: f32, time: f32) -> f32 {
   return rigid + 3.141593 * tanh(diff / 3.141593);
 }
 
+// Advección diferencial Kepleriana + arrastre de marcos Kerr en coordenadas log-polares
+// con mapa de flujo de doble fase (dual-phase) para que la cizalladura de marea estire
+// continuamente el gas en brazos espirales tangenciales sin congelarse nunca como cuerpo rígido
+// ni producir estrías radiales perpendiculares.
+fn spiralFlowSample(r: f32, phi: f32, z: f32, rIn: f32, omR: f32, tPhase: f32, seedOff: f32) -> f32 {
+  let lnR = log(max(r / max(rIn, 1.0), 1.0));
+  // Ángulo de paso espiral natural por cizalladura diferencial + arrastre Lense-Thirring cerca de r_in
+  let ltBoost = 1.0 + 0.65 * abs(U.uSpin) * exp(-2.2 * lnR);
+  let spiralTwist = 4.2 * lnR * ltBoost;
+  let phiAdv = phi - omR * tPhase + spiralTwist;
+  // Muestreo en anillo suave (cos/sin en coordenadas espirales) para 0 costuras en phi = ±pi
+  let radScale = 1.65 * lnR;
+  let u1 = vec3<f32>(cos(phiAdv) * (1.2 + radScale), sin(phiAdv) * (1.2 + radScale), z * 2.2 + seedOff);
+  let u2 = vec3<f32>(cos(2.0 * phiAdv + 1.1) * (2.4 + 1.8 * radScale), sin(2.0 * phiAdv + 1.1) * (2.4 + 1.8 * radScale), z * 3.8 - seedOff * 0.7);
+  let n1 = vnoise3(u1 * 1.15);
+  let n2 = vnoise3(u2 * 1.45 + vec3<f32>(7.3, -11.2, 3.1));
+  let n3 = vnoise3(u1 * 3.10 + vec3<f32>(-14.1, 6.7, 9.2));
+  return clamp(0.50 * n1 + 0.32 * n2 + 0.18 * n3, 0.0, 1.0);
+}
+
 fn diskCloudRho(p: vec3<f32>, rIn: f32, rOut: f32, time: f32) -> f32 {
   let r = length(p.xy);
   if (r < rIn || r > rOut) { return 0.0; }
-  if (abs(time) < 1e-5) {
+  if (abs(time) < 1e-5 && U.uGrmhdBlend.z < 0.5) {
     return cloudDensity(p);
   }
-  // Advección unificada sobre diskAdvPhase(r, rIn, time) para que todas las capas del disco
-  // analítico (densidad, filamentos, estrías y materia condensada) giren solidarias como un solo disco.
-  let ang = diskAdvPhase(r, rIn, time);
-  let ca = cos(ang);
-  let sa = sin(ang);
-  let q = vec3<f32>(p.x * ca + p.y * sa, -p.x * sa + p.y * ca, p.z);
-  return cloudDensity(q);
+  let phi = atan2(p.y, p.x);
+  let omR = omegaKerrDisk(r, U.uM, U.uSpin);
+  let tCycle = 240.0;
+  let tNorm = time / tCycle;
+  let u0 = fract(tNorm);
+  let u1 = fract(tNorm + 0.5);
+  let w0 = 1.0 - abs(2.0 * u0 - 1.0);
+  let w1 = 1.0 - w0;
+  let c0 = floor(tNorm);
+  let c1 = floor(tNorm + 0.5);
+  let s0 = spiralFlowSample(r, phi, p.z, rIn, omR, (u0 - 0.5) * tCycle, c0 * 3.7);
+  let s1 = spiralFlowSample(r, phi, p.z, rIn, omR, (u1 - 0.5) * tCycle, c1 * 3.7 + 19.3);
+  return smoothstep(0.24, 0.78, w0 * s0 + w1 * s1);
 }
 
 fn hotspotField(p: vec3<f32>, rIn: f32, rOut: f32, time: f32) -> f32 {
@@ -535,41 +561,35 @@ fn ehtAfmhot(xIn: f32) -> vec3<f32> {
 }
 
 // Partículas dispersas, grumos orgánicos y materia condensada oscura en silueta (estilo referencia Example)
-// co-rotando con la misma fase kepleriana unificada que el resto del disco (sin capas desacopladas).
+// advectados continuamente con cizalladura diferencial Kepleriana/Kerr en espiral logarítmica.
 fn realisticMediumFactor(sp: vec3<f32>, hr: f32, phi: f32, time: f32) -> vec2<f32> {
-  let ang = diskAdvPhase(hr, max(U.uDiskIn, 1.5 * U.uM), time);
-  let ca = cos(ang);
-  let sa = sin(ang);
-  let q2 = vec2<f32>(sp.x * ca + sp.y * sa, -sp.x * sa + sp.y * ca);
-  // Nubes suaves multi-escala (fBM orgánico, sin estrías sinusoidales artificiales)
-  let nLarge = vnoise3(vec3<f32>(q2 * 0.38, sp.z * 2.2));
-  let nMid = vnoise3(vec3<f32>(q2 * 0.95 + vec2<f32>(11.7, -7.3), sp.z * 4.5));
-  let nFine = vnoise3(vec3<f32>(q2 * 2.20 + vec2<f32>(-19.1, 23.4), sp.z * 8.0));
-  let wispy = smoothstep(0.22, 0.82, 0.55 * nLarge + 0.30 * nMid + 0.15 * nFine);
-  // Grumos / partículas dispersas en celdas 3D suaves
-  let pCell = vec3<f32>(q2 * 1.15, sp.z * 3.5);
-  let cellId = floor(pCell);
-  let cellF = fract(pCell);
-  let rndPos = vec3<f32>(
-    0.25 + 0.50 * hash13(cellId + vec3<f32>(3.1, 7.3, 1.7)),
-    0.25 + 0.50 * hash13(cellId + vec3<f32>(17.9, 5.1, 11.3)),
-    0.25 + 0.50 * hash13(cellId + vec3<f32>(29.3, 13.7, 2.9)),
-  );
-  let clumpOcc = smoothstep(0.42, 0.90, hash13(cellId + vec3<f32>(41.2, 19.8, 7.1)));
-  let dClump = length(cellF - rndPos);
-  let cellEdge = min(min(cellF.x, 1.0 - cellF.x), min(cellF.y, 1.0 - cellF.y));
-  let clump = clumpOcc * exp(-10.0 * dClump * dClump) * smoothstep(0.0, 0.22, cellEdge);
+  let rIn = max(U.uDiskIn, 1.5 * U.uM);
+  let omR = omegaKerrDisk(hr, U.uM, U.uSpin);
+  let tCycle = 240.0;
+  let tNorm = time / tCycle;
+  let u0 = fract(tNorm);
+  let u1 = fract(tNorm + 0.5);
+  let w0 = 1.0 - abs(2.0 * u0 - 1.0);
+  let w1 = 1.0 - w0;
+  let c0 = floor(tNorm);
+  let c1 = floor(tNorm + 0.5);
 
-  // Materia condensada / polvo frío-opaco en zona media-exterior del disco (alta opacidad, baja emisión propia):
-  // crea siluetas oscuras tridimensionales retroiluminadas por el núcleo incandescente del disco.
-  let outerDustZone = smoothstep(U.uDiskIn * 1.25, U.uDiskIn * 2.1, hr);
-  let dustRaw = 0.55 * vnoise3(vec3<f32>(q2 * 0.58 + vec2<f32>(-7.4, 15.2), sp.z * 3.0))
-              + 0.45 * vnoise3(vec3<f32>(q2 * 1.45 + vec2<f32>(23.1, -9.8), sp.z * 6.0));
-  let condensedDust = outerDustZone * smoothstep(0.50, 0.80, dustRaw + 0.35 * clump);
+  let s0 = spiralFlowSample(hr, phi, sp.z, rIn, omR, (u0 - 0.5) * tCycle, c0 * 3.7);
+  let s1 = spiralFlowSample(hr, phi, sp.z, rIn, omR, (u1 - 0.5) * tCycle, c1 * 3.7 + 19.3);
+  let wispy = smoothstep(0.22, 0.80, w0 * s0 + w1 * s1);
 
-  let densityMod = clamp(0.35 + 0.95 * wispy + 0.85 * clump + 2.4 * condensedDust, 0.15, 4.2);
-  let emitMod = clamp((0.45 + 0.85 * wispy + 0.95 * clump) * (1.0 - 0.86 * condensedDust), 0.08, 2.2);
-  let _unused = phi;
+  // Grumos condensados y nubes de polvo opacas estiradas tangencialmente por la marea gravitacional
+  let d0 = spiralFlowSample(hr, phi + 0.45, sp.z * 1.4, rIn, omR, (u0 - 0.5) * tCycle, c0 * 5.1 + 7.4);
+  let d1 = spiralFlowSample(hr, phi + 0.45, sp.z * 1.4, rIn, omR, (u1 - 0.5) * tCycle, c1 * 5.1 + 26.7);
+  let dustRaw = w0 * d0 + w1 * d1;
+  let rNorm = clamp((hr - rIn) / max(U.uDiskOut - rIn, 1.0), 0.0, 1.0);
+  // El polvo condensado habita la zona media (evitando paredes oscuras en el borde exterior)
+  let dustZone = smoothstep(0.08, 0.30, rNorm) * (1.0 - smoothstep(0.68, 0.96, rNorm));
+  let condensedDust = dustZone * smoothstep(0.54, 0.80, dustRaw);
+  let clump = smoothstep(0.58, 0.86, wispy);
+
+  let densityMod = clamp(0.30 + 0.95 * wispy + 0.65 * clump + 2.2 * condensedDust, 0.12, 3.8);
+  let emitMod = clamp((0.40 + 0.90 * wispy + 0.80 * clump) * (1.0 - 0.85 * condensedDust), 0.08, 2.2);
   return vec2<f32>(densityMod, emitMod);
 }
 
@@ -627,33 +647,48 @@ fn diskEmit(p: vec3<f32>, vel: vec3<f32>, hz: f32, m: f32, rIn: f32, rOut: f32, 
   let tempQ = tPeak * pow(shapeQ / shapePeak, 0.25);
   let Tb = g * tempQ;
   let emT = (shapeQ / shapePeak) * planckBand(Tb);
-  let ang = diskAdvPhase(r, rIn, time);
-  let ca = cos(ang);
-  let sa = sin(ang);
-  let q = vec2<f32>(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
-  let pq = q * 2.50;
-  let cell = floor(pq - vec2<f32>(0.5));
+  let rNorm = clamp((r - rIn) / max(rOut - rIn, 1.0), 0.0, 1.0);
+  var turb = 1.0;
   var pk = 0.0;
-  for (var k: i32 = 0; k < 4; k = k + 1) {
-    let c = cell + vec2<f32>(f32(k & 1), f32(k >> 1));
-    let occ = step(hash13(vec3<f32>(c, 11.3)), 0.060);
-    let off = vec2<f32>(hash13(vec3<f32>(c, 47.13)), hash13(vec3<f32>(c, 83.77)));
-    pk += occ * (1.0 - smoothstep(0.0, 0.42, length(pq - (c + off))));
+  if (abs(time) < 1e-5 && U.uGrmhdBlend.z < 0.5) {
+    // Paridad exacta con la línea base científica R2 en t = 0
+    let ang = diskAdvPhase(r, rIn, time);
+    let ca = cos(ang);
+    let sa = sin(ang);
+    let q = vec2<f32>(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
+    let pq = q * 2.50;
+    let cell = floor(pq - vec2<f32>(0.5));
+    for (var k: i32 = 0; k < 4; k = k + 1) {
+      let c = cell + vec2<f32>(f32(k & 1), f32(k >> 1));
+      let occ = step(hash13(vec3<f32>(c, 11.3)), 0.060);
+      let off = vec2<f32>(hash13(vec3<f32>(c, 47.13)), hash13(vec3<f32>(c, 83.77)));
+      pk += occ * (1.0 - smoothstep(0.0, 0.42, length(pq - (c + off))));
+    }
+    let swirl = swirl3(vec3<f32>(q * 0.35, p.z * 0.45));
+    let fine = fbm2(q * 1.6 + vec2<f32>(4.7) + vec2<f32>(p.z * 0.9, -p.z * 0.6));
+    let fil = smoothstep(0.25, 0.75, 0.6 * swirl + 0.4 * fine);
+    let phi = atan2(p.y, p.x);
+    let lnR = log(max(r, 1.0));
+    let adv = diskAdvPhase(r, rIn, time);
+    let strata1 = 0.5 + 0.5 * sin(2.0 * phi - 2.0 * adv + 5.0 * lnR);
+    let strata2 = 0.5 + 0.5 * sin(5.0 * phi - 5.0 * adv + 16.0 * lnR + 1.8 * swirl);
+    let spir = 0.68 * strata1 + 0.32 * strata2;
+    let bands = 0.85 + 0.15 * sin(3.0 * lnR + 2.5 * swirl);
+    turb = (0.35 + 1.15 * fil) * bands * (0.72 + 0.56 * spir);
+  } else {
+    // Evolución kepleriana continua con brazos espirales tangenciales por cizalladura de marea y arrastre Kerr
+    let phi = atan2(p.y, p.x);
+    let lnR = log(max(r / max(rIn, 1.0), 1.0));
+    let omR = omegaKerrDisk(r, m, U.uSpin);
+    let phiOrb = phi - omR * time;
+    let ltTwist = 1.0 + 0.70 * abs(U.uSpin) * exp(-2.0 * lnR);
+    let arm1 = 0.5 + 0.5 * sin(2.0 * phiOrb + 5.6 * lnR * ltTwist);
+    let arm2 = 0.5 + 0.5 * sin(3.0 * phiOrb + 9.2 * lnR * ltTwist + 1.4 * rho);
+    let shearArms = 0.62 * arm1 + 0.38 * arm2;
+    turb = (0.32 + 1.28 * rho) * (0.62 + 0.68 * shearArms);
   }
-  let swirl = swirl3(vec3<f32>(q * 0.35, p.z * 0.45));
-  let fine = fbm2(q * 1.6 + vec2<f32>(4.7) + vec2<f32>(p.z * 0.9, -p.z * 0.6));
-  let fil = smoothstep(0.25, 0.75, 0.6 * swirl + 0.4 * fine);
-  let phi = atan2(p.y, p.x);
-  let lnR = log(max(r, 1.0));
-  let adv = diskAdvPhase(r, rIn, time);
-  // Estratos keplerianos finos en coordenadas log-polares con cizalladura diferencial
-  let strata1 = 0.5 + 0.5 * sin(2.0 * phi - 2.0 * adv + 5.0 * lnR);
-  let strata2 = 0.5 + 0.5 * sin(5.0 * phi - 5.0 * adv + 16.0 * lnR + 1.8 * swirl);
-  let spir = 0.68 * strata1 + 0.32 * strata2;
-  let bands = 0.85 + 0.15 * sin(3.0 * lnR + 2.5 * swirl);
-  let turb = (0.35 + 1.15 * fil) * bands * (0.72 + 0.56 * spir);
-  let t = (r - rIn) / (rOut - rIn);
-  let outer = 1.0 - smoothstep(0.72, 1.0, t);
+  let outerStart = select(0.62, 0.72, abs(time) < 1e-5 && U.uGrmhdBlend.z < 0.5);
+  let outer = 1.0 - smoothstep(outerStart, 1.0, rNorm);
   let I = g * g * g * g * (turb * cloudOpacity(rho) * 1.85 + 0.80 * pk + hs) * outer * gain;
   let em = emT * I;
   return em;
@@ -1057,7 +1092,12 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
           emRaw * med.y,
           styleId < 1.5,
         );
-        let w = 3.0 * dens * cloudOpacity(rho) * med.x * ds;
+        // Atenuación suave de opacidad hacia el borde exterior (r -> r_out) para eliminar
+        // la pared oscura / sombra abrupta cuando em cae a cero en el borde externo
+        let rNormEdge = clamp((hr - U.uDiskIn) / max(U.uDiskOut - U.uDiskIn, 1.0), 0.0, 1.0);
+        let edgeOpac = select(1.0, 1.0 - smoothstep(0.58, 1.0, rNormEdge), styleId > 0.5 || abs(U.uTime) > 1e-5);
+        let gasOpacScale = clamp(select(U.uGrmhdParams.w, 1.0, U.uGrmhdParams.w <= 0.01), 0.05, 2.5);
+        let w = 3.0 * dens * cloudOpacity(rho) * med.x * edgeOpac * select(1.0, gasOpacScale, styleId > 0.5) * ds;
         diskAcc += em * w * trans;
         trans *= exp(-w);
       }

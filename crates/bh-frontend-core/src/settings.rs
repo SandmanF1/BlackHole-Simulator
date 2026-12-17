@@ -2,10 +2,11 @@
 //! (evolución de `settings` en `wasm/frontend/src/lib.rs`).
 
 use bh_physics::config::{
-    DISK_GAIN, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISPLAY_MASS_SUN, HDR_BLOOM_STRENGTH,
-    HDR_BLOOM_THRESHOLD, HDR_EXPOSURE, KERR_A_STAR, KERR_A_STAR_MAX, NEBULA_STRENGTH,
-    QUALITY_PRESETS, QualityPreset, STAR_BG_DENSITY, STAR_BG_GAIN, STAR_DENSITY,
+    DISK_GAIN, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISPLAY_MASS_SUN, HDR_BLOOM_THRESHOLD,
+    HDR_EXPOSURE, KERR_A_STAR, KERR_A_STAR_MAX, NEBULA_STRENGTH, QUALITY_PRESETS, QualityPreset,
+    STAR_BG_DENSITY, STAR_BG_GAIN, STAR_DENSITY,
 };
+use bh_physics::kerr;
 use bh_physics::units::geom_to_seconds;
 use serde::{Deserialize, Serialize};
 
@@ -20,7 +21,7 @@ pub const TIME_SPEED_PRESETS: &[(f64, &str)] = &[
     (1000.0, "1000 M/s"),
 ];
 
-/// Modo de evolución dinámica del disco de acreción (R7.4–R7.7).
+/// Modo de evolución dinámica del disco de acreción (R7.4–R7.7 + modo Exacto f64 offline).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum DiskEvolutionMode {
     /// Disco analítico Page–Thorne/NT con cizalladura diferencial dual-phase y hotspots.
@@ -30,16 +31,24 @@ pub enum DiskEvolutionMode {
     Grmhd4D,
     /// Solver hidrodinámico compresible 2D en tiempo real vía Compute Shader WGSL.
     LiveFluid2D,
+    /// Modo 100% primeros principios en CPU `f64` (Kerr 3D RK45 + Planck exacto + película/sondas offline).
+    ExactOffline,
 }
 
 impl DiskEvolutionMode {
-    pub const ALL: [Self; 3] = [Self::KinematicAnalytic, Self::Grmhd4D, Self::LiveFluid2D];
+    pub const ALL: [Self; 4] = [
+        Self::KinematicAnalytic,
+        Self::Grmhd4D,
+        Self::LiveFluid2D,
+        Self::ExactOffline,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Self::KinematicAnalytic => "Cinemático analítico",
             Self::Grmhd4D => "GRMHD 4D (.bhvol)",
             Self::LiveFluid2D => "Fluido 2D vivo (Compute)",
+            Self::ExactOffline => "Exacto f64 (Offline / Película)",
         }
     }
 
@@ -48,6 +57,7 @@ impl DiskEvolutionMode {
             Self::KinematicAnalytic => "Page–Thorne / NT analítico + advección Kepleriana Kerr",
             Self::Grmhd4D => "Volumen GRMHD 3D/4D ideal / no radiativo (emisión Planck)",
             Self::LiveFluid2D => "Hidrodinámica compresible 2D (α-viscosidad, potencial Kerr)",
+            Self::ExactOffline => "100% primeros principios: Kerr 3D RK45 f64 + Planck exacto sin LUT (offline)",
         }
     }
 }
@@ -275,6 +285,8 @@ pub struct AdvancedParams {
     pub jet_power_scale: f64,
     /// Índice espectral sincrotrón del jet `α ∈ [0.4, 1.2]`.
     pub jet_spectral_alpha: f64,
+    /// Acoplamiento físico estricto entre parámetros interdependientes (`a* -> r_ISCO, η, T_peak, jet BZ`).
+    pub coupled_physics: bool,
     /// Toggles individuales de telemetría en la barra superior (HUD).
     pub hud_show_fps: bool,
     pub hud_show_metric: bool,
@@ -299,7 +311,8 @@ impl Default for AdvancedParams {
             tonemap: TonemapMode::AgX,
             contrast: 1.0,
             saturation: 1.0,
-            bloom_strength: HDR_BLOOM_STRENGTH,
+            // Neutro por defecto: sin bloom estético ni tintes artificiales
+            bloom_strength: 0.0,
             bloom_threshold: HDR_BLOOM_THRESHOLD,
             fluid_alpha_visc: 0.06,
             fluid_mdot: 0.35,
@@ -315,13 +328,14 @@ impl Default for AdvancedParams {
             galactic_band: true,
             galactic_band_intensity: 0.55,
             mass_scale: 1.0,
-            temp_mass_coupling: false,
+            temp_mass_coupling: true,
             disk_enabled: true,
             jet_enabled: false,
             jet_lorentz_gamma: 6.0,
             jet_opening_angle: 0.16,
             jet_power_scale: 1.0,
             jet_spectral_alpha: 0.7,
+            coupled_physics: true,
             hud_show_fps: true,
             hud_show_metric: true,
             hud_show_time: true,
@@ -427,6 +441,47 @@ impl Settings {
 
     pub fn quality_preset(&self) -> Option<&'static QualityPreset> {
         QUALITY_PRESETS.iter().find(|p| p.id == self.quality)
+    }
+
+    /// Eficiencia radiativa Novikov–Thorne `η(a*) = 1 - E_ISCO(a*)` para disco delgado prógrado.
+    pub fn radiative_efficiency(&self) -> f64 {
+        let r_isco = kerr::isco_pro(self.spin, 1.0).unwrap_or(6.0);
+        // Energía específica en ISCO prógrado: E_ISCO = sqrt(1 - 2 / (3 r_ISCO)) (exacta en Kerr)
+        let e_isco = (1.0_f64 - 2.0 / (3.0 * r_isco)).max(0.0).sqrt();
+        (1.0 - e_isco).clamp(0.057, 0.422)
+    }
+
+    /// Sincroniza automáticamente parámetros físicos interdependientes cuando `coupled_physics` está activo:
+    /// - `a*` acopla `disk_in = r_ISCO(a*)` (o `1.05 r_+` en `LiveFluid2D`) y asegura `disk_out > disk_in + 4 M`.
+    /// - `a*` y `M` acoplan la temperatura pico física `T_eff ∝ (η(a*)/η(0))^(1/4) · (M/M_ref)^(-1/4)`.
+    /// - En Schwarzschild (`a* < 0.02`), la potencia Blandford–Znajek es estrictamente nula (`jet_enabled = false`).
+    pub fn sync_coupled_physics(&mut self) {
+        if !self.advanced.coupled_physics {
+            return;
+        }
+        let r_isco = kerr::isco_pro(self.spin, 1.0).unwrap_or(6.0);
+        let r_plus = kerr::horizon_r(self.spin, 1.0).unwrap_or(2.0);
+        if self.evolution_mode == DiskEvolutionMode::LiveFluid2D {
+            self.advanced.disk_in = (1.05 * r_plus).max(1.1);
+        } else {
+            self.advanced.disk_in = r_isco;
+        }
+        if self.advanced.disk_out < self.advanced.disk_in + 4.0 {
+            self.advanced.disk_out = self.advanced.disk_in + 4.0;
+        }
+        let eta_0 = 1.0 - (8.0_f64 / 9.0).sqrt(); // 0.05719 en Schwarzschild
+        let eta_ratio = (self.radiative_efficiency() / eta_0).max(0.5);
+        let mass_factor = if self.advanced.temp_mass_coupling {
+            // Escalado físico suavizado T_eff ∝ (M / 10 M_sun)^(-1/4) acotado al rango visible/UV del motor
+            (10.0 / self.mass_sun.max(1.0)).powf(0.12).clamp(0.55, 2.2)
+        } else {
+            1.0
+        };
+        self.advanced.disk_temp =
+            (DISK_T_PEAK * eta_ratio.powf(0.25) * mass_factor).clamp(2_200.0, 28_000.0);
+        if self.spin < 0.02 {
+            self.advanced.jet_enabled = false;
+        }
     }
 
     pub fn to_json(&self) -> Result<String, String> {

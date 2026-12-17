@@ -33,3 +33,4 @@ bh-physics = { path = "crates/bh-physics" }
 bh-grmhd = { path = "crates/bh-grmhd" }
 bh-render = { path = "crates/bh-render" }
 bh-frontend-core = { path = "crates/bh-frontend-core" }
+bh-ref-cpu = { path = "crates/bh-ref-cpu" }

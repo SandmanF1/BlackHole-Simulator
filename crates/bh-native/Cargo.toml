@@ -7,6 +7,7 @@ edition.workspace = true
 bh-frontend-core.workspace = true
 bh-grmhd.workspace = true
 bh-physics.workspace = true
+bh-ref-cpu.workspace = true
 bh-render.workspace = true
 clap.workspace = true
 egui.workspace = true

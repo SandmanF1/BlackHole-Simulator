@@ -500,6 +500,43 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
             azimuth_deg: 0.0,
         },
         },
+        // 15. Objetos Herbig–Haro (morfología bipolar tipo HH 34 / HH 211)
+        AstrophysicalProfile {
+        id: "herbig_haro_hh34".into(),
+        name: "Objeto Herbig–Haro (HH 34 / HH 211)".into(),
+        category: "Clases Observacionales & Jets".into(),
+        description: "Morfología bipolar colimada tipo HH 34 / HH 211: disco frío denso en polvo (3200 K) + jets bipolares simétricos con nudos de choque (Γ = 1.6, θ0 = 80°; análogo protoestelar escalado en unidades gravitacionales).".into(),
+        rejected_reason: None,
+        grmhd_hint: None,
+        settings: Settings {
+            spin: 0.65,
+            mass_sun: 1.5,
+            evolution_mode: DiskEvolutionMode::KinematicAnalytic,
+            gas_style: GasVisualStyle::CinematicGargantua,
+            time_speed_m_per_s: 25.0,
+            advanced: AdvancedParams {
+                coupled_physics: false,
+                disk_enabled: true,
+                disk_in: 4.0,
+                disk_out: 24.0,
+                disk_temp: 3_200.0,
+                disk_gain: 0.85,
+                gas_opacity: 0.95,
+                jet_enabled: true,
+                jet_lorentz_gamma: 1.6,
+                jet_opening_angle: 0.11,
+                jet_power_scale: 1.55,
+                jet_spectral_alpha: 0.55,
+                ..AdvancedParams::default()
+            },
+            ..Settings::default()
+        },
+        camera: PresetCamera {
+            distance_m: 38.0,
+            inclination_deg: 80.0,
+            azimuth_deg: 0.0,
+        },
+        },
     ]
 }
 
@@ -510,13 +547,14 @@ mod tests {
     #[test]
     fn builtin_presets_are_valid_and_super_extremal_is_rejected() {
         let presets = builtin_astrophysical_presets();
-        assert_eq!(presets.len(), 14);
+        assert_eq!(presets.len(), 15);
         for req_id in [
             "sin_disco_lente_pura",
             "cuasar_qso",
             "blazar_3c273",
             "microcuasar_grs1915",
             "megamaser_ngc4258",
+            "herbig_haro_hh34",
         ] {
             assert!(
                 presets.iter().any(|p| p.id == req_id),
