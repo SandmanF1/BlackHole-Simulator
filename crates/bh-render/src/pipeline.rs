@@ -690,7 +690,7 @@ impl Renderer {
         )
     }
 
-    /// Ejecuta las 5 pasadas HDR sobre `target_view`.
+    /// Ejecuta las 5 pasadas HDR sobre `target_view` con parámetros de post-proceso por defecto.
     pub fn render_to_view(
         &self,
         queue: &wgpu::Queue,
@@ -698,16 +698,34 @@ impl Renderer {
         target_view: &wgpu::TextureView,
         scene_uniforms: &SceneUniforms,
     ) {
-        let mut scene_u = *scene_uniforms;
-        scene_u.u_resolution = [self.targets.scene_w as f32, self.targets.scene_h as f32];
         let bright_u = BrightUniforms::default();
-        let blur_h_u = BlurUniforms::new(1.0 / self.targets.bloom_w as f32, 0.0);
-        let blur_v_u = BlurUniforms::new(0.0, 1.0 / self.targets.bloom_h as f32);
         let compose_u = ComposeUniforms::for_scene_size(
             self.targets.scene_w,
             self.targets.scene_h,
             self.targets.aa,
         );
+        self.render_to_view_with_post(queue, encoder, target_view, scene_uniforms, bright_u, compose_u);
+    }
+
+    /// Ejecuta las 5 pasadas HDR sobre `target_view` con parámetros de bloom/exposición configurables.
+    pub fn render_to_view_with_post(
+        &self,
+        queue: &wgpu::Queue,
+        encoder: &mut wgpu::CommandEncoder,
+        target_view: &wgpu::TextureView,
+        scene_uniforms: &SceneUniforms,
+        bright_u: BrightUniforms,
+        mut compose_u: ComposeUniforms,
+    ) {
+        let mut scene_u = *scene_uniforms;
+        scene_u.u_resolution = [self.targets.scene_w as f32, self.targets.scene_h as f32];
+        let blur_h_u = BlurUniforms::new(1.0 / self.targets.bloom_w as f32, 0.0);
+        let blur_v_u = BlurUniforms::new(0.0, 1.0 / self.targets.bloom_h as f32);
+        compose_u.u_scene_texel = [
+            1.0 / self.targets.scene_w as f32,
+            1.0 / self.targets.scene_h as f32,
+        ];
+        compose_u.u_aa = self.targets.aa as f32;
 
         queue.write_buffer(&self.scene_buf, 0, bytes_of(&scene_u));
         queue.write_buffer(&self.bright_buf, 0, bytes_of(&bright_u));

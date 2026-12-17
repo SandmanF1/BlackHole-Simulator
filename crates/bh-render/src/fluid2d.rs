@@ -20,7 +20,7 @@ pub const FLUID2D_R_MAX: f32 = 28.0;
 pub const FLUID2D_DT_SUB: f32 = 0.035;
 pub const FLUID2D_MAX_SUBSTEPS: u32 = 64;
 
-/// Uniforms del Compute Shader `assets/shaders/fluid2d_step.wgsl` (48 bytes).
+/// Uniforms del Compute Shader `assets/shaders/fluid2d_step.wgsl` (64 bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct FluidUniforms {
@@ -33,6 +33,8 @@ pub struct FluidUniforms {
     pub mdot: f32,
     /// `[active > 0.5, r_inj, phi_inj, amp]`
     pub inject_params: [f32; 4],
+    /// `[sim_time_m, clumpy_inflow > 0.5, 0.0, 0.0]`
+    pub extra_params: [f32; 4],
 }
 
 /// Solver hidrodinámico 2D ping-pong sobre `wgpu::ComputePipeline`.
@@ -218,7 +220,7 @@ impl Fluid2DSolver {
         );
     }
 
-    /// Ejecuta un número par de sub-pasos CFL (`2..=16`) para avanzar el fluido `dt_geom` [M]
+    /// Ejecuta un número par de sub-pasos CFL (`2..=64`) para avanzar el fluido `dt_geom` [M]
     /// sin disparar TDR en Vulkan. El resultado siempre queda en `tex_a`.
     #[allow(clippy::too_many_arguments)]
     pub fn step(
@@ -226,9 +228,11 @@ impl Fluid2DSolver {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         dt_geom: f32,
+        sim_time_m: f32,
         spin: f32,
         alpha_visc: f32,
         mdot: f32,
+        clumpy_inflow: bool,
         inject: Option<[f32; 3]>,
     ) {
         let mut n_sub = if dt_geom <= 1e-6 && inject.is_none() {
@@ -262,6 +266,12 @@ impl Fluid2DSolver {
                 alpha_visc: alpha_visc.clamp(0.001, 0.35),
                 mdot: mdot.clamp(0.0, 2.5),
                 inject_params: inj,
+                extra_params: [
+                    sim_time_m + s as f32 * dt_step,
+                    if clumpy_inflow { 1.0 } else { 0.0 },
+                    0.0,
+                    0.0,
+                ],
             };
             queue.write_buffer(&self.uniform_buf, 0, bytes_of(&u));
             let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -300,7 +310,7 @@ mod tests {
 
     #[test]
     fn fluid_uniforms_layout_matches_wgsl() {
-        assert_eq!(size_of::<FluidUniforms>(), 48);
+        assert_eq!(size_of::<FluidUniforms>(), 64);
         assert_eq!(offset_of!(FluidUniforms, dims), 0);
         assert_eq!(offset_of!(FluidUniforms, r_min), 8);
         assert_eq!(offset_of!(FluidUniforms, r_max), 12);
@@ -309,5 +319,6 @@ mod tests {
         assert_eq!(offset_of!(FluidUniforms, alpha_visc), 24);
         assert_eq!(offset_of!(FluidUniforms, mdot), 28);
         assert_eq!(offset_of!(FluidUniforms, inject_params), 32);
+        assert_eq!(offset_of!(FluidUniforms, extra_params), 48);
     }
 }

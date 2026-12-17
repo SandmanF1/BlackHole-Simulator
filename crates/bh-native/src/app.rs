@@ -10,7 +10,7 @@ use std::time::Instant;
 use bh_frontend_core::input::InputState;
 use bh_frontend_core::keymap::{EdgeAction, Keymap};
 use bh_frontend_core::settings::{
-    format_geom_time_physical, DiskEvolutionMode, GasVisualStyle, Settings,
+    format_geom_time_physical, AdvancedParams, DiskEvolutionMode, GasVisualStyle, Settings,
     TIME_SPEED_MAX_M_PER_S, TIME_SPEED_PRESETS,
 };
 use bh_grmhd::{generate_grmhd_preset_sequence, BhVolSequence, GrmhdPreset};
@@ -30,7 +30,7 @@ use bh_render::camera::{create_camera, update_camera, CameraInput, CameraMode, C
 use bh_render::pipeline::{
     create_offscreen_target, encode_readback, strip_row_padding, Renderer,
 };
-use bh_render::uniforms::SceneUniforms;
+use bh_render::uniforms::{BrightUniforms, ComposeUniforms, SceneUniforms};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, MouseButton, WindowEvent};
@@ -127,6 +127,12 @@ struct GpuWindowState {
     adapter_name: String,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum PanelTab {
+    Basic,
+    Advanced,
+}
+
 struct InteractiveApp {
     gpu: Option<GpuWindowState>,
     sim: Sim,
@@ -137,6 +143,7 @@ struct InteractiveApp {
     input: InputState,
     paused: bool,
     panel_open: bool,
+    panel_tab: PanelTab,
     mouse_drag: bool,
     last_cursor: Option<(f64, f64)>,
     visual_time: f64,
@@ -151,10 +158,9 @@ struct InteractiveApp {
     grmhd_loaded_pair: Option<(usize, usize)>,
     grmhd_loop: bool,
     grmhd_path_input: String,
-    fluid_alpha_visc: f32,
-    fluid_mdot: f32,
     fluid_inject_angle: f32,
     fluid_inject_pending: bool,
+    fluid_inject_held: bool,
     fluid_reset_pending: bool,
     fluid_time_m: f64,
     fluid_preevolve_remaining_m: f64,
@@ -182,6 +188,7 @@ impl InteractiveApp {
             input: InputState::default(),
             paused: false,
             panel_open: true,
+            panel_tab: PanelTab::Basic,
             mouse_drag: false,
             last_cursor: None,
             visual_time: 0.0,
@@ -196,10 +203,9 @@ impl InteractiveApp {
             grmhd_loaded_pair: None,
             grmhd_loop: true,
             grmhd_path_input: String::new(),
-            fluid_alpha_visc: 0.06,
-            fluid_mdot: 0.35,
             fluid_inject_angle: 0.0,
             fluid_inject_pending: false,
+            fluid_inject_held: false,
             fluid_reset_pending: false,
             fluid_time_m: 0.0,
             fluid_preevolve_remaining_m: 0.0,
@@ -311,6 +317,15 @@ impl InteractiveApp {
         u.u_lens = if self.settings.lens { 1.0 } else { 0.0 };
         u.u_grav = if self.settings.grav { 1.0 } else { 0.0 };
         u.u_disk_view = if self.settings.disk_view { 1.0 } else { 0.0 };
+        let adv = &self.settings.advanced;
+        u.u_disk_in = adv.disk_in as f32;
+        u.u_disk_out = adv.disk_out.max(adv.disk_in + 1.0) as f32;
+        u.u_disk_temp = adv.disk_temp as f32;
+        u.u_disk_gain = adv.disk_gain as f32;
+        u.u_star_density = adv.star_density as f32;
+        u.u_star_bg_density = adv.star_bg_density as f32;
+        u.u_star_bg_gain = adv.star_bg_gain as f32;
+        u.u_nebula = adv.nebula as f32;
         u.u_grmhd_enabled = match self.settings.evolution_mode {
             DiskEvolutionMode::KinematicAnalytic => 0.0,
             DiskEvolutionMode::Grmhd4D => 1.0,
@@ -460,10 +475,15 @@ impl InteractiveApp {
                 } else {
                     (dt * self.settings.time_speed_m_per_s) as f32
                 };
-                let inject = if self.fluid_inject_pending {
+                let inject = if self.fluid_inject_pending || self.fluid_inject_held {
+                    let continuous = self.fluid_inject_held && !self.fluid_inject_pending;
                     self.fluid_inject_pending = false;
-                    self.fluid_inject_angle = (self.fluid_inject_angle + 1.37) % std::f32::consts::TAU;
-                    Some([11.5, self.fluid_inject_angle, 2.2])
+                    self.fluid_inject_angle = (self.fluid_inject_angle
+                        + if continuous { 0.18 } else { 1.37 })
+                        % std::f32::consts::TAU;
+                    let r_inj = self.settings.advanced.fluid_inject_r.clamp(4.5, 26.0) as f32;
+                    let amp = if continuous { 0.65 } else { 2.2 };
+                    Some([r_inj, self.fluid_inject_angle, amp])
                 } else {
                     None
                 };
@@ -474,9 +494,11 @@ impl InteractiveApp {
                         &gpu.device,
                         &gpu.queue,
                         dt_geom,
+                        self.fluid_time_m as f32,
                         self.settings.spin as f32,
-                        self.fluid_alpha_visc,
-                        self.fluid_mdot,
+                        self.settings.advanced.fluid_alpha_visc as f32,
+                        self.settings.advanced.fluid_mdot as f32,
+                        self.settings.advanced.fluid_clumpy_inflow,
                         inject,
                     );
                     self.fluid_time_m += f64::from(dt_geom).min(max_frame_m);
@@ -510,11 +532,11 @@ impl InteractiveApp {
         let mut reset_sim_time_req = false;
         let mut preset_req: Option<GrmhdPreset> = None;
         let mut load_bhvol_req = false;
-        let mut fluid_alpha_visc = self.fluid_alpha_visc;
-        let mut fluid_mdot = self.fluid_mdot;
         let mut fluid_inject_req = false;
+        let mut fluid_inject_held = false;
         let mut fluid_reset_req = false;
         let mut fluid_preevolve_req = false;
+        let mut panel_tab = self.panel_tab;
         let fluid_time_m = self.fluid_time_m;
         let fluid_preevolve_rem = self.fluid_preevolve_remaining_m;
         let mut sim_time_m = self.visual_time;
@@ -578,8 +600,99 @@ impl InteractiveApp {
                     .default_width(280.0)
                     .show(ctx, |ui| {
                         ui.heading("Parámetros científicos");
+                        ui.horizontal(|ui| {
+                            if ui.selectable_label(panel_tab == PanelTab::Basic, "Básico").clicked() {
+                                panel_tab = PanelTab::Basic;
+                            }
+                            if ui.selectable_label(panel_tab == PanelTab::Advanced, "Avanzado").clicked() {
+                                panel_tab = PanelTab::Advanced;
+                            }
+                        });
                         ui.separator();
 
+                        if panel_tab == PanelTab::Advanced {
+                            ui.strong("Agujero negro");
+                            ui.add(
+                                egui::Slider::new(&mut settings.spin, 0.0..=KERR_A_STAR_MAX)
+                                    .text("Spin Kerr a*"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.mass_sun, 1.0..=1.0e10)
+                                    .logarithmic(true)
+                                    .text("Masa [M☉]"),
+                            );
+                            ui.checkbox(&mut settings.lens, "Lente gravitacional [L]");
+                            ui.checkbox(&mut settings.grav, "Gravedad GR [G]");
+
+                            ui.separator();
+                            ui.strong("Materia y disco");
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.disk_in, 2.0..=12.0)
+                                    .text("Radio interior [M]"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.disk_out, 10.0..=40.0)
+                                    .text("Radio exterior [M]"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.disk_temp, 3000.0..=25000.0)
+                                    .text("T_pico disco [K]"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.disk_gain, 0.2..=4.0)
+                                    .text("Ganancia emisión"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.fluid_alpha_visc, 0.005..=0.25)
+                                    .text("Viscosidad α (Fluido 2D)"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.fluid_mdot, 0.0..=2.0)
+                                    .text("Tasa acreción Ṁ"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.fluid_inject_r, 4.5..=26.0)
+                                    .text("Radio inyección [M]"),
+                            );
+                            ui.checkbox(
+                                &mut settings.advanced.fluid_clumpy_inflow,
+                                "Flujo externo grumoso (r > 0.9 r_max)",
+                            );
+
+                            ui.separator();
+                            ui.strong("Ambiente y post-proceso HDR");
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.star_density, 0.0..=160.0)
+                                    .text("Densidad estrellas"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.star_bg_density, 0.0..=300.0)
+                                    .text("Estrellas de fondo"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.star_bg_gain, 0.0..=2.0)
+                                    .text("Brillo fondo estelar"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.nebula, 0.0..=1.5)
+                                    .text("Nebulosa"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.exposure, 0.2..=3.0)
+                                    .text("Exposición ACES"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.bloom_strength, 0.0..=1.5)
+                                    .text("Intensidad bloom"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.bloom_threshold, 0.2..=3.0)
+                                    .text("Umbral bloom"),
+                            );
+                            if ui.button("Restaurar avanzados").clicked() {
+                                settings.advanced = AdvancedParams::default();
+                            }
+                        } else {
                         ui.add(
                             egui::Slider::new(&mut settings.spin, 0.0..=KERR_A_STAR_MAX)
                                 .text("Spin Kerr a*"),
@@ -662,7 +775,7 @@ impl InteractiveApp {
                             }
                         });
                         if settings.gas_style == GasVisualStyle::CinematicGargantua {
-                            ui.small("Aviso: preset artístico opcional (no espectrometría Planck pura)");
+                            ui.small("Textura volumétrica multi-escala (color Planck físico intacto)");
                         }
                         if settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
                             ui.horizontal_wrapped(|ui| {
@@ -717,16 +830,28 @@ impl InteractiveApp {
                         }
                         if settings.evolution_mode == DiskEvolutionMode::LiveFluid2D {
                             ui.add(
-                                egui::Slider::new(&mut fluid_alpha_visc, 0.005..=0.25)
+                                egui::Slider::new(&mut settings.advanced.fluid_alpha_visc, 0.005..=0.25)
                                     .text("Viscosidad α (Shakura–Sunyaev)"),
                             );
                             ui.add(
-                                egui::Slider::new(&mut fluid_mdot, 0.0..=2.0)
+                                egui::Slider::new(&mut settings.advanced.fluid_mdot, 0.0..=2.0)
                                     .text("Tasa de acreción Ṁ"),
                             );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.fluid_inject_r, 4.5..=26.0)
+                                    .text("Radio de inyección [M]"),
+                            );
+                            ui.checkbox(
+                                &mut settings.advanced.fluid_clumpy_inflow,
+                                "Flujo externo grumoso continuo (r > 0.9 r_max)",
+                            );
                             ui.horizontal_wrapped(|ui| {
-                                if ui.button("Inyectar nube de gas").clicked() {
+                                let inj_resp = ui.button("Inyectar materia (mantener)");
+                                if inj_resp.clicked() {
                                     fluid_inject_req = true;
+                                }
+                                if inj_resp.is_pointer_button_down_on() {
+                                    fluid_inject_held = true;
                                 }
                                 if ui.button("Avanzar +2000 M").clicked() {
                                     fluid_preevolve_req = true;
@@ -818,6 +943,7 @@ impl InteractiveApp {
                         if ui.button("Ocultar panel [F1]").clicked() {
                             panel_open = false;
                         }
+                        } // fin pestaña Básico
                     });
             }
         });
@@ -840,8 +966,21 @@ impl InteractiveApp {
             });
 
         // 1. Escena relativista HDR (5 pasadas → swapchain)
-        gpu.renderer
-            .render_to_view(&gpu.queue, &mut encoder, &view, &uniforms);
+        let bright_u = BrightUniforms {
+            u_threshold: settings.advanced.bloom_threshold as f32,
+            ..BrightUniforms::default()
+        };
+        let mut compose_u = ComposeUniforms::for_scene_size(width, height, preset_aa);
+        compose_u.u_exposure = settings.advanced.exposure as f32;
+        compose_u.u_strength = settings.advanced.bloom_strength as f32;
+        gpu.renderer.render_to_view_with_post(
+            &gpu.queue,
+            &mut encoder,
+            &view,
+            &uniforms,
+            bright_u,
+            compose_u,
+        );
 
         // 2. Capa UI egui-wgpu encima
         for (id, deltas) in &full_output.textures_delta.set {
@@ -905,14 +1044,17 @@ impl InteractiveApp {
         if let Some(idx) = reset_req {
             self.reset_orbit(idx);
         }
+        self.panel_tab = panel_tab;
         self.visual_time = sim_time_m;
         self.grmhd_loop = grmhd_loop;
         self.grmhd_path_input = grmhd_path_input;
-        self.fluid_alpha_visc = fluid_alpha_visc;
-        self.fluid_mdot = fluid_mdot;
+        self.fluid_inject_held = fluid_inject_held;
         if fluid_inject_req {
             self.fluid_inject_pending = true;
-            self.status_msg = "Nube de gas inyectada en el disco 2D".to_string();
+            self.status_msg = format!(
+                "Nube de gas inyectada en r = {:.1} M",
+                self.settings.advanced.fluid_inject_r
+            );
         }
         if fluid_preevolve_req {
             self.fluid_preevolve_remaining_m += 2000.0;

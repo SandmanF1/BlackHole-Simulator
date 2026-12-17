@@ -452,7 +452,9 @@ pub fn run_benchmark_mode(
     // Warmup (2 frames) para estabilizar caches y pipelines en GPU.
     for _ in 0..2 {
         if mode == 2 {
-            renderer.fluid2d().step(&gpu.device, &gpu.queue, 0.2, 0.5, 0.06, 0.35, None);
+            renderer
+                .fluid2d()
+                .step(&gpu.device, &gpu.queue, 0.2, 0.0, 0.5, 0.06, 0.35, true, None);
         }
         let mut enc = gpu
             .device
@@ -470,7 +472,17 @@ pub fn run_benchmark_mode(
         if mode == 1 {
             uniforms.u_grmhd_blend = [((i as f32) * 0.05).fract(), 12.0, 0.0, 0.0];
         } else if mode == 2 {
-            renderer.fluid2d().step(&gpu.device, &gpu.queue, 0.2, 0.5, 0.06, 0.35, None);
+            renderer.fluid2d().step(
+                &gpu.device,
+                &gpu.queue,
+                0.2,
+                (i as f32) * 0.2,
+                0.5,
+                0.06,
+                0.35,
+                true,
+                None,
+            );
         }
         let mut enc = gpu
             .device
@@ -1121,9 +1133,11 @@ pub fn probe_live_fluid_2d(
             &gpu.device,
             &gpu.queue,
             16.0 * FLUID2D_DT_SUB,
+            (b as f32) * 16.0 * FLUID2D_DT_SUB,
             0.90,
             0.06,
             0.35,
+            true,
             inject,
         );
     }

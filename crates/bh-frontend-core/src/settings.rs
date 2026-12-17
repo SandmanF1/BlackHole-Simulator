@@ -2,7 +2,9 @@
 //! (evolución de `settings` en `wasm/frontend/src/lib.rs`).
 
 use bh_physics::config::{
-    DISPLAY_MASS_SUN, KERR_A_STAR, KERR_A_STAR_MAX, QUALITY_PRESETS, QualityPreset,
+    DISK_GAIN, DISK_INNER_R, DISK_OUTER_R, DISK_T_PEAK, DISPLAY_MASS_SUN, HDR_BLOOM_STRENGTH,
+    HDR_BLOOM_THRESHOLD, HDR_EXPOSURE, KERR_A_STAR, KERR_A_STAR_MAX, NEBULA_STRENGTH,
+    QUALITY_PRESETS, QualityPreset, STAR_BG_DENSITY, STAR_BG_GAIN, STAR_DENSITY,
 };
 use bh_physics::units::geom_to_seconds;
 use serde::{Deserialize, Serialize};
@@ -103,7 +105,7 @@ impl GasVisualStyle {
     pub fn label(self) -> &'static str {
         match self {
             Self::ScientificPlanck => "Planck científico",
-            Self::CinematicGargantua => "Cinematográfico (Gargantua)",
+            Self::CinematicGargantua => "Medio texturizado (Cinematográfico)",
             Self::EhtFalseColor => "Falso color EHT",
         }
     }
@@ -113,6 +115,49 @@ impl GasVisualStyle {
             Self::ScientificPlanck => 0.0,
             Self::CinematicGargantua => 1.0,
             Self::EhtFalseColor => 2.0,
+        }
+    }
+}
+
+/// Parámetros avanzados editables en vivo (materia/disco, fluido 2D, cielo y post-proceso HDR).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AdvancedParams {
+    pub disk_in: f64,
+    pub disk_out: f64,
+    pub disk_temp: f64,
+    pub disk_gain: f64,
+    pub star_density: f64,
+    pub star_bg_density: f64,
+    pub star_bg_gain: f64,
+    pub nebula: f64,
+    pub exposure: f64,
+    pub bloom_strength: f64,
+    pub bloom_threshold: f64,
+    pub fluid_alpha_visc: f64,
+    pub fluid_mdot: f64,
+    pub fluid_inject_r: f64,
+    pub fluid_clumpy_inflow: bool,
+}
+
+impl Default for AdvancedParams {
+    fn default() -> Self {
+        Self {
+            disk_in: DISK_INNER_R,
+            disk_out: DISK_OUTER_R,
+            disk_temp: DISK_T_PEAK,
+            disk_gain: DISK_GAIN,
+            star_density: STAR_DENSITY,
+            star_bg_density: STAR_BG_DENSITY,
+            star_bg_gain: STAR_BG_GAIN,
+            nebula: NEBULA_STRENGTH,
+            exposure: HDR_EXPOSURE,
+            bloom_strength: HDR_BLOOM_STRENGTH,
+            bloom_threshold: HDR_BLOOM_THRESHOLD,
+            fluid_alpha_visc: 0.06,
+            fluid_mdot: 0.35,
+            fluid_inject_r: 12.0,
+            fluid_clumpy_inflow: true,
         }
     }
 }
@@ -135,6 +180,8 @@ pub struct Settings {
     pub gas_style: GasVisualStyle,
     #[serde(default = "default_time_speed")]
     pub time_speed_m_per_s: f64,
+    #[serde(default)]
+    pub advanced: AdvancedParams,
     pub overlays: bool,
     pub muted: bool,
 }
@@ -153,6 +200,7 @@ impl Default for Settings {
             evolution_mode: DiskEvolutionMode::KinematicAnalytic,
             gas_style: GasVisualStyle::ScientificPlanck,
             time_speed_m_per_s: TIME_SPEED_DEFAULT_M_PER_S,
+            advanced: AdvancedParams::default(),
             overlays: false,
             muted: false,
         }
