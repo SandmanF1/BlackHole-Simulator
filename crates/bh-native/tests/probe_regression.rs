@@ -238,3 +238,28 @@ fn grmhd_4d_synchrotron_renders_without_nan_and_preserves_shadow() {
         rep.lit_pixels
     );
 }
+
+#[test]
+fn live_fluid_2d_supernova_fallback_evolves_without_nan_and_forms_accretion() {
+    let (inner_m0, inner_m1, fluid_nf, scene_nf, dark_sky, black_frac) =
+        bh_native::probe::probe_live_fluid_2d_supernova(400, 300, 200, false)
+            .expect("sonda LiveFluid2D Supernova fallback");
+    assert_eq!(fluid_nf, 0, "celdas NaN/Inf en Supernova fallback");
+    assert_eq!(scene_nf, 0, "píxeles NaN/Inf en render Supernova fallback");
+    assert!(
+        inner_m0 < 60.0,
+        "la cavidad central inicial debería estar despejada (sin disco preformado): inner_m0={inner_m0:.2}"
+    );
+    assert!(
+        inner_m1 > inner_m0 * 1.15,
+        "el gas de fallback debe caer hacia el interior: inner_m0={inner_m0:.2}, inner_m1={inner_m1:.2}"
+    );
+    assert!(
+        dark_sky > 0.25,
+        "cielo oscuro perdido en Supernova fallback: dark_sky={dark_sky:.4}"
+    );
+    assert!(
+        (0.02..=0.12).contains(&black_frac),
+        "sombra fuera de rango en Supernova fallback: black_frac={black_frac:.4}"
+    );
+}

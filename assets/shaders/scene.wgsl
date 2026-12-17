@@ -451,7 +451,8 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
     if (U.uGrmhdEnabled > 0.5 && U.uGrmhdEnabled < 1.5) {
       inMedium = r >= U.uGrmhdParams.x - 1.0 && r <= U.uGrmhdParams.y + 1.0 && abs(pos.z) < 0.85 * r;
     } else if (U.uGrmhdEnabled > 1.5) {
-      inMedium = abs(pos.z) < 2.0 && r >= 2.5 && r <= 29.0;
+      let fluidHR = clamp(select(U.uGrmhdBlend.w, 0.025, U.uGrmhdBlend.w <= 0.001), 0.008, 0.55);
+      inMedium = abs(pos.z) < max(2.0, 3.6 * fluidHR * r) && r >= 2.5 && r <= 29.0;
     } else {
       inMedium = abs(pos.z) < 1.6 && r >= U.uDiskIn - 1.0 && r <= U.uDiskOut + 1.5;
     }
@@ -598,10 +599,12 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
         }
       }
     } else if (U.uGrmhdEnabled > 1.5) {
-      // Modo LiveFluid2D: disco delgado físico H(r) = (H/R) * r * f_ISCO(r) con cruce ecuatorial seguro
+      // Modo LiveFluid2D: disco delgado físico H(r) = (H/R) * r * f_ISCO(r) (o envoltura nebular
+      // de Supernova colapsando verticalmente de H/R ~ 0.36 -> 0.025) con cruce ecuatorial seguro.
       let rMinF = 3.0;
       let rMaxF = 28.0;
-      let aspectHR = clamp(select(U.uGrmhdBlend.w, 0.025, U.uGrmhdBlend.w <= 0.001), 0.008, 0.20);
+      let aspectHR = clamp(select(U.uGrmhdBlend.w, 0.025, U.uGrmhdBlend.w <= 0.001), 0.008, 0.55);
+      let nebulaBlend = clamp((aspectHR - 0.06) / 0.28, 0.0, 1.0);
       let hrMid = 0.5 * (length(pPrev.xy) + length(pos.xy));
       let fIscoMid = sqrt(max(1.0 - sqrt(min(rMinF / max(hrMid, rMinF), 1.0)), 0.08));
       let hMax = max(aspectHR * min(hrMid, rMaxF) * fIscoMid, 0.03);
@@ -633,10 +636,20 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
           if (hr < rMinF || hr > rMaxF) { continue; }
           let fIsco = sqrt(max(1.0 - sqrt(min(rMinF / hr, 1.0)), 0.08));
           let hLocal = max(aspectHR * hr * fIsco, 0.025);
-          let zRatio = sp.z / hLocal;
+          // En fase nebular (Supernova fallback), modulamos 3D las nubes por encima/debajo del plano;
+          // al colapsar hacia disco delgado (nebulaBlend -> 0), el perfil converge a gaussiana pura.
+          var zEff = sp.z;
+          var neb3d = 1.0;
+          if (nebulaBlend > 0.01) {
+            let n3 = vnoise3(sp * 0.26 + vec3<f32>(3.1, -5.7, 1.9));
+            let n3f = vnoise3(sp * 0.62 + vec3<f32>(-9.3, 4.1, 7.2));
+            zEff = sp.z + nebulaBlend * hLocal * 0.65 * (n3 - 0.5);
+            neb3d = mix(1.0, clamp(0.25 + 1.55 * n3 * (0.6 + 0.8 * n3f), 0.08, 2.1), nebulaBlend);
+          }
+          let zRatio = zEff / hLocal;
           if (abs(zRatio) > 3.5) { continue; }
           // Perfil vertical gaussiano físico exp(-z^2 / (2 H^2)) sin inflado de colas altas
-          let densZ = exp(-0.5 * zRatio * zRatio);
+          let densZ = exp(-0.5 * zRatio * zRatio) * neb3d;
           // Atenuación radial suave en bordes interior y exterior (elimina pared vertical en r_max)
           let edgeFade = smoothstep(rMinF, rMinF * 1.18, hr) * (1.0 - smoothstep(rMaxF * 0.76, rMaxF, hr));
           if (edgeFade < 0.002) { continue; }

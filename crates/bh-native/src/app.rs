@@ -13,8 +13,8 @@ use bh_frontend_core::presets::{
     builtin_astrophysical_presets, AstrophysicalProfile, PresetCamera, UserProfileStore,
 };
 use bh_frontend_core::settings::{
-    format_geom_time_physical, AdvancedParams, DiskEvolutionMode, GasVisualStyle,
-    GrmhdEmissionModel, Settings,
+    format_geom_time_physical, AdvancedParams, DiskEvolutionMode, FluidInitialState,
+    GasVisualStyle, GrmhdEmissionModel, Settings,
     TonemapMode, TIME_SPEED_MAX_M_PER_S, TIME_SPEED_PRESETS,
 };
 use bh_grmhd::{generate_grmhd_preset_sequence, BhVolSequence, GrmhdPreset};
@@ -261,7 +261,7 @@ impl InteractiveApp {
             fluid_inject_angle: 0.0,
             fluid_inject_pending: false,
             fluid_inject_held: false,
-            fluid_reset_pending: false,
+            fluid_reset_pending: true,
             fluid_time_m: 0.0,
             fluid_preevolve_remaining_m: 0.0,
             builtin_presets: builtin_astrophysical_presets(),
@@ -463,7 +463,15 @@ impl InteractiveApp {
         u.u_grmhd_blend[3] = if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
             adv.grmhd_emission.as_shader_id()
         } else {
-            adv.disk_aspect_h_r.clamp(0.008, 0.20) as f32
+            let base_hr = adv.disk_aspect_h_r.clamp(0.008, 0.20);
+            let eff_hr = if adv.fluid_init == FluidInitialState::SupernovaFallback {
+                // Colapso vertical físico: remanente nebular 3D (H/R ~ 0.36) -> disco delgado (base_hr)
+                let collapse = (-self.fluid_time_m / 450.0).exp();
+                base_hr + (0.36 - base_hr).max(0.0) * collapse
+            } else {
+                base_hr
+            };
+            eff_hr.clamp(0.008, 0.55) as f32
         };
         if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
             if let Some(seq) = self.grmhd_seq.as_ref() {
@@ -586,7 +594,14 @@ impl InteractiveApp {
         if self.settings.evolution_mode == DiskEvolutionMode::LiveFluid2D {
             if let Some(gpu) = self.gpu.as_ref() {
                 if self.fluid_reset_pending {
-                    gpu.renderer.fluid2d().reset(&gpu.queue);
+                    match self.settings.advanced.fluid_init {
+                        FluidInitialState::SupernovaFallback => {
+                            gpu.renderer.fluid2d().reset_supernova(&gpu.queue);
+                        }
+                        FluidInitialState::KeplerianDisk => {
+                            gpu.renderer.fluid2d().reset(&gpu.queue);
+                        }
+                    }
                     self.fluid_reset_pending = false;
                     self.fluid_time_m = 0.0;
                     self.fluid_preevolve_remaining_m = 0.0;
@@ -1100,6 +1115,21 @@ impl InteractiveApp {
                             });
                         }
                         if settings.evolution_mode == DiskEvolutionMode::LiveFluid2D {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Origen:");
+                                for init_mode in FluidInitialState::ALL {
+                                    if ui
+                                        .selectable_label(
+                                            settings.advanced.fluid_init == init_mode,
+                                            init_mode.label(),
+                                        )
+                                        .clicked()
+                                    {
+                                        settings.advanced.fluid_init = init_mode;
+                                        fluid_reset_req = true;
+                                    }
+                                }
+                            });
                             ui.add(
                                 egui::Slider::new(&mut settings.advanced.fluid_alpha_visc, 0.005..=0.25)
                                     .text("Viscosidad α (Shakura–Sunyaev)"),
@@ -1131,14 +1161,35 @@ impl InteractiveApp {
                                 if ui.button("Avanzar +2000 M").clicked() {
                                     fluid_preevolve_req = true;
                                 }
-                                if ui.button("Reiniciar disco 2D").clicked() {
+                                let reset_lbl = if settings.advanced.fluid_init
+                                    == FluidInitialState::SupernovaFallback
+                                {
+                                    "Reiniciar Supernova"
+                                } else {
+                                    "Reiniciar disco 2D"
+                                };
+                                if ui.button(reset_lbl).clicked() {
                                     fluid_reset_req = true;
                                 }
                             });
+                            let phase_note = if settings.advanced.fluid_init
+                                == FluidInitialState::SupernovaFallback
+                            {
+                                if fluid_time_m < 150.0 {
+                                    " · Fase: Remanente nebular (fallback inicial)"
+                                } else if fluid_time_m < 700.0 {
+                                    " · Fase: Circularización y choques"
+                                } else {
+                                    " · Fase: Disco de acreción formado"
+                                }
+                            } else {
+                                ""
+                            };
                             ui.small(format!(
-                                "t_fluido = {:.1} M ({}){}",
+                                "t_fluido = {:.1} M ({}){}{}",
                                 fluid_time_m,
                                 format_geom_time_physical(fluid_time_m, settings.mass_sun),
+                                phase_note,
                                 if fluid_preevolve_rem > 0.5 {
                                     format!(" · avanzando ({fluid_preevolve_rem:.0} M rest.)")
                                 } else {

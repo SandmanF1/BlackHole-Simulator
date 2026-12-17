@@ -1321,6 +1321,132 @@ pub fn probe_grmhd_synchrotron(
     })
 }
 
+/// Sonda headless para evolución `LiveFluid2D` partiendo de remanente nebular de Supernova (fallback).
+/// Verifica que la cavidad central inicial (`r < 8 M`) está despejada, que tras `total_steps`
+/// pasos CFL el gas cae y acreta hacia el interior sin `NaN/Inf`, y que el render conserva sombra.
+pub fn probe_live_fluid_2d_supernova(
+    width: u32,
+    height: u32,
+    total_steps: u32,
+    force_software: bool,
+) -> Result<(f64, f64, usize, usize, f64, f64), String> {
+    use bh_render::fluid2d::{FLUID2D_DIM, FLUID2D_DT_SUB};
+
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        1,
+    );
+    renderer.fluid2d().reset_supernova(&gpu.queue);
+
+    let read_inner_and_nf = || -> Result<(f64, usize), String> {
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        let rb = encode_readback(
+            &gpu.device,
+            &mut enc,
+            renderer.fluid2d().texture(),
+            FLUID2D_DIM,
+            FLUID2D_DIM,
+            8,
+        );
+        gpu.queue.submit(Some(enc.finish()));
+        let raw = map_readback_sync(&gpu.device, &rb)?;
+        let n = FLUID2D_DIM as usize;
+        let mut inner_mass = 0.0_f64;
+        let mut nf = 0usize;
+        // ir < 96 corresponde aprox. a r < 7.0 M (dentro de la cavidad inicial r_cav ~ 9.8 M)
+        for (idx, px) in raw.as_chunks::<8>().0.iter().enumerate() {
+            let sig = half_to_f32(u16::from_le_bytes([px[0], px[1]]));
+            let t = half_to_f32(u16::from_le_bytes([px[2], px[3]]));
+            let vr = half_to_f32(u16::from_le_bytes([px[4], px[5]]));
+            let dvp = half_to_f32(u16::from_le_bytes([px[6], px[7]]));
+            if !sig.is_finite() || !t.is_finite() || !vr.is_finite() || !dvp.is_finite() {
+                nf += 1;
+            } else if (idx % n) < 96 {
+                inner_mass += f64::from(sig.max(0.0));
+            }
+        }
+        Ok((inner_mass, nf))
+    };
+
+    let (inner_m0, nf0) = read_inner_and_nf()?;
+    let chunks = (total_steps / 20).max(1);
+    for c in 0..chunks {
+        let dt_chunk = 20.0 * FLUID2D_DT_SUB;
+        renderer.fluid2d().step(
+            &gpu.device,
+            &gpu.queue,
+            dt_chunk,
+            (c as f32) * dt_chunk,
+            0.90,
+            0.06,
+            0.35,
+            true,
+            None,
+        );
+    }
+    let (inner_m1, nf1) = read_inner_and_nf()?;
+
+    let (out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-fluid2d-sn-out",
+    );
+    let mut u = SceneUniforms::default_for_resolution(width, height);
+    u.u_spin = 0.90;
+    u.u_horizon_r = kerr_horizon_r(0.90, M).map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
+    u.u_grmhd_enabled = 2.0;
+    u.u_grmhd_blend = [0.0, 0.0, 0.0, 0.28];
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    renderer.render_to_view(&gpu.queue, &mut enc, &out_view, &u);
+    let img_rb = encode_readback(&gpu.device, &mut enc, &out_tex, width, height, 4);
+    let (scene_tex, sw, sh) = renderer.scene_texture();
+    let scene_rb = encode_readback(&gpu.device, &mut enc, scene_tex, sw, sh, 8);
+    gpu.queue.submit(Some(enc.finish()));
+    let img = map_readback_sync(&gpu.device, &img_rb)?;
+    let hdr = map_readback_sync(&gpu.device, &scene_rb)?;
+
+    let mut scene_nf = 0usize;
+    let mut cap = 0usize;
+    let total = (sw as usize) * (sh as usize);
+    for px in hdr.as_chunks::<8>().0 {
+        let r = half_to_f32(u16::from_le_bytes([px[0], px[1]]));
+        let g = half_to_f32(u16::from_le_bytes([px[2], px[3]]));
+        let b = half_to_f32(u16::from_le_bytes([px[4], px[5]]));
+        let a = half_to_f32(u16::from_le_bytes([px[6], px[7]]));
+        if !r.is_finite() || !g.is_finite() || !b.is_finite() || !a.is_finite() {
+            scene_nf += 1;
+        }
+        if a < 0.5 {
+            cap += 1;
+        }
+    }
+    let dark = img
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|px| px[0].max(px[1]).max(px[2]) < 28)
+        .count();
+    Ok((
+        inner_m0,
+        inner_m1,
+        nf0 + nf1,
+        scene_nf,
+        dark as f64 / total.max(1) as f64,
+        cap as f64 / total.max(1) as f64,
+    ))
+}
+
 /// Valida el reporte contra el contrato de `tools/browser-check.sh` para cualquier resolución.
 pub fn assert_probe_contract(report: &ProbeReport) -> Result<(), String> {
     let b = &report.baseline;

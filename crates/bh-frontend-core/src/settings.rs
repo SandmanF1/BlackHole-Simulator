@@ -175,6 +175,27 @@ impl GrmhdEmissionModel {
     }
 }
 
+/// Condición inicial para el solver hidrodinámico 2D (`LiveFluid2D`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum FluidInitialState {
+    /// Remanente irregular de supernova / nebulosa de gas y polvo con cavidad central y fallback sub-kepleriano.
+    #[default]
+    SupernovaFallback,
+    /// Disco kepleriano pre-formado con perturbaciones espirales m=1,2,3,5.
+    KeplerianDisk,
+}
+
+impl FluidInitialState {
+    pub const ALL: [Self; 2] = [Self::SupernovaFallback, Self::KeplerianDisk];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::SupernovaFallback => "Supernova / Nebulosa",
+            Self::KeplerianDisk => "Disco Kepleriano",
+        }
+    }
+}
+
 /// Parámetros avanzados editables en vivo (materia/disco, fluido 2D, cielo y post-proceso HDR).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -203,6 +224,8 @@ pub struct AdvancedParams {
     pub render_scale: f64,
     /// Modelo de emisión radiativa en modo `Grmhd4D` (Planck térmico vs sincrotrón térmico, R12).
     pub grmhd_emission: GrmhdEmissionModel,
+    /// Condición inicial de `LiveFluid2D` (Supernova/Nebulosa fallback vs Disco Kepleriano).
+    pub fluid_init: FluidInitialState,
 }
 
 impl Default for AdvancedParams {
@@ -230,6 +253,7 @@ impl Default for AdvancedParams {
             gas_opacity: 0.45,
             render_scale: 1.0,
             grmhd_emission: GrmhdEmissionModel::ThermalPlanck,
+            fluid_init: FluidInitialState::SupernovaFallback,
         }
     }
 }

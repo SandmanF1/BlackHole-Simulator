@@ -199,6 +199,145 @@ impl Fluid2DSolver {
                 ];
             }
         }
+        self.upload_state(queue, &data);
+    }
+
+    /// Inicializa el fluido como un **remanente nebular de Supernova (fallback)**:
+    /// - Cavidad central asimétrica barrida por el colapso/choque (`r < ~10 M`, sin disco preformado).
+    /// - Filamentos irregulares de gas y polvo en coordenadas cartesianas `(x, y)` con lóbulos y huecos vacíos.
+    /// - Cinemática de fallback real: caída radial (`v_r < 0`) y momento angular sub-kepleriano
+    ///   irregular (`v_φ < v_Kep`), de modo que el gas cae, choca y circulariza formando el disco desde cero.
+    pub fn reset_supernova(&self, queue: &wgpu::Queue) {
+        let n = FLUID2D_DIM as usize;
+        let mut data = vec![[0u16; 4]; n * n];
+        let ln_span = (FLUID2D_R_MAX / FLUID2D_R_MIN).ln();
+
+        // Ruido de valor 2D determinista en coordenadas cartesianas (sin artefactos circulares)
+        let hash2 = |ix: i32, iy: i32| -> f32 {
+            let h = (ix as f32 * 127.1 + iy as f32 * 311.7).sin() * 43_758.547;
+            h - h.floor()
+        };
+        let vnoise = |x: f32, y: f32| -> f32 {
+            let ix = x.floor() as i32;
+            let iy = y.floor() as i32;
+            let fx = x - ix as f32;
+            let fy = y - iy as f32;
+            let ux = fx * fx * (3.0 - 2.0 * fx);
+            let uy = fy * fy * (3.0 - 2.0 * fy);
+            let a = hash2(ix, iy);
+            let b = hash2(ix + 1, iy);
+            let c = hash2(ix, iy + 1);
+            let d = hash2(ix + 1, iy + 1);
+            let ab = a + (b - a) * ux;
+            let cd = c + (d - c) * ux;
+            ab + (cd - ab) * uy
+        };
+        let fbm = |mut x: f32, mut y: f32| -> f32 {
+            let mut sum = 0.0_f32;
+            let mut amp = 0.5_f32;
+            let mut norm = 0.0_f32;
+            for _ in 0..4 {
+                sum += amp * vnoise(x, y);
+                norm += amp;
+                let nx = x * 1.95 - y * 0.55 + 13.7;
+                let ny = x * 0.55 + y * 1.95 - 9.3;
+                x = nx;
+                y = ny;
+                amp *= 0.5;
+            }
+            sum / norm
+        };
+
+        // 6 nubes/pilares de eyección asimétricos (remanente tipo Cangrejo / Cas A)
+        let lobes: [(f32, f32, f32, f32, f32); 6] = [
+            (13.5, 0.45, 3.8, 2.4, 1.85),
+            (16.8, 1.75, 4.6, 3.1, 1.60),
+            (12.2, 2.95, 3.2, 2.0, 2.05),
+            (19.5, 4.10, 5.2, 3.6, 1.45),
+            (15.0, 5.25, 4.1, 2.6, 1.75),
+            (21.8, 0.95, 5.8, 4.2, 1.25),
+        ];
+
+        for ip in 0..n {
+            let phi = (ip as f32 + 0.5) / n as f32 * core::f32::consts::TAU;
+            let (sp, cp) = phi.sin_cos();
+            // Radio de la cavidad central barrida por la explosión (asimétrica por kick de supernova)
+            let r_cav = 9.8
+                + 2.3 * (phi - 0.7).cos()
+                + 1.3 * (2.0 * phi + 1.2).sin()
+                + 0.7 * (3.0 * phi - 0.4).cos();
+
+            for ir in 0..n {
+                let u = (ir as f32 + 0.5) / n as f32;
+                let r = FLUID2D_R_MIN * (u * ln_span).exp();
+                let x = r * cp;
+                let y = r * sp;
+
+                // Envolvente de cavidad central vacía + borde exterior suave
+                let cav_env = ((r - r_cav) / 2.6).clamp(0.0, 1.0);
+                let cav_smooth = cav_env * cav_env * (3.0 - 2.0 * cav_env);
+                let outer_env = ((FLUID2D_R_MAX - r) / 3.5).clamp(0.0, 1.0);
+
+                // Filamentos turbulentos de nebulosa (ridge noise + fbm en plano cartesiano)
+                let wx = fbm(x * 0.14 + 4.1, y * 0.14 - 2.7) - 0.5;
+                let wy = fbm(x * 0.14 - 7.3, y * 0.14 + 5.9) - 0.5;
+                let n_cloud = fbm((x + 5.5 * wx) * 0.18, (y + 5.5 * wy) * 0.18);
+                let n_ridge = 1.0 - (2.0 * fbm((x + 3.0 * wx) * 0.32 + 11.0, (y + 3.0 * wy) * 0.32) - 1.0).abs();
+                let filaments = (n_cloud * 0.7 + n_ridge * n_ridge * 0.9 - 0.52).max(0.0) * 2.4;
+
+                // Lóbulos de eyección con huecos entre ellos
+                let mut lobe_sum = 0.0_f32;
+                for &(rl, pl, sr, st, amp) in &lobes {
+                    let lx = rl * pl.cos();
+                    let ly = rl * pl.sin();
+                    let dx = x - lx;
+                    let dy = y - ly;
+                    // Proyección radial/tangencial para estirar dedos de Rayleigh–Taylor
+                    let dr_l = dx * pl.cos() + dy * pl.sin();
+                    let dt_l = -dx * pl.sin() + dy * pl.cos();
+                    let d2 = (dr_l / sr).powi(2) + (dt_l / st).powi(2);
+                    lobe_sum += amp * (-d2).exp();
+                }
+
+                let raw_sig = cav_smooth * outer_env * (filaments * (0.45 + 0.85 * lobe_sum) + 0.35 * lobe_sum);
+                let sig = raw_sig.clamp(0.0005, 5.5);
+
+                // Temperatura nebular inicial: polvo frío-templado (0.18..0.55) + borde interno chocado (~0.78)
+                let shock_rim = (-((r - (r_cav + 1.4)) / 1.8).powi(2)).exp();
+                let temp = if sig > 0.01 {
+                    (0.20 + 0.32 * n_ridge + 0.45 * shock_rim * cav_smooth + 0.12 * lobe_sum.min(1.5))
+                        .clamp(0.14, 1.35)
+                } else {
+                    0.16
+                };
+
+                // Cinemática de fallback: caída radial hacia el agujero negro en capas internas,
+                // frenado/estancamiento en la cáscara externa; momento angular sub-kepleriano irregular.
+                let fallback_vr = if r < 20.5 {
+                    -0.045 - 0.065 * ((20.5 - r) / 12.0).clamp(0.0, 1.0) - 0.025 * n_ridge
+                } else {
+                    -0.015 + 0.030 * ((r - 20.5) / 7.5).clamp(0.0, 1.0)
+                };
+                let vr = (fallback_vr * (0.35 + 0.65 * cav_smooth)).clamp(-0.32, 0.18);
+
+                // Momento angular sub-kepleriano (v_phi ~ 55–85% v_Kep) + turbulencia azimutal
+                // para que las corrientes caigan, se crucen y circularicen formando el disco.
+                let v_kep = (r / (r * r.sqrt())).clamp(0.05, 0.72);
+                let sub_kep_frac = -0.32 + 0.22 * (n_cloud - 0.5) + 0.10 * (phi * 2.0 + 0.5).sin();
+                let dvp = (v_kep * sub_kep_frac).clamp(-0.26, 0.12);
+
+                data[ip * n + ir] = [
+                    f32_to_f16_bits(sig),
+                    f32_to_f16_bits(temp),
+                    f32_to_f16_bits(vr),
+                    f32_to_f16_bits(dvp),
+                ];
+            }
+        }
+        self.upload_state(queue, &data);
+    }
+
+    fn upload_state(&self, queue: &wgpu::Queue, data: &[[u16; 4]]) {
         queue.write_texture(
             wgpu::TexelCopyTextureInfo {
                 texture: &self.tex_a,
@@ -206,7 +345,7 @@ impl Fluid2DSolver {
                 origin: wgpu::Origin3d::ZERO,
                 aspect: wgpu::TextureAspect::All,
             },
-            cast_slice(&data),
+            cast_slice(data),
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(FLUID2D_DIM * 8),
