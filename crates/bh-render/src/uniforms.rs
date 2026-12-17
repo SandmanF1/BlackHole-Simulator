@@ -118,19 +118,39 @@ impl Default for BrightUniforms {
     }
 }
 
-/// Uniforms de blur separable H/V (`assets/shaders/blur.wgsl`, 16 bytes).
+/// Uniforms de pirámide Dual-Kawase (`assets/shaders/blur.wgsl`, 16 bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct BlurUniforms {
     pub u_step: [f32; 2],
-    pub _pad: [f32; 2],
+    /// `0.0` = downsample, `1.0` = upsample aditivo.
+    pub u_mode: f32,
+    /// Peso del nivel en upsample aditivo.
+    pub u_weight: f32,
 }
 
 impl BlurUniforms {
     pub fn new(dx: f32, dy: f32) -> Self {
         Self {
             u_step: [dx, dy],
-            _pad: [0.0; 2],
+            u_mode: 0.0,
+            u_weight: 1.0,
+        }
+    }
+
+    pub fn downsample(dx: f32, dy: f32) -> Self {
+        Self {
+            u_step: [dx, dy],
+            u_mode: 0.0,
+            u_weight: 1.0,
+        }
+    }
+
+    pub fn upsample(dx: f32, dy: f32, weight: f32) -> Self {
+        Self {
+            u_step: [dx, dy],
+            u_mode: 1.0,
+            u_weight: weight,
         }
     }
 }

@@ -11,6 +11,7 @@ use crate::shaders::{BLUR_WGSL, BRIGHT_WGSL, COMPOSE_WGSL, SCENE_WGSL};
 use crate::uniforms::{BlurUniforms, BrightUniforms, ComposeUniforms, SceneUniforms};
 
 const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
+const BLOOM_LEVELS: usize = 4;
 
 /// Buffer de staging para readback CPU de una textura renderizada.
 pub struct ReadbackBuffer {
@@ -147,31 +148,29 @@ struct Targets {
     aa: u32,
     scene_w: u32,
     scene_h: u32,
-    bloom_w: u32,
-    bloom_h: u32,
     _scene_tex: wgpu::Texture,
     scene_view: wgpu::TextureView,
-    _bloom_a_tex: wgpu::Texture,
-    bloom_a_view: wgpu::TextureView,
-    _bloom_b_tex: wgpu::Texture,
-    bloom_b_view: wgpu::TextureView,
+    pyr_dims: [(u32, u32); BLOOM_LEVELS],
+    _pyr_tex: [wgpu::Texture; BLOOM_LEVELS],
+    pyr_views: [wgpu::TextureView; BLOOM_LEVELS],
     bright_bg: wgpu::BindGroup,
-    blur_h_bg: wgpu::BindGroup,
-    blur_v_bg: wgpu::BindGroup,
+    down_bgs: [wgpu::BindGroup; BLOOM_LEVELS - 1],
+    up_bgs: [wgpu::BindGroup; BLOOM_LEVELS - 1],
     compose_bg: wgpu::BindGroup,
 }
 
-/// Motor de renderizado HDR de 5 pasadas sobre cualquier `wgpu::Device`/`Queue`.
+/// Motor de renderizado HDR con pirámide Dual-Kawase de 4 niveles sobre cualquier `wgpu::Device`/`Queue`.
 pub struct Renderer {
     scene_pipeline: wgpu::RenderPipeline,
     bright_pipeline: wgpu::RenderPipeline,
-    blur_pipeline: wgpu::RenderPipeline,
+    blur_down_pipeline: wgpu::RenderPipeline,
+    blur_up_pipeline: wgpu::RenderPipeline,
     compose_pipeline: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
     scene_buf: wgpu::Buffer,
     bright_buf: wgpu::Buffer,
-    blur_h_buf: wgpu::Buffer,
-    blur_v_buf: wgpu::Buffer,
+    down_bufs: [wgpu::Buffer; BLOOM_LEVELS - 1],
+    up_bufs: [wgpu::Buffer; BLOOM_LEVELS - 1],
     compose_buf: wgpu::Buffer,
     _planck_lut_tex: wgpu::Texture,
     planck_lut_view: wgpu::TextureView,
@@ -189,6 +188,16 @@ fn create_fullscreen_pipeline(
     label: &str,
     wgsl_src: &str,
     format: wgpu::TextureFormat,
+) -> wgpu::RenderPipeline {
+    create_fullscreen_pipeline_blended(device, label, wgsl_src, format, None)
+}
+
+fn create_fullscreen_pipeline_blended(
+    device: &wgpu::Device,
+    label: &str,
+    wgsl_src: &str,
+    format: wgpu::TextureFormat,
+    blend: Option<wgpu::BlendState>,
 ) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
         label: Some(label),
@@ -209,7 +218,7 @@ fn create_fullscreen_pipeline(
             compilation_options: wgpu::PipelineCompilationOptions::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format,
-                blend: None,
+                blend,
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
@@ -246,7 +255,22 @@ impl Renderer {
         let scene_pipeline = create_fullscreen_pipeline(device, "bh-scene", SCENE_WGSL, HDR_FORMAT);
         let bright_pipeline =
             create_fullscreen_pipeline(device, "bh-bright", BRIGHT_WGSL, HDR_FORMAT);
-        let blur_pipeline = create_fullscreen_pipeline(device, "bh-blur", BLUR_WGSL, HDR_FORMAT);
+        let blur_down_pipeline =
+            create_fullscreen_pipeline(device, "bh-kawase-down", BLUR_WGSL, HDR_FORMAT);
+        let blur_up_pipeline = create_fullscreen_pipeline_blended(
+            device,
+            "bh-kawase-up",
+            BLUR_WGSL,
+            HDR_FORMAT,
+            Some(wgpu::BlendState {
+                color: wgpu::BlendComponent {
+                    src_factor: wgpu::BlendFactor::One,
+                    dst_factor: wgpu::BlendFactor::One,
+                    operation: wgpu::BlendOperation::Add,
+                },
+                alpha: wgpu::BlendComponent::OVER,
+            }),
+        );
         let compose_pipeline =
             create_fullscreen_pipeline(device, "bh-compose", COMPOSE_WGSL, target_format);
 
@@ -268,10 +292,17 @@ impl Renderer {
             "bh-bright-u",
             core::mem::size_of::<BrightUniforms>(),
         );
-        let blur_h_buf =
-            create_uniform_buffer(device, "bh-blur-h-u", core::mem::size_of::<BlurUniforms>());
-        let blur_v_buf =
-            create_uniform_buffer(device, "bh-blur-v-u", core::mem::size_of::<BlurUniforms>());
+        let blur_sz = core::mem::size_of::<BlurUniforms>();
+        let down_bufs = [
+            create_uniform_buffer(device, "bh-down-0-u", blur_sz),
+            create_uniform_buffer(device, "bh-down-1-u", blur_sz),
+            create_uniform_buffer(device, "bh-down-2-u", blur_sz),
+        ];
+        let up_bufs = [
+            create_uniform_buffer(device, "bh-up-0-u", blur_sz),
+            create_uniform_buffer(device, "bh-up-1-u", blur_sz),
+            create_uniform_buffer(device, "bh-up-2-u", blur_sz),
+        ];
         let compose_buf = create_uniform_buffer(
             device,
             "bh-compose-u",
@@ -349,12 +380,13 @@ impl Renderer {
         let targets = Self::build_targets(
             device,
             &bright_pipeline,
-            &blur_pipeline,
+            &blur_down_pipeline,
+            &blur_up_pipeline,
             &compose_pipeline,
             &sampler,
             &bright_buf,
-            &blur_h_buf,
-            &blur_v_buf,
+            &down_bufs,
+            &up_bufs,
             &compose_buf,
             width.max(1),
             height.max(1),
@@ -364,13 +396,14 @@ impl Renderer {
         Self {
             scene_pipeline,
             bright_pipeline,
-            blur_pipeline,
+            blur_down_pipeline,
+            blur_up_pipeline,
             compose_pipeline,
             sampler,
             scene_buf,
             bright_buf,
-            blur_h_buf,
-            blur_v_buf,
+            down_bufs,
+            up_bufs,
             compose_buf,
             _planck_lut_tex: planck_lut_tex,
             planck_lut_view,
@@ -527,12 +560,13 @@ impl Renderer {
     fn build_targets(
         device: &wgpu::Device,
         bright_pipeline: &wgpu::RenderPipeline,
-        blur_pipeline: &wgpu::RenderPipeline,
+        blur_down_pipeline: &wgpu::RenderPipeline,
+        blur_up_pipeline: &wgpu::RenderPipeline,
         compose_pipeline: &wgpu::RenderPipeline,
         sampler: &wgpu::Sampler,
         bright_buf: &wgpu::Buffer,
-        blur_h_buf: &wgpu::Buffer,
-        blur_v_buf: &wgpu::Buffer,
+        down_bufs: &[wgpu::Buffer; BLOOM_LEVELS - 1],
+        up_bufs: &[wgpu::Buffer; BLOOM_LEVELS - 1],
         compose_buf: &wgpu::Buffer,
         width: u32,
         height: u32,
@@ -540,15 +574,21 @@ impl Renderer {
     ) -> Targets {
         let scene_w = (width * aa).max(1);
         let scene_h = (height * aa).max(1);
-        let bloom_w = (width / HDR_BLOOM_SCALE).max(1);
-        let bloom_h = (height / HDR_BLOOM_SCALE).max(1);
+        let bw0 = (width / HDR_BLOOM_SCALE).max(1);
+        let bh0 = (height / HDR_BLOOM_SCALE).max(1);
+        let pyr_dims = [
+            (bw0, bh0),
+            ((bw0 / 2).max(1), (bh0 / 2).max(1)),
+            ((bw0 / 4).max(1), (bh0 / 4).max(1)),
+            ((bw0 / 8).max(1), (bh0 / 8).max(1)),
+        ];
 
         let (scene_tex, scene_view) =
             create_offscreen_target(device, scene_w, scene_h, HDR_FORMAT, "bh-scene-hdr");
-        let (bloom_a_tex, bloom_a_view) =
-            create_offscreen_target(device, bloom_w, bloom_h, HDR_FORMAT, "bh-bloom-a");
-        let (bloom_b_tex, bloom_b_view) =
-            create_offscreen_target(device, bloom_w, bloom_h, HDR_FORMAT, "bh-bloom-b");
+        let (p0_t, p0_v) = create_offscreen_target(device, pyr_dims[0].0, pyr_dims[0].1, HDR_FORMAT, "bh-pyr-0");
+        let (p1_t, p1_v) = create_offscreen_target(device, pyr_dims[1].0, pyr_dims[1].1, HDR_FORMAT, "bh-pyr-1");
+        let (p2_t, p2_v) = create_offscreen_target(device, pyr_dims[2].0, pyr_dims[2].1, HDR_FORMAT, "bh-pyr-2");
+        let (p3_t, p3_v) = create_offscreen_target(device, pyr_dims[3].0, pyr_dims[3].1, HDR_FORMAT, "bh-pyr-3");
 
         let bright_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bh-bright-bg"),
@@ -569,43 +609,40 @@ impl Renderer {
             ],
         });
 
-        let blur_h_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("bh-blur-h-bg"),
-            layout: &blur_pipeline.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: blur_h_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&bloom_a_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-            ],
-        });
+        let make_blur_bg = |label: &str,
+                            pipe: &wgpu::RenderPipeline,
+                            buf: &wgpu::Buffer,
+                            src_view: &wgpu::TextureView| {
+            device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some(label),
+                layout: &pipe.get_bind_group_layout(0),
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: buf.as_entire_binding(),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::TextureView(src_view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: wgpu::BindingResource::Sampler(sampler),
+                    },
+                ],
+            })
+        };
 
-        let blur_v_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("bh-blur-v-bg"),
-            layout: &blur_pipeline.get_bind_group_layout(0),
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: blur_v_buf.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&bloom_b_view),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 2,
-                    resource: wgpu::BindingResource::Sampler(sampler),
-                },
-            ],
-        });
+        let down_bgs = [
+            make_blur_bg("bh-down-0-bg", blur_down_pipeline, &down_bufs[0], &p0_v),
+            make_blur_bg("bh-down-1-bg", blur_down_pipeline, &down_bufs[1], &p1_v),
+            make_blur_bg("bh-down-2-bg", blur_down_pipeline, &down_bufs[2], &p2_v),
+        ];
+        let up_bgs = [
+            make_blur_bg("bh-up-2-bg", blur_up_pipeline, &up_bufs[0], &p3_v),
+            make_blur_bg("bh-up-1-bg", blur_up_pipeline, &up_bufs[1], &p2_v),
+            make_blur_bg("bh-up-0-bg", blur_up_pipeline, &up_bufs[2], &p1_v),
+        ];
 
         let compose_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bh-compose-bg"),
@@ -621,7 +658,7 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(&bloom_a_view),
+                    resource: wgpu::BindingResource::TextureView(&p0_v),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
@@ -636,17 +673,14 @@ impl Renderer {
             aa,
             scene_w,
             scene_h,
-            bloom_w,
-            bloom_h,
             _scene_tex: scene_tex,
             scene_view,
-            _bloom_a_tex: bloom_a_tex,
-            bloom_a_view,
-            _bloom_b_tex: bloom_b_tex,
-            bloom_b_view,
+            pyr_dims,
+            _pyr_tex: [p0_t, p1_t, p2_t, p3_t],
+            pyr_views: [p0_v, p1_v, p2_v, p3_v],
             bright_bg,
-            blur_h_bg,
-            blur_v_bg,
+            down_bgs,
+            up_bgs,
             compose_bg,
         }
     }
@@ -663,12 +697,13 @@ impl Renderer {
         self.targets = Self::build_targets(
             device,
             &self.bright_pipeline,
-            &self.blur_pipeline,
+            &self.blur_down_pipeline,
+            &self.blur_up_pipeline,
             &self.compose_pipeline,
             &self.sampler,
             &self.bright_buf,
-            &self.blur_h_buf,
-            &self.blur_v_buf,
+            &self.down_bufs,
+            &self.up_bufs,
             &self.compose_buf,
             width,
             height,
@@ -719,8 +754,6 @@ impl Renderer {
     ) {
         let mut scene_u = *scene_uniforms;
         scene_u.u_resolution = [self.targets.scene_w as f32, self.targets.scene_h as f32];
-        let blur_h_u = BlurUniforms::new(1.0 / self.targets.bloom_w as f32, 0.0);
-        let blur_v_u = BlurUniforms::new(0.0, 1.0 / self.targets.bloom_h as f32);
         compose_u.u_scene_texel = [
             1.0 / self.targets.scene_w as f32,
             1.0 / self.targets.scene_h as f32,
@@ -729,8 +762,19 @@ impl Renderer {
 
         queue.write_buffer(&self.scene_buf, 0, bytes_of(&scene_u));
         queue.write_buffer(&self.bright_buf, 0, bytes_of(&bright_u));
-        queue.write_buffer(&self.blur_h_buf, 0, bytes_of(&blur_h_u));
-        queue.write_buffer(&self.blur_v_buf, 0, bytes_of(&blur_v_u));
+        for lvl in 0..(BLOOM_LEVELS - 1) {
+            let (sw, sh) = self.targets.pyr_dims[lvl];
+            let du = BlurUniforms::downsample(0.5 / sw as f32, 0.5 / sh as f32);
+            queue.write_buffer(&self.down_bufs[lvl], 0, bytes_of(&du));
+        }
+        // Pesos calibrados de PSF óptica: halo ancho de baja energía + núcleo estrecho
+        let up_weights = [0.42_f32, 0.36_f32, 0.28_f32];
+        for step in 0..(BLOOM_LEVELS - 1) {
+            let src_lvl = (BLOOM_LEVELS - 1) - step;
+            let (sw, sh) = self.targets.pyr_dims[src_lvl];
+            let uu = BlurUniforms::upsample(0.5 / sw as f32, 0.5 / sh as f32, up_weights[step]);
+            queue.write_buffer(&self.up_bufs[step], 0, bytes_of(&uu));
+        }
         queue.write_buffer(&self.compose_buf, 0, bytes_of(&compose_u));
 
         // 1. Escena HDR (rgba16float)
@@ -740,38 +784,48 @@ impl Renderer {
             &self.targets.scene_view,
             &self.scene_pipeline,
             &self.scene_bg,
+            true,
         );
-        // 2. Extracción bright
+        // 2. Extracción bright → pyr[0] (media resolución)
         Self::run_pass(
             encoder,
             "bh-pass-bright",
-            &self.targets.bloom_a_view,
+            &self.targets.pyr_views[0],
             &self.bright_pipeline,
             &self.targets.bright_bg,
+            true,
         );
-        // 3. Blur horizontal
-        Self::run_pass(
-            encoder,
-            "bh-pass-blur-h",
-            &self.targets.bloom_b_view,
-            &self.blur_pipeline,
-            &self.targets.blur_h_bg,
-        );
-        // 4. Blur vertical
-        Self::run_pass(
-            encoder,
-            "bh-pass-blur-v",
-            &self.targets.bloom_a_view,
-            &self.blur_pipeline,
-            &self.targets.blur_v_bg,
-        );
-        // 5. Composición ACES + bloom + dither → target_view
+        // 3. Pirámide Dual-Kawase downsample (pyr[0] → pyr[1] → pyr[2] → pyr[3])
+        for lvl in 0..(BLOOM_LEVELS - 1) {
+            Self::run_pass(
+                encoder,
+                "bh-pass-kawase-down",
+                &self.targets.pyr_views[lvl + 1],
+                &self.blur_down_pipeline,
+                &self.targets.down_bgs[lvl],
+                true,
+            );
+        }
+        // 4. Pirámide Dual-Kawase upsample aditivo (pyr[3] → pyr[2] → pyr[1] → pyr[0])
+        for step in 0..(BLOOM_LEVELS - 1) {
+            let dst_lvl = (BLOOM_LEVELS - 2) - step;
+            Self::run_pass(
+                encoder,
+                "bh-pass-kawase-up",
+                &self.targets.pyr_views[dst_lvl],
+                &self.blur_up_pipeline,
+                &self.targets.up_bgs[step],
+                false,
+            );
+        }
+        // 5. Composición AgX/ACES + PSF multi-escala + dither → target_view
         Self::run_pass(
             encoder,
             "bh-pass-compose",
             target_view,
             &self.compose_pipeline,
             &self.targets.compose_bg,
+            true,
         );
     }
 
@@ -781,14 +835,20 @@ impl Renderer {
         view: &wgpu::TextureView,
         pipeline: &wgpu::RenderPipeline,
         bind_group: &wgpu::BindGroup,
+        clear: bool,
     ) {
+        let load = if clear {
+            wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT)
+        } else {
+            wgpu::LoadOp::Load
+        };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some(label),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                 view,
                 resolve_target: None,
                 ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    load,
                     store: wgpu::StoreOp::Store,
                 },
                 depth_slice: None,

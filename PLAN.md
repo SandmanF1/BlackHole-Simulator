@@ -26,7 +26,7 @@ Verificar visualmente en `bh-native` el perfil delgado `H/R = 0.025` de `R7.7-fi
   - Añadir control de exposición manual (`EV`) y auto-exposición logarítmica opcional con adaptación temporal suave.
 - **Gate:** `./verify-rust.sh` verde (0 warnings, `wasm32` OK) + commit `R9.1: tonemapping AgX y control de exposición HDR`.
 
-### [ ] R9.2 — PSF de lente multi-escala (pirámide Dual-Kawase)
+### [x] R9.2 — PSF de lente multi-escala (pirámide Dual-Kawase)
 - **Archivos:** `assets/shaders/bright.wgsl`, `assets/shaders/blur.wgsl`, `crates/bh-render/src/pipeline.rs`.
 - **Implementación:**
   - Sustituir el blur gaussiano corto por una pirámide *dual-Kawase* de 4–5 niveles (downsample + upsample en texturas `Rgba16Float` a resoluciones decrecientes).

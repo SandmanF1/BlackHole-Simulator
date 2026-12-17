@@ -1,5 +1,11 @@
+// Pirámide Dual-Kawase multi-escala (PSF de lente HDR, R9.2).
+// uMode < 0.5: downsample (5 taps bilineales)
+// uMode >= 0.5: upsample aditivo (8 taps tent filter escalados por uWeight)
+
 struct BlurUniforms {
   uStep: vec2<f32>,
+  uMode: f32,
+  uWeight: f32,
 }
 @group(0) @binding(0) var<uniform> B: BlurUniforms;
 @group(0) @binding(1) var uScene: texture_2d<f32>;
@@ -19,12 +25,30 @@ struct PostVSOut {
   return out;
 }
 
-@fragment fn fs(in: PostVSOut) -> @location(0) vec4<f32> {
-  var c = textureSample(uScene, uSamp, in.uv).rgb * 0.1887140;
-  c += (textureSample(uScene, uSamp, in.uv + B.uStep).rgb + textureSample(uScene, uSamp, in.uv - B.uStep).rgb) * 0.1701919;
-  c += (textureSample(uScene, uSamp, in.uv + 2.0 * B.uStep).rgb + textureSample(uScene, uSamp, in.uv - 2.0 * B.uStep).rgb) * 0.1248370;
-  c += (textureSample(uScene, uSamp, in.uv + 3.0 * B.uStep).rgb + textureSample(uScene, uSamp, in.uv - 3.0 * B.uStep).rgb) * 0.0744763;
-  c += (textureSample(uScene, uSamp, in.uv + 4.0 * B.uStep).rgb + textureSample(uScene, uSamp, in.uv - 4.0 * B.uStep).rgb) * 0.0361378;
-  return vec4<f32>(c, 1.0);
+fn safeSample(uv: vec2<f32>) -> vec3<f32> {
+  let c = textureSample(uScene, uSamp, uv).rgb;
+  return clamp(select(vec3<f32>(0.0), c, c == c), vec3<f32>(0.0), vec3<f32>(65000.0));
 }
 
+@fragment fn fs(in: PostVSOut) -> @location(0) vec4<f32> {
+  let hp = B.uStep;
+  if (B.uMode < 0.5) {
+    // Dual-Kawase Downsample (5 taps: centro x4 + 4 diagonales x1)
+    var sum = safeSample(in.uv) * 4.0;
+    sum += safeSample(in.uv + vec2<f32>(-hp.x, -hp.y));
+    sum += safeSample(in.uv + vec2<f32>(hp.x, -hp.y));
+    sum += safeSample(in.uv + vec2<f32>(-hp.x, hp.y));
+    sum += safeSample(in.uv + vec2<f32>(hp.x, hp.y));
+    return vec4<f32>(sum * 0.125, 1.0);
+  }
+  // Dual-Kawase Upsample (8 taps tent filter: 4 cardinales x1 + 4 diagonales x2)
+  var sum = safeSample(in.uv + vec2<f32>(-2.0 * hp.x, 0.0));
+  sum += safeSample(in.uv + vec2<f32>(2.0 * hp.x, 0.0));
+  sum += safeSample(in.uv + vec2<f32>(0.0, -2.0 * hp.y));
+  sum += safeSample(in.uv + vec2<f32>(0.0, 2.0 * hp.y));
+  sum += safeSample(in.uv + vec2<f32>(-hp.x, -hp.y)) * 2.0;
+  sum += safeSample(in.uv + vec2<f32>(hp.x, -hp.y)) * 2.0;
+  sum += safeSample(in.uv + vec2<f32>(-hp.x, hp.y)) * 2.0;
+  sum += safeSample(in.uv + vec2<f32>(hp.x, hp.y)) * 2.0;
+  return vec4<f32>((sum / 12.0) * B.uWeight, 1.0);
+}
