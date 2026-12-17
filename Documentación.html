@@ -54,12 +54,12 @@
     if (!site) return;
 
     if (site.meta && Array.isArray(site.meta.pills)) {
-      if (!site.meta.pills.some(function (p) { return p.label === 'Rama rust · R0–R1 cerrados'; })) {
-        site.meta.pills.push({ label: 'Rama rust · R0–R1 cerrados', cls: 'pill-cyan' });
+      if (!site.meta.pills.some(function (p) { return p.label === 'Rama rust · R0–R2 cerrados'; })) {
+        site.meta.pills.push({ label: 'Rama rust · R0–R2 cerrados', cls: 'pill-cyan' });
       }
-      site.meta.searchPlaceholder = 'Buscar en Rust R0–R1, Núcleo Físicas, Interface o Render y visuales...';
+      site.meta.searchPlaceholder = 'Buscar en Rust R0–R2, Núcleo Físicas, Interface o Render y visuales...';
       if (Array.isArray(site.meta.originalDocs)) {
-        ['PLAN.md', 'verify-rust.sh', 'tests/fixtures/oracle-v1.json'].forEach(function (d) {
+        ['PLAN.md', 'verify-rust.sh', 'tests/fixtures/oracle-v1.json', 'crates/bh-render/src/pipeline.rs', 'crates/bh-native/src/probe.rs'].forEach(function (d) {
           if (site.meta.originalDocs.indexOf(d) === -1) site.meta.originalDocs.push(d);
         });
       }
@@ -70,7 +70,7 @@
     }
 
     if (site.overview) {
-      var rustDesc = ' Rama rust activa (2026-12-16): hitos R0 y R1 cerrados con workspace de 7 crates, wrapper tools/cargo.sh, fixture oracle-v1.json (12 casos / 212 semillas) y port completo de los 13 módulos de física f64 a crates/bh-physics con paridad |Δ| ≤ 1e-12.';
+      var rustDesc = ' Rama rust activa (2026-12-16): hitos R0, R1 y R2 cerrados con workspace de 7 crates, wrapper tools/cargo.sh, fixture oracle-v1.json (12 casos / 212 semillas), port completo de los 13 módulos de física f64 a crates/bh-physics con paridad |Δ| ≤ 1e-12 y pipeline wgpu HDR de 5 pasadas con sonda headless Vulkan nativa RX 7600.';
       if (typeof site.overview.desc === 'string' && site.overview.desc.indexOf('Rama rust activa') === -1) {
         site.overview.desc += rustDesc;
       }
@@ -78,57 +78,69 @@
         site.overview.stats.push(
           { value: '7 crates', label: 'workspace Rust (R0)', sub: 'bh-physics · bh-render · bh-frontend-core · bh-ref-cpu · bh-grmhd · bh-native · bh-web' },
           { value: '13/13', label: 'módulos de física portados (R1)', sub: 'crates/bh-physics en f64 · paridad con src/physics/' },
-          { value: '12/212', label: 'oráculo cruzado R1', sub: 'oracle-v1.json · |Δ| ≤ 1e-12 · doble replay SHA-256' }
+          { value: '12/212', label: 'oráculo cruzado R1', sub: 'oracle-v1.json · |Δ| ≤ 1e-12 · doble replay SHA-256' },
+          { value: '5 pasadas', label: 'pipeline HDR wgpu (R2)', sub: 'scene rgba16float → bright → blur H → blur V → compose ACES' },
+          { value: '0.0399', label: 'paridad visual 780×441 (R2.3)', sub: 'Vulkan nativo RX 7600 · borde [324,455] · disco 0.5376 · spin 3.54' }
         );
       }
       if (Array.isArray(site.overview.callouts)) {
+        if (!site.overview.callouts.some(function (c) { return c.title && c.title.indexOf('cierre de R0, R1 y R2') !== -1; })) {
+          site.overview.callouts.unshift({
+            kind: 'gold',
+            title: 'Rama rust — cierre de R0, R1 y R2 (2026-12-16)',
+            html: '<strong>R2 cerrado</strong> (rama <code>rust</code>): <strong>R2.1</strong> uniforms <code>#[repr(C)]</code> (<code>SceneUniforms</code> 160 B, <code>BrightUniforms</code> 16 B, <code>BlurUniforms</code> 16 B, <code>ComposeUniforms</code> 32 B) verificados con <code>offset_of!</code> contra <code>src/render/uniforms.js</code> y cámara pura portada en <code>crates/bh-render/src/camera.rs</code>; <strong>R2.2</strong> <code>Renderer</code> HDR de 5 pasadas (<code>scene rgba16float</code> → <code>bright</code> → <code>blur H</code> → <code>blur V</code> → <code>compose ACES</code>), resize dinámico y readback offscreen (<code>create_offscreen_target</code>, <code>encode_readback</code>, <code>strip_row_padding</code>) en <code>crates/bh-render/src/pipeline.rs</code>, sin <code>winit</code> ni <code>std::fs</code>; <strong>R2.3</strong> sonda headless <code>bh-native --probe</code> sobre Vulkan nativo RX 7600 (con fallback software y exportación PNG <code>--out</code>) y regresión <code>crates/bh-native/tests/probe_regression.rs</code>. Paridad medida: <code>780×441</code> <code>frac=0.0399</code>, borde <code>[324,455]</code> (analítico <code>[323.4,455.6]</code>), disco <code>0.5376</code>, spin ratio <code>3.54</code>; <code>780×580</code> <code>frac=0.0524</code>, borde <code>[303,476]</code>, spin ratio <code>3.59</code>; <code>1920×1080</code> <code>frac=0.0397</code>, borde <code>[798,1121]</code>, spin ratio <code>3.53</code>. <code>./verify-rust.sh</code> verde con 0 warnings (<code>wasm32</code> OK). Siguiente hito: <strong>R3.1</strong> — consolidación de estado de UI en <code>bh-frontend-core</code>.'
+          });
+        }
         site.overview.callouts.unshift({
           kind: 'gold',
           title: 'Rama rust — cierre de R0 y R1 (2026-12-16)',
           html: 'Rama <code>rust</code> creada desde <code>master@48bd6d0</code>. <strong>R0 cerrado:</strong> workspace de 7 crates (<code>bh-physics</code>, <code>bh-render</code>, <code>bh-frontend-core</code>, <code>bh-ref-cpu</code>, <code>bh-grmhd</code>, <code>bh-native</code>, <code>bh-web</code>; <code>wasm/frontend</code> excluido en R0–R2), wrapper obligatorio <code>tools/cargo.sh</code> con <code>CARGO_TARGET_DIR</code> externo, fixture <code>tests/fixtures/oracle-v1.json</code> (12 casos / 212 semillas, <code>sha256=326873a797207a0d80a1346577ac4e205438d9f6e2e101f3e31d8ecff8b1bc94</code>), <code>wgpu 30.0.2</code> único y assets WGSL embebidos vía <code>include_str!</code>. <strong>R1 cerrado:</strong> los 13 módulos de <code>src/physics/</code> portados a <code>crates/bh-physics/src/</code> en <code>f64</code> (R1.1 <code>units</code>, <code>config</code>, <code>rng</code>, <code>vec</code>, <code>checks</code>; R1.2 <code>gravity</code>, <code>kerr</code>, <code>integrator</code>, <code>spectrum</code>; R1.3 <code>state</code>, <code>observables</code>, <code>ship</code>, <code>sim</code>) con suite de integración <code>crates/bh-physics/tests/oracle_parity.rs</code> contra <code>oracle-v1.json</code>: 12 casos / 212 semillas con <code>|Δ| ≤ 1e-12</code>. <code>./verify-rust.sh</code> verde con 0 warnings (27 unit tests + oráculo cruzado, clippy <code>-D warnings</code> y <code>wasm32</code> OK).'
         });
       }
-      if (Array.isArray(site.overview.catalog) && !site.overview.catalog.some(function (c) { return c.viewId === 'sec-rust-r0-r1'; })) {
+      if (Array.isArray(site.overview.catalog) && !site.overview.catalog.some(function (c) { return c.viewId === 'sec-rust-r0-r2'; })) {
         site.overview.catalog.unshift({
-          viewId: 'sec-rust-r0-r1',
-          title: 'Rust-First · R0–R1',
-          sub: 'Cargo workspace · tools/cargo.sh · oracle-v1.json · bh-physics f64',
-          desc: 'Rama rust activa: cierre de R0 (workspace de 7 crates, wrapper de Cargo, fixture congelado del oráculo 12/212, assets WGSL) y R1 (port completo de los 13 módulos de física f64 a crates/bh-physics con paridad |Δ| ≤ 1e-12 y verificación estricta verify-rust.sh).',
-          badge: 'inline · 9 ítems',
+          viewId: 'sec-rust-r0-r2',
+          title: 'Rust-First · R0–R2',
+          sub: 'Cargo workspace · tools/cargo.sh · oracle-v1.json · bh-physics f64 · wgpu HDR 5 pasadas · probe Vulkan',
+          desc: 'Rama rust activa: cierre de R0 (workspace de 7 crates, wrapper de Cargo, fixture congelado del oráculo 12/212, assets WGSL), R1 (port completo de los 13 módulos de física f64 a crates/bh-physics con paridad |Δ| ≤ 1e-12) y R2 (uniforms #[repr(C)] y cámara pura, pipeline wgpu HDR de 5 pasadas con readback offscreen, sonda headless bh-native --probe con paridad visual Vulkan nativa RX 7600).',
+          badge: 'inline · 13 ítems',
           accent: '#fb923c'
         });
       }
     }
 
-    if (Array.isArray(site.sections) && !site.sections.some(function (s) { return s.id === 'sec-rust-r0-r1'; })) {
+    if (Array.isArray(site.sections) && !site.sections.some(function (s) { return s.id === 'sec-rust-r0-r2'; })) {
       site.sections.push({
-        id: 'sec-rust-r0-r1',
+        id: 'sec-rust-r0-r2',
         group: 'rust',
-        navLabel: 'Rust R0–R1',
+        navLabel: 'Rust R0–R2',
         icon: '🦀',
         accent: '#fb923c',
-        kicker: 'RAMA rust · R0 Y R1 CERRADOS · RUST-FIRST + WGPU + NÚCLEO WASM32-SAFE',
-        title: 'Rust-First · Cierre R0 y R1',
-        desc: 'Workspace Cargo de 7 crates con el wrapper tools/cargo.sh y el fixture congelado del oráculo (oracle-v1.json, 12 casos / 212 semillas), más el port completo de los 13 módulos de src/physics/ a crates/bh-physics en f64 con paridad |Δ| ≤ 1e-12 y verificación ./verify-rust.sh verde sin warnings.',
+        kicker: 'RAMA rust · R0, R1 Y R2 CERRADOS · RUST-FIRST + WGPU + NÚCLEO WASM32-SAFE',
+        title: 'Rust-First · Cierre R0, R1 y R2',
+        desc: 'Workspace Cargo de 7 crates con wrapper tools/cargo.sh y fixture congelado del oráculo (oracle-v1.json, 12/212), port completo de los 13 módulos de src/physics/ a crates/bh-physics en f64 con paridad |Δ| ≤ 1e-12, y pipeline wgpu HDR de 5 pasadas con readback offscreen y sonda headless bh-native --probe sobre Vulkan nativo RX 7600 con paridad visual verificada.',
         pills: [
           { label: '7 crates en workspace', cls: 'pill-cyan' },
           { label: 'oracle-v1.json · 12/212', cls: 'pill-green' },
           { label: '13 módulos f64 portados', cls: 'pill-cyan' },
           { label: '|Δ| ≤ 1e-12', cls: 'pill-green' },
+          { label: 'HDR wgpu · 5 pasadas', cls: 'pill-cyan' },
+          { label: 'Probe RX 7600 · frac 0.0399', cls: 'pill-green' },
           { label: 'verify-rust.sh 0 warnings', cls: 'pill-dim' }
         ],
         callouts: [
           {
             kind: 'gold',
             title: 'Estado de la rama rust (2026-12-16)',
-            html: 'R0 y R1 completados. Siguiente hito: <strong>R2.1</strong> — pipeline <code>wgpu</code> de 5 pasadas HDR y uniforms <code>#[repr(C)]</code> en <code>crates/bh-render</code>. La rama Web completa (W0–W4) permanece congelada en <code>master@48bd6d0</code>.'
+            html: '<strong>R2 cerrado.</strong> R2.1 uniforms <code>#[repr(C)]</code> y cámara pura en <code>crates/bh-render</code>; R2.2 pipeline HDR de 5 pasadas y readback offscreen sin <code>winit</code> ni <code>std::fs</code>; R2.3 sonda headless <code>bh-native --probe</code> sobre Vulkan nativo RX 7600 (paridad <code>780×441</code>: <code>frac=0.0399</code>, borde <code>[324,455]</code>, disco <code>0.5376</code>, spin ratio <code>3.54</code>; más <code>780×580</code>, <code>1920×1080</code> y exportación PNG <code>--out</code>). Siguiente hito: <strong>R3.1</strong> — consolidación de estado de UI en <code>bh-frontend-core</code>. La rama Web completa (W0–W4) permanece congelada en <code>master@48bd6d0</code>.'
           }
         ],
         tabs: [
           { id: 'r0', label: 'R0 · Workspace y oráculo' },
-          { id: 'r1', label: 'R1 · bh-physics f64' }
+          { id: 'r1', label: 'R1 · bh-physics f64' },
+          { id: 'r2', label: 'R2 · bh-render y probe' }
         ],
-        itemsHeading: '⚙️ Detalle de hitos R0 y R1',
+        itemsHeading: '⚙️ Detalle de hitos R0, R1 y R2',
         items: [
           {
             id: 'rust-workspace',
@@ -272,13 +284,89 @@
                 ['R1.3', 'observables · ship · sim · state', 'Portado · canonicalState + SHA-256 + oráculo 12/212']
               ]
             }
+          },
+          {
+            id: 'rust-render-r21',
+            title: 'R2.1 — Uniforms #[repr(C)] y cámara pura',
+            tag: 'bh-render',
+            status: 'verified',
+            tab: 'r2',
+            source: { file: 'crates/bh-render/src/{uniforms,camera}.rs', lines: '2 módulos', symbols: ['SceneUniforms', 'BrightUniforms', 'BlurUniforms', 'ComposeUniforms', 'camera'] },
+            bullets: [
+              'Definidos en <code>crates/bh-render/src/uniforms.rs</code> los structs <code>#[repr(C)]</code> con <code>bytemuck::Pod + Zeroable</code>: <code>SceneUniforms</code> (160 B), <code>BrightUniforms</code> (16 B), <code>BlurUniforms</code> (16 B) y <code>ComposeUniforms</code> (32 B).',
+              'Layout verificado con <code>offset_of!</code> contra <code>src/render/uniforms.js</code> y emparejado exactamente con <code>assets/shaders/*.wgsl</code>.',
+              'Portada <code>src/render/camera.js</code> a <code>crates/bh-render/src/camera.rs</code> sin dependencias de plataforma.',
+              'Gate: <code>./verify-rust.sh</code> verde (5 tests en <code>bh-render</code>, 0 warnings, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-render-r22',
+            title: 'R2.2 — Pipeline HDR de 5 pasadas y readback offscreen',
+            tag: 'bh-render',
+            status: 'verified',
+            tab: 'r2',
+            source: { file: 'crates/bh-render/src/pipeline.rs', lines: 'Renderer + readback offscreen', symbols: ['Renderer', 'create_offscreen_target', 'encode_readback', 'strip_row_padding'] },
+            bullets: [
+              'Implementado <code>Renderer</code> HDR de 5 pasadas: <code>scene (rgba16float)</code> → <code>bright</code> → <code>blur H</code> → <code>blur V</code> → <code>compose (ACES)</code> hacia cualquier <code>TextureView</code> (swapchain o target offscreen).',
+              'Resize dinámico, presets de calidad y readback offscreen mediante <code>create_offscreen_target</code>, <code>encode_readback</code> y <code>strip_row_padding</code> para métricas de sonda y captura RGBA8/PNG.',
+              '<code>bh-render</code> permanece 100% libre de <code>winit</code> y <code>std::fs</code> (agnóstico a plataforma, <code>wasm32</code>-safe).',
+              'Gate: <code>./verify-rust.sh</code> verde (0 warnings, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-native-probe',
+            title: 'R2.3 — Sonda headless bh-native --probe y paridad visual',
+            tag: 'bh-native',
+            status: 'verified',
+            tab: 'r2',
+            source: { file: 'crates/bh-native/src/{main,probe}.rs', lines: 'CLI --probe + métricas', symbols: ['--probe', '--software', '--out', 'probe'] },
+            bullets: [
+              'Sonda headless <code>bh-native --probe</code> con inicialización <code>wgpu</code> sin ventana: Vulkan nativo RX 7600 y fallback a adaptador software/Lavapipe (<code>--software</code> o automático sin GPU).',
+              'Calcula métricas idénticas a <code>tools/cdp-probe.mjs</code>: <code>black-frac</code>, centroide, borde <code>[x_min, x_max]</code>, <code>bg-max</code>, flujo disco y spin ratio; exporta PNG con <code>--out</code>.',
+              'Paridad medida en Vulkan nativo RX 7600: <code>780×441</code> (viewport exacto Brave) <code>frac=0.0399</code>, borde <code>[324,455]</code> (analítico <code>[323.4,455.6]</code>), disco <code>0.5376</code>, spin ratio <code>3.54</code>; <code>780×580</code> <code>frac=0.0524</code>, borde <code>[303,476]</code>, spin ratio <code>3.59</code>; <code>1920×1080</code> <code>frac=0.0397</code>, borde <code>[798,1121]</code>, spin ratio <code>3.53</code>.',
+              'Sin errores de validación <code>wgpu</code>; <code>--window-size=780,580</code> en Brave correspondía a un canvas efectivo <code>780×441</code>.'
+            ],
+            table: {
+              title: 'Paridad visual de bh-native --probe en RX 7600 (Vulkan nativo)',
+              headers: ['Resolución', 'black-frac', 'Borde [x_min, x_max]', 'Flujo disco', 'Spin ratio'],
+              rows: [
+                ['780×441 (viewport exacto Brave)', '0.0399', '[324, 455] · analítico [323.4, 455.6]', '0.5376', '3.54'],
+                ['780×580', '0.0524', '[303, 476]', '—', '3.59'],
+                ['1920×1080', '0.0397', '[798, 1121]', '—', '3.53']
+              ]
+            }
+          },
+          {
+            id: 'rust-probe-regression',
+            title: 'R2.3 — Regresión automatizada del probe y cierre R2',
+            tag: 'gate',
+            status: 'verified',
+            tab: 'r2',
+            source: { file: 'crates/bh-native/tests/probe_regression.rs', lines: 'test de regresión', symbols: ['probe_regression'] },
+            bullets: [
+              'Añadida prueba de regresión automatizada en <code>crates/bh-native/tests/probe_regression.rs</code>, marcada apropiadamente si requiere adaptador gráfico en CI y ejecutada obligatoriamente en verificación local.',
+              'Gate: <code>./verify-rust.sh</code> verde con 0 warnings (<code>cargo check --workspace</code>, <code>cargo test --workspace</code>, <code>cargo clippy --workspace -- -D warnings</code> y <code>cargo check -p bh-web --target wasm32-unknown-unknown</code>).',
+              'Lección: en <code>u_spin &gt; 0</code> debe pasarse <code>u_horizon_r = kerr::horizon_r(spin, M)</code>; <code>--window-size=780,580</code> en Brave correspondía a un canvas efectivo <code>780×441</code>.'
+            ]
           }
         ]
       });
     }
 
-    if (Array.isArray(changelog) && !changelog.some(function (e) { return e.id === 'chg-r1'; })) {
+    if (Array.isArray(changelog) && !changelog.some(function (e) { return e.id === 'chg-r0'; }) && !changelog.some(function (e) { return e.id === 'chg-r1'; }) && !changelog.some(function (e) { return e.id === 'chg-r2'; })) {
       changelog.unshift(
+        {
+          id: 'chg-r2',
+          version: 'R2 — bh-render wgpu HDR y probe headless (R2.1–R2.3)',
+          date: '2026-12-16',
+          type: 'feat',
+          category: 'Rust · Render',
+          impact: 'Uniforms #[repr(C)] y cámara pura, pipeline wgpu HDR de 5 pasadas con readback offscreen, y sonda headless bh-native --probe en Vulkan nativo RX 7600 con paridad visual 780×441 frac=0.0399, borde [324,455], disco 0.5376, spin ratio 3.54; verify-rust.sh verde sin warnings',
+          title: 'R2 cerrado: pipeline wgpu HDR de 5 pasadas y sonda headless bh-native --probe con paridad visual Vulkan',
+          what: 'R2.1 definió SceneUniforms (160 B), BrightUniforms (16 B), BlurUniforms (16 B) y ComposeUniforms (32 B) en crates/bh-render/src/uniforms.rs con #[repr(C)] + bytemuck::Pod/Zeroable, verificados con offset_of! contra src/render/uniforms.js, y portó src/render/camera.js a crates/bh-render/src/camera.rs. R2.2 implementó Renderer HDR de 5 pasadas (scene rgba16float → bright → blur H → blur V → compose ACES), resize dinámico, presets de calidad y readback offscreen (create_offscreen_target, encode_readback, strip_row_padding) en crates/bh-render/src/pipeline.rs sin winit ni std::fs. R2.3 añadió bh-native --probe headless con Vulkan nativo RX 7600 y fallback software/Lavapipe (--software), métricas idénticas a tools/cdp-probe.mjs y exportación PNG (--out), más regresión en crates/bh-native/tests/probe_regression.rs. Paridad medida: 780×441 frac=0.0399, borde [324,455] (analítico [323.4,455.6]), disco 0.5376, spin ratio 3.54; 780×580 frac=0.0524, borde [303,476], spin ratio 3.59; 1920×1080 frac=0.0397, borde [798,1121], spin ratio 3.53. Verificación: ./verify-rust.sh verde con 0 warnings y wasm32 OK.',
+          why: 'Cerrar la paridad del pipeline de render Rust con wgpu frente al renderer Web y dejar una sonda headless reproducible sin winit/ventana que valide métricas y capturas PNG antes de construir la aplicación nativa interactiva (R3).',
+          items: ['rust-render-r21', 'rust-render-r22', 'rust-native-probe', 'rust-probe-regression']
+        },
         {
           id: 'chg-r1',
           version: 'R1 — bh-physics f64 (R1.1–R1.3)',
