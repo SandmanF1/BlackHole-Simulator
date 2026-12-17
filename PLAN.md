@@ -182,7 +182,7 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
 - [x] **R7.4 — Base de control temporal + paridad de beaming Doppler GRMHD**
   - Corrección de signo Doppler GRMHD (`1 + β (n̂·e_φ)`), enum `DiskEvolutionMode`, slider logarítmico `time_speed_m_per_s` (`0–500 M/s`) con conversión física y test de paridad de beaming.
 - [x] **R7.5 — Opción 1: Evolución cinemática dual-phase y hotspots (`KinematicAnalytic`)**
-- [ ] **R7.6 — Opción 2: Reproducción GRMHD 4D multi-frame, presets MRI y cargador `.bhvol` (`Grmhd4D`)**
+- [x] **R7.6 — Opción 2: Reproducción GRMHD 4D multi-frame, presets MRI y cargador `.bhvol` (`Grmhd4D`)**
 - [ ] **R7.7 — Opción 3: Solver hidrodinámico 2D en Compute Shaders WGSL (`LiveFluid2D`)**
 
 ---

@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 bh-frontend-core.workspace = true
+bh-grmhd.workspace = true
 bh-physics.workspace = true
 bh-render.workspace = true
 clap.workspace = true

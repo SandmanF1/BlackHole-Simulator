@@ -218,6 +218,7 @@ name = "bh-native"
 version = "0.1.0"
 dependencies = [
  "bh-frontend-core",
+ "bh-grmhd",
  "bh-physics",
  "bh-render",
  "clap",

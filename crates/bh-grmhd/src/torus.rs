@@ -99,9 +99,88 @@ fn torus_potential_and_omega(r: f64, theta: f64, a: f64, l: f64) -> Option<(f64,
     Some((minus_ut.ln(), omega))
 }
 
+/// Presets integrados de volumen GRMHD 4D (equilibrio FM y estados post-MRI sintéticos t≈800–1500 M).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GrmhdPreset {
+    /// Toro Fishbone–Moncrief en equilibrio hidrostático (t = 0 M).
+    #[default]
+    EquilibriumFm,
+    /// Demo sintética multi-frame estilo SANE post-MRI (t ≈ 800 M, a* = 0.90).
+    MriSaneT800,
+    /// Demo sintética multi-frame estilo MAD post-MRI (t ≈ 1500 M, a* = 0.94).
+    MriMadT1500,
+}
+
+impl GrmhdPreset {
+    pub const ALL: [Self; 3] = [Self::EquilibriumFm, Self::MriSaneT800, Self::MriMadT1500];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::EquilibriumFm => "Toro FM (t=0 M)",
+            Self::MriSaneT800 => "SANE post-MRI (t≈800 M)",
+            Self::MriMadT1500 => "MAD post-MRI (t≈1500 M)",
+        }
+    }
+
+    pub fn disclaimer(self) -> &'static str {
+        match self {
+            Self::EquilibriumFm => {
+                "Demo sintética multi-frame (Fishbone–Moncrief) — no evolución MRI real"
+            }
+            Self::MriSaneT800 => {
+                "Demo sintética multi-frame (SANE t≈800 M) — no evolución MRI real"
+            }
+            Self::MriMadT1500 => {
+                "Demo sintética multi-frame (MAD t≈1500 M) — no evolución MRI real"
+            }
+        }
+    }
+}
+
+/// Genera una secuencia determinista 4D (8 frames, malla 64×40×40) para un `GrmhdPreset`.
+pub fn generate_grmhd_preset_sequence(
+    preset: GrmhdPreset,
+) -> Result<crate::sequence::BhVolSequence, String> {
+    let (spin_a, r_in, r_max_p, temp_k, t0_m, turb_amp, mad_erupt) = match preset {
+        GrmhdPreset::EquilibriumFm => (0.90, 6.0, 9.5, 9_500.0, 0.0_f32, 0.22_f64, 0.0_f64),
+        GrmhdPreset::MriSaneT800 => (0.90, 5.2, 8.8, 11_000.0, 800.0_f32, 0.58_f64, 0.15_f64),
+        GrmhdPreset::MriMadT1500 => (0.94, 4.4, 8.0, 12_500.0, 1500.0_f32, 0.72_f64, 0.45_f64),
+    };
+    let n_frames = 8usize;
+    let dt_m = 12.0_f32;
+    let mut frames = Vec::with_capacity(n_frames);
+    let mut times_m = Vec::with_capacity(n_frames);
+    for f in 0..n_frames {
+        let phase = f as f64 / n_frames as f64 * core::f64::consts::TAU;
+        let params = FishboneMoncriefParams {
+            spin_a,
+            r_in,
+            r_max_p,
+            eos_gamma: 4.0 / 3.0,
+            temp_scale_k: temp_k,
+            dims: [64, 40, 40],
+            r_bounds: [1.5, 36.0],
+        };
+        frames.push(generate_fishbone_moncrief_phase(
+            params, phase, turb_amp, mad_erupt,
+        )?);
+        times_m.push(t0_m + f as f32 * dt_m);
+    }
+    crate::sequence::BhVolSequence::new(frames, times_m, preset.disclaimer(), true)
+}
+
 /// Genera un volumen `.bhvol` determinista del toro Fishbone–Moncrief magnetizado
 /// con diagnóstico explícito de `max |∇·B|`.
 pub fn generate_fishbone_moncrief(params: FishboneMoncriefParams) -> Result<BhVolVolume, String> {
+    generate_fishbone_moncrief_phase(params, 0.0, 0.18, 0.0)
+}
+
+fn generate_fishbone_moncrief_phase(
+    params: FishboneMoncriefParams,
+    phase_t: f64,
+    turb_amp: f64,
+    mad_erupt: f64,
+) -> Result<BhVolVolume, String> {
     let [nr, nt, np] = params.dims;
     let (nr_u, nt_u, np_u) = (nr as usize, nt as usize, np as usize);
     let [r_min, r_max] = params.r_bounds;
@@ -232,16 +311,30 @@ pub fn generate_fishbone_moncrief(params: FishboneMoncriefParams) -> Result<BhVo
                     continue;
                 }
                 let r = (ln_r_min + (ir as f64 + 0.5) / nr_u as f64 * (ln_r_max - ln_r_min)).exp();
-                let spiral = 1.0 + 0.18 * (2.0 * phi - 3.2 * r.ln()).sin();
-                let rho_n = ((rho_2d[idx2] / rho_max) * spiral).clamp(0.0, 1.0) as f32;
+                let ln_r = r.ln();
+                let mri = 1.0
+                    + turb_amp
+                        * (0.55 * (2.0 * phi - 3.4 * ln_r + phase_t).sin()
+                            + 0.30 * (3.0 * phi - 6.2 * ln_r + 2.0 * phase_t).cos()
+                            + 0.15 * (5.0 * phi - 9.5 * ln_r - phase_t).sin());
+                // En régimen MAD, erupciones de flujo magnético excavan cavidades de baja densidad y alto |B|
+                let erupt = if mad_erupt > 0.0 {
+                    let lobe = (phi - 1.4 * ln_r + phase_t).cos();
+                    let bubble = (lobe - 0.55).max(0.0) * mad_erupt;
+                    (1.0 - 1.4 * bubble).clamp(0.12, 1.0)
+                } else {
+                    1.0
+                };
+                let rho_n = ((rho_2d[idx2] / rho_max) * mri.max(0.05) * erupt).clamp(0.0, 1.0) as f32;
+                let temp_boost = 1.0 + 0.35 * (1.0 - erupt) + 0.15 * turb_amp * (2.0 * phi - 4.0 * ln_r + phase_t).cos().max(0.0);
                 let temp_n = if temp_max > 0.0 {
-                    (temp_2d[idx2] / temp_max).clamp(0.0, 1.0) as f32
+                    ((temp_2d[idx2] / temp_max) * temp_boost).clamp(0.0, 1.0) as f32
                 } else {
                     0.0
                 };
                 let omega = omega_2d[idx2] as f32;
                 let b_n = if b_max > 0.0 {
-                    (b_mag_2d[idx2] / b_max).clamp(0.0, 1.0) as f32
+                    ((b_mag_2d[idx2] / b_max) * (1.0 + 0.8 * (1.0 - erupt))).clamp(0.0, 1.0) as f32
                 } else {
                     0.0
                 };

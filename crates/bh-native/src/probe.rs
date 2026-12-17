@@ -853,6 +853,133 @@ pub fn probe_kinematic_evolution(
     })
 }
 
+/// Reporte de regresión 4D GRMHD cruzando frontera de frames con interpolación advectada (R7.6).
+#[derive(Debug, Clone)]
+pub struct Grmhd4DProbeReport {
+    pub non_finite_pixels: usize,
+    pub dark_sky_frac: f64,
+    pub black_frac: f64,
+    pub rgb_diff_rms: f64,
+}
+
+/// Simula: modo analítico → activar `Grmhd4D` (preset SANE post-MRI multi-frame) →
+/// avanzar `t_sim` cruzando frontera de frame (`idx 0→1` a `idx 1→2`) con `upload_grmhd_pair`.
+pub fn probe_grmhd_4d_sequence(
+    width: u32,
+    height: u32,
+    force_software: bool,
+) -> Result<Grmhd4DProbeReport, String> {
+    let gpu = init_headless_gpu(force_software)?;
+    let mut renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        1,
+    );
+    let seq = bh_grmhd::generate_grmhd_preset_sequence(bh_grmhd::GrmhdPreset::MriSaneT800)?;
+    let (out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-grmhd4d-out",
+    );
+
+    // 1) Frame analítico inicial
+    let mut u = SceneUniforms::default_for_resolution(width, height);
+    u.u_spin = seq.frames[0].header.spin_a;
+    u.u_horizon_r = kerr_horizon_r(f64::from(u.u_spin), M)
+        .map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
+    {
+        let mut enc0 = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bh-4d-analytic"),
+            });
+        renderer.render_to_view(&gpu.queue, &mut enc0, &out_view, &u);
+        gpu.queue.submit(Some(enc0.finish()));
+    }
+
+    // 2) Render en t = 4.0 M (par 0 -> 1) y t = 18.0 M (cruzando frontera al par 1 -> 2)
+    let mut loaded: Option<(usize, usize)> = None;
+    let mut render_4d = |t_m: f64| -> Result<(Vec<u8>, usize, f64, f64), String> {
+        let (ia, ib, alpha, dt_f) = seq.sample_pair(t_m, true);
+        if loaded != Some((ia, ib)) {
+            renderer.upload_grmhd_pair(&gpu.device, &gpu.queue, &seq.frames[ia], &seq.frames[ib]);
+            loaded = Some((ia, ib));
+        }
+        let hdr = renderer.grmhd_header();
+        u.u_grmhd_enabled = 1.0;
+        u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 1.1];
+        u.u_grmhd_blend = [alpha, dt_f, 0.0, 0.0];
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bh-4d-enc"),
+            });
+        renderer.render_to_view(&gpu.queue, &mut enc, &out_view, &u);
+        let img_rb = encode_readback(&gpu.device, &mut enc, &out_tex, width, height, 4);
+        let (scene_tex, sw, sh) = renderer.scene_texture();
+        let hdr_rb = encode_readback(&gpu.device, &mut enc, scene_tex, sw, sh, 8);
+        gpu.queue.submit(Some(enc.finish()));
+        let img = map_readback_sync(&gpu.device, &img_rb)?;
+        let hdr_raw = map_readback_sync(&gpu.device, &hdr_rb)?;
+
+        let mut nf = 0usize;
+        let mut cap = 0usize;
+        for px in hdr_raw.as_chunks::<8>().0 {
+            let mut bad = false;
+            let mut a = 1.0_f32;
+            for c in 0..4 {
+                let v = half_to_f32(u16::from_le_bytes([px[c * 2], px[c * 2 + 1]]));
+                if !v.is_finite() {
+                    bad = true;
+                } else if c == 3 {
+                    a = v;
+                }
+            }
+            if bad {
+                nf += 1;
+            }
+            if a < 0.5 {
+                cap += 1;
+            }
+        }
+        let total = (width as usize) * (height as usize);
+        let dark = img
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|px| px[0].max(px[1]).max(px[2]) < 25)
+            .count();
+        Ok((
+            img,
+            nf,
+            dark as f64 / total.max(1) as f64,
+            cap as f64 / total.max(1) as f64,
+        ))
+    };
+
+    let (img_a, nf_a, _, _) = render_4d(4.0)?;
+    let (img_b, nf_b, dark_b, bf_b) = render_4d(18.0)?;
+    let mut sum_sq = 0.0_f64;
+    for (p0, p1) in img_a.as_chunks::<4>().0.iter().zip(img_b.as_chunks::<4>().0.iter()) {
+        for c in 0..3 {
+            let d = f64::from(p1[c]) - f64::from(p0[c]);
+            sum_sq += d * d;
+        }
+    }
+    let rms = (sum_sq / ((img_a.len() / 4).max(1) * 3) as f64).sqrt();
+    Ok(Grmhd4DProbeReport {
+        non_finite_pixels: nf_a + nf_b,
+        dark_sky_frac: dark_b,
+        black_frac: bf_b,
+        rgb_diff_rms: rms,
+    })
+}
+
 /// Valida el reporte contra el contrato de `tools/browser-check.sh` para cualquier resolución.
 pub fn assert_probe_contract(report: &ProbeReport) -> Result<(), String> {
     let b = &report.baseline;

@@ -13,6 +13,7 @@ use bh_frontend_core::settings::{
     format_geom_time_physical, DiskEvolutionMode, Settings, TIME_SPEED_MAX_M_PER_S,
     TIME_SPEED_PRESETS,
 };
+use bh_grmhd::{generate_grmhd_preset_sequence, BhVolSequence, GrmhdPreset};
 use bh_physics::config::{
     DEFAULT_SEED, DT_SIM, KERR_A_STAR_MAX, M, MAX_TICKS_PER_FRAME, ORBIT_PRESETS, QUALITY_PRESETS,
     RS, SPIN_PRESETS, STRETCH_GAIN,
@@ -145,6 +146,11 @@ struct InteractiveApp {
     frame_ms_smooth: f64,
     status_msg: String,
     request_screenshot: bool,
+    grmhd_preset: GrmhdPreset,
+    grmhd_seq: Option<BhVolSequence>,
+    grmhd_loaded_pair: Option<(usize, usize)>,
+    grmhd_loop: bool,
+    grmhd_path_input: String,
 }
 
 impl InteractiveApp {
@@ -178,6 +184,67 @@ impl InteractiveApp {
             frame_ms_smooth: 16.6,
             status_msg: String::new(),
             request_screenshot: false,
+            grmhd_preset: GrmhdPreset::EquilibriumFm,
+            grmhd_seq: None,
+            grmhd_loaded_pair: None,
+            grmhd_loop: true,
+            grmhd_path_input: String::new(),
+        }
+    }
+
+    fn ensure_grmhd_sequence(&mut self) {
+        if self.grmhd_seq.is_none() {
+            match generate_grmhd_preset_sequence(self.grmhd_preset) {
+                Ok(seq) => {
+                    self.grmhd_seq = Some(seq);
+                    self.grmhd_loaded_pair = None;
+                }
+                Err(e) => {
+                    self.status_msg = format!("Error preset GRMHD: {e}");
+                }
+            }
+        }
+    }
+
+    fn load_grmhd_preset(&mut self, preset: GrmhdPreset) {
+        self.grmhd_preset = preset;
+        match generate_grmhd_preset_sequence(preset) {
+            Ok(seq) => {
+                if let Some(first) = seq.frames.first() {
+                    self.settings.spin = f64::from(first.header.spin_a).clamp(0.0, KERR_A_STAR_MAX);
+                }
+                self.status_msg = format!("Cargado preset GRMHD: {} ({} frames)", preset.label(), seq.len());
+                self.grmhd_seq = Some(seq);
+                self.grmhd_loaded_pair = None;
+            }
+            Err(e) => {
+                self.status_msg = format!("Error generando preset: {e}");
+            }
+        }
+    }
+
+    fn load_bhvol_from_path(&mut self, path_str: &str) {
+        let trimmed = path_str.trim();
+        if trimmed.is_empty() {
+            self.status_msg = "Indica una ruta a un archivo .bhvol".to_string();
+            return;
+        }
+        match std::fs::read(trimmed) {
+            Ok(bytes) => match BhVolSequence::from_bytes(&bytes, trimmed) {
+                Ok(seq) => {
+                    if let Some(first) = seq.frames.first() {
+                        self.settings.spin =
+                            f64::from(first.header.spin_a).clamp(0.0, KERR_A_STAR_MAX);
+                    }
+                    self.status_msg = format!("Cargado .bhvol: {} ({} frames)", trimmed, seq.len());
+                    self.grmhd_seq = Some(seq);
+                    self.grmhd_loaded_pair = None;
+                    self.settings.evolution_mode = DiskEvolutionMode::Grmhd4D;
+                    self.settings.grmhd_enabled = true;
+                }
+                Err(e) => self.status_msg = format!("Error parseando .bhvol: {e}"),
+            },
+            Err(e) => self.status_msg = format!("No se pudo leer '{trimmed}': {e}"),
         }
     }
 
@@ -236,6 +303,12 @@ impl InteractiveApp {
         if let Some(gpu) = self.gpu.as_ref() {
             let hdr = gpu.renderer.grmhd_header();
             u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 1.1];
+        }
+        if grmhd_active {
+            if let Some(seq) = self.grmhd_seq.as_ref() {
+                let (_, _, alpha, dt_frame) = seq.sample_pair(self.visual_time, self.grmhd_loop);
+                u.u_grmhd_blend = [alpha, dt_frame, 0.0, 0.0];
+            }
         }
         u.u_time = self.visual_time as f32;
         if self.sim.state.phase == Phase::Captured {
@@ -332,6 +405,22 @@ impl InteractiveApp {
 
         self.step_simulation(dt);
 
+        if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
+            self.ensure_grmhd_sequence();
+            if let (Some(seq), Some(gpu)) = (self.grmhd_seq.as_ref(), self.gpu.as_mut()) {
+                let (idx_a, idx_b, _, _) = seq.sample_pair(self.visual_time, self.grmhd_loop);
+                if self.grmhd_loaded_pair != Some((idx_a, idx_b)) {
+                    gpu.renderer.upload_grmhd_pair(
+                        &gpu.device,
+                        &gpu.queue,
+                        &seq.frames[idx_a],
+                        &seq.frames[idx_b],
+                    );
+                    self.grmhd_loaded_pair = Some((idx_a, idx_b));
+                }
+            }
+        }
+
         let Some(gpu) = self.gpu.as_ref() else {
             return;
         };
@@ -356,7 +445,16 @@ impl InteractiveApp {
         let mut screenshot_req = false;
         let mut reset_keymap_req = false;
         let mut reset_sim_time_req = false;
-        let sim_time_m = self.visual_time;
+        let mut preset_req: Option<GrmhdPreset> = None;
+        let mut load_bhvol_req = false;
+        let mut sim_time_m = self.visual_time;
+        let mut grmhd_loop = self.grmhd_loop;
+        let mut grmhd_path_input = self.grmhd_path_input.clone();
+        let active_preset = self.grmhd_preset;
+        let seq_info = self.grmhd_seq.as_ref().map(|s| {
+            let (ia, ib, alpha, _) = s.sample_pair(sim_time_m, grmhd_loop);
+            (s.label.clone(), s.len(), s.duration_m(), ia, ib, alpha)
+        });
         let status_msg = self.status_msg.clone();
 
         let gpu = self.gpu.as_mut().expect("gpu inicializado");
@@ -483,7 +581,38 @@ impl InteractiveApp {
                         });
                         ui.small(format!("Régimen: {}", settings.evolution_mode.regime_label()));
                         if settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
-                            ui.small(format!("Snapshot: {}", grmhd_hdr.regime_label()));
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Preset GRMHD:");
+                                for pr in GrmhdPreset::ALL {
+                                    if ui
+                                        .selectable_label(active_preset == pr, pr.label())
+                                        .clicked()
+                                    {
+                                        preset_req = Some(pr);
+                                    }
+                                }
+                            });
+                            if let Some((ref lbl, n_frames, dur_m, ia, ib, alpha)) = seq_info {
+                                ui.small(lbl);
+                                ui.horizontal(|ui| {
+                                    ui.checkbox(&mut grmhd_loop, "Bucle");
+                                    ui.small(format!(
+                                        "Frame {ia}→{ib} (α={alpha:.2}, {n_frames} frames)"
+                                    ));
+                                });
+                                let mut scrub = (sim_time_m as f32).rem_euclid(dur_m.max(1.0));
+                                if ui
+                                    .add(
+                                        egui::Slider::new(&mut scrub, 0.0..=dur_m.max(1.0))
+                                            .text("Timeline [M]"),
+                                    )
+                                    .changed()
+                                {
+                                    sim_time_m = f64::from(scrub);
+                                }
+                            } else {
+                                ui.small(format!("Snapshot: {}", grmhd_hdr.regime_label()));
+                            }
                             ui.small(format!(
                                 "Malla {:?} · a*={:.2} · Γ={:.2} · max|∇·B|={:.1e}",
                                 grmhd_hdr.dims,
@@ -491,6 +620,16 @@ impl InteractiveApp {
                                 grmhd_hdr.eos_gamma,
                                 grmhd_hdr.div_b_max
                             ));
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut grmhd_path_input)
+                                        .hint_text("ruta/al/snapshot.bhvol")
+                                        .desired_width(150.0),
+                                );
+                                if ui.button("Cargar .bhvol").clicked() {
+                                    load_bhvol_req = true;
+                                }
+                            });
                         }
                         ui.add(
                             egui::Slider::new(
@@ -650,6 +789,16 @@ impl InteractiveApp {
         }
         if let Some(idx) = reset_req {
             self.reset_orbit(idx);
+        }
+        self.visual_time = sim_time_m;
+        self.grmhd_loop = grmhd_loop;
+        self.grmhd_path_input = grmhd_path_input;
+        if let Some(pr) = preset_req {
+            self.load_grmhd_preset(pr);
+        }
+        if load_bhvol_req {
+            let p = self.grmhd_path_input.clone();
+            self.load_bhvol_from_path(&p);
         }
         if reset_sim_time_req {
             self.visual_time = 0.0;

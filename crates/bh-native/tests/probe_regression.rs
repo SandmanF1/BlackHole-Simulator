@@ -3,8 +3,8 @@
 //! disco `0.5380`, spin ratio `3.58`) y contra 780×580 nativo.
 
 use bh_native::probe::{
-    assert_probe_contract, probe_beaming_parity, probe_grmhd_volume, probe_kerr_stability,
-    probe_kinematic_evolution, run_probe_suite,
+    assert_probe_contract, probe_beaming_parity, probe_grmhd_4d_sequence, probe_grmhd_volume,
+    probe_kerr_stability, probe_kinematic_evolution, run_probe_suite,
 };
 use bh_physics::config::RENDER_STEPS;
 
@@ -142,6 +142,28 @@ fn kinematic_analytic_disk_evolves_over_time_without_altering_shadow() {
     assert!(
         rep.rgb_diff_rms > 1.0,
         "el disco no muestra evolución temporal significativa: rms={:.3}",
+        rep.rgb_diff_rms
+    );
+}
+
+#[test]
+fn grmhd_4d_sequence_interpolates_across_frame_boundary_cleanly() {
+    let rep = probe_grmhd_4d_sequence(480, 360, false)
+        .expect("probe_grmhd_4d_sequence debe renderizar sin errores");
+    assert_eq!(rep.non_finite_pixels, 0, "NaN/Inf detectados en secuencia GRMHD 4D");
+    assert!(
+        rep.dark_sky_frac > 0.30,
+        "fondo de cielo oscuro perdido en GRMHD 4D: dark_sky_frac={:.4}",
+        rep.dark_sky_frac
+    );
+    assert!(
+        (0.02..=0.12).contains(&rep.black_frac),
+        "sombra fuera de rango en GRMHD 4D: black_frac={:.4}",
+        rep.black_frac
+    );
+    assert!(
+        rep.rgb_diff_rms > 0.5,
+        "secuencia GRMHD 4D no evolucionó entre frames: rms={:.3}",
         rep.rgb_diff_rms
     );
 }

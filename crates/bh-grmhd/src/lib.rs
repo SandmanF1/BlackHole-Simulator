@@ -10,6 +10,7 @@
 
 pub mod f16;
 pub mod format;
+pub mod sequence;
 pub mod torus;
 
 pub use f16::{f16_bits_to_f32, f32_to_f16_bits};
@@ -18,7 +19,11 @@ pub use format::{
     FLAG_SYNTHETIC_FM, GRID_SPHERICAL_LOG_BL, GRID_SPHERICAL_LOG_KS, REGIME_FISHBONE_MONCRIEF,
     REGIME_IDEAL_NON_RADIATIVE,
 };
-pub use torus::{generate_fishbone_moncrief, FishboneMoncriefParams};
+pub use sequence::{BhVolSeqHeader, BhVolSequence, BHVOL_SEQ_MAGIC};
+pub use torus::{
+    generate_fishbone_moncrief, generate_grmhd_preset_sequence, FishboneMoncriefParams,
+    GrmhdPreset,
+};
 
 #[cfg(test)]
 mod tests {

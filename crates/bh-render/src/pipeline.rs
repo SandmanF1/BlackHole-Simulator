@@ -174,7 +174,8 @@ pub struct Renderer {
     compose_buf: wgpu::Buffer,
     _planck_lut_tex: wgpu::Texture,
     planck_lut_view: wgpu::TextureView,
-    _grmhd_vol_tex: wgpu::Texture,
+    _grmhd_vol_a_tex: wgpu::Texture,
+    _grmhd_vol_b_tex: wgpu::Texture,
     grmhd_sampler: wgpu::Sampler,
     grmhd_header: BhVolHeader,
     scene_bg: wgpu::BindGroup,
@@ -325,14 +326,18 @@ impl Renderer {
         let default_vol = generate_fishbone_moncrief(FishboneMoncriefParams::default())
             .expect("toro Fishbone–Moncrief por defecto es siempre válido");
         let grmhd_header = default_vol.header;
-        let (grmhd_vol_tex, grmhd_vol_view) = Self::create_grmhd_texture(device, queue, &default_vol);
+        let (grmhd_vol_a_tex, grmhd_vol_a_view) =
+            Self::create_grmhd_texture(device, queue, &default_vol, "bh-grmhd-vol-a");
+        let (grmhd_vol_b_tex, grmhd_vol_b_view) =
+            Self::create_grmhd_texture(device, queue, &default_vol, "bh-grmhd-vol-b");
 
         let scene_bg = Self::build_scene_bind_group(
             device,
             &scene_pipeline,
             &scene_buf,
             &planck_lut_view,
-            &grmhd_vol_view,
+            &grmhd_vol_a_view,
+            &grmhd_vol_b_view,
             &grmhd_sampler,
         );
 
@@ -364,7 +369,8 @@ impl Renderer {
             compose_buf,
             _planck_lut_tex: planck_lut_tex,
             planck_lut_view,
-            _grmhd_vol_tex: grmhd_vol_tex,
+            _grmhd_vol_a_tex: grmhd_vol_a_tex,
+            _grmhd_vol_b_tex: grmhd_vol_b_tex,
             grmhd_sampler,
             grmhd_header,
             scene_bg,
@@ -376,10 +382,11 @@ impl Renderer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         vol: &BhVolVolume,
+        label: &str,
     ) -> (wgpu::Texture, wgpu::TextureView) {
         let [nr, nt, np] = vol.header.dims;
         let tex = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("bh-grmhd-vol-3d"),
+            label: Some(label),
             size: wgpu::Extent3d {
                 width: nr,
                 height: nt,
@@ -420,7 +427,8 @@ impl Renderer {
         scene_pipeline: &wgpu::RenderPipeline,
         scene_buf: &wgpu::Buffer,
         planck_lut_view: &wgpu::TextureView,
-        grmhd_vol_view: &wgpu::TextureView,
+        grmhd_vol_a_view: &wgpu::TextureView,
+        grmhd_vol_b_view: &wgpu::TextureView,
         grmhd_sampler: &wgpu::Sampler,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -437,34 +445,53 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(grmhd_vol_view),
+                    resource: wgpu::BindingResource::TextureView(grmhd_vol_a_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
                     resource: wgpu::BindingResource::Sampler(grmhd_sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(grmhd_vol_b_view),
+                },
             ],
         })
     }
 
-    /// Sube un nuevo snapshot `.bhvol` a la textura 3D de GPU y actualiza el bind group.
+    /// Sube un par de snapshots `(vol_a, vol_b)` para interpolación advectada 4D en GPU.
+    /// Solo debe invocarse cuando cambian los índices de frame `(idx_a, idx_b)`.
+    pub fn upload_grmhd_pair(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        vol_a: &BhVolVolume,
+        vol_b: &BhVolVolume,
+    ) {
+        let (tex_a, view_a) = Self::create_grmhd_texture(device, queue, vol_a, "bh-grmhd-vol-a");
+        let (tex_b, view_b) = Self::create_grmhd_texture(device, queue, vol_b, "bh-grmhd-vol-b");
+        self.scene_bg = Self::build_scene_bind_group(
+            device,
+            &self.scene_pipeline,
+            &self.scene_buf,
+            &self.planck_lut_view,
+            &view_a,
+            &view_b,
+            &self.grmhd_sampler,
+        );
+        self._grmhd_vol_a_tex = tex_a;
+        self._grmhd_vol_b_tex = tex_b;
+        self.grmhd_header = vol_a.header;
+    }
+
+    /// Sube un único snapshot `.bhvol` (duplicado en `vol_a` y `vol_b`).
     pub fn upload_grmhd_volume(
         &mut self,
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         vol: &BhVolVolume,
     ) {
-        let (tex, view) = Self::create_grmhd_texture(device, queue, vol);
-        self.scene_bg = Self::build_scene_bind_group(
-            device,
-            &self.scene_pipeline,
-            &self.scene_buf,
-            &self.planck_lut_view,
-            &view,
-            &self.grmhd_sampler,
-        );
-        self._grmhd_vol_tex = tex;
-        self.grmhd_header = vol.header;
+        self.upload_grmhd_pair(device, queue, vol, vol);
     }
 
     /// Cabecera del volumen GRMHD actualmente cargado en GPU.

@@ -24,11 +24,13 @@ struct SceneUniforms {
   uSpin: f32,
   uGrmhdEnabled: f32,
   uGrmhdParams: vec4<f32>,
+  uGrmhdBlend: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> U: SceneUniforms;
 @group(0) @binding(1) var uPlanckLut: texture_2d<f32>;
-@group(0) @binding(2) var uGrmhdVol: texture_3d<f32>;
+@group(0) @binding(2) var uGrmhdVolA: texture_3d<f32>;
 @group(0) @binding(3) var uGrmhdSamp: sampler;
+@group(0) @binding(4) var uGrmhdVolB: texture_3d<f32>;
 
 fn hash13(p_in: vec3<f32>) -> f32 {
   var p = fract(p_in * 0.1031);
@@ -431,13 +433,15 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
       vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
     }
     sPrev += length(pos - pPrev);
-    if (U.uGrmhdEnabled > 0.5) {
+    if (U.uGrmhdEnabled > 0.5 && U.uGrmhdEnabled < 1.5) {
       if (trans > 0.001) {
         let segLen = length(pos - pPrev);
         let ds = segLen * 0.5;
         let rMin = max(U.uGrmhdParams.x, 1e-3);
         let rMax = max(U.uGrmhdParams.y, rMin + 1e-2);
         let invLogSpan = 1.0 / log(rMax / rMin);
+        let blendAlpha = clamp(U.uGrmhdBlend.x, 0.0, 1.0);
+        let dtFrame = U.uGrmhdBlend.y;
         let jit = hash13(vec3<f32>(glFrag, 13.3));
         for (var j: i32 = 0; j < 2; j = j + 1) {
           let frac = (f32(j) + jit) * 0.5;
@@ -446,9 +450,16 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
           if (rr < rMin || rr > rMax) { continue; }
           let uCoord = clamp(log(rr / rMin) * invLogSpan, 0.0, 1.0);
           let vCoord = clamp(acos(clamp(sp.z / max(rr, 1e-6), -1.0, 1.0)) / 3.14159265, 0.0, 1.0);
-          let phi = atan2(sp.y, sp.x) - 0.15 * U.uTime;
-          let wCoord = fract(phi / 6.28318530 + 1.0);
-          let vox = textureSampleLevel(uGrmhdVol, uGrmhdSamp, vec3<f32>(uCoord, vCoord, wCoord), 0.0);
+          let phiBase = atan2(sp.y, sp.x);
+          let omAdv = omegaKerrDisk(rr, U.uM, U.uSpin);
+          // Interpolación advectada 4D: compensa rotación diferencial Ω(r) entre vol_a y vol_b
+          let phiA = phiBase - omAdv * blendAlpha * dtFrame;
+          let phiB = phiBase + omAdv * (1.0 - blendAlpha) * dtFrame;
+          let wA = fract(phiA / 6.28318530 + 10.0);
+          let wB = fract(phiB / 6.28318530 + 10.0);
+          let voxA = textureSampleLevel(uGrmhdVolA, uGrmhdSamp, vec3<f32>(uCoord, vCoord, wA), 0.0);
+          let voxB = textureSampleLevel(uGrmhdVolB, uGrmhdSamp, vec3<f32>(uCoord, vCoord, wB), 0.0);
+          let vox = mix(voxA, voxB, blendAlpha);
           let rho = max(vox.r, 0.0);
           if (rho < 0.004) { continue; }
           let tempN = max(vox.g, 0.0);
