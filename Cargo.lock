@@ -244,6 +244,7 @@ name = "bh-ref-cpu"
 version = "0.1.0"
 dependencies = [
  "bh-physics",
+ "png",
  "rayon",
 ]
 

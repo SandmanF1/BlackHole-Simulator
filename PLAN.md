@@ -157,16 +157,16 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
   - **Gate:** `./verify-rust.sh` verde; validación `bh-ref-cpu` (`f64`) vs `bh-render` (`f32`) acotada y documentada.
 
 #### R6 — Disco Kerr físico (Page–Thorne / Novikov–Thorne + transferencia radiativa)
-- [ ] **R6.1 — Perfil físico Page–Thorne / Novikov–Thorne en `bh-physics`**
+- [x] **R6.1 — Perfil físico Page–Thorne / Novikov–Thorne en `bh-physics`**
   - Flujo radiativo dependiente de $a_*$ con condición de torque nulo en el ISCO ($r_{\text{ISCO}}(a_*)$), velocidad angular $\Omega_{\text{Kerr}}$ y factor de corrimiento exacto $g = (k_\mu u^\mu_{\text{obs}})/(k_\nu u^\nu_{\text{em}})$ usando 4-velocidad circular y constantes del fotón.
   - Ley de transformación de intensidad $I_{\text{obs}} = g^4 I_{\text{em}}$ y temperatura $T_{\text{obs}} = g T_{\text{em}}$; integración de cuerpo negro de Planck en banda visible (CIE XYZ → sRGB lineal).
-- [ ] **R6.2 — LUTs `f64` → GPU y transferencia radiativa emisión/absorción**
+- [x] **R6.2 — LUTs `f64` → GPU y transferencia radiativa emisión/absorción**
   - Precalcular perfiles radiales/espectrales en `f64` desde `bh-physics` y subirlos como texturas 1D/2D a `bh-render` sin sacrificar rigor científico:
     - **Separación cromaticidad/intensidad (`Rgba32Float`, 1024–2048 muestras, ~16–32 KB en L1):** almacenar el color espectral normalizado (o `Rgba32Float`) y aplicar la ley física de intensidad $I_{\text{obs}} = g^4 I_{\text{em}}$ de forma analítica en el shader. Con `Rgba32Float`, realizar la interpolación lineal manualmente mediante dos `textureLoad` + `mix` en WGSL para mantener compatibilidad total con `wasm32` sin depender de la extensión opcional `FLOAT32_FILTERABLE`.
     - **Eje logarítmico amplio en temperatura:** indexar la LUT por $\ln(T)$ cubriendo $[300\text{ K}, 10^7\text{ K}]$ para que ningún fotón con corrimiento Doppler extremo ($g \ll 1$ o $g \gg 1$) se recorte prematuramente.
     - **Test de error acotado + paridad de sonda:** test unitario verificando error relativo máximo $< 10^{-3}$ de la LUT interpolada frente a la integral exacta de Planck en `f64` sobre todo el rango $[300\text{ K}, 10^7\text{ K}]$, más `bh-native --probe` conservando disco y spin ratio dentro de tolerancia.
   - Transferencia radiativa rigurosa (emisión y absorción óptica) a lo largo de la geodésica.
-- [ ] **R6.3 — Variabilidad temporal**
+- [x] **R6.3 — Variabilidad temporal**
   - *Hotspots* orbitantes con retardo de tiempo de vuelo de la luz ($\Delta t_{\text{coord}}$), ensanchamiento Doppler y perfiles temporales variables (opcional: chorros relativistas si Kerr y parámetros lo habilitan).
   - **Gate:** `./verify-rust.sh` verde; comparación física contra literatura y referencia CPU `bh-ref-cpu`.
 

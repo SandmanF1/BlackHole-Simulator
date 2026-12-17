@@ -607,6 +607,7 @@ impl InteractiveApp {
         );
         let shot_renderer = Renderer::new(
             &gpu.device,
+            &gpu.queue,
             wgpu::TextureFormat::Rgba8Unorm,
             width,
             height,
@@ -701,7 +702,7 @@ impl ApplicationHandler for InteractiveApp {
         surface.configure(&device, &surface_config);
 
         let aa = self.settings.quality_preset().map_or(1, |p| p.aa);
-        let renderer = Renderer::new(&device, format, width, height, aa);
+        let renderer = Renderer::new(&device, &queue, format, width, height, aa);
         let egui_ctx = egui::Context::default();
         let egui_state = egui_winit::State::new(
             egui_ctx.clone(),

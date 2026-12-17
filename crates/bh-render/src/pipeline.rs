@@ -2,7 +2,8 @@
 //! y utilidades de readback offscreen agnósticas a plataforma (`wasm32`-safe).
 
 use bh_physics::config::{AA_SUPERSAMPLE_MAX, HDR_BLOOM_SCALE};
-use bytemuck::bytes_of;
+use bh_physics::spectrum::{build_planck_lut_rgba32f, PLANCK_LUT_SIZE};
+use bytemuck::{bytes_of, cast_slice};
 
 use crate::shaders::{BLUR_WGSL, BRIGHT_WGSL, COMPOSE_WGSL, SCENE_WGSL};
 use crate::uniforms::{BlurUniforms, BrightUniforms, ComposeUniforms, SceneUniforms};
@@ -170,6 +171,7 @@ pub struct Renderer {
     blur_h_buf: wgpu::Buffer,
     blur_v_buf: wgpu::Buffer,
     compose_buf: wgpu::Buffer,
+    _planck_lut_tex: wgpu::Texture,
     scene_bg: wgpu::BindGroup,
     targets: Targets,
 }
@@ -224,9 +226,10 @@ fn create_uniform_buffer(device: &wgpu::Device, label: &str, size: usize) -> wgp
 }
 
 impl Renderer {
-    /// Inicializa los 4 pipelines WGSL y las texturas HDR internas para `(width, height, aa)`.
+    /// Inicializa los 4 pipelines WGSL, la LUT espectral de Planck (`Rgba32Float`) y las texturas HDR internas.
     pub fn new(
         device: &wgpu::Device,
+        queue: &wgpu::Queue,
         target_format: wgpu::TextureFormat,
         width: u32,
         height: u32,
@@ -267,13 +270,55 @@ impl Renderer {
             core::mem::size_of::<ComposeUniforms>(),
         );
 
+        let lut_data = build_planck_lut_rgba32f();
+        let planck_lut_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("bh-planck-lut"),
+            size: wgpu::Extent3d {
+                width: PLANCK_LUT_SIZE as u32,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba32Float,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::TexelCopyTextureInfo {
+                texture: &planck_lut_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            cast_slice(&lut_data),
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some((PLANCK_LUT_SIZE * 16) as u32),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: PLANCK_LUT_SIZE as u32,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+        );
+        let planck_lut_view = planck_lut_tex.create_view(&wgpu::TextureViewDescriptor::default());
+
         let scene_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bh-scene-bg"),
             layout: &scene_pipeline.get_bind_group_layout(0),
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: scene_buf.as_entire_binding(),
-            }],
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: scene_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&planck_lut_view),
+                },
+            ],
         });
 
         let targets = Self::build_targets(
@@ -302,6 +347,7 @@ impl Renderer {
             blur_h_buf,
             blur_v_buf,
             compose_buf,
+            _planck_lut_tex: planck_lut_tex,
             scene_bg,
             targets,
         }

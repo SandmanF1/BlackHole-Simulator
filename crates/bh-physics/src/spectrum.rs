@@ -82,9 +82,80 @@ pub fn planck_band_rgb(temp_k: f64, n: usize) -> [f64; 3] {
     [rgb[0] / m, rgb[1] / m, rgb[2] / m]
 }
 
+/// Tamaño de la tabla LUT espectral de Planck (1024 muestras `Rgba32Float` = 16 KB en caché L1).
+pub const PLANCK_LUT_SIZE: usize = 1024;
+/// Temperatura mínima de la LUT logarítmica (K), cubriendo Doppler extremo $g \ll 1$.
+pub const PLANCK_LUT_T_MIN: f64 = 300.0;
+/// Temperatura máxima de la LUT logarítmica (K), cubriendo Doppler extremo $g \gg 1$.
+pub const PLANCK_LUT_T_MAX: f64 = 1e7;
+
+/// Precalcula la LUT espectral de Planck en `f64` (400 intervalos Simpson) sobre eje logarítmico
+/// $\ln(T) \in [\ln(300), \ln(10^7)]$, separando cromaticidad normalizada de la intensidad
+/// ($I_{\text{obs}} = g^4 I_{\text{em}}$ se aplica analíticamente en el shader).
+pub fn build_planck_lut_rgba32f() -> Vec<[f32; 4]> {
+    let ln_min = PLANCK_LUT_T_MIN.ln();
+    let ln_max = PLANCK_LUT_T_MAX.ln();
+    let denom = (PLANCK_LUT_SIZE - 1) as f64;
+    let mut lut = Vec::with_capacity(PLANCK_LUT_SIZE);
+    for i in 0..PLANCK_LUT_SIZE {
+        let u = (i as f64) / denom;
+        let t = (ln_min + u * (ln_max - ln_min)).exp();
+        let rgb = planck_band_rgb(t, 400);
+        lut.push([rgb[0] as f32, rgb[1] as f32, rgb[2] as f32, 1.0]);
+    }
+    lut
+}
+
+/// Interpolación lineal manual sobre la LUT `Rgba32Float` en eje $\ln(T)$
+/// (idéntica a `textureLoad` + `mix` en WGSL sin depender de `FLOAT32_FILTERABLE`).
+pub fn sample_planck_lut(lut: &[[f32; 4]], temp_k: f64) -> [f64; 3] {
+    let n = lut.len();
+    let t = temp_k.clamp(PLANCK_LUT_T_MIN, PLANCK_LUT_T_MAX);
+    let ln_min = PLANCK_LUT_T_MIN.ln();
+    let ln_max = PLANCK_LUT_T_MAX.ln();
+    let u = ((t.ln() - ln_min) / (ln_max - ln_min)).clamp(0.0, 1.0);
+    let pos = u * ((n - 1) as f64);
+    let i0 = (pos.floor() as usize).min(n - 1);
+    let i1 = (i0 + 1).min(n - 1);
+    let frac = pos - (i0 as f64);
+    let c0 = lut[i0];
+    let c1 = lut[i1];
+    [
+        f64::from(c0[0]) + (f64::from(c1[0]) - f64::from(c0[0])) * frac,
+        f64::from(c0[1]) + (f64::from(c1[1]) - f64::from(c0[1])) * frac,
+        f64::from(c0[2]) + (f64::from(c1[2]) - f64::from(c0[2])) * frac,
+    ]
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn planck_lut_error_is_below_1e3_across_full_log_range() {
+        let lut = build_planck_lut_rgba32f();
+        assert_eq!(lut.len(), PLANCK_LUT_SIZE);
+        let ln_min = PLANCK_LUT_T_MIN.ln();
+        let ln_max = PLANCK_LUT_T_MAX.ln();
+        let mut max_err = 0.0_f64;
+        // 200 puntos intermedios (desplazados medio paso respecto a los nodos de la LUT).
+        for i in 0..200 {
+            let u = (i as f64 + 0.37) / 200.0;
+            let t = (ln_min + u * (ln_max - ln_min)).exp();
+            let exact = planck_band_rgb(t, 400);
+            let approx = sample_planck_lut(&lut, t);
+            for c in 0..3 {
+                let err = (approx[c] - exact[c]).abs();
+                if err > max_err {
+                    max_err = err;
+                }
+            }
+        }
+        assert!(
+            max_err < 1e-3,
+            "error máximo LUT Planck={max_err:.3e} >= 1e-3 en [300 K, 1e7 K]"
+        );
+    }
 
     #[test]
     fn planck_color_trends_physically_red_to_blue() {

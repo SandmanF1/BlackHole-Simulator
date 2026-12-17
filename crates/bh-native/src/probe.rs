@@ -284,6 +284,7 @@ pub fn run_probe_suite(
     let gpu = init_headless_gpu(force_software)?;
     let renderer = Renderer::new(
         &gpu.device,
+        &gpu.queue,
         wgpu::TextureFormat::Rgba8Unorm,
         width,
         height,
@@ -414,6 +415,7 @@ pub fn run_benchmark(
     let gpu = init_headless_gpu(force_software)?;
     let renderer = Renderer::new(
         &gpu.device,
+        &gpu.queue,
         wgpu::TextureFormat::Rgba8Unorm,
         width,
         height,
@@ -488,6 +490,7 @@ pub fn probe_kerr_stability(
     let gpu = init_headless_gpu(force_software)?;
     let renderer = Renderer::new(
         &gpu.device,
+        &gpu.queue,
         wgpu::TextureFormat::Rgba8Unorm,
         width,
         height,
