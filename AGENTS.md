@@ -13,7 +13,7 @@ Simulador relativista navegable de agujero negro Schwarzschild/Kerr con rigor f�
 - **Higiene al cerrar fase:** archivar evidencia extensa/obsoleta en `docs/plans/archive/` y mantener `PLAN.md`/`progress.md` compactos; no mantener referencias a tecnologías retiradas en documentos activos.
 
 ## Arquitectura y física (resumen; detalle en `PLAN.md`)
-- **Tres capas:** `src/physics/` (motor de físicas JS puro, **intacto**), `src/render/` (WebGPU/WGSL), `src/frontend/` (UI/orquestación; lógica pura compilada a WASM en W3). `physics` no importa capas superiores; `render` no importa `frontend`.
+- **Tres capas independientes:** `src/physics/` (motor de físicas JS puro, **intacto**), `src/render/` (WebGPU/WGSL), `src/frontend/` (UI/orquestación; lógica pura compilada a WASM en W3). Un agente de capa solo edita `src/<capa>/**` y `tests/<capa>/**`; archivos compartidos son contrato de integración. Tests: `npm run test:physics|render|frontend|integration`. `physics` no importa capas superiores; `render` no importa `frontend`.
 - **Físicas actuales:** unidades geométricas `G=c=1`, `M` parametrizada (default 1), conversión física CODATA en presentación; sin UI, GPU, red ni I/O. Render solo consume estado (solo lectura).
 - **Determinismo:** PRNG con semilla inyectada; estado serializable canónico; doble replay idéntico; `-0`→`0`; `NaN` aborta; errores explícitos.
 - **Separación ciencia/arte:** por defecto modo científico físicamente justificado (Kerr 3D exacto con Carter, disco Page–Thorne/NT para `a*`, factor `g` exacto, `I_obs=g⁴I_em`, `T_obs=gT`, Planck por banda visible, transferencia emisión/absorción); tintes/bloom agresivo/procedural artístico solo en presets opcionales etiquetados.

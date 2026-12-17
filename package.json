@@ -8,6 +8,10 @@
     "test": "node tests/run.mjs",
     "verify": "bash verify.sh",
     "build": "node tools/bundle.mjs",
-    "bench": "node tests/bench.mjs"
+    "bench": "node tests/bench.mjs",
+    "test:physics": "node tests/run.mjs physics",
+    "test:render": "node tests/run.mjs render",
+    "test:frontend": "node tests/run.mjs frontend",
+    "test:integration": "node tests/run.mjs integration"
   }
 }

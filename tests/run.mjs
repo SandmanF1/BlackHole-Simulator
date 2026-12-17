@@ -1,27 +1,40 @@
-// Runner de tests: descubre tests/*.test.mjs en orden alfabético.
+// Runner de tests: descubre tests/**/*.test.mjs (por capa: physics, render,
+// frontend, integration) en orden alfabético. Uso opcional:
+//   node tests/run.mjs [physics|render|frontend|integration]  (suite de una capa)
 // Dos estilos de suite, AMBOS obligatorios (exit 0 solo si todas pasan):
-//   - default export: función (sync/async) que lanza ante fallo → invocada directa.
-//   - estilo node:test (test() sin default) → delegado a `node --test <archivo>`
-//     (exit ≠ 0 del runner = fallo de la suite; se trasan las últimas líneas).
-// Detección de estilo por texto (export default a inicio de línea) SIN importar
-// primero: importar un archivo node:test en el proceso padre registra tests que
-// no completan antes del process.exit — agujero de enforcement observado en
-// T4.2 (bugs.md #S12); el spawn aislado lo cierra.
-// Exit 0 solo si todas pasan; cualquier error (import, ejecución o runner)
-// cuenta como fallo. Nunca `|| true`.
+//   - default export: función (sync/async) → invocada directa y awaited.
+//   - estilo node:test (sin default) → `node --test <archivo>` en spawn aislado.
+// Exit 0 solo si todas pasan; cualquier error cuenta como fallo. Nunca `|| true`.
 import { readdir, readFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
-import { join, dirname } from 'node:path';
+import { join, dirname, relative, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const testsDir = dirname(fileURLToPath(import.meta.url));
-const files = (await readdir(testsDir)).filter((f) => f.endsWith('.test.mjs')).sort();
+const layer = process.argv[2] ?? null;
+if (layer !== null && !['physics', 'render', 'frontend', 'integration'].includes(layer)) {
+  console.error(`run: capa desconocida '${layer}' (physics|render|frontend|integration)`);
+  process.exit(2);
+}
 
+async function collect(dir, rel = '') {
+  const entries = await readdir(join(dir, rel), { withFileTypes: true });
+  const out = [];
+  for (const e of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    const r = rel ? `${rel}/${e.name}` : e.name;
+    if (e.isDirectory()) out.push(...await collect(dir, r));
+    else if (e.name.endsWith('.test.mjs')) out.push(r.split(sep).join('/'));
+  }
+  return out;
+}
+
+const all = await collect(testsDir);
+const files = all.filter((f) => layer === null || f.startsWith(`${layer}/`)).sort();
 const DEFAULT_RE = /^export\s+default\b/m;
 
 let failed = 0;
-for (const f of files) {
-  const abs = join(testsDir, f);
+for (const rel of files) {
+  const abs = join(testsDir, rel);
   try {
     const src = await readFile(abs, 'utf8');
     if (DEFAULT_RE.test(src)) {
@@ -37,11 +50,11 @@ for (const f of files) {
         throw new Error(`node --test exit ${res.status}\n${tail}`);
       }
     }
-    console.log(`ok   ${f}`);
+    console.log(`ok   ${rel}`);
   } catch (err) {
     failed += 1;
-    console.error(`FAIL ${f}\n${(err && err.stack) || err}`);
+    console.error(`FAIL ${rel}\n${(err && err.stack) || err}`);
   }
 }
-console.log(`tests: ${files.length} suites, ${failed} fallos`);
+console.log(`tests: ${files.length} suites, ${failed} fallos${layer ? ` [${layer}]` : ''}`);
 process.exit(failed === 0 ? 0 : 1);

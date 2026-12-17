@@ -54,6 +54,17 @@ dist/         # blackhole.js (bundle) + frontend.wasm (módulo WASM)
 - Únicas dependencias de plataforma: DOM/WebGPU en `render/gpu.js` y `frontend/main.js`/`audio.js`/`hud.js`; `physics/*` y el resto de render son puros.
 - Cero `node_modules`; bundle offline `file://`, sin `fetch`, `eval` ni imports dinámicos. El WASM se carga como asset local (`dist/frontend.wasm`) o embebido, sin red.
 
+### Independencia de capas (contrato de trabajo en paralelo, 2026-12-16)
+Cada capa es una **unidad de trabajo independiente** (carpeta + tests + comando), para migrar Physics, Render y Frontend en paralelo sin pisarse edits:
+- **Frontera de archivos:** un agente de una capa solo edita `src/<capa>/**` y `tests/<capa>/**`. Los archivos compartidos (`PLAN.md`, `progress.md`, `AGENTS.md`, `docs/`, `package.json`, `verify.sh`, `tools/bundle.mjs`, `tools/cdp-probe.mjs`, `tests/run.mjs`, `tests/oracle.mjs`, `tests/harness.mjs`, `tests/fixtures/`, `tests/integration/**`) son **contratos de integración** y solo se tocan al cambiar el contrato, no en cada tarea.
+- **Dependencias unidireccionales:** `physics` no importa `render`/`frontend`; `render` importa `physics` (constantes/mirrors) pero nunca `frontend`; `frontend` orquesta ambos. Las APIs importadas entre capas son contrato estable: si una capa cambia un export usado por otra, coordina el cambio de contrato en `tests/integration/audit.test.mjs` y en este plan.
+- **Tests por capa:** `tests/physics/` (16 suites), `tests/render/` (5), `tests/frontend/` (7), `tests/integration/` (3: auditoría de capas, bundle y runtime main). Comandos independientes:
+  - `npm run test:physics` / `test:render` / `test:frontend` / `test:integration`
+  - `./verify.sh` corre todas + oráculo (contrato global).
+- **Build por capa:** el bundle `node tools/bundle.mjs` resuelve todo el grafo; cada capa puede importarse/testearse aislada con Node sin DOM/GPU salvo `render/gpu.js` y los módulos de plataforma de `frontend/`/`render/` declarados en `PLAN`/auditoría.
+- **Física intacta:** `src/physics/**` no se edita en W2/W3; hash de los 13 archivos congelado desde W0.
+- **Integración:** solo `tests/integration/main.test.mjs` y el gate browser (`tools/browser-check.sh` + `tools/cdp-probe.mjs`) cruzan capas; cambios de interfaz entre capas se validan ahí.
+
 ## 2. Hoja de ruta (hitos y tareas)
 
 ### W0 — Planificación y baseline
