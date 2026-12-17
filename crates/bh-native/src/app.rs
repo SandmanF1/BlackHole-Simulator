@@ -473,8 +473,8 @@ impl InteractiveApp {
         self.exact_rx = Some(rx);
         self.exact_baking = true;
         self.status_msg = format!(
-            "Horneando Exacto f64 ({}×{}, {} frames, {} spp)...",
-            cfg.width, cfg.height, total, cfg.spp
+            "Horneando Exacto ({}×{}, {} frames, {} spp, {} rebotes)...",
+            cfg.width, cfg.height, total, cfg.spp, cfg.path_bounces
         );
 
         std::thread::spawn(move || {
@@ -1815,15 +1815,15 @@ impl InteractiveApp {
                         }
                         if settings.evolution_mode == DiskEvolutionMode::ExactOffline {
                             ui.separator();
-                            ui.strong("Motor Exacto 100% Primeros Principios (f64)");
-                            ui.small("Kerr 3D Boyer–Lindquist RK45 + integral Planck exacta sin LUT.");
+                            ui.strong("Exacto (Path-Tracing Volumétrico f64)");
                             ui.horizontal_wrapped(|ui| {
                                 ui.label("Res:");
                                 for &(rw, rh, lbl) in &[
-                                    (240_u32, 150_u32, "240×150"),
-                                    (320, 200, "320×200"),
-                                    (480, 300, "480×300"),
-                                    (640, 400, "640×400"),
+                                    (320_u32, 180_u32, "320p"),
+                                    (640, 360, "360p"),
+                                    (960, 540, "540p"),
+                                    (1280, 720, "720p"),
+                                    (1920, 1080, "1080p"),
                                 ] {
                                     if ui
                                         .selectable_label(
@@ -1837,13 +1837,16 @@ impl InteractiveApp {
                                     }
                                 }
                             });
+                            ui.add(
+                                egui::Slider::new(&mut exact_cfg.path_bounces, 1..=8)
+                                    .text("Pasos PathTracing (rebotes)"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut exact_cfg.spp, 1..=64)
+                                    .logarithmic(true)
+                                    .text("Muestras/px (SPP)"),
+                            );
                             ui.horizontal(|ui| {
-                                ui.label("SPP:");
-                                for &s in &[1_u32, 2, 4] {
-                                    if ui.selectable_label(exact_cfg.spp == s, format!("{s}×")).clicked() {
-                                        exact_cfg.spp = s;
-                                    }
-                                }
                                 ui.label("RK45:");
                                 for &(tol, lbl) in &[(1e-6, "1e-6"), (1e-7, "1e-7"), (1e-8, "1e-8")] {
                                     if ui
@@ -1853,39 +1856,75 @@ impl InteractiveApp {
                                         exact_cfg.rtol = tol;
                                     }
                                 }
+                                ui.checkbox(&mut exact_cfg.include_sky, "Cielo f64");
                             });
-                            let mut n_frames_u32 = exact_cfg.num_frames as u32;
-                            if ui
-                                .add(egui::Slider::new(&mut n_frames_u32, 1..=60).text("Frames (1=snapshot)"))
-                                .changed()
-                            {
-                                exact_cfg.num_frames = n_frames_u32 as usize;
-                            }
+                            ui.horizontal(|ui| {
+                                ui.label("Frames:");
+                                let mut n_frames_u32 = exact_cfg.num_frames as u32;
+                                if ui
+                                    .add(
+                                        egui::DragValue::new(&mut n_frames_u32)
+                                            .range(1..=10_000)
+                                            .speed(1.0),
+                                    )
+                                    .changed()
+                                {
+                                    exact_cfg.num_frames = n_frames_u32 as usize;
+                                }
+                                for &(nf, lbl) in &[(1usize, "1"), (24, "24"), (60, "60"), (120, "120"), (240, "240")] {
+                                    if ui.selectable_label(exact_cfg.num_frames == nf, lbl).clicked() {
+                                        exact_cfg.num_frames = nf;
+                                    }
+                                }
+                            });
                             ui.add(
-                                egui::Slider::new(&mut exact_cfg.t_end_m, 0.0..=600.0)
+                                egui::Slider::new(&mut exact_cfg.t_end_m, 0.0..=5000.0)
                                     .text("Duración t_fin [M]"),
                             );
                             let mut sweep_deg = exact_cfg.cam_orbit_sweep_rad.to_degrees();
-                            if ui
-                                .add(egui::Slider::new(&mut sweep_deg, 0.0..=360.0).text("Órbita cámara [°]"))
-                                .changed()
-                            {
-                                exact_cfg.cam_orbit_sweep_rad = sweep_deg.to_radians();
-                            }
+                            ui.horizontal(|ui| {
+                                if ui
+                                    .add(egui::Slider::new(&mut sweep_deg, 0.0..=360.0).text("Órbita [°]"))
+                                    .changed()
+                                {
+                                    exact_cfg.cam_orbit_sweep_rad = sweep_deg.to_radians();
+                                }
+                                if ui.small_button("360°").clicked() {
+                                    exact_cfg.cam_orbit_sweep_rad = std::f64::consts::TAU;
+                                }
+                            });
+                            ui.collapsing("Medio volumétrico (pre-horneo)", |ui| {
+                                ui.add(
+                                    egui::Slider::new(&mut exact_cfg.disk_aspect_h_r, 0.02..=0.16)
+                                        .text("Espesor H/R"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut exact_cfg.gas_opacity, 0.2..=3.0)
+                                        .text("Opacidad medio"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut exact_cfg.scatter_albedo, 0.0..=0.90)
+                                        .text("Albedo dispersión"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut exact_cfg.hg_anisotropy, -0.3..=0.85)
+                                        .text("Anisotropía HG"),
+                                );
+                            });
                             ui.horizontal_wrapped(|ui| {
                                 if exact_baking {
-                                    if ui.button("Cancelar horneo").clicked() {
+                                    if ui.button("Cancelar").clicked() {
                                         exact_cancel_bake_req = true;
                                     }
                                     ui.label(format!("Calculando {exact_done}/{exact_total}..."));
-                                } else if ui.button("Hornear Snapshot / Película f64").clicked() {
+                                } else if ui.button("Iniciar Render Exacto").clicked() {
                                     exact_start_bake_req = true;
                                 }
                             });
                             if exact_frame_count > 0 {
                                 ui.separator();
                                 ui.horizontal_wrapped(|ui| {
-                                    ui.checkbox(&mut exact_show_baked, "Ver película f64");
+                                    ui.checkbox(&mut exact_show_baked, "Ver render");
                                     if exact_frame_count > 1 {
                                         if ui
                                             .button(if exact_playing { "Pausa" } else { "Reproducir" })
@@ -1894,7 +1933,7 @@ impl InteractiveApp {
                                             exact_playing = !exact_playing;
                                         }
                                         ui.add(
-                                            egui::Slider::new(&mut exact_play_fps, 2.0..=30.0)
+                                            egui::Slider::new(&mut exact_play_fps, 2.0..=60.0)
                                                 .text("FPS"),
                                         );
                                     }
@@ -1921,10 +1960,10 @@ impl InteractiveApp {
                                     ));
                                 }
                                 ui.horizontal_wrapped(|ui| {
-                                    if ui.button("Exportar PNG f64").clicked() {
+                                    if ui.button("Exportar PNG").clicked() {
                                         exact_export_png_req = true;
                                     }
-                                    if ui.button("Exportar CSV f64").clicked() {
+                                    if ui.button("Exportar CSV").clicked() {
                                         exact_export_csv_req = true;
                                     }
                                     if exact_saved_count > 0
@@ -1935,7 +1974,7 @@ impl InteractiveApp {
                                         exact_clear_probes_req = true;
                                     }
                                 });
-                                ui.small("Desactiva 'Ver película f64' para navegar la vista previa y encuadrar otro ángulo. Clic derecho coloca sonda exacta f64.");
+                                ui.small("Arrastra ratón izq. para navegar frames/órbita · Clic derecho: sonda exacta f64.");
                             }
                         } else {
                             ui.add(
@@ -2591,10 +2630,29 @@ impl ApplicationHandler for InteractiveApp {
                 self.cursor_px = [position.x, position.y];
                 if self.mouse_drag && !consumed_by_ui {
                     if let Some((lx, ly)) = self.last_cursor {
-                        self.input
-                            .add_mouse_delta(position.x - lx, position.y - ly);
+                        let dx = position.x - lx;
+                        let dy = position.y - ly;
+                        if self.settings.evolution_mode == DiskEvolutionMode::ExactOffline
+                            && self.exact_show_baked
+                        {
+                            // Navegación interactiva sobre la película/órbita Exacto arrastrando el ratón
+                            if let Some(seq) = self.exact_seq.as_ref() {
+                                let n = seq.frames.len();
+                                if n > 1 && dx.abs() > 3.0 {
+                                    self.exact_playing = false;
+                                    let step = if dx > 0.0 { 1isize } else { -1isize };
+                                    self.exact_play_frame =
+                                        ((self.exact_play_frame as isize + step).rem_euclid(n as isize)) as usize;
+                                    self.last_cursor = Some((position.x, position.y));
+                                }
+                            }
+                        } else {
+                            self.input.add_mouse_delta(dx, dy);
+                            self.last_cursor = Some((position.x, position.y));
+                        }
+                    } else {
+                        self.last_cursor = Some((position.x, position.y));
                     }
-                    self.last_cursor = Some((position.x, position.y));
                 }
             }
             WindowEvent::RedrawRequested => {

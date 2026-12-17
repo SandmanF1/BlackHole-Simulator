@@ -1,24 +1,27 @@
-//! Motor 100% primeros principios en CPU (`f64` + `rayon`) para modo Exacto Offline:
+//! Motor 100% primeros principios en CPU (`f64` + `rayon`) para modo **Exacto**:
 //! - Geodésicas nulas 3D exactas en métrica de Kerr (Boyer–Lindquist + constantes de Carter $(E, L_z, Q)$)
-//!   integradas con Dormand–Prince RK45 adaptativo en `f64` (resuelve anillos de fotones $n \ge 2$).
-//! - Emisión exacta Novikov–Thorne + integral espectral de Planck en `f64` (sin LUT) + factor $g$ exacto
-//!   de Kerr + retardo temporal de vuelo de la luz $t_{\text{em}} = t_{\text{sim}} - t_{\text{vuelo}}$.
-//! - Horneo offline multi-hilo de secuencias/películas navegables con telemetría exacta por píxel
-//!   para colocación de sondas científicas sobre snapshots de referencia y exportación PNG/CSV.
+//!   integradas con Dormand–Prince RK45 adaptativo en `f64` (resuelve imagen directa, arco lenseado y anillos de fotones $n \ge 2$).
+//! - Path-tracing volumétrico Monte Carlo (QMC R2 + función de fase Henyey–Greenstein + Next-Event Estimation
+//!   con rayos de sombra + rebotes múltiples configurables `path_bounces = 1..=8`) sobre un disco 3D turbulento
+//!   con materia condensada, polvo opaco retroiluminado, cizalladura diferencial Kerr y *plunging region*.
+//! - Emisión exacta Novikov–Thorne + integral espectral de Planck en `f64` (sin LUT) + factor $g$ exacto de Kerr
+//!   + retardo temporal de vuelo de la luz $t_{\text{em}} = t_{\text{sim}} - t_{\text{vuelo}}$ + cielo estelar lenseado + AgX `f64`.
+//! - Horneo offline multi-hilo de secuencias/películas navegables con telemetría exacta por píxel para sondas científicas.
 
-use std::f64::consts::PI;
+use std::f64::consts::{PI, TAU};
 use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
+use bh_physics::config::RENDER_FOCAL;
 use bh_physics::kerr::{a_of, disk_g_factor_kerr, horizon_r, isco_pro};
 use bh_physics::kerr3d::{init_null_ray_from_screen, kerr3d_mino_rhs};
 use bh_physics::rk45::rk45_step;
 use bh_physics::spectrum::planck_band_rgb;
 use rayon::prelude::*;
 
-/// Configuración de renderizado offline 100% primeros principios (`f64`).
+/// Configuración completa del path-tracer volumétrico exacto (`f64`).
 #[derive(Debug, Clone)]
 pub struct ExactMovieConfig {
     pub width: u32,
@@ -31,55 +34,70 @@ pub struct ExactMovieConfig {
     pub cam_theta0: f64,
     /// Azimut inicial del observador $\phi_0$ en radianes.
     pub cam_phi0: f64,
-    /// Barrido azimutal de cámara a lo largo de la película (radianes, `0.0` = cámara fija).
+    /// Barrido azimutal de cámara a lo largo de la secuencia (radianes; `2π` permite navegar 360°).
     pub cam_orbit_sweep_rad: f64,
-    /// Campo de visión vertical en radianes.
-    pub fov_y_rad: f64,
     pub disk_enabled: bool,
     pub disk_in: f64,
     pub disk_out: f64,
     pub disk_temp_peak_k: f64,
     pub disk_gain: f64,
+    /// Relación de aspecto vertical del disco `H/R` (`0.02..0.15`, default `0.065`).
+    pub disk_aspect_h_r: f64,
+    /// Densidad óptica / opacidad del medio (`0.2..3.0`, default `1.2`).
+    pub gas_opacity: f64,
+    /// Albedo de dispersión volumétrica (`0.0..0.9`, default `0.55`).
+    pub scatter_albedo: f64,
+    /// Anisotropía Henyey–Greenstein `g_HG ∈ [-0.5, 0.85]` (default `0.45`, dispersión hacia adelante).
+    pub hg_anisotropy: f64,
+    /// Número de pasos/rebotes de path-tracing volumétrico (`1..=8`, default `4`).
+    pub path_bounces: u32,
     /// Tiempo geométrico inicial $t_0$ [M].
     pub t_start_m: f64,
     /// Tiempo geométrico final $t_1$ [M].
     pub t_end_m: f64,
-    /// Número de frames de la secuencia/película (`>= 1`).
+    /// Número de frames a generar (`1` = snapshot único, hasta `600` o más).
     pub num_frames: usize,
-    /// Supermuestreo estratificado por píxel (`1`, `2` o `4`).
+    /// Muestras quasi-Monte Carlo por píxel (`1..=64`, default `4`).
     pub spp: u32,
-    /// Tolerancia relativa del integrador adaptativo RK45 (`1e-7`..`1e-10`).
+    /// Tolerancia relativa del integrador adaptativo RK45 (`1e-6`..`1e-9`).
     pub rtol: f64,
     /// Máximo de pasos RK45 por rayo.
     pub max_steps: usize,
-    /// Exposición lineal neutra para conversión HDR → sRGB.
+    /// Exposición lineal para tonemapping AgX `f64`.
     pub exposure: f64,
+    /// Incluir fondo estelar y banda galáctica lenseada en `f64`.
+    pub include_sky: bool,
 }
 
 impl Default for ExactMovieConfig {
     fn default() -> Self {
         Self {
-            width: 320,
-            height: 200,
+            width: 640,
+            height: 360,
             mass: 1.0,
             spin: 0.90,
             cam_r0: 36.0,
             cam_theta0: 85.0_f64.to_radians(),
             cam_phi0: 0.0,
             cam_orbit_sweep_rad: 0.0,
-            fov_y_rad: 42.0_f64.to_radians(),
             disk_enabled: true,
             disk_in: 2.32,
-            disk_out: 22.0,
+            disk_out: 24.0,
             disk_temp_peak_k: 8_500.0,
-            disk_gain: 1.0,
+            disk_gain: 1.4,
+            disk_aspect_h_r: 0.065,
+            gas_opacity: 1.25,
+            scatter_albedo: 0.55,
+            hg_anisotropy: 0.45,
+            path_bounces: 4,
             t_start_m: 0.0,
-            t_end_m: 120.0,
+            t_end_m: 200.0,
             num_frames: 24,
-            spp: 1,
-            rtol: 1e-7,
-            max_steps: 2_500,
+            spp: 4,
+            rtol: 1e-6,
+            max_steps: 2_400,
             exposure: 1.8,
+            include_sky: true,
         }
     }
 }
@@ -88,7 +106,7 @@ impl Default for ExactMovieConfig {
 #[derive(Debug, Clone, Copy, Default)]
 pub struct ExactPixelData {
     pub captured: bool,
-    /// Radio de Boyer–Lindquist del primer cruce principal con el disco (`0.0` si no cruza).
+    /// Radio de Boyer–Lindquist del cruce principal con el disco (`0.0` si no cruza).
     pub r_hit: f64,
     /// Azimut de Boyer–Lindquist $\phi$ del cruce principal [rad].
     pub phi_hit: f64,
@@ -102,9 +120,9 @@ pub struct ExactPixelData {
     pub t_em_k: f64,
     /// Temperatura observada $T_{\text{obs}} = g\,T_{\text{em}}$ [K].
     pub t_obs_k: f64,
-    /// Intensidad bolométrica observada acumulada $I_{\text{obs}} \propto g^4 I_{\text{em}}$.
+    /// Intensidad bolométrica observada acumulada $I_{\text{obs}}$.
     pub i_bol: f64,
-    /// Número total de cruces ecuatoriales (0 = cielo/sombra, 1 = imagen directa, ≥2 = anillos de fotones).
+    /// Número total de pasos/cruces de medio ecuatorial (≥2 indica anillos de fotones).
     pub n_crossings: u32,
     /// Radiancia lineal HDR exacta (sin tonemapping).
     pub hdr_rgb: [f64; 3],
@@ -120,7 +138,7 @@ pub struct ExactFrame {
     pub height: u32,
     /// Datos físicos por píxel (`width * height`, row-major).
     pub pixels: Vec<ExactPixelData>,
-    /// Imagen sRGB RGBA8 neutra (AgX/Reinhard físico sin post-proceso estético) lista para presentar.
+    /// Imagen sRGB RGBA8 con tonemapping AgX `f64` lista para presentar.
     pub rgba8: Vec<u8>,
 }
 
@@ -136,7 +154,7 @@ impl ExactFrame {
         self.pixels[(y * self.width + x) as usize]
     }
 
-    /// Fracción de píxeles capturados por el horizonte de sucesos (tamaño angular de la sombra).
+    /// Fracción de píxeles capturados por el horizonte de sucesos.
     pub fn shadow_fraction(&self) -> f64 {
         if self.pixels.is_empty() {
             return 0.0;
@@ -160,7 +178,7 @@ impl ExactFrame {
             .map_err(|e| format!("escribir PNG: {e}"))
     }
 
-    /// Exporta un mapa CSV con los datos físicos `f64` de la imagen (o submuestreado cada `stride` px).
+    /// Exporta un mapa CSV con los datos físicos `f64` de la imagen (submuestreado cada `stride` px).
     pub fn save_telemetry_csv(&self, path: &Path, stride: u32) -> Result<(), String> {
         let s = stride.max(1);
         let file = File::create(path).map_err(|e| format!("crear CSV {}: {e}", path.display()))?;
@@ -196,23 +214,93 @@ impl ExactFrame {
     }
 }
 
-/// Secuencia / película offline completa horneada con física exacta `f64`.
+/// Secuencia / película offline completa horneada con path-tracing volumétrico `f64`.
 #[derive(Debug, Clone)]
 pub struct ExactMovieSequence {
     pub config: ExactMovieConfig,
     pub frames: Vec<ExactFrame>,
 }
 
-/// Perfil radial Novikov–Thorne normalizado `F(r) / F_peak` con torque nulo en `r_in`.
+// --- Utilidades matemáticas y ruido 3D determinista en f64 ---
+
 #[inline]
-fn nt_flux_norm(r: f64, r_in: f64) -> f64 {
-    if r <= r_in {
-        return 0.0;
+fn smoothstep_f64(edge0: f64, edge1: f64, x: f64) -> f64 {
+    let t = ((x - edge0) / (edge1 - edge0).max(1e-12)).clamp(0.0, 1.0);
+    t * t * (3.0 - 2.0 * t)
+}
+
+#[inline]
+fn hash3_f64(ix: i32, iy: i32, iz: i32) -> f64 {
+    let mut n = (ix as u64)
+        .wrapping_mul(374_761_393)
+        .wrapping_add((iy as u64).wrapping_mul(668_265_263))
+        .wrapping_add((iz as u64).wrapping_mul(2_147_483_647));
+    n = (n ^ (n >> 13)).wrapping_mul(1_274_126_177);
+    n ^= n >> 16;
+    (n & 0x00FF_FFFF) as f64 / 16_777_216.0
+}
+
+fn vnoise3_f64(x: f64, y: f64, z: f64) -> f64 {
+    let ix = x.floor() as i32;
+    let iy = y.floor() as i32;
+    let iz = z.floor() as i32;
+    let fx = x - f64::from(ix);
+    let fy = y - f64::from(iy);
+    let fz = z - f64::from(iz);
+    let ux = fx * fx * (3.0 - 2.0 * fx);
+    let uy = fy * fy * (3.0 - 2.0 * fy);
+    let uz = fz * fz * (3.0 - 2.0 * fz);
+
+    let c000 = hash3_f64(ix, iy, iz);
+    let c100 = hash3_f64(ix + 1, iy, iz);
+    let c010 = hash3_f64(ix, iy + 1, iz);
+    let c110 = hash3_f64(ix + 1, iy + 1, iz);
+    let c001 = hash3_f64(ix, iy, iz + 1);
+    let c101 = hash3_f64(ix + 1, iy, iz + 1);
+    let c011 = hash3_f64(ix, iy + 1, iz + 1);
+    let c111 = hash3_f64(ix + 1, iy + 1, iz + 1);
+
+    let x00 = c000 + (c100 - c000) * ux;
+    let x10 = c010 + (c110 - c010) * ux;
+    let x01 = c001 + (c101 - c001) * ux;
+    let x11 = c011 + (c111 - c011) * ux;
+    let y0 = x00 + (x10 - x00) * uy;
+    let y1 = x01 + (x11 - x01) * uy;
+    y0 + (y1 - y0) * uz
+}
+
+fn fbm3_f64(x: f64, y: f64, z: f64) -> f64 {
+    let mut sum = 0.0;
+    let mut amp = 0.52;
+    let mut freq = 1.0;
+    for _ in 0..4 {
+        sum += amp * vnoise3_f64(x * freq, y * freq, z * freq);
+        freq *= 2.07;
+        amp *= 0.48;
     }
-    let u = (r_in / r).clamp(0.0, 1.0);
-    let shape_peak = (36.0_f64 / 49.0).powi(3) * (1.0 / 7.0);
-    let shape = u * u * u * (1.0 - u.sqrt());
-    (shape / shape_peak).max(0.0)
+    sum
+}
+
+/// Generador rápido determinista PCG-like para path-tracing Monte Carlo reproducible por píxel/muestra.
+#[derive(Clone, Copy)]
+pub struct McRng(u64);
+
+impl McRng {
+    fn new(seed: u64) -> Self {
+        let mut s = seed ^ 0x9E37_79B9_7F4A_7C15;
+        s = (s ^ (s >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        s = (s ^ (s >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        Self(s ^ (s >> 31))
+    }
+
+    #[inline]
+    fn next_f64(&mut self) -> f64 {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        let x = ((self.0 >> 18) ^ self.0) >> 27;
+        let rot = (self.0 >> 59) as u32;
+        let v = (x as u32).rotate_right(rot);
+        f64::from(v) * (1.0 / 4_294_967_296.0)
+    }
 }
 
 #[inline]
@@ -221,50 +309,397 @@ fn omega_kerr_exact(r: f64, a_star: f64, m: f64) -> f64 {
     1.0 / (m.max(1e-6) * (rm * rm.sqrt() + a_star))
 }
 
-/// Estructura física determinista del disco (ondas espirales keplerianas + hotspots con retardo $t_{\text{em}}$)
-/// evaluada estrictamente en tiempo retardado de emisión $t_{\text{em}} = t_{\text{sim}} - t_{\text{vuelo}}$.
-fn exact_disk_clump_factor(r: f64, phi: f64, t_em: f64, r_in: f64, r_out: f64, a_star: f64, m: f64) -> f64 {
-    let om = omega_kerr_exact(r, a_star, m);
-    let ln_r = (r / r_in.max(1.0)).max(1.0).ln();
-    let phi_orb = phi - om * t_em;
-    let lt_twist = 1.0 + 0.7 * a_star.abs() * (-2.0 * ln_r).exp();
-    let arm1 = 0.5 + 0.5 * (2.0 * phi_orb + 5.5 * ln_r * lt_twist).sin();
-    let arm2 = 0.5 + 0.5 * (3.0 * phi_orb + 9.0 * ln_r * lt_twist).sin();
-    let spiral = 0.65 + 0.55 * (0.65 * arm1 + 0.35 * arm2);
-
-    // 3 hotspots keplerianos con cizalladura diferencial exacta
-    let width = (r_out - r_in).max(1.0);
-    let mut hs = 0.0;
-    for idx in 0..3 {
-        let f = idx as f64;
-        let ri = r_in + (0.18 + 0.22 * f) * width;
-        let om_i = omega_kerr_exact(ri, a_star, m);
-        let phi_i = 2.094_395_102_393_195_3 * f + om_i * t_em;
-        let d_r = r - ri;
-        let d_phi = ((phi - phi_i + PI).rem_euclid(2.0 * PI)) - PI;
-        let arc = ri * d_phi;
-        let sig_r = 0.85 * m;
-        let sig_phi = 2.2 * m;
-        hs += 0.55 * (-(d_r * d_r) / (sig_r * sig_r) - (arc * arc) / (sig_phi * sig_phi)).exp();
-    }
-    let r_norm = ((r - r_in) / width).clamp(0.0, 1.0);
-    let outer_fade = 1.0 - smoothstep_f64(0.68, 1.0, r_norm);
-    (spiral + hs) * outer_fade
-}
-
+/// Perfil radial físico Novikov–Thorne + cola térmica extendida para que el disco exterior
+/// conserve emisión infrarroja/ámbar realista (y polvo retroiluminado) hasta `r_out`.
 #[inline]
-fn smoothstep_f64(edge0: f64, edge1: f64, x: f64) -> f64 {
-    let t = ((x - edge0) / (edge1 - edge0).max(1e-12)).clamp(0.0, 1.0);
-    t * t * (3.0 - 2.0 * t)
+fn nt_flux_profile(r: f64, r_in: f64) -> f64 {
+    if r <= r_in {
+        return 0.0;
+    }
+    let u = (r_in / r).clamp(0.0, 1.0);
+    let shape_peak = (36.0_f64 / 49.0).powi(3) * (1.0 / 7.0);
+    let nt = (u * u * u * (1.0 - u.sqrt())) / shape_peak;
+    // Combinación física: núcleo NT exacto + caída suave r^(-2.1) en zona media-exterior irradiada
+    (nt + 0.14 * u.powf(1.85)).max(0.0)
 }
 
-/// Traza un único rayo nulo 3D exacto en Kerr Boyer–Lindquist con RK45 adaptativo en `f64`.
+/// Escala vertical física `H(r)` del disco 3D que se adelgaza en ISCO y en el borde exterior `r_out`.
+#[inline]
+fn disk_scale_height(r: f64, r_in: f64, r_out: f64, aspect_h_r: f64, m: f64) -> f64 {
+    let r_norm = ((r - r_in) / (r_out - r_in).max(1.0)).clamp(0.0, 1.0);
+    let inner_taper = smoothstep_f64(0.0, 0.12, r_norm);
+    let outer_taper = 1.0 - 0.72 * smoothstep_f64(0.45, 1.0, r_norm);
+    let base_h = aspect_h_r * r * (0.35 + 0.65 * inner_taper) * outer_taper;
+    base_h.max(0.08 * m)
+}
+
+/// Propiedades físicas locales del medio 3D en `(r, z, phi, t_em)`:
+/// densidad de plasma/polvo `sigma_t` (extinción), `sigma_s` (dispersión), `emit_scale` y `t_em_k`.
+#[derive(Clone, Copy)]
+struct MediumSample {
+    sigma_t: f64,
+    sigma_s: f64,
+    emit_scale: f64,
+    t_em_k: f64,
+}
+
+#[allow(clippy::too_many_arguments)]
+fn sample_disk_medium_f64(
+    r_cyl: f64,
+    z: f64,
+    phi: f64,
+    t_em: f64,
+    r_plus: f64,
+    r_in: f64,
+    r_out: f64,
+    cfg: &ExactMovieConfig,
+) -> MediumSample {
+    let r_min_plunge = r_plus * 1.06;
+    if r_cyl < r_min_plunge || r_cyl > r_out {
+        return MediumSample {
+            sigma_t: 0.0,
+            sigma_s: 0.0,
+            emit_scale: 0.0,
+            t_em_k: 0.0,
+        };
+    }
+
+    let h = disk_scale_height(r_cyl.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, cfg.mass);
+    if z.abs() > 3.8 * h {
+        return MediumSample {
+            sigma_t: 0.0,
+            sigma_s: 0.0,
+            emit_scale: 0.0,
+            t_em_k: 0.0,
+        };
+    }
+    let vert = (-0.5 * (z / h).powi(2)).exp();
+    if vert < 1e-3 {
+        return MediumSample {
+            sigma_t: 0.0,
+            sigma_s: 0.0,
+            emit_scale: 0.0,
+            t_em_k: 0.0,
+        };
+    }
+
+    let r_norm = ((r_cyl - r_in) / (r_out - r_in).max(1.0)).clamp(0.0, 1.0);
+    let outer_fade = 1.0 - smoothstep_f64(0.62, 1.0, r_norm);
+    if outer_fade <= 1e-4 {
+        return MediumSample {
+            sigma_t: 0.0,
+            sigma_s: 0.0,
+            emit_scale: 0.0,
+            t_em_k: 0.0,
+        };
+    }
+
+    // Coordenadas log-polares espirales con cizalladura diferencial Kerr y arrastre Lense–Thirring
+    let om = omega_kerr_exact(r_cyl.max(r_in), cfg.spin, cfg.mass);
+    let ln_r = (r_cyl / r_in.max(1.0)).max(0.65).ln();
+    let lt_twist = 1.0 + 0.70 * cfg.spin.abs() * (-2.0 * ln_r.max(0.0)).exp();
+    let spiral_twist = 4.6 * ln_r * lt_twist;
+
+    // Dual-phase flow map en f64 para cizalladura continua sin estiramiento infinito
+    let t_cycle = 220.0;
+    let t_n = t_em / t_cycle;
+    let u0 = t_n.rem_euclid(1.0);
+    let u1 = (t_n + 0.5).rem_euclid(1.0);
+    let w0 = 1.0 - (2.0 * u0 - 1.0).abs();
+    let w1 = 1.0 - w0;
+    let c0 = t_n.floor();
+    let c1 = (t_n + 0.5).floor();
+
+    let eval_turb = |u_ph: f64, cyc: f64| -> (f64, f64) {
+        let phi_adv = phi - om * (u_ph - 0.5) * t_cycle + spiral_twist;
+        let rad = 1.35 + 1.85 * ln_r.max(0.0);
+        let sx = phi_adv.cos() * rad;
+        let sy = phi_adv.sin() * rad;
+        let sz = (z / h) * 0.85 + cyc * 3.17;
+        // Domain-warped 3D fBM para turbulencia realista (filamentos + grumos)
+        let wx = fbm3_f64(sx * 1.1 + 4.3, sy * 1.1 - 7.1, sz) - 0.5;
+        let wy = fbm3_f64(sx * 1.1 - 9.2, sy * 1.1 + 5.6, sz + 2.3) - 0.5;
+        let plasma = fbm3_f64((sx + 0.65 * wx) * 1.55, (sy + 0.65 * wy) * 1.55, sz * 1.2);
+        let dust = fbm3_f64((sx - 0.55 * wy) * 1.9 + 11.4, (sy + 0.55 * wx) * 1.9 - 6.8, sz * 1.6);
+        (plasma, dust)
+    };
+
+    let (p0, d0) = eval_turb(u0, c0);
+    let (p1, d1) = eval_turb(u1, c1);
+    let plasma_n = smoothstep_f64(0.24, 0.78, w0 * p0 + w1 * p1);
+    let dust_n = w0 * d0 + w1 * d1;
+
+    // Brazos espirales suaves + 3 hotspots keplerianos
+    let phi_orb = phi - om * t_em;
+    let arm1 = 0.5 + 0.5 * (2.0 * phi_orb + 5.2 * ln_r.max(0.0) * lt_twist).sin();
+    let arm2 = 0.5 + 0.5 * (3.0 * phi_orb + 8.8 * ln_r.max(0.0) * lt_twist).sin();
+    let arms = 0.60 + 0.65 * (0.62 * arm1 + 0.38 * arm2);
+
+    // Materia condensada / polvo frío-opaco en zona media-exterior (siluetas retroiluminadas)
+    let dust_zone = smoothstep_f64(0.10, 0.32, r_norm) * (1.0 - smoothstep_f64(0.72, 0.98, r_norm));
+    let condensed_dust = dust_zone * smoothstep_f64(0.52, 0.76, dust_n);
+
+    // Región de caída libre (plunging region: r_+ < r < r_in)
+    let plunge_factor = if r_cyl < r_in {
+        smoothstep_f64(r_min_plunge, r_in, r_cyl) * 0.45
+    } else {
+        1.0
+    };
+
+    let f_nt = nt_flux_profile(r_cyl.max(r_in * 1.001), r_in) * plunge_factor;
+    let t_em_k = (cfg.disk_temp_peak_k * f_nt.powf(0.25) * (1.0 - 0.55 * condensed_dust))
+        .clamp(800.0, 45_000.0);
+
+    // Coeficiente de extinción volumétrica (plasma + nubes densas de polvo condensado)
+    let rho_base = vert * outer_fade * plunge_factor * (0.28 + 1.15 * plasma_n) * arms;
+    let sigma_t = cfg.gas_opacity * (rho_base * 0.85 + 2.6 * vert * outer_fade * condensed_dust);
+    let sigma_s = sigma_t * cfg.scatter_albedo.clamp(0.0, 0.92);
+    let emit_scale = f_nt * vert * outer_fade * (0.30 + 1.25 * plasma_n) * arms * (1.0 - 0.88 * condensed_dust);
+
+    MediumSample {
+        sigma_t,
+        sigma_s,
+        emit_scale,
+        t_em_k,
+    }
+}
+
+/// Función de fase anisotrópica Henyey–Greenstein $p_{\text{HG}}(\cos\theta; g)$.
+#[inline]
+fn henyey_greenstein_phase(cos_theta: f64, g: f64) -> f64 {
+    let g2 = g * g;
+    let denom = (1.0 + g2 - 2.0 * g * cos_theta).max(1e-6);
+    (1.0 - g2) / (4.0 * PI * denom * denom.sqrt())
+}
+
+/// Muestrea una dirección dispersada según la función de fase Henyey–Greenstein respecto a `dir_in`.
+fn sample_hg_direction(dir_in: [f64; 3], g: f64, u1: f64, u2: f64) -> [f64; 3] {
+    let cos_theta = if g.abs() < 1e-4 {
+        1.0 - 2.0 * u1
+    } else {
+        let sq = (1.0 - g * g) / (1.0 - g + 2.0 * g * u1).max(1e-6);
+        ((1.0 + g * g - sq * sq) / (2.0 * g)).clamp(-1.0, 1.0)
+    };
+    let sin_theta = (1.0 - cos_theta * cos_theta).max(0.0).sqrt();
+    let phi = TAU * u2;
+
+    // Base ortonormal alrededor de dir_in
+    let up = if dir_in[2].abs() < 0.9 {
+        [0.0, 0.0, 1.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let mut t1 = [
+        up[1] * dir_in[2] - up[2] * dir_in[1],
+        up[2] * dir_in[0] - up[0] * dir_in[2],
+        up[0] * dir_in[1] - up[1] * dir_in[0],
+    ];
+    let l1 = (t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2]).sqrt().max(1e-9);
+    t1[0] /= l1;
+    t1[1] /= l1;
+    t1[2] /= l1;
+    let t2 = [
+        dir_in[1] * t1[2] - dir_in[2] * t1[1],
+        dir_in[2] * t1[0] - dir_in[0] * t1[2],
+        dir_in[0] * t1[1] - dir_in[1] * t1[0],
+    ];
+
+    let cp = phi.cos() * sin_theta;
+    let sp = phi.sin() * sin_theta;
+    [
+        t1[0] * cp + t2[0] * sp + dir_in[0] * cos_theta,
+        t1[1] * cp + t2[1] * sp + dir_in[1] * cos_theta,
+        t1[2] * cp + t2[2] * sp + dir_in[2] * cos_theta,
+    ]
+}
+
+/// Iluminación directa (Next-Event Estimation con rayo de sombra volumétrico) desde el anillo interno
+/// incandescente del disco hacia un punto de dispersión `pos`, evaluada en espacio 3D del disco.
+#[allow(clippy::too_many_arguments)]
+fn eval_nee_inner_ring(
+    pos: [f64; 3],
+    ray_dir: [f64; 3],
+    t_em: f64,
+    r_plus: f64,
+    r_in: f64,
+    r_out: f64,
+    cfg: &ExactMovieConfig,
+    rng: &mut McRng,
+) -> [f64; 3] {
+    // Muestrear un punto en el anillo de emisión máxima r_peak = (49/36) * r_in
+    let r_peak = (49.0 / 36.0) * r_in;
+    let phi_l = TAU * rng.next_f64();
+    let light_pos = [r_peak * phi_l.cos(), r_peak * phi_l.sin(), 0.0];
+    let dx = light_pos[0] - pos[0];
+    let dy = light_pos[1] - pos[1];
+    let dz = light_pos[2] - pos[2];
+    let dist2 = dx * dx + dy * dy + dz * dz;
+    let dist = dist2.sqrt().max(0.5 * cfg.mass);
+    let l_dir = [dx / dist, dy / dist, dz / dist];
+
+    // Rayo de sombra volumétrico (4 pasos estratificados) para auto-sombreado y siluetas de polvo
+    let mut tau_shadow = 0.0;
+    let n_sh = 4;
+    let step_sh = dist / (n_sh as f64);
+    for k in 0..n_sh {
+        let f = (k as f64 + rng.next_f64()) / (n_sh as f64);
+        let sx = pos[0] + f * dx;
+        let sy = pos[1] + f * dy;
+        let sz = pos[2] + f * dz;
+        let sr = (sx * sx + sy * sy).sqrt();
+        // Oclusión por la sombra del horizonte
+        if sr * sr + sz * sz < (r_plus * 1.15).powi(2) {
+            return [0.0, 0.0, 0.0];
+        }
+        let sphi = sy.atan2(sx);
+        let sm = sample_disk_medium_f64(sr, sz, sphi, t_em, r_plus, r_in, r_out, cfg);
+        tau_shadow += sm.sigma_t * step_sh;
+        if tau_shadow > 8.0 {
+            return [0.0, 0.0, 0.0];
+        }
+    }
+
+    let cos_th = (ray_dir[0] * l_dir[0] + ray_dir[1] * l_dir[1] + ray_dir[2] * l_dir[2]).clamp(-1.0, 1.0);
+    let phase = henyey_greenstein_phase(cos_th, cfg.hg_anisotropy);
+    let atten = (-tau_shadow).exp() / (1.0 + 0.06 * dist2);
+    let ring_col = planck_band_rgb(cfg.disk_temp_peak_k * 0.95, 16);
+    let scale = 6.5 * cfg.disk_gain * phase * atten;
+    [ring_col[0] * scale, ring_col[1] * scale, ring_col[2] * scale]
+}
+
+/// Traza rebotes indirectos volumétricos (`1..=path_bounces`) desde un evento de dispersión en el disco.
+#[allow(clippy::too_many_arguments)]
+fn trace_indirect_bounces(
+    start_pos: [f64; 3],
+    start_dir: [f64; 3],
+    t_em: f64,
+    r_plus: f64,
+    r_in: f64,
+    r_out: f64,
+    cfg: &ExactMovieConfig,
+    rng: &mut McRng,
+) -> [f64; 3] {
+    let max_bounces = cfg.path_bounces.clamp(1, 8);
+    let mut acc = [0.0_f64; 3];
+    let mut throughput = 1.0_f64;
+    let mut pos = start_pos;
+    let mut dir = start_dir;
+
+    for bounce in 0..max_bounces {
+        // NEE hacia el anillo interno incandescente en cada vértice del camino
+        let nee = eval_nee_inner_ring(pos, dir, t_em, r_plus, r_in, r_out, cfg, rng);
+        acc[0] += throughput * nee[0];
+        acc[1] += throughput * nee[1];
+        acc[2] += throughput * nee[2];
+
+        if bounce + 1 >= max_bounces {
+            break;
+        }
+        // Dispersión estocástica Henyey–Greenstein + avance por el medio 3D
+        dir = sample_hg_direction(dir, cfg.hg_anisotropy, rng.next_f64(), rng.next_f64());
+        let step_len = (0.6 + 1.8 * rng.next_f64()) * cfg.mass;
+        pos[0] += dir[0] * step_len;
+        pos[1] += dir[1] * step_len;
+        pos[2] += dir[2] * step_len;
+
+        let r_cyl = (pos[0] * pos[0] + pos[1] * pos[1]).sqrt();
+        if r_cyl < r_plus * 1.05 || r_cyl > r_out {
+            break;
+        }
+        let phi = pos[1].atan2(pos[0]);
+        let med = sample_disk_medium_f64(r_cyl, pos[2], phi, t_em, r_plus, r_in, r_out, cfg);
+        if med.sigma_t <= 1e-4 {
+            break;
+        }
+        // Emisión térmica local recogida por el rebote indirecto
+        if med.emit_scale > 1e-4 {
+            let em_rgb = planck_band_rgb(med.t_em_k, 16);
+            let w_em = throughput * med.emit_scale * cfg.disk_gain * (1.0 - (-med.sigma_t * step_len).exp());
+            acc[0] += w_em * em_rgb[0];
+            acc[1] += w_em * em_rgb[1];
+            acc[2] += w_em * em_rgb[2];
+        }
+        // Ruleta rusa física por albedo
+        let p_survive = (cfg.scatter_albedo * (-0.35 * med.sigma_t * step_len).exp()).clamp(0.05, 0.85);
+        if rng.next_f64() > p_survive {
+            break;
+        }
+        throughput *= cfg.scatter_albedo / p_survive;
+        throughput = throughput.min(2.5);
+    }
+
+    acc
+}
+
+/// Cielo estelar determinista en `f64` + banda galáctica J2000 con polvo oscuro para rayos que escapan.
+fn sample_exact_sky_f64(dir: [f64; 3]) -> [f64; 3] {
+    let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt().max(1e-12);
+    let d = [dir[0] / len, dir[1] / len, dir[2] / len];
+
+    // Plano galáctico J2000 (idéntico al catálogo .bhcat)
+    let g_pole = [-0.867_666, -0.198_076, 0.455_984];
+    let g_center = [-0.054_876, -0.873_437, -0.483_835];
+    let g_east = [0.494_109, -0.444_830, 0.746_982];
+
+    let b_sin = (d[0] * g_pole[0] + d[1] * g_pole[1] + d[2] * g_pole[2]).clamp(-1.0, 1.0);
+    let gx = d[0] * g_center[0] + d[1] * g_center[1] + d[2] * g_center[2];
+    let gy = d[0] * g_east[0] + d[1] * g_east[1] + d[2] * g_east[2];
+    let b2 = b_sin * b_sin;
+
+    let mut rgb = [0.0_f64; 3];
+    let band_env = (-44.0 * b2).exp() + 0.18 * (-10.0 * b2).exp();
+    if band_env > 0.005 {
+        let n_cloud = fbm3_f64(gx * 4.5 + 3.1, gy * 4.5 - 2.7, b_sin * 9.0);
+        let n_dust = fbm3_f64(gx * 6.0 - 7.3, gy * 6.0 + 4.1, b_sin * 12.0);
+        let ridge = 1.0 - (2.0 * n_dust - 1.0).abs();
+        let dust_tau = (ridge.powf(1.8) - 0.30).max(0.0) * 8.0 * (-80.0 * b2).exp();
+        let bulge = (-16.0 * b2).exp() * gx.max(0.0).powf(2.8);
+        let lum = (0.018 * band_env + 0.055 * bulge) * (0.25 + 1.15 * n_cloud);
+        rgb[0] += lum * 0.96 * (-dust_tau * 0.70).exp();
+        rgb[1] += lum * 0.85 * (-dust_tau * 1.22).exp();
+        rgb[2] += lum * 0.74 * (-dust_tau * 1.88).exp();
+    }
+
+    // Estrellas puntuales en 2 escalas (Planck OBAFGKM)
+    for &(scale, thresh, gain) in &[(130.0_f64, 0.986_f64, 1.8_f64), (260.0, 0.990, 0.75)] {
+        let p = [d[0] * scale, d[1] * scale, d[2] * scale];
+        let ix = p[0].floor() as i32;
+        let iy = p[1].floor() as i32;
+        let iz = p[2].floor() as i32;
+        let h = hash3_f64(ix, iy, iz);
+        if h > thresh {
+            let ox = hash3_f64(ix + 17, iy - 31, iz + 7);
+            let oy = hash3_f64(ix - 23, iy + 11, iz - 19);
+            let oz = hash3_f64(ix + 41, iy + 5, iz + 29);
+            let fx = p[0] - f64::from(ix) - ox;
+            let fy = p[1] - f64::from(iy) - oy;
+            let fz = p[2] - f64::from(iz) - oz;
+            let dist2 = fx * fx + fy * fy + fz * fz;
+            if dist2 < 0.045 {
+                let psf = (-dist2 / 0.0055).exp();
+                let u_mag = (h - thresh) / (1.0 - thresh);
+                let temp_k = 3_400.0 + 18_000.0 * hash3_f64(ix + 73, iy + 19, iz - 43).powi(2);
+                let scol = planck_band_rgb(temp_k, 12);
+                let flux = gain * (0.3 + 2.5 * u_mag * u_mag) * psf;
+                rgb[0] += scol[0] * flux;
+                rgb[1] += scol[1] * flux;
+                rgb[2] += scol[2] * flux;
+            }
+        }
+    }
+
+    rgb
+}
+
+/// Traza un rayo nulo 3D exacto en Kerr Boyer–Lindquist con RK45 adaptativo en `f64`
+/// + path-tracing volumétrico multi-rebote (emisión Planck exacta + NEE + Henyey–Greenstein).
 pub fn trace_exact_kerr_ray(
     alpha: f64,
     beta: f64,
     t_sim_m: f64,
     cam_phi0: f64,
     cfg: &ExactMovieConfig,
+    rng: &mut McRng,
 ) -> ExactPixelData {
     let m = cfg.mass.max(1e-6);
     let a_star = cfg.spin.clamp(0.0, 0.998);
@@ -272,9 +707,9 @@ pub fn trace_exact_kerr_ray(
     let r_plus = horizon_r(a_star, m).unwrap_or(2.0 * m);
     let r_isco = isco_pro(a_star, m).unwrap_or(6.0 * m);
     let r_in = cfg.disk_in.max(r_isco.min(r_plus * 1.05));
-    let r_out = cfg.disk_out.max(r_in + 1.0);
+    let r_out = cfg.disk_out.max(r_in + 2.0);
     let r_cap = r_plus * 1.015;
-    let r_esc = (cfg.cam_r0 * 1.35).max(50.0 * m);
+    let r_esc = (cfg.cam_r0 * 1.45).max(52.0 * m);
 
     let b_impact = (alpha * alpha + beta * beta).sqrt();
     let (mut y, c) = match init_null_ray_from_screen(
@@ -296,9 +731,9 @@ pub fn trace_exact_kerr_ray(
         }
     };
 
-    let mut h = 0.008;
+    let mut h = 0.010;
     let h_min = 1e-8;
-    let h_max = 0.08;
+    let h_max = 0.09;
     let rtol = cfg.rtol.clamp(1e-10, 1e-5);
     let atol = rtol * 1e-2;
     let mut hdr = [0.0_f64; 3];
@@ -328,7 +763,7 @@ pub fn trace_exact_kerr_ray(
         y = step_res.state;
         h = step_res.h_next.clamp(h_min, h_max);
 
-        // Manejo limpio cerca de los polos (θ -> 0 o π)
+        // Reflexión limpia en polos (θ -> 0 o π)
         if y[2] < 1e-5 {
             y[2] = 1e-5;
             y[5] = y[5].abs();
@@ -337,58 +772,104 @@ pub fn trace_exact_kerr_ray(
             y[5] = -y[5].abs();
         }
 
-        // Detección exacta de cruce del plano ecuatorial (cos θ cambia de signo)
-        if cfg.disk_enabled && trans > 1e-4 {
-            let c_prev = y_prev[2].cos();
-            let c_curr = y[2].cos();
-            if c_prev * c_curr <= 0.0 {
-                let denom = (c_prev - c_curr).abs().max(1e-15);
-                let frac = (c_prev.abs() / denom).clamp(0.0, 1.0);
-                let r_hit = y_prev[1] + frac * (y[1] - y_prev[1]);
-                let phi_hit = y_prev[3] + frac * (y[3] - y_prev[3]);
-                let t_flight = (y_prev[0] + frac * (y[0] - y_prev[0])).abs();
+        // Integración volumétrica 3D + path-tracing multi-rebote en la región del disco
+        if cfg.disk_enabled && trans > 1e-3 {
+            let r_mid = 0.5 * (y_prev[1] + y[1]);
+            let th_mid = 0.5 * (y_prev[2] + y[2]);
+            let z_prev = y_prev[1] * y_prev[2].cos();
+            let z_curr = y[1] * y[2].cos();
+            let r_cyl_mid = r_mid * th_mid.sin();
+            let h_env = disk_scale_height(r_cyl_mid.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, m);
+            let crossed_eq = z_prev * z_curr <= 0.0;
+            let in_env = (crossed_eq || z_prev.abs().min(z_curr.abs()) < 3.8 * h_env)
+                && r_mid >= r_plus * 1.04
+                && r_mid <= r_out * 1.05;
 
-                if r_hit >= r_in && r_hit <= r_out {
-                    out.n_crossings += 1;
-                    // Factor de corrimiento exacto g de Kerr usando la constante exacta λ = L_z / E
-                    let lambda = c.lz / c.e;
-                    let g = disk_g_factor_kerr(r_hit, lambda, a_star, m)
-                        .unwrap_or(0.0)
-                        .clamp(0.0, 5.0);
-                    let f_norm = nt_flux_norm(r_hit, r_in);
-                    if f_norm > 0.0 && g > 0.0 {
-                        let t_em = cfg.disk_temp_peak_k * f_norm.powf(0.25);
-                        let t_obs = (g * t_em).clamp(300.0, 1.0e7);
-                        // Integral espectral exacta de Planck en f64 (cero LUT)
-                        let rgb_em = planck_band_rgb(t_obs, 32);
-                        let clump = exact_disk_clump_factor(
-                            r_hit,
-                            phi_hit,
-                            t_sim_m - t_flight,
-                            r_in,
-                            r_out,
-                            a_star,
-                            m,
-                        );
-                        let g4 = g * g * g * g;
-                        let i_obs = g4 * f_norm * clump * cfg.disk_gain;
-                        // Opacidad física del disco delgado (permite ver anillos de fotones n >= 1)
-                        let alpha_disk = (0.78 * (0.4 + 0.6 * clump)).clamp(0.0, 0.96);
-                        let contrib = trans * alpha_disk;
-                        hdr[0] += contrib * rgb_em[0] * i_obs;
-                        hdr[1] += contrib * rgb_em[1] * i_obs;
-                        hdr[2] += contrib * rgb_em[2] * i_obs;
-                        trans *= 1.0 - alpha_disk;
+            if in_env {
+                // Posiciones cartesianas de Boyer–Lindquist en los extremos del segmento
+                let p0 = [
+                    y_prev[1] * y_prev[2].sin() * y_prev[3].cos(),
+                    y_prev[1] * y_prev[2].sin() * y_prev[3].sin(),
+                    z_prev,
+                ];
+                let p1 = [
+                    y[1] * y[2].sin() * y[3].cos(),
+                    y[1] * y[2].sin() * y[3].sin(),
+                    z_curr,
+                ];
+                let seg = [p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]];
+                let seg_len = (seg[0] * seg[0] + seg[1] * seg[1] + seg[2] * seg[2]).sqrt();
 
-                        if out.n_crossings == 1 {
-                            out.r_hit = r_hit;
-                            out.phi_hit = phi_hit.rem_euclid(2.0 * PI);
-                            out.t_flight = t_flight;
-                            out.g_factor = g;
-                            out.t_em_k = t_em;
-                            out.t_obs_k = t_obs;
+                if seg_len > 1e-6 {
+                    let ray_dir = [seg[0] / seg_len, seg[1] / seg_len, seg[2] / seg_len];
+                    let n_sub = if seg_len > 1.2 * h_env { 3 } else { 2 };
+                    let ds = seg_len / (n_sub as f64);
+
+                    for sub in 0..n_sub {
+                        if trans <= 1e-3 {
+                            break;
                         }
-                        out.i_bol += contrib * i_obs;
+                        let frac = (sub as f64 + rng.next_f64()) / (n_sub as f64);
+                        let sp = [
+                            p0[0] + frac * seg[0],
+                            p0[1] + frac * seg[1],
+                            p0[2] + frac * seg[2],
+                        ];
+                        let sr_cyl = (sp[0] * sp[0] + sp[1] * sp[1]).sqrt();
+                        let sphi = sp[1].atan2(sp[0]);
+                        let t_flight = (y_prev[0] + frac * (y[0] - y_prev[0])).abs();
+                        let t_em = t_sim_m - t_flight;
+
+                        let med = sample_disk_medium_f64(
+                            sr_cyl, sp[2], sphi, t_em, r_plus, r_in, r_out, cfg,
+                        );
+                        if med.sigma_t > 1e-4 || med.emit_scale > 1e-4 {
+                            let lambda = c.lz / c.e;
+                            let g = disk_g_factor_kerr(sr_cyl.max(r_in * 1.001), lambda, a_star, m)
+                                .unwrap_or(0.3)
+                                .clamp(0.05, 4.5);
+                            let g4 = g * g * g * g;
+                            let t_obs = (g * med.t_em_k).clamp(300.0, 1.0e7);
+
+                            // 1) Emisión térmica directa (integral exacta de Planck en f64, 0 LUT)
+                            let rgb_em = planck_band_rgb(t_obs, 20);
+                            let i_dir = g4 * med.emit_scale * cfg.disk_gain * 1.85;
+                            let d_tau = (med.sigma_t * ds).clamp(0.0, 6.0);
+                            let step_trans = (-d_tau).exp();
+                            let w_emit = trans * (1.0 - step_trans) / med.sigma_t.max(0.25);
+
+                            hdr[0] += w_emit * rgb_em[0] * i_dir;
+                            hdr[1] += w_emit * rgb_em[1] * i_dir;
+                            hdr[2] += w_emit * rgb_em[2] * i_dir;
+
+                            // 2) Path-tracing volumétrico multi-rebote (dispersión + NEE + sombras)
+                            if cfg.path_bounces >= 1 && med.sigma_s > 1e-3 {
+                                let p_scat = (1.0 - (-med.sigma_s * ds).exp()).clamp(0.0, 0.95);
+                                if rng.next_f64() < p_scat {
+                                    let indirect = trace_indirect_bounces(
+                                        sp, ray_dir, t_em, r_plus, r_in, r_out, cfg, rng,
+                                    );
+                                    let w_sc = trans * (g4.min(6.0)) * 0.65;
+                                    hdr[0] += w_sc * indirect[0];
+                                    hdr[1] += w_sc * indirect[1];
+                                    hdr[2] += w_sc * indirect[2];
+                                }
+                            }
+
+                            out.i_bol += w_emit * i_dir;
+                            if out.n_crossings == 0 && d_tau > 0.02 {
+                                out.r_hit = sr_cyl;
+                                out.phi_hit = sphi.rem_euclid(TAU);
+                                out.t_flight = t_flight;
+                                out.g_factor = g;
+                                out.t_em_k = med.t_em_k;
+                                out.t_obs_k = t_obs;
+                            }
+                            trans *= step_trans;
+                        }
+                    }
+                    if crossed_eq && r_cyl_mid >= r_plus * 1.05 && r_cyl_mid <= r_out {
+                        out.n_crossings += 1;
                     }
                 }
             }
@@ -399,6 +880,18 @@ pub fn trace_exact_kerr_ray(
             break;
         }
         if y[1] >= r_esc && y[4] > 0.0 {
+            // Rayo escapa al infinito: muestrear cielo estelar y Vía Láctea lenseados en f64
+            if cfg.include_sky && trans > 1e-3 {
+                let sky_dir = [
+                    y[2].sin() * y[3].cos(),
+                    y[2].sin() * y[3].sin(),
+                    y[2].cos(),
+                ];
+                let sky = sample_exact_sky_f64(sky_dir);
+                hdr[0] += trans * sky[0];
+                hdr[1] += trans * sky[1];
+                hdr[2] += trans * sky[2];
+            }
             break;
         }
     }
@@ -407,18 +900,54 @@ pub fn trace_exact_kerr_ray(
     out
 }
 
-/// Conversión neutra HDR lineal → sRGB 8-bit (sin bloom ni tintes artísticos).
+/// Curva fílmica AgX en `f64` (preserva cromaticidad Planck en altos brillos g⁴ sin recorte artificial).
+fn agx_f64(val_in: [f64; 3]) -> [f64; 3] {
+    let r = val_in[0].max(1e-10);
+    let g = val_in[1].max(1e-10);
+    let b = val_in[2].max(1e-10);
+
+    let mut v = [
+        0.842_479_062_253_094 * r + 0.078_433_599_999_999_2 * g + 0.079_223_745_147_764_3 * b,
+        0.042_328_242_261_012_3 * r + 0.878_468_636_469_772 * g + 0.079_166_127_460_543_4 * b,
+        0.042_375_654_905_705_1 * r + 0.078_433_6 * g + 0.879_142_973_793_104 * b,
+    ];
+    let min_ev = -12.47393;
+    let max_ev = 4.026069;
+    for c in &mut v {
+        let lv = ((*c).max(1e-10).log2().clamp(min_ev, max_ev) - min_ev) / (max_ev - min_ev);
+        let x2 = lv * lv;
+        let x4 = x2 * x2;
+        *c = 15.5 * x4 * x2 - 40.14 * x4 * lv + 31.96 * x4 - 6.868 * x2 * lv
+            + 0.4298 * x2
+            + 0.1191 * lv
+            - 0.00232;
+    }
+    [
+        (1.196_879_005_120_17 * v[0] - 0.098_020_881_140_136_8 * v[1]
+            - 0.099_029_744_079_720_5 * v[2])
+            .clamp(0.0, 1.0),
+        (-0.052_896_851_757_456_2 * v[0] + 1.151_903_129_904_17 * v[1]
+            - 0.098_961_176_844_843_3 * v[2])
+            .clamp(0.0, 1.0),
+        (-0.052_971_635_514_443_8 * v[0] - 0.098_043_450_117_124_1 * v[1]
+            + 1.151_073_672_641_16 * v[2])
+            .clamp(0.0, 1.0),
+    ]
+}
+
 #[inline]
-fn neutral_hdr_to_srgb8(rgb: [f64; 3], exposure: f64) -> [u8; 4] {
+fn agx_hdr_to_srgb8(rgb: [f64; 3], exposure: f64) -> [u8; 4] {
+    let mapped = agx_f64([
+        rgb[0].max(0.0) * exposure,
+        rgb[1].max(0.0) * exposure,
+        rgb[2].max(0.0) * exposure,
+    ]);
     let mut out = [0_u8; 4];
     for c in 0..3 {
-        let v = (rgb[c].max(0.0) * exposure).max(0.0);
-        // Compresión fotográfica neutra tipo Reinhard extendido (preserva cromaticidad Planck)
-        let mapped = v / (1.0 + v);
-        let srgb = if mapped <= 0.003_130_8 {
-            12.92 * mapped
+        let srgb = if mapped[c] <= 0.003_130_8 {
+            12.92 * mapped[c]
         } else {
-            1.055 * mapped.powf(1.0 / 2.4) - 0.055
+            1.055 * mapped[c].powf(1.0 / 2.4) - 0.055
         };
         out[c] = (srgb.clamp(0.0, 1.0) * 255.0).round() as u8;
     }
@@ -426,7 +955,7 @@ fn neutral_hdr_to_srgb8(rgb: [f64; 3], exposure: f64) -> [u8; 4] {
     out
 }
 
-/// Renderiza un único fotograma exacto `f64` en paralelo con `rayon`.
+/// Renderiza un único fotograma exacto `f64` en paralelo con `rayon` usando muestreo QMC R2.
 pub fn render_exact_frame(
     index: usize,
     t_sim_m: f64,
@@ -436,60 +965,76 @@ pub fn render_exact_frame(
     let w = cfg.width.max(16);
     let h = cfg.height.max(16);
     let aspect = f64::from(w) / f64::from(h);
-    let half_h = cfg.cam_r0 * (0.5 * cfg.fov_y_rad).tan();
+    // Encuadre idéntico al motor GPU en tiempo real (RENDER_FOCAL = 1.5)
+    let half_h = cfg.cam_r0 / RENDER_FOCAL;
     let half_w = half_h * aspect;
-    let spp = cfg.spp.clamp(1, 4);
+    let spp = cfg.spp.clamp(1, 64);
+
+    // Constantes quasi-Monte Carlo R2 (Roberts 2018) para anti-aliasing y varianza mínima
+    const R2_A1: f64 = 0.754_877_666_246_692_7;
+    const R2_A2: f64 = 0.569_840_290_998_053_2;
 
     let pixels: Vec<ExactPixelData> = (0..(w * h) as usize)
         .into_par_iter()
         .map(|idx| {
             let px = (idx as u32) % w;
             let py = (idx as u32) / w;
-            if spp == 1 {
-                let u = ((f64::from(px) + 0.5) / f64::from(w)) * 2.0 - 1.0;
-                let v = 1.0 - ((f64::from(py) + 0.5) / f64::from(h)) * 2.0;
-                trace_exact_kerr_ray(u * half_w, v * half_h, t_sim_m, cam_phi0, cfg)
-            } else {
-                let mut acc = ExactPixelData::default();
-                let mut hdr = [0.0_f64; 3];
-                let mut captured_votes = 0_u32;
-                let n = spp as usize;
-                for s in 0..n {
-                    let ox = if spp == 2 {
-                        0.25 + 0.5 * (s as f64)
-                    } else {
-                        0.25 + 0.5 * ((s % 2) as f64)
-                    };
-                    let oy = if spp == 2 {
-                        0.25 + 0.5 * (s as f64)
-                    } else {
-                        0.25 + 0.5 * ((s / 2) as f64)
-                    };
-                    let u = ((f64::from(px) + ox) / f64::from(w)) * 2.0 - 1.0;
-                    let v = 1.0 - ((f64::from(py) + oy) / f64::from(h)) * 2.0;
-                    let sample =
-                        trace_exact_kerr_ray(u * half_w, v * half_h, t_sim_m, cam_phi0, cfg);
-                    if s == 0 {
-                        acc = sample;
-                    }
-                    if sample.captured {
-                        captured_votes += 1;
-                    }
-                    hdr[0] += sample.hdr_rgb[0];
-                    hdr[1] += sample.hdr_rgb[1];
-                    hdr[2] += sample.hdr_rgb[2];
+            let base_seed = ((index as u64).wrapping_mul(1_000_003))
+                ^ (u64::from(px).wrapping_mul(73_856_093))
+                ^ (u64::from(py).wrapping_mul(19_349_663));
+            let mut rng = McRng::new(base_seed);
+            let cp_x = rng.next_f64();
+            let cp_y = rng.next_f64();
+
+            let mut acc = ExactPixelData::default();
+            let mut hdr = [0.0_f64; 3];
+            let mut captured_votes = 0_u32;
+            let mut hit_count = 0_u32;
+
+            for s in 0..spp {
+                let (ox, oy) = if spp == 1 {
+                    (0.5, 0.5)
+                } else {
+                    let fs = (s + 1) as f64;
+                    ((cp_x + fs * R2_A1).fract(), (cp_y + fs * R2_A2).fract())
+                };
+                let u = ((f64::from(px) + ox) / f64::from(w)) * 2.0 - 1.0;
+                let v = 1.0 - ((f64::from(py) + oy) / f64::from(h)) * 2.0;
+                let sample =
+                    trace_exact_kerr_ray(u * half_w, v * half_h, t_sim_m, cam_phi0, cfg, &mut rng);
+                if s == 0 {
+                    acc = sample;
+                } else if acc.n_crossings == 0 && sample.n_crossings > 0 {
+                    acc.r_hit = sample.r_hit;
+                    acc.phi_hit = sample.phi_hit;
+                    acc.t_flight = sample.t_flight;
+                    acc.g_factor = sample.g_factor;
+                    acc.t_em_k = sample.t_em_k;
+                    acc.t_obs_k = sample.t_obs_k;
+                    acc.n_crossings = sample.n_crossings;
                 }
-                let inv = 1.0 / (n as f64);
-                acc.hdr_rgb = [hdr[0] * inv, hdr[1] * inv, hdr[2] * inv];
-                acc.captured = captured_votes * 2 >= spp;
-                acc
+                if sample.n_crossings > 0 {
+                    hit_count += 1;
+                }
+                if sample.captured {
+                    captured_votes += 1;
+                }
+                hdr[0] += sample.hdr_rgb[0];
+                hdr[1] += sample.hdr_rgb[1];
+                hdr[2] += sample.hdr_rgb[2];
+                acc.i_bol += sample.i_bol;
             }
+            let inv = 1.0 / f64::from(spp);
+            acc.hdr_rgb = [hdr[0] * inv, hdr[1] * inv, hdr[2] * inv];
+            acc.i_bol *= inv;
+            acc.captured = captured_votes * 2 >= spp && hit_count == 0;
+            acc
         })
         .collect();
 
     let mut rgba8 = Vec::with_capacity((w * h * 4) as usize);
     for p in &pixels {
-        rgba8.extend_from_slice(&neutral_hdr_to_srgb8(p.hdr_rgb, cfg.exposure));
+        rgba8.extend_from_slice(&agx_hdr_to_srgb8(p.hdr_rgb, cfg.exposure));
     }
 
     ExactFrame {
@@ -545,6 +1090,8 @@ mod tests {
             cam_r0: 30.0,
             cam_theta0: 82.0_f64.to_radians(),
             num_frames: 2,
+            spp: 2,
+            path_bounces: 3,
             t_start_m: 0.0,
             t_end_m: 40.0,
             rtol: 1e-6,

@@ -48,7 +48,7 @@ impl DiskEvolutionMode {
             Self::KinematicAnalytic => "Cinemático analítico",
             Self::Grmhd4D => "GRMHD 4D (.bhvol)",
             Self::LiveFluid2D => "Fluido 2D vivo (Compute)",
-            Self::ExactOffline => "Exacto f64 (Offline / Película)",
+            Self::ExactOffline => "Exacto",
         }
     }
 
@@ -57,7 +57,7 @@ impl DiskEvolutionMode {
             Self::KinematicAnalytic => "Page–Thorne / NT analítico + advección Kepleriana Kerr",
             Self::Grmhd4D => "Volumen GRMHD 3D/4D ideal / no radiativo (emisión Planck)",
             Self::LiveFluid2D => "Hidrodinámica compresible 2D (α-viscosidad, potencial Kerr)",
-            Self::ExactOffline => "100% primeros principios: Kerr 3D RK45 f64 + Planck exacto sin LUT (offline)",
+            Self::ExactOffline => "Path-tracing volumétrico Kerr 3D RK45 f64 + Planck exacto",
         }
     }
 }
