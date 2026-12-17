@@ -3,6 +3,7 @@ struct ComposeUniforms {
   uExposure: f32,
   uSceneTexel: vec2<f32>,
   uAA: f32,
+  uTonemap: f32, // 0.0 = ACES, 1.0 = AgX
 }
 @group(0) @binding(0) var<uniform> C: ComposeUniforms;
 @group(0) @binding(1) var uScene: texture_2d<f32>;
@@ -26,6 +27,42 @@ struct PostVSOut {
 fn aces(x: vec3<f32>) -> vec3<f32> {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
 }
+
+fn agxContrastApprox(x: vec3<f32>) -> vec3<f32> {
+  let x2 = x * x;
+  let x4 = x2 * x2;
+  return 15.5 * x4 * x2
+    - 40.14 * x4 * x
+    + 31.96 * x4
+    - 6.868 * x2 * x
+    + 0.4298 * x2
+    + 0.1191 * x
+    - 0.00232;
+}
+
+// Curva AgX (matriz inset -> log2 -> sigmoide HDR -> matriz outset) para evitar viraje a cian
+// en picos azules de alto beaming g^4 y preservar detalle en las hebras tenues del ala que se aleja.
+fn agx(valIn: vec3<f32>) -> vec3<f32> {
+  let agxMat = mat3x3<f32>(
+    vec3<f32>(0.842479062253094, 0.0423282422610123, 0.0423756549057051),
+    vec3<f32>(0.0784335999999992, 0.878468636469772, 0.0784336),
+    vec3<f32>(0.0792237451477643, 0.0791661274605434, 0.879142973793104),
+  );
+  let agxMatInv = mat3x3<f32>(
+    vec3<f32>(1.19687900512017, -0.0528968517574562, -0.0529716355144438),
+    vec3<f32>(-0.0980208811401368, 1.15190312990417, -0.0980434501171241),
+    vec3<f32>(-0.0990297440797205, -0.0989611768448433, 1.15107367264116),
+  );
+  let minEv = -12.47393;
+  let maxEv = 4.026069;
+  var val = agxMat * max(valIn, vec3<f32>(1e-10));
+  val = clamp(log2(val), vec3<f32>(minEv), vec3<f32>(maxEv));
+  val = (val - minEv) / (maxEv - minEv);
+  val = agxContrastApprox(val);
+  val = agxMatInv * val;
+  return clamp(val, vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
 @fragment fn fs(in: PostVSOut) -> @location(0) vec4<f32> {
   let scene = textureSample(uScene, uSamp, in.uv);
   let bloom = textureSample(uBloom, uSamp, in.uv).rgb;
@@ -43,7 +80,8 @@ fn aces(x: vec3<f32>) -> vec3<f32> {
   let scSafe = clamp(select(vec3<f32>(0.0), sc, sc == sc), vec3<f32>(0.0), vec3<f32>(65000.0));
   let blSafe = clamp(select(vec3<f32>(0.0), bloom, bloom == bloom), vec3<f32>(0.0), vec3<f32>(65000.0));
   let hdr = scSafe + C.uStrength * blSafe * sa;
-  let c = aces(hdr * C.uExposure);
+  let exposed = hdr * C.uExposure;
+  let c = select(aces(exposed), agx(exposed), C.uTonemap > 0.5);
   let d = fract(52.9829189 * fract(0.06711056 * in.pos.x + 0.00583715 * in.pos.y));
   return vec4<f32>(c + (d - 0.5) * (0.5 / 255.0), 1.0);
 }

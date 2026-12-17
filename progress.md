@@ -12,7 +12,8 @@ Plan activo: `PLAN.md` (`R9`–`R13`). Historial completo `R0`–`R8.3` archivad
 - **Nota `R10`:** base de presets astrofísicos (9 perfiles + Censura Cósmica + perfiles JSON) ya adelantada en `R8.3` (`e945581`); se verificará/alineará al llegar a `R10`.
 
 ## Estado actual (2026-12-17)
-- **Siguiente hito:** **R9.1** — Tonemapping AgX + exposición HDR (`EV` + auto-exposición suave).
+- **R9.1 completado (Tonemapping AgX + exposición HDR):** implementada curva **AgX** (matriz inset → log2 → sigmoide 6.º orden → matriz outset) en [compose.wgsl](assets/shaders/compose.wgsl) con selector `TonemapMode` (`AgX` por defecto / `ACES`) en [uniforms.rs](crates/bh-render/src/uniforms.rs) (`u_tonemap` offset 20, 32 B intactos) y [settings.rs](crates/bh-frontend-core/src/settings.rs), más slider `Exposición [EV]` (`-3..+3 EV`) y auto-exposición logarítmica suave en [app.rs](crates/bh-native/src/app.rs). `./verify-rust.sh` verde (0 warnings, `wasm32` OK).
+- **Siguiente hito:** **R9.2** — PSF de lente multi-escala (pirámide Dual-Kawase de 4 niveles).
 
 ## Próximos registros
 Al cerrar cada sub-ticket `R9+`: cambio, verificación (comando/resultado/benchmark) y lección nueva en 1–3 líneas.

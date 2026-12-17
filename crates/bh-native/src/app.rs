@@ -14,7 +14,7 @@ use bh_frontend_core::presets::{
 };
 use bh_frontend_core::settings::{
     format_geom_time_physical, AdvancedParams, DiskEvolutionMode, GasVisualStyle, Settings,
-    TIME_SPEED_MAX_M_PER_S, TIME_SPEED_PRESETS,
+    TonemapMode, TIME_SPEED_MAX_M_PER_S, TIME_SPEED_PRESETS,
 };
 use bh_grmhd::{generate_grmhd_preset_sequence, BhVolSequence, GrmhdPreset};
 use bh_physics::config::{
@@ -194,6 +194,7 @@ struct InteractiveApp {
     user_profiles: UserProfileStore,
     new_profile_name: String,
     active_profile_id: String,
+    auto_exposure_ev_smooth: f64,
 }
 
 impl InteractiveApp {
@@ -243,6 +244,7 @@ impl InteractiveApp {
             user_profiles: load_user_profiles(),
             new_profile_name: String::new(),
             active_profile_id: "schwarzschild_canonico".to_string(),
+            auto_exposure_ev_smooth: 0.0,
         }
     }
 
@@ -852,9 +854,28 @@ impl InteractiveApp {
                                 egui::Slider::new(&mut settings.advanced.nebula, 0.0..=1.5)
                                     .text("Nebulosa"),
                             );
+                            ui.horizontal(|ui| {
+                                ui.label("Tonemapping:");
+                                for tm in TonemapMode::ALL {
+                                    if ui
+                                        .selectable_label(settings.advanced.tonemap == tm, tm.label())
+                                        .clicked()
+                                    {
+                                        settings.advanced.tonemap = tm;
+                                    }
+                                }
+                            });
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.exposure_ev, -3.0..=3.0)
+                                    .text("Exposición [EV]"),
+                            );
+                            ui.checkbox(
+                                &mut settings.advanced.auto_exposure,
+                                "Auto-exposición logarítmica suave",
+                            );
                             ui.add(
                                 egui::Slider::new(&mut settings.advanced.exposure, 0.2..=3.0)
-                                    .text("Exposición ACES"),
+                                    .text("Exposición base"),
                             );
                             ui.add(
                                 egui::Slider::new(&mut settings.advanced.bloom_strength, 0.0..=1.5)
@@ -1149,13 +1170,31 @@ impl InteractiveApp {
             });
 
         // 1. Escena relativista HDR (5 pasadas → swapchain)
+        let target_auto_ev = if settings.advanced.auto_exposure {
+            let cam_r = (self.camera.pos[0].powi(2)
+                + self.camera.pos[1].powi(2)
+                + self.camera.pos[2].powi(2))
+            .sqrt()
+            .max(6.0);
+            let beam_comp = -0.35 * settings.spin;
+            let dist_comp = 0.25 * (cam_r / 42.0).ln();
+            let gain_comp = -0.5 * (settings.advanced.disk_gain.max(0.2) / 1.6).ln();
+            (beam_comp + dist_comp + gain_comp).clamp(-1.8, 1.8)
+        } else {
+            0.0
+        };
+        let alpha_ev = (1.0 - (-dt / 0.6).exp()).clamp(0.0, 1.0);
+        self.auto_exposure_ev_smooth += (target_auto_ev - self.auto_exposure_ev_smooth) * alpha_ev;
+        let total_ev = settings.advanced.exposure_ev + self.auto_exposure_ev_smooth;
+
         let bright_u = BrightUniforms {
             u_threshold: settings.advanced.bloom_threshold as f32,
             ..BrightUniforms::default()
         };
         let mut compose_u = ComposeUniforms::for_scene_size(width, height, preset_aa);
-        compose_u.u_exposure = settings.advanced.exposure as f32;
+        compose_u.u_exposure = (settings.advanced.exposure * 2.0_f64.powf(total_ev)) as f32;
         compose_u.u_strength = settings.advanced.bloom_strength as f32;
+        compose_u.u_tonemap = settings.advanced.tonemap.as_shader_id();
         gpu.renderer.render_to_view_with_post(
             &gpu.queue,
             &mut encoder,

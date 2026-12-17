@@ -135,7 +135,7 @@ impl BlurUniforms {
     }
 }
 
-/// Uniforms de composición ACES + bloom + SSAA (`assets/shaders/compose.wgsl`, 32 bytes).
+/// Uniforms de composición AgX/ACES + bloom + SSAA (`assets/shaders/compose.wgsl`, 32 bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct ComposeUniforms {
@@ -143,7 +143,9 @@ pub struct ComposeUniforms {
     pub u_exposure: f32,
     pub u_scene_texel: [f32; 2],
     pub u_aa: f32,
-    pub _pad: [f32; 3],
+    /// `0.0` = ACES, `1.0` = AgX.
+    pub u_tonemap: f32,
+    pub _pad: [f32; 2],
 }
 
 impl ComposeUniforms {
@@ -153,7 +155,8 @@ impl ComposeUniforms {
             u_exposure: HDR_EXPOSURE as f32,
             u_scene_texel: [1.0 / (scene_w.max(1) as f32), 1.0 / (scene_h.max(1) as f32)],
             u_aa: aa as f32,
-            _pad: [0.0; 3],
+            u_tonemap: 0.0,
+            _pad: [0.0; 2],
         }
     }
 }
@@ -214,5 +217,6 @@ mod tests {
         assert_eq!(offset_of!(ComposeUniforms, u_exposure), 4);
         assert_eq!(offset_of!(ComposeUniforms, u_scene_texel), 8);
         assert_eq!(offset_of!(ComposeUniforms, u_aa), 16);
+        assert_eq!(offset_of!(ComposeUniforms, u_tonemap), 20);
     }
 }

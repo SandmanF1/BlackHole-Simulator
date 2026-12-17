@@ -119,6 +119,34 @@ impl GasVisualStyle {
     }
 }
 
+/// Curva de tonemapping HDR en la pasada de composición (`compose.wgsl`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum TonemapMode {
+    /// AgX (por defecto en R9.1): evita viraje a cian en picos azules de alto beaming y preserva hebras tenues.
+    #[default]
+    AgX,
+    /// ACES Filmic (referencia legacy R2).
+    Aces,
+}
+
+impl TonemapMode {
+    pub const ALL: [Self; 2] = [Self::AgX, Self::Aces];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::AgX => "AgX (HDR)",
+            Self::Aces => "ACES",
+        }
+    }
+
+    pub fn as_shader_id(self) -> f32 {
+        match self {
+            Self::Aces => 0.0,
+            Self::AgX => 1.0,
+        }
+    }
+}
+
 /// Parámetros avanzados editables en vivo (materia/disco, fluido 2D, cielo y post-proceso HDR).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -132,6 +160,9 @@ pub struct AdvancedParams {
     pub star_bg_gain: f64,
     pub nebula: f64,
     pub exposure: f64,
+    pub exposure_ev: f64,
+    pub auto_exposure: bool,
+    pub tonemap: TonemapMode,
     pub bloom_strength: f64,
     pub bloom_threshold: f64,
     pub fluid_alpha_visc: f64,
@@ -154,6 +185,9 @@ impl Default for AdvancedParams {
             star_bg_gain: STAR_BG_GAIN,
             nebula: NEBULA_STRENGTH,
             exposure: HDR_EXPOSURE,
+            exposure_ev: 0.0,
+            auto_exposure: false,
+            tonemap: TonemapMode::AgX,
             bloom_strength: HDR_BLOOM_STRENGTH,
             bloom_threshold: HDR_BLOOM_THRESHOLD,
             fluid_alpha_visc: 0.06,

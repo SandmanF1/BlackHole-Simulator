@@ -18,7 +18,7 @@ Verificar visualmente en `bh-native` el perfil delgado `H/R = 0.025` de `R7.7-fi
 ## R9 — Acabado cinematográfico Panel (c) y óptica HDR (Doppler + beaming completos)
 **Objetivo:** Alcanzar el acabado visual de `Example.jpg` (panel c) conservando intactos $T_{\text{obs}} = g T_{\text{em}}$ e $I_{\text{obs}} = g^4 I_{\text{em}}$. Todo contenido en `bh-render` y `bh-frontend-core`.
 
-### [ ] R9.1 — Tonemapping AgX + exposición HDR
+### [x] R9.1 — Tonemapping AgX + exposición HDR
 - **Archivos:** `assets/shaders/compose.wgsl`, `crates/bh-render/src/uniforms.rs`, `crates/bh-frontend-core/src/settings.rs`, `crates/bh-native/src/app.rs`.
 - **Implementación:**
   - Añadir selector de *tonemapping* (`AgX` por defecto / `ACES`) en `ComposeUniforms` y en el panel.
