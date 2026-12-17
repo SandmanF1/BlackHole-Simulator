@@ -455,24 +455,24 @@ fn starCatalogSky(dirWorld: vec3<f32>) -> vec3<f32> {
 }
 
 fn jetRadiusAtZ(absZ: f32, openAngle: f32) -> f32 {
-  let r0 = 0.85 * U.uM;
-  let z0 = 3.2 * U.uM;
-  let scale = clamp(openAngle / 0.16, 0.35, 2.5);
-  return r0 * scale * pow(1.0 + absZ / z0, 0.62);
+  let zBase = max(U.uHorizonR * 1.25, 1.45 * U.uM);
+  let rBase = max(U.uHorizonR * 0.92, 1.15 * U.uM) * clamp(openAngle / 0.16, 0.45, 2.2);
+  let zScale = 3.5 * U.uM;
+  return rBase * pow(1.0 + max(0.0, absZ - zBase) / zScale, 0.58);
 }
 
-// Emisión volumétrica de jets bipolares relativistas (mecanismo Blandford–Znajek, R15.1):
-// - Potencia base ~ Omega_H^2 ~ (a* / r_+)^2 (se apaga naturalmente si a* = 0).
-// - Colimación parabólica R_jet(z) con vaina brillante (limb-brightened) y turbulencia advectada.
-// - Beaming Doppler relativista exacto: delta = 1 / (Gamma * (1 - beta * cos(psi))), I_obs ~ delta^(3+alpha).
+// Emisión volumétrica de jets bipolares relativistas (mecanismo Blandford–Znajek, R15-fix):
+// - Embudo parabólico anclado a ~0.92 r_+ con vaina hueca (limb-brightened sheath).
+// - Rampa física de lanzamiento/aceleración (1.3 r_+ -> 4.5 r_+) + redshift gravitacional g_grav en la base.
+// - Espectro sincrotrón físico en el visible (azul-blanco frío tipo M87* -> blanco-cian con beaming alto).
 fn evalRelativisticJet(sp: vec3<f32>, rayVel: vec3<f32>, ds: f32) -> vec4<f32> {
   let absZ = abs(sp.z);
-  let zMin = max(U.uHorizonR * 1.12, 1.35 * U.uM);
+  let zBase = max(U.uHorizonR * 1.25, 1.45 * U.uM);
   let zMax = 44.0 * U.uM;
-  if (absZ < zMin || absZ > zMax) { return vec4<f32>(0.0); }
+  if (absZ < zBase || absZ > zMax) { return vec4<f32>(0.0); }
   let rJet = jetRadiusAtZ(absZ, U.uJetParams.z);
   let rCyl = length(sp.xy);
-  if (rCyl > rJet * 1.35) { return vec4<f32>(0.0); }
+  if (rCyl > rJet * 1.30) { return vec4<f32>(0.0); }
 
   // Eficiencia Blandford–Znajek: P_BZ ∝ (a* / r_+)^2, normalizada a 1.0 en a* = 0.90
   let aAbs = abs(U.uSpin);
@@ -481,53 +481,59 @@ fn evalRelativisticJet(sp: vec3<f32>, rayVel: vec3<f32>, ds: f32) -> vec4<f32> {
   let bzPower = clamp((omegaH * omegaH) / 0.098, 0.0, 2.8);
   if (bzPower < 1e-4) { return vec4<f32>(0.0); }
 
-  let gamma = clamp(U.uJetParams.y, 1.5, 15.0);
+  // Rampa física de lanzamiento y aceleración magnética (zona de estancamiento -> flujo relativista)
+  let zAccel = smoothstep(U.uHorizonR * 1.30, U.uHorizonR * 4.50, absZ);
+  if (zAccel < 1e-4) { return vec4<f32>(0.0); }
+  let rSph = max(length(sp), U.uHorizonR * 1.02);
+  let gGrav = sqrt(max(1.0 - 2.0 * U.uM / rSph, 0.02));
+  let baseRedshift = gGrav * gGrav;
+
+  let gammaMax = clamp(U.uJetParams.y, 1.5, 15.0);
+  let gamma = mix(1.15, gammaMax, zAccel);
   let beta = sqrt(max(1.0 - 1.0 / (gamma * gamma), 0.0));
   let alphaSpec = clamp(U.uJetExtra.x, 0.4, 1.2);
   let powerScale = max(U.uJetParams.w, 0.0);
 
-  // Estructura de vaina brillante (limb-brightened) + núcleo colimado
+  // Vaina hueca (limb-brightened sheath): paredes del embudo brillantes, núcleo axial tenue
   let uRad = rCyl / max(rJet, 1e-3);
-  let sheath = exp(-pow((uRad - 0.72) / 0.24, 2.0));
-  let coreCol = 0.32 * exp(-2.8 * uRad * uRad);
-  let radProfile = (sheath + coreCol) * (1.0 - smoothstep(1.0, 1.35, uRad));
+  let sheath = exp(-pow((uRad - 0.82) / 0.20, 2.0));
+  let coreCol = 0.14 * exp(-3.2 * uRad * uRad);
+  let radProfile = (sheath + coreCol) * (1.0 - smoothstep(1.02, 1.30, uRad));
 
-  // Envolvente axial: lanzamiento suave desde la ergosfera + decaimiento con distancia
-  let zLaunch = smoothstep(zMin, zMin + 1.8 * U.uM, absZ);
-  let zFade = (1.0 - smoothstep(zMax * 0.65, zMax, absZ)) / (1.0 + 0.065 * absZ);
+  // Decaimiento axial con distancia
+  let zFade = (1.0 - smoothstep(zMax * 0.65, zMax, absZ)) / (1.0 + 0.055 * absZ);
 
-  // Turbulencia helicoidal advectada hacia afuera a velocidad beta con t_sim
+  // Filamentos helicoidales suaves advectados hacia afuera a velocidad beta con t_sim
   let phi = atan2(sp.y, sp.x);
   let zAdv = absZ - beta * U.uTime * 1.25;
-  let twist = phi - 0.35 * absZ * sign(U.uSpin + 1e-4);
-  let pTurb = vec3<f32>(cos(twist) * uRad * 2.2, sin(twist) * uRad * 2.2, zAdv * 0.42);
+  let twist = phi - 0.30 * absZ * sign(U.uSpin + 1e-4);
+  let pTurb = vec3<f32>(cos(twist) * uRad * 2.0, sin(twist) * uRad * 2.0, zAdv * 0.38);
   let n0 = vnoise3(pTurb + vec3<f32>(4.1, -7.3, 2.9));
-  let n1 = vnoise3(pTurb * 2.3 + vec3<f32>(-11.7, 5.2, 13.1));
-  let knots = 0.38 + 0.95 * smoothstep(0.22, 0.85, 0.62 * n0 + 0.38 * n1);
+  let knots = 0.42 + 0.85 * smoothstep(0.20, 0.86, n0);
 
-  // Beaming Doppler relativista exacto con estructura física espina-vaina (spine–sheath):
-  // - Espina central rápida (Gamma = uJetParams.y): beaming extremo tipo Blázar en ángulos polares.
-  // - Vaina exterior cizallada (Gamma_sheath ~ min(2.0, Gamma)): mantiene el jet visible de lado (Cuásar/M87*).
-  // rayVel apunta de cámara -> emisor (-k_obs), luego n_obs = -normalize(rayVel)
+  // Beaming Doppler relativista exacto con estructura espina-vaina (spine–sheath)
   let nObs = -rayVel / max(length(rayVel), 1e-6);
   let jetSign = select(-1.0, 1.0, sp.z >= 0.0);
   let cosPsi = clamp(jetSign * nObs.z, -1.0, 1.0);
   let deltaSpine = clamp(1.0 / (gamma * max(1.0 - beta * cosPsi, 0.015)), 0.03, 26.0);
-  let gammaSheath = min(gamma, 2.0);
+  let gammaSheath = mix(1.10, min(gammaMax, 2.0), zAccel);
   let betaSheath = sqrt(max(1.0 - 1.0 / (gammaSheath * gammaSheath), 0.0));
   let deltaSheath = clamp(1.0 / (gammaSheath * max(1.0 - betaSheath * cosPsi, 0.05)), 0.08, 8.0);
-  // I_obs ∝ delta^(3 + alpha)
   let boostSpine = min(pow(deltaSpine, 3.0 + alphaSpec), 8000.0);
   let boostSheath = min(pow(deltaSheath, 3.0 + alphaSpec), 600.0);
-  let boost = (coreCol * boostSpine + sheath * 0.65 * boostSheath) / max(radProfile, 1e-3);
+  let boost = (coreCol * boostSpine + sheath * 0.72 * boostSheath) / max(radProfile, 1e-3);
 
-  // Color sincrotrón desplazado por delta: blanco-azulado en jet entrante, violeta/ámbar en contrajet
-  let deltaEff = mix(deltaSheath, deltaSpine, 0.5);
-  let blueShift = clamp((deltaEff - 0.35) / 2.8, 0.0, 1.0);
-  let jetTint = mix(vec3<f32>(0.78, 0.42, 0.95), vec3<f32>(0.68, 0.86, 1.00), blueShift);
-  let emLin = jetTint * (0.16 * bzPower * powerScale * radProfile * zLaunch * zFade * knots * boost);
+  // Espectro sincrotrón físico en el visible (I_nu ∝ nu^-alpha, sin morado plano):
+  // contrajet azul-pizarra tenue -> azul-blanco frío tipo M87* -> blanco-cian incandescente en beaming alto
+  let deltaEff = mix(deltaSheath, deltaSpine, 0.45);
+  let lowToMid = clamp((deltaEff - 0.25) / 1.1, 0.0, 1.0);
+  let midToHigh = clamp((deltaEff - 1.2) / 3.0, 0.0, 1.0);
+  let colMid = mix(vec3<f32>(0.26, 0.46, 0.86), vec3<f32>(0.58, 0.79, 1.00), lowToMid);
+  let jetTint = mix(colMid, vec3<f32>(0.90, 0.97, 1.00), midToHigh);
+
+  let emLin = jetTint * (0.18 * bzPower * powerScale * radProfile * zAccel * baseRedshift * zFade * knots * boost);
   let emSafe = min(emLin, vec3<f32>(420.0));
-  let dTau = min(0.032 * bzPower * radProfile * zLaunch * zFade * ds, 0.6);
+  let dTau = min(0.024 * bzPower * radProfile * zAccel * zFade * ds, 0.45);
   return vec4<f32>(emSafe * ds, dTau);
 }
 
@@ -543,8 +549,8 @@ fn ehtAfmhot(xIn: f32) -> vec3<f32> {
   return vec3<f32>(r, g, b);
 }
 
-// Partículas dispersas y grumos orgánicos volumétricos (sin nitidez artificial)
-// para el modo texturizado conservando 100% el color físico de cuerpo negro de Planck.
+// Partículas dispersas, grumos orgánicos y materia condensada oscura en silueta (estilo referencia Example)
+// para el modo texturizado cinematográfico conservando 100% el color físico de cuerpo negro de Planck.
 fn realisticMediumFactor(sp: vec3<f32>, hr: f32, phi: f32, time: f32) -> vec2<f32> {
   let om = omegaKerrDisk(hr, U.uM, U.uSpin);
   let ang = 0.25 * om * time;
@@ -569,8 +575,16 @@ fn realisticMediumFactor(sp: vec3<f32>, hr: f32, phi: f32, time: f32) -> vec2<f3
   let dClump = length(cellF - rndPos);
   let cellEdge = min(min(cellF.x, 1.0 - cellF.x), min(cellF.y, 1.0 - cellF.y));
   let clump = clumpOcc * exp(-10.0 * dClump * dClump) * smoothstep(0.0, 0.22, cellEdge);
-  let densityMod = clamp(0.35 + 0.95 * wispy + 0.85 * clump, 0.15, 2.1);
-  let emitMod = clamp(0.45 + 0.85 * wispy + 0.95 * clump, 0.25, 2.2);
+
+  // Materia condensada / polvo frío-opaco en zona media-exterior del disco (alta opacidad, baja emisión propia):
+  // crea siluetas oscuras tridimensionales retroiluminadas por el núcleo incandescente del disco.
+  let outerDustZone = smoothstep(U.uDiskIn * 1.25, U.uDiskIn * 2.1, hr);
+  let dustRaw = 0.55 * vnoise3(vec3<f32>(q2 * 0.58 + vec2<f32>(-7.4, 15.2), sp.z * 3.0))
+              + 0.45 * vnoise3(vec3<f32>(q2 * 1.45 + vec2<f32>(23.1, -9.8), sp.z * 6.0));
+  let condensedDust = outerDustZone * smoothstep(0.50, 0.80, dustRaw + 0.35 * clump);
+
+  let densityMod = clamp(0.35 + 0.95 * wispy + 0.85 * clump + 2.4 * condensedDust, 0.15, 4.2);
+  let emitMod = clamp((0.45 + 0.85 * wispy + 0.95 * clump) * (1.0 - 0.86 * condensedDust), 0.08, 2.2);
   let _unused = phi;
   return vec2<f32>(densityMod, emitMod);
 }
@@ -720,6 +734,13 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
   var sPrev = 0.0;
   let glFrag = vec2<f32>(fragXY.x, U.uResolution.y - fragXY.y);
   let ignPix = ign(glFrag);
+  // Precalcular constantes de envolvente rápida del jet (0 pow/sqrt por paso fuera del embudo)
+  let jetActive = U.uJetParams.x > 0.5 && abs(U.uSpin) > 1e-4;
+  let jetZBase = max(U.uHorizonR * 1.25, 1.45 * U.uM);
+  let jetZMax = 44.0 * U.uM;
+  let jetRBase = max(U.uHorizonR * 0.92, 1.15 * U.uM) * clamp(U.uJetParams.z / 0.16, 0.45, 2.2);
+  let jetRBase2 = jetRBase * jetRBase;
+  let jetInvZScale = 1.0 / max(3.5 * U.uM, 1e-3);
   for (var i: i32 = 0; i < 512; i = i + 1) {
     if (i >= U.uSteps) { break; }
     let r = length(pos);
@@ -746,17 +767,25 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
     } else {
       inMedium = abs(pos.z) < 1.6 && r >= U.uDiskIn - 1.0 && r <= U.uDiskOut + 1.5;
     }
-    if (U.uJetParams.x > 0.5 && abs(U.uSpin) > 1e-4 && abs(pos.z) > U.uHorizonR && abs(pos.z) < 44.0 * U.uM) {
-      let rJetEnv = jetRadiusAtZ(abs(pos.z), U.uJetParams.z) * 1.45;
-      if (length(pos.xy) < rJetEnv) {
-        inMedium = true;
+    var inJet = false;
+    if (jetActive) {
+      let absZ = abs(pos.z);
+      if (absZ > jetZBase && absZ < jetZMax) {
+        let rho2 = pos.x * pos.x + pos.y * pos.y;
+        let bound2 = jetRBase2 * (1.95 + 2.65 * (absZ - jetZBase) * jetInvZScale);
+        if (rho2 < bound2) {
+          inJet = true;
+        }
       }
     }
     var dtBase = clamp(0.040000000 * r, 0.010000000, 0.500000000);
     if (U.uGrmhdEnabled > 0.5 && U.uGrmhdEnabled < 1.5 && r > 8.0 * U.uM) {
       dtBase = clamp(0.08 * r, 0.02, 1.15);
+    } else if (inJet && !inMedium && r > 10.0 * U.uM) {
+      // Embudo lejano del jet (r > 10 M): paso adaptativo más largo conservando precisión parabólica
+      dtBase = clamp(0.085 * r, 0.50, 1.45);
     }
-    let farEmpty = !inMedium && r > 10.0 * U.uM;
+    let farEmpty = !inMedium && !inJet && r > 10.0 * U.uM;
     if (farEmpty) {
       if (rDotV > 0.0) {
         dtBase = clamp(0.18 * r, 0.50, 6.0);
@@ -818,13 +847,14 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
       vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
     }
     sPrev += length(pos - pPrev);
-    // Módulo volumétrico de Jets Relativistas (Blandford–Znajek, R15.1): 0 costo si jet desactivado o a* = 0
-    if (U.uJetParams.x > 0.5 && abs(U.uSpin) > 1e-4 && trans > 0.005) {
+    // Módulo volumétrico de Jets Relativistas (Blandford–Znajek, R15-fix): early-out barato en rho^2
+    if (jetActive && trans > 0.005) {
       let midP = 0.5 * (pPrev + pos);
       let absZm = abs(midP.z);
-      if (absZm > U.uHorizonR && absZm < 44.0 * U.uM) {
-        let rJetM = jetRadiusAtZ(absZm, U.uJetParams.z) * 1.45;
-        if (length(midP.xy) < rJetM) {
+      if (absZm > jetZBase && absZm < jetZMax) {
+        let rho2 = midP.x * midP.x + midP.y * midP.y;
+        let bound2 = jetRBase2 * (1.95 + 2.65 * (absZm - jetZBase) * jetInvZScale);
+        if (rho2 < bound2) {
           let segLenJ = length(pos - pPrev);
           let jitJ = ign(glFrag + vec2<f32>(f32(i) * 3.1, 29.7));
           let spJ = mix(pPrev, pos, jitJ);

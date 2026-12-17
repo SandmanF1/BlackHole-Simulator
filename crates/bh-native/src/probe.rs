@@ -424,13 +424,18 @@ pub fn run_benchmark_mode(
 ) -> Result<BenchReport, String> {
     let frames = frames.max(1);
     let gpu = init_headless_gpu(force_software)?;
+    let bench_aa = if mode == 4 {
+        bh_physics::config::QUALITY_PRESETS[2].aa
+    } else {
+        AA_SUPERSAMPLE_DEFAULT
+    };
     let renderer = Renderer::new(
         &gpu.device,
         &gpu.queue,
         wgpu::TextureFormat::Rgba8Unorm,
         width,
         height,
-        AA_SUPERSAMPLE_DEFAULT,
+        bench_aa,
     );
     let hdr = renderer.grmhd_header();
     let (_tex, view) = create_offscreen_target(
@@ -441,12 +446,20 @@ pub fn run_benchmark_mode(
         "bh-bench-out",
     );
     let mut uniforms = SceneUniforms::default_for_resolution(width, height);
-    uniforms.u_grmhd_enabled = mode as f32;
+    uniforms.u_grmhd_enabled = if mode <= 2 { mode as f32 } else { 0.0 };
     uniforms.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 1.1];
     if mode == 1 {
         uniforms.u_spin = hdr.spin_a;
         uniforms.u_horizon_r = kerr_horizon_r(f64::from(hdr.spin_a), M)
             .map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
+    } else if mode == 3 || mode == 4 {
+        uniforms.u_spin = 0.95;
+        uniforms.u_horizon_r =
+            kerr_horizon_r(0.95, M).map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
+        uniforms.u_jet_params = [1.0, 6.0, 0.16, 1.4];
+        if mode == 4 {
+            uniforms.u_steps = bh_physics::config::QUALITY_PRESETS[2].steps as i32;
+        }
     }
 
     // Warmup (2 frames) para estabilizar caches y pipelines en GPU.

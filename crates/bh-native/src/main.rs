@@ -101,6 +101,8 @@ fn main() -> ExitCode {
         let mode = match cli.bench_mode.as_str() {
             "grmhd" | "1" => 1,
             "fluid2d" | "2" => 2,
+            "jet" | "3" => 3,
+            "jet-high" | "4" => 4,
             _ => 0,
         };
         match run_benchmark_mode(cli.width, cli.height, cli.frames, mode, cli.software) {
