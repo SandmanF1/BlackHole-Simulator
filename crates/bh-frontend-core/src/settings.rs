@@ -450,6 +450,21 @@ impl Settings {
         (self.mass_sun / self.advanced.ref_mass_sun.max(1e-6)).clamp(0.02, 100.0)
     }
 
+    /// Garantiza un arranque seguro de cámara sincronizando `ref_mass_sun = mass_sun` si faltaba,
+    /// era inválido (`<= 0`) o dejaría la distancia efectiva inicial fuera de `[12 M, 150 M]`.
+    pub fn ensure_safe_observer_scale(&mut self, nominal_cam_r: f64) {
+        let ref_m = self.advanced.ref_mass_sun;
+        if !ref_m.is_finite() || ref_m <= 0.0 {
+            self.advanced.ref_mass_sun = self.mass_sun;
+            return;
+        }
+        let ratio = self.mass_sun / ref_m;
+        let r_eff = nominal_cam_r / ratio;
+        if !r_eff.is_finite() || !(12.0..=150.0).contains(&r_eff) {
+            self.advanced.ref_mass_sun = self.mass_sun;
+        }
+    }
+
     pub fn quality_preset(&self) -> Option<&'static QualityPreset> {
         QUALITY_PRESETS.iter().find(|p| p.id == self.quality)
     }
@@ -501,8 +516,9 @@ impl Settings {
     }
 
     pub fn from_json(raw: &str) -> Result<Self, String> {
-        let s: Self =
+        let mut s: Self =
             serde_json::from_str(raw).map_err(|e| format!("settings JSON inválido: {e}"))?;
+        s.ensure_safe_observer_scale(36.0);
         s.validate()?;
         Ok(s)
     }
@@ -534,5 +550,32 @@ mod tests {
         s.evolution_mode = DiskEvolutionMode::Grmhd4D;
         s.validate().unwrap();
         assert!(format_geom_time_physical(100.0, 4.3e6).contains("min"));
+    }
+
+    #[test]
+    fn legacy_settings_without_ref_mass_sun_migrates_safely() {
+        for mass in [4.15e6_f64, 6.5e9_f64] {
+            let legacy_json = format!(
+                r#"{{
+                    "version": 1,
+                    "spin": 0.9,
+                    "mass_sun": {mass},
+                    "quality": "media",
+                    "lens": true,
+                    "grav": true,
+                    "disk_view": false,
+                    "overlays": false,
+                    "muted": false,
+                    "advanced": {{}}
+                }}"#
+            );
+            let s = Settings::from_json(&legacy_json).expect("legacy JSON válido");
+            assert!(
+                (s.advanced.ref_mass_sun - mass).abs() < 1e-6,
+                "ref_mass_sun debe sincronizarse con mass_sun={mass}, obtenido {}",
+                s.advanced.ref_mass_sun
+            );
+            assert!((s.mass_ratio() - 1.0).abs() < 1e-9);
+        }
     }
 }

@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bh_frontend_core::input::InputState;
 use bh_frontend_core::keymap::{EdgeAction, Keymap};
@@ -48,7 +48,7 @@ use bh_render::uniforms::{BrightUniforms, ComposeUniforms, SceneUniforms};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
 use winit::event::{ElementState, MouseButton, WindowEvent};
-use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
 use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
@@ -272,12 +272,15 @@ impl InteractiveApp {
             camera.basis = basis;
         }
 
+        let mut settings = load_settings();
+        settings.ensure_safe_observer_scale(dist);
+
         Self {
             gpu: None,
             sim,
             acc: Accumulator::default(),
             camera,
-            settings: load_settings(),
+            settings,
             keymap: load_keymap(),
             input: InputState::default(),
             paused: false,
@@ -467,6 +470,7 @@ impl InteractiveApp {
         cfg.disk_temp_peak_k = self.settings.advanced.disk_temp;
         cfg.disk_gain = self.settings.advanced.disk_gain;
         cfg.exposure = self.settings.advanced.exposure;
+        cfg.gas_style = self.settings.gas_style.as_shader_id() as u8;
         cfg.ffx_denoise = self.settings.advanced.ffx_denoise;
         cfg.ffx_rcas = self.settings.advanced.ffx_rcas_sharpness;
 
@@ -754,84 +758,87 @@ impl InteractiveApp {
             self.fps_smooth = 1000.0 / self.frame_ms_smooth;
         }
 
-        self.step_simulation(dt);
+        // Mientras se hornea Exacto en CPU, pausar 100% la simulación y los pasos GPU/compute
+        if !self.exact_baking {
+            self.step_simulation(dt);
 
-        if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
-            self.ensure_grmhd_sequence();
-            if let (Some(seq), Some(gpu)) = (self.grmhd_seq.as_ref(), self.gpu.as_mut()) {
-                let (idx_a, idx_b, _, _) = seq.sample_pair(self.visual_time, self.grmhd_loop);
-                if self.grmhd_loaded_pair != Some((idx_a, idx_b)) {
-                    gpu.renderer.upload_grmhd_pair(
-                        &gpu.device,
-                        &gpu.queue,
-                        &seq.frames[idx_a],
-                        &seq.frames[idx_b],
-                    );
-                    self.grmhd_loaded_pair = Some((idx_a, idx_b));
+            if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
+                self.ensure_grmhd_sequence();
+                if let (Some(seq), Some(gpu)) = (self.grmhd_seq.as_ref(), self.gpu.as_mut()) {
+                    let (idx_a, idx_b, _, _) = seq.sample_pair(self.visual_time, self.grmhd_loop);
+                    if self.grmhd_loaded_pair != Some((idx_a, idx_b)) {
+                        gpu.renderer.upload_grmhd_pair(
+                            &gpu.device,
+                            &gpu.queue,
+                            &seq.frames[idx_a],
+                            &seq.frames[idx_b],
+                        );
+                        self.grmhd_loaded_pair = Some((idx_a, idx_b));
+                    }
                 }
             }
-        }
 
-        if self.settings.evolution_mode == DiskEvolutionMode::LiveFluid2D {
-            if let Some(gpu) = self.gpu.as_ref() {
-                let r_plus_geom = kerr_horizon_r(self.settings.spin, 1.0).unwrap_or(2.0);
-                let r_min_grid = ((1.05 * r_plus_geom).max(1.10)) as f32;
-                let r_max_grid = self.settings.advanced.disk_out.clamp(12.0, 42.0) as f32;
-                if self.fluid_reset_pending {
-                    let is_sn =
-                        self.settings.advanced.fluid_init == FluidInitialState::SupernovaFallback;
-                    gpu.renderer.fluid2d().reset_with_range(
-                        &gpu.queue,
-                        r_min_grid,
-                        r_max_grid,
-                        is_sn,
-                    );
-                    self.fluid_reset_pending = false;
-                    self.fluid_time_m = 0.0;
-                    self.fluid_preevolve_remaining_m = 0.0;
-                }
-                let dt_geom = if self.fluid_preevolve_remaining_m > 0.0 {
-                    // Avance rápido acotado a 64 sub-pasos CFL/frame (~2.24 M/frame) sin bloquear UI ni TDR
-                    let step_m = self.fluid_preevolve_remaining_m.min(
-                        f64::from(bh_render::fluid2d::FLUID2D_MAX_SUBSTEPS)
-                            * f64::from(bh_render::fluid2d::FLUID2D_DT_SUB),
-                    );
-                    self.fluid_preevolve_remaining_m = (self.fluid_preevolve_remaining_m - step_m).max(0.0);
-                    step_m as f32
-                } else if self.paused {
-                    0.0
-                } else {
-                    (dt * self.settings.time_speed_m_per_s) as f32
-                };
-                let inject = if self.fluid_inject_pending || self.fluid_inject_held {
-                    let continuous = self.fluid_inject_held && !self.fluid_inject_pending;
-                    self.fluid_inject_pending = false;
-                    self.fluid_inject_angle = (self.fluid_inject_angle
-                        + if continuous { 0.18 } else { 1.37 })
-                        % std::f32::consts::TAU;
-                    let r_inj = self.settings.advanced.fluid_inject_r.clamp(4.5, 26.0) as f32;
-                    let amp = if continuous { 0.65 } else { 2.2 };
-                    Some([r_inj, self.fluid_inject_angle, amp])
-                } else {
-                    None
-                };
-                let max_frame_m = f64::from(bh_render::fluid2d::FLUID2D_MAX_SUBSTEPS)
-                    * f64::from(bh_render::fluid2d::FLUID2D_DT_SUB);
-                if dt_geom > 1e-6 || inject.is_some() {
-                    gpu.renderer.fluid2d().step_with_range(
-                        &gpu.device,
-                        &gpu.queue,
-                        r_min_grid,
-                        r_max_grid,
-                        dt_geom,
-                        self.fluid_time_m as f32,
-                        self.settings.spin as f32,
-                        self.settings.advanced.fluid_alpha_visc as f32,
-                        self.settings.advanced.fluid_mdot as f32,
-                        self.settings.advanced.fluid_clumpy_inflow,
-                        inject,
-                    );
-                    self.fluid_time_m += f64::from(dt_geom).min(max_frame_m);
+            if self.settings.evolution_mode == DiskEvolutionMode::LiveFluid2D {
+                if let Some(gpu) = self.gpu.as_ref() {
+                    let r_plus_geom = kerr_horizon_r(self.settings.spin, 1.0).unwrap_or(2.0);
+                    let r_min_grid = ((1.05 * r_plus_geom).max(1.10)) as f32;
+                    let r_max_grid = self.settings.advanced.disk_out.clamp(12.0, 42.0) as f32;
+                    if self.fluid_reset_pending {
+                        let is_sn = self.settings.advanced.fluid_init
+                            == FluidInitialState::SupernovaFallback;
+                        gpu.renderer.fluid2d().reset_with_range(
+                            &gpu.queue,
+                            r_min_grid,
+                            r_max_grid,
+                            is_sn,
+                        );
+                        self.fluid_reset_pending = false;
+                        self.fluid_time_m = 0.0;
+                        self.fluid_preevolve_remaining_m = 0.0;
+                    }
+                    let dt_geom = if self.fluid_preevolve_remaining_m > 0.0 {
+                        let step_m = self.fluid_preevolve_remaining_m.min(
+                            f64::from(bh_render::fluid2d::FLUID2D_MAX_SUBSTEPS)
+                                * f64::from(bh_render::fluid2d::FLUID2D_DT_SUB),
+                        );
+                        self.fluid_preevolve_remaining_m =
+                            (self.fluid_preevolve_remaining_m - step_m).max(0.0);
+                        step_m as f32
+                    } else if self.paused {
+                        0.0
+                    } else {
+                        (dt * self.settings.time_speed_m_per_s) as f32
+                    };
+                    let inject = if self.fluid_inject_pending || self.fluid_inject_held {
+                        let continuous = self.fluid_inject_held && !self.fluid_inject_pending;
+                        self.fluid_inject_pending = false;
+                        self.fluid_inject_angle = (self.fluid_inject_angle
+                            + if continuous { 0.18 } else { 1.37 })
+                            % std::f32::consts::TAU;
+                        let r_inj = self.settings.advanced.fluid_inject_r.clamp(4.5, 26.0) as f32;
+                        let amp = if continuous { 0.65 } else { 2.2 };
+                        Some([r_inj, self.fluid_inject_angle, amp])
+                    } else {
+                        None
+                    };
+                    let max_frame_m = f64::from(bh_render::fluid2d::FLUID2D_MAX_SUBSTEPS)
+                        * f64::from(bh_render::fluid2d::FLUID2D_DT_SUB);
+                    if dt_geom > 1e-6 || inject.is_some() {
+                        gpu.renderer.fluid2d().step_with_range(
+                            &gpu.device,
+                            &gpu.queue,
+                            r_min_grid,
+                            r_max_grid,
+                            dt_geom,
+                            self.fluid_time_m as f32,
+                            self.settings.spin as f32,
+                            self.settings.advanced.fluid_alpha_visc as f32,
+                            self.settings.advanced.fluid_mdot as f32,
+                            self.settings.advanced.fluid_clumpy_inflow,
+                            inject,
+                        );
+                        self.fluid_time_m += f64::from(dt_geom).min(max_frame_m);
+                    }
                 }
             }
         }
@@ -1131,6 +1138,27 @@ impl InteractiveApp {
                     });
                 });
 
+            if exact_baking {
+                egui::Window::new("Horneando Exacto f64")
+                    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                    .collapsible(false)
+                    .resizable(false)
+                    .show(ctx, |ui| {
+                        let frac = if exact_total > 0 {
+                            exact_done as f32 / exact_total as f32
+                        } else {
+                            0.0
+                        };
+                        ui.label("Render GPU en tiempo real pausado (100% CPU para rayon).");
+                        ui.add(
+                            egui::ProgressBar::new(frac)
+                                .text(format!("Frame {exact_done} / {exact_total}")),
+                        );
+                        if ui.button("Cancelar").clicked() {
+                            exact_cancel_bake_req = true;
+                        }
+                    });
+            }
             if panel_open {
                 egui::Window::new("BlackHole/Alone")
                     .anchor(egui::Align2::RIGHT_TOP, [-12.0, 12.0])
@@ -1902,9 +1930,20 @@ impl InteractiveApp {
                                     }
                                 }
                             });
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Estilo gas:");
+                                for st in GasVisualStyle::ALL {
+                                    if ui
+                                        .selectable_label(settings.gas_style == st, st.label())
+                                        .clicked()
+                                    {
+                                        settings.gas_style = st;
+                                    }
+                                }
+                            });
                             ui.add(
-                                egui::Slider::new(&mut exact_cfg.path_bounces, 1..=8)
-                                    .text("Pasos PathTracing (rebotes)"),
+                                egui::Slider::new(&mut exact_cfg.path_bounces, 0..=8)
+                                    .text("Rebotes exp. (0 = geodésica pura)"),
                             );
                             ui.add(
                                 egui::Slider::new(&mut exact_cfg.spp, 1..=64)
@@ -2180,7 +2219,8 @@ impl InteractiveApp {
         } else {
             0.0
         };
-        if !show_exact_frame {
+        let skip_gpu_scene = show_exact_frame || exact_baking;
+        if !skip_gpu_scene {
             gpu.renderer.render_to_view_with_post(
                 &gpu.queue,
                 &mut encoder,
@@ -2191,7 +2231,7 @@ impl InteractiveApp {
             );
         }
 
-        // 2. Capa UI egui-wgpu encima (si show_exact_frame, limpia swapchain y evita render GPU detrás)
+        // 2. Capa UI egui-wgpu encima (si show_exact_frame o exact_baking, limpia swapchain y evita render GPU detrás)
         for (id, deltas) in &full_output.textures_delta.set {
             for delta in deltas {
                 gpu.egui_renderer
@@ -2206,8 +2246,13 @@ impl InteractiveApp {
             &screen_descriptor,
         );
         {
-            let load_op = if show_exact_frame {
-                wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+            let load_op = if skip_gpu_scene {
+                wgpu::LoadOp::Clear(wgpu::Color {
+                    r: 0.025,
+                    g: 0.030,
+                    b: 0.040,
+                    a: 1.0,
+                })
             } else {
                 wgpu::LoadOp::Load
             };
@@ -2746,7 +2791,15 @@ impl ApplicationHandler for InteractiveApp {
         }
     }
 
-    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+    fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.exact_baking {
+            // Limitar refresco UI a ~10 Hz durante horneo Exacto para ceder 100% CPU/GPU a rayon
+            event_loop.set_control_flow(ControlFlow::WaitUntil(
+                Instant::now() + Duration::from_millis(100),
+            ));
+        } else {
+            event_loop.set_control_flow(ControlFlow::Poll);
+        }
         if let Some(gpu) = self.gpu.as_ref() {
             gpu.window.request_redraw();
         }

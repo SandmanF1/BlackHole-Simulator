@@ -49,8 +49,10 @@ pub struct ExactMovieConfig {
     pub scatter_albedo: f64,
     /// Anisotropía Henyey–Greenstein `g_HG ∈ [-0.5, 0.85]` (default `0.45`, dispersión hacia adelante).
     pub hg_anisotropy: f64,
-    /// Número de pasos/rebotes de path-tracing volumétrico (`1..=8`, default `4`).
+    /// Número de pasos/rebotes de path-tracing volumétrico (`0` = transferencia geodésica pura, `1..=8` = experimental).
     pub path_bounces: u32,
+    /// Estilo espectral del gas (`0` = Planck científico, `1` = Medio texturizado, `2` = Falso color EHT).
+    pub gas_style: u8,
     /// Tiempo geométrico inicial $t_0$ [M].
     pub t_start_m: f64,
     /// Tiempo geométrico final $t_1$ [M].
@@ -88,12 +90,13 @@ impl Default for ExactMovieConfig {
             disk_in: 2.32,
             disk_out: 24.0,
             disk_temp_peak_k: 8_500.0,
-            disk_gain: 1.35,
-            disk_aspect_h_r: 0.030,
-            gas_opacity: 0.65,
-            scatter_albedo: 0.25,
+            disk_gain: 1.25,
+            disk_aspect_h_r: 0.028,
+            gas_opacity: 0.70,
+            scatter_albedo: 0.20,
             hg_anisotropy: 0.45,
-            path_bounces: 2,
+            path_bounces: 0,
+            gas_style: 0,
             t_start_m: 0.0,
             t_end_m: 200.0,
             num_frames: 24,
@@ -441,26 +444,35 @@ fn sample_disk_medium_f64(
     let arm2 = 0.5 + 0.5 * (3.0 * phi_orb + 8.8 * ln_r.max(0.0) * lt_twist).sin();
     let arms = 0.60 + 0.65 * (0.62 * arm1 + 0.38 * arm2);
 
-    // Materia condensada / polvo frío-opaco moderado en zona media-exterior (sin tapar el anillo interno)
-    let dust_zone = smoothstep_f64(0.18, 0.38, r_norm) * (1.0 - smoothstep_f64(0.72, 0.98, r_norm));
-    let condensed_dust = dust_zone * smoothstep_f64(0.56, 0.80, dust_n);
+    // Estilo de gas:
+    // - gas_style == 0 (Planck científico): disco térmico limpio y suave tipo Fluido 2D, sin polvo oscuro artificial.
+    // - gas_style == 1 (Medio texturizado): filamentos espirales luminosos + polvo condensado sutil para relieve.
+    // - gas_style == 2 (Falso color EHT): perfil limpio mapeado a paleta afmhot.
+    let (plasma_mod, condensed_dust) = if cfg.gas_style == 1 {
+        let dust_zone = smoothstep_f64(0.22, 0.45, r_norm) * (1.0 - smoothstep_f64(0.75, 0.98, r_norm));
+        let cd = dust_zone * smoothstep_f64(0.60, 0.85, dust_n) * 0.55;
+        ((0.45 + 1.15 * plasma_n) * arms, cd)
+    } else {
+        // Planck científico / EHT: estructura espiral suave sin oscurecimiento marrón lodoso
+        (0.78 + 0.44 * (0.55 * plasma_n + 0.45 * arms), 0.0)
+    };
 
     // Región de caída libre (plunging region: r_+ < r < r_in)
     let plunge_factor = if r_cyl < r_in {
-        smoothstep_f64(r_min_plunge, r_in, r_cyl) * 0.45
+        smoothstep_f64(r_min_plunge, r_in, r_cyl) * 0.40
     } else {
         1.0
     };
 
     let f_nt = nt_flux_profile(r_cyl.max(r_in * 1.001), r_in) * plunge_factor;
-    let t_em_k = (cfg.disk_temp_peak_k * f_nt.powf(0.25) * (1.0 - 0.35 * condensed_dust))
+    let t_em_k = (cfg.disk_temp_peak_k * f_nt.powf(0.25) * (1.0 - 0.22 * condensed_dust))
         .clamp(800.0, 45_000.0);
 
-    // Coeficiente de extinción volumétrica (plasma delgado + nubes de polvo moderadas)
-    let rho_base = vert * outer_fade * plunge_factor * (0.30 + 1.10 * plasma_n) * arms;
-    let sigma_t = cfg.gas_opacity * (rho_base * 0.72 + 0.85 * vert * outer_fade * condensed_dust);
+    // Coeficiente de extinción volumétrica y emisividad calibrada
+    let rho_base = vert * outer_fade * plunge_factor * plasma_mod;
+    let sigma_t = cfg.gas_opacity * (rho_base * 0.80 + 0.55 * vert * outer_fade * condensed_dust);
     let sigma_s = sigma_t * cfg.scatter_albedo.clamp(0.0, 0.92);
-    let emit_scale = f_nt * vert * outer_fade * (0.35 + 1.20 * plasma_n) * arms * (1.0 - 0.65 * condensed_dust);
+    let emit_scale = f_nt * vert * outer_fade * plasma_mod * (1.0 - 0.45 * condensed_dust);
 
     MediumSample {
         sigma_t,
@@ -849,15 +861,28 @@ pub fn trace_exact_kerr_ray(
                         );
                         if med.sigma_t > 1e-4 || med.emit_scale > 1e-4 {
                             let lambda = c.lz / c.e;
-                            let g = disk_g_factor_kerr(sr_cyl.max(r_in * 1.001), lambda, a_star, m)
-                                .unwrap_or(0.3)
+                            // Orden correcto de argumentos: disk_g_factor_kerr(r, a_star, m, b = lambda)
+                            let g = disk_g_factor_kerr(sr_cyl.max(r_in * 1.001), a_star, m, lambda)
+                                .unwrap_or(0.5)
                                 .clamp(0.05, 4.5);
                             let g4 = g * g * g * g;
                             let t_obs = (g * med.t_em_k).clamp(300.0, 1.0e7);
 
-                            // 1) Emisión térmica directa (integral exacta de Planck en f64, 0 LUT)
-                            let rgb_em = planck_band_rgb(t_obs, 20);
-                            let i_dir = g4 * med.emit_scale * cfg.disk_gain * 1.85;
+                            // 1) Emisión térmica directa (integral exacta de Planck en f64, 0 LUT) o paleta EHT
+                            let i_dir = g4 * med.emit_scale * cfg.disk_gain * 1.65;
+                            let rgb_em = if cfg.gas_style == 2 {
+                                let lum = (1.0 + 4.5 * i_dir.max(0.0)).ln() / 3.4;
+                                let x = lum.clamp(0.0, 1.0);
+                                let eht = [
+                                    (2.0 * x).clamp(0.0, 1.0),
+                                    (2.0 * x - 0.5).clamp(0.0, 1.0),
+                                    (2.0 * x - 1.0).clamp(0.0, 1.0),
+                                ];
+                                let sc = (0.4 + 2.2 * lum) / i_dir.max(1e-4);
+                                [eht[0] * sc, eht[1] * sc, eht[2] * sc]
+                            } else {
+                                planck_band_rgb(t_obs, 20)
+                            };
                             let d_tau = (med.sigma_t * ds).clamp(0.0, 6.0);
                             let step_trans = (-d_tau).exp();
                             let w_emit = trans * (1.0 - step_trans) / med.sigma_t.max(0.25);
@@ -866,7 +891,7 @@ pub fn trace_exact_kerr_ray(
                             hdr[1] += w_emit * rgb_em[1] * i_dir;
                             hdr[2] += w_emit * rgb_em[2] * i_dir;
 
-                            // 2) Path-tracing volumétrico multi-rebote atenuado (NEE + sombras)
+                            // 2) Path-tracing volumétrico multi-rebote opcional (path_bounces >= 1)
                             if cfg.path_bounces >= 1 && cfg.scatter_albedo > 1e-3 && med.sigma_s > 1e-3 {
                                 let p_scat = (1.0 - (-med.sigma_s * ds).exp()).clamp(0.0, 0.85);
                                 if rng.next_f64() < p_scat {
@@ -1358,6 +1383,98 @@ mod tests {
             max_ratio < 3.5,
             "pico blanco anómalo en columna meridional alpha=0: ratio={max_ratio:.2}"
         );
+    }
+
+    #[test]
+    fn exact_meridian_continuity_has_no_vertical_white_bar() {
+        let cfg = ExactMovieConfig {
+            width: 160,
+            height: 90,
+            spin: 0.41,
+            cam_r0: 36.0,
+            cam_theta0: 86.0_f64.to_radians(),
+            cam_phi0: 0.0,
+            spp: 1,
+            path_bounces: 0,
+            gas_style: 0,
+            rtol: 1e-6,
+            max_steps: 2_400,
+            ..ExactMovieConfig::default()
+        };
+        let frame = render_exact_frame(0, 0.0, 0.0, &cfg);
+        let cx = (cfg.width / 2) as usize;
+        // Verificar bandas horizontales atravesando x = W/2 en disco lenseado superior e inferior
+        let mut checked_rows = 0usize;
+        for y in 10..(cfg.height as usize - 10) {
+            let p_c = frame.pixels[y * cfg.width as usize + cx];
+            let p_l = frame.pixels[y * cfg.width as usize + cx - 6];
+            let p_r = frame.pixels[y * cfg.width as usize + cx + 6];
+            let lc = p_c.hdr_rgb[0] + p_c.hdr_rgb[1] + p_c.hdr_rgb[2];
+            let l_nbr = 0.5
+                * ((p_l.hdr_rgb[0] + p_l.hdr_rgb[1] + p_l.hdr_rgb[2])
+                    + (p_r.hdr_rgb[0] + p_r.hdr_rgb[1] + p_r.hdr_rgb[2]));
+            if !p_c.captured && p_c.n_crossings >= 1 && l_nbr > 0.15 {
+                checked_rows += 1;
+                let ratio = lc / l_nbr;
+                assert!(
+                    ratio < 1.35,
+                    "pico blanco vertical en meridiano central y={y}: lc={lc:.4}, l_nbr={l_nbr:.4}, ratio={ratio:.2}"
+                );
+            }
+        }
+        assert!(
+            checked_rows >= 4,
+            "se esperaban filas activas de disco en el meridiano central, encontradas {checked_rows}"
+        );
+    }
+
+    #[test]
+    fn exact_pure_geodesic_planck_and_textured_show_doppler_asymmetry() {
+        for gas_style in [0_u8, 1_u8] {
+            let cfg = ExactMovieConfig {
+                width: 80,
+                height: 45,
+                spin: 0.90,
+                cam_r0: 36.0,
+                cam_theta0: 85.0_f64.to_radians(),
+                spp: 1,
+                path_bounces: 0,
+                gas_style,
+                rtol: 1e-6,
+                max_steps: 2_000,
+                ..ExactMovieConfig::default()
+            };
+            let frame = render_exact_frame(0, 0.0, 0.0, &cfg);
+            let shadow = frame.shadow_fraction();
+            assert!(
+                shadow > 0.005 && shadow < 0.08,
+                "gas_style={gas_style}: shadow={shadow:.4}"
+            );
+            assert!(frame
+                .pixels
+                .iter()
+                .all(|p| p.hdr_rgb.iter().all(|v| v.is_finite())));
+            // Asimetría Doppler g^4: la mitad izquierda (+L_z, g > 1) debe ser claramente más brillante que la derecha
+            let mut left_flux = 0.0_f64;
+            let mut right_flux = 0.0_f64;
+            for y in 0..cfg.height as usize {
+                for x in 0..cfg.width as usize {
+                    let p = frame.pixels[y * cfg.width as usize + x];
+                    if p.n_crossings >= 1 {
+                        let l = p.hdr_rgb[0] + p.hdr_rgb[1] + p.hdr_rgb[2];
+                        if x < (cfg.width as usize) / 2 {
+                            left_flux += l;
+                        } else {
+                            right_flux += l;
+                        }
+                    }
+                }
+            }
+            assert!(
+                left_flux > right_flux * 1.4,
+                "gas_style={gas_style}: falta asimetría Doppler g^4 (left={left_flux:.3}, right={right_flux:.3})"
+            );
+        }
     }
 
     #[test]
