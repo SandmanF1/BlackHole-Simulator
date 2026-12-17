@@ -63,7 +63,7 @@ Verificar visualmente en `bh-native` el perfil delgado `H/R = 0.025` de `R7.7-fi
 
 ---
 
-## [ ] R11 — Optimización de fluidez (meta: 60 FPS en 1080p en RX 7600)
+## [x] R11 — Optimización de fluidez (meta: 60 FPS en 1080p en RX 7600)
 **Objetivo:** Llevar `KinematicAnalytic` (actualmente `23.0 FPS` en 1080p Media) y `Grmhd4D` (`32.9 FPS`) a $\ge 60\text{ FPS}$ en 1080p sin sacrificar precisión de sombra.
 
 - **Archivos:** `assets/shaders/scene.wgsl`, `crates/bh-render/src/pipeline.rs`, `crates/bh-frontend-core/src/settings.rs`.

@@ -684,7 +684,13 @@ impl InteractiveApp {
 
         let gpu = self.gpu.as_mut().expect("gpu inicializado");
         let preset_aa = settings.quality_preset().map_or(1, |p| p.aa);
-        gpu.renderer.resize(&gpu.device, width, height, preset_aa);
+        gpu.renderer.resize_scaled(
+            &gpu.device,
+            width,
+            height,
+            settings.advanced.render_scale as f32,
+            preset_aa,
+        );
 
         let frame = match gpu.surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(f)
@@ -908,6 +914,11 @@ impl InteractiveApp {
                                 egui::Slider::new(&mut settings.advanced.bloom_threshold, 0.2..=3.0)
                                     .text("Umbral bloom"),
                             );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.render_scale, 0.50..=1.00)
+                                    .step_by(0.05)
+                                    .text("Escala interna"),
+                            );
                             if ui.button("Restaurar avanzados").clicked() {
                                 settings.advanced = AdvancedParams::default();
                             }
@@ -945,6 +956,27 @@ impl InteractiveApp {
                                 {
                                     settings.quality = p.id.to_string();
                                 }
+                            }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.label("Perfil:");
+                            let is_inter = settings.quality == "media"
+                                && (settings.advanced.render_scale - 0.75).abs() < 0.03;
+                            let is_sci = settings.quality == "media"
+                                && (settings.advanced.render_scale - 1.0).abs() < 0.03;
+                            let is_cap = settings.quality == "alta"
+                                && (settings.advanced.render_scale - 1.0).abs() < 0.03;
+                            if ui.selectable_label(is_inter, "Interactivo 0.75×").clicked() {
+                                settings.quality = "media".to_string();
+                                settings.advanced.render_scale = 0.75;
+                            }
+                            if ui.selectable_label(is_sci, "Científico 1.0×").clicked() {
+                                settings.quality = "media".to_string();
+                                settings.advanced.render_scale = 1.0;
+                            }
+                            if ui.selectable_label(is_cap, "Captura Alta").clicked() {
+                                settings.quality = "alta".to_string();
+                                settings.advanced.render_scale = 1.0;
                             }
                         });
 

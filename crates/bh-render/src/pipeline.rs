@@ -390,6 +390,7 @@ impl Renderer {
             &compose_buf,
             width.max(1),
             height.max(1),
+            1.0,
             aa.clamp(1, AA_SUPERSAMPLE_MAX),
         );
 
@@ -570,10 +571,12 @@ impl Renderer {
         compose_buf: &wgpu::Buffer,
         width: u32,
         height: u32,
+        render_scale: f32,
         aa: u32,
     ) -> Targets {
-        let scene_w = (width * aa).max(1);
-        let scene_h = (height * aa).max(1);
+        let scale = render_scale.clamp(0.5, 1.0);
+        let scene_w = (((width as f32 * scale).round() as u32).max(1) * aa).max(1);
+        let scene_h = (((height as f32 * scale).round() as u32).max(1) * aa).max(1);
         let bw0 = (width / HDR_BLOOM_SCALE).max(1);
         let bh0 = (height / HDR_BLOOM_SCALE).max(1);
         let pyr_dims = [
@@ -685,13 +688,28 @@ impl Renderer {
         }
     }
 
-    /// Redimensiona las texturas HDR internas si cambia `(width, height, aa)`. Ignora `0`.
-    pub fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32, aa: u32) {
+    /// Redimensiona las texturas HDR internas si cambia `(width, height, render_scale, aa)`. Ignora `0`.
+    pub fn resize_scaled(
+        &mut self,
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+        render_scale: f32,
+        aa: u32,
+    ) {
         if width == 0 || height == 0 {
             return;
         }
         let aa = aa.clamp(1, AA_SUPERSAMPLE_MAX);
-        if self.targets.width == width && self.targets.height == height && self.targets.aa == aa {
+        let scale = render_scale.clamp(0.5, 1.0);
+        let want_sw = (((width as f32 * scale).round() as u32).max(1) * aa).max(1);
+        let want_sh = (((height as f32 * scale).round() as u32).max(1) * aa).max(1);
+        if self.targets.width == width
+            && self.targets.height == height
+            && self.targets.aa == aa
+            && self.targets.scene_w == want_sw
+            && self.targets.scene_h == want_sh
+        {
             return;
         }
         self.targets = Self::build_targets(
@@ -707,12 +725,23 @@ impl Renderer {
             &self.compose_buf,
             width,
             height,
+            scale,
             aa,
         );
     }
 
+    /// Redimensiona las texturas HDR internas a escala 1.0 si cambia `(width, height, aa)`. Ignora `0`.
+    pub fn resize(&mut self, device: &wgpu::Device, width: u32, height: u32, aa: u32) {
+        self.resize_scaled(device, width, height, 1.0, aa);
+    }
+
     pub fn size(&self) -> (u32, u32) {
         (self.targets.width, self.targets.height)
+    }
+
+    /// Dimensiones efectivas del buffer HDR de escena (incluyendo `render_scale` y `aa`).
+    pub fn scene_size(&self) -> (u32, u32) {
+        (self.targets.scene_w, self.targets.scene_h)
     }
 
     /// Devuelve la textura HDR de la pasada de escena (`rgba16float`) y sus dimensiones

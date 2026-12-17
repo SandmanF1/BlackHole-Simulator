@@ -171,6 +171,8 @@ pub struct AdvancedParams {
     pub fluid_clumpy_inflow: bool,
     pub disk_aspect_h_r: f64,
     pub gas_opacity: f64,
+    /// Escala interna de renderizado (`0.50`–`1.00`, R11) para modo Interactivo vs Científico.
+    pub render_scale: f64,
 }
 
 impl Default for AdvancedParams {
@@ -196,6 +198,7 @@ impl Default for AdvancedParams {
             fluid_clumpy_inflow: true,
             disk_aspect_h_r: 0.025,
             gas_opacity: 0.45,
+            render_scale: 1.0,
         }
     }
 }
@@ -274,6 +277,14 @@ impl Settings {
             return Err(format!(
                 "settings.time_speed_m_per_s fuera de [0, {TIME_SPEED_MAX_M_PER_S}]: {}",
                 self.time_speed_m_per_s
+            ));
+        }
+        if !self.advanced.render_scale.is_finite()
+            || !(0.5..=1.0).contains(&self.advanced.render_scale)
+        {
+            return Err(format!(
+                "settings.advanced.render_scale fuera de [0.5, 1.0]: {}",
+                self.advanced.render_scale
             ));
         }
         Ok(())

@@ -113,17 +113,9 @@ fn vnoise2(p_in: vec2<f32>) -> f32 {
 }
 
 fn fbm2(p_in: vec2<f32>) -> f32 {
-  var amp = 0.5;
-  var sum = 0.0;
-  var norm = 0.0;
-  var p = p_in;
-  for (var i: i32 = 0; i < 3; i = i + 1) {
-    sum += amp * vnoise2(p);
-    norm += amp;
-    p = p * 2.03 + vec2<f32>(17.1);
-    amp *= 0.5;
-  }
-  return sum / norm;
+  let n0 = vnoise2(p_in);
+  let n1 = vnoise2(p_in * 2.03 + vec2<f32>(17.1));
+  return (n0 + 0.5 * n1) / 1.5;
 }
 
 fn vnoise3(p_in: vec3<f32>) -> f32 {
@@ -138,28 +130,19 @@ fn vnoise3(p_in: vec3<f32>) -> f32 {
 }
 
 fn swirl3(p: vec3<f32>) -> f32 {
-  return (vnoise3(p) + 0.5 * vnoise3(p * 2.03 + vec3<f32>(17.1))) / 1.5;
+  return (vnoise3(p) + 0.5 * vnoise2(p.xy * 2.03 + vec2<f32>(17.1 + p.z))) / 1.5;
 }
 
 fn cloudDensity(qz: vec3<f32>) -> f32 {
   let wq = qz * 0.70;
-  let warp = vec3<f32>(
-    vnoise3(wq + vec3<f32>(31.7)) - 0.5,
-    vnoise3(wq + vec3<f32>(57.3)) - 0.5,
-    vnoise3(wq.zyx * 1.31 + vec3<f32>(91.1)) - 0.5);
-  var pw = wq + 0.70 * warp;
-  var sum = 0.0;
-  var amp = 1.0;
-  var norm = 0.0;
-  for (var o: i32 = 0; o < 3; o = o + 1) {
-    let n = vnoise3(pw);
-    let ridge = 1.0 - abs(2.0 * n - 1.0);
-    sum += amp * ridge * ridge;
-    norm += amp;
-    pw = pw * 2.07 + vec3<f32>(13.5);
-    amp *= 0.5;
-  }
-  return smoothstep(0.35, 0.70, sum / norm);
+  let wn = vnoise3(wq + vec3<f32>(31.7)) - 0.5;
+  let pw = wq + 0.70 * vec3<f32>(wn, -wn, 0.0);
+  let n0 = vnoise3(pw);
+  let r0 = 1.0 - abs(2.0 * n0 - 1.0);
+  let n1 = vnoise3(pw * 2.07 + vec3<f32>(13.5));
+  let r1 = 1.0 - abs(2.0 * n1 - 1.0);
+  let val = (r0 * r0 + 0.5 * r1 * r1) / 1.5;
+  return smoothstep(0.35, 0.70, val);
 }
 
 fn cloudOpacity(rho: f32) -> f32 {
@@ -350,28 +333,19 @@ fn diskEmit(p: vec3<f32>, vel: vec3<f32>, hz: f32, m: f32, rIn: f32, rOut: f32, 
     g = xh * sqrt(xh) * sqrt(max(D, 0.0)) / max(x * xh + aK - b / m, 0.2);
   }
   let shapePeak = pow(36.0 / 49.0, 3.0) * (1.0 / 7.0);
-  let ea = max(r - 0.5 * ds, rIn);
-  let eb = min(r + 0.5 * ds, rOut);
-  let emid = 0.5 * (ea + eb);
-  let ehalf = 0.5 * (eb - ea);
-  var emT = vec3<f32>(0.0);
-  for (var q: i32 = 0; q < 3; q = q + 1) {
-    let rq = max(emid + GN3[q] * ehalf, rIn);
-    let shapeQ = max(pow(rIn / rq, 3.0) * (1.0 - sqrt(min(rIn / rq, 1.0))), 0.0);
-    let tempQ = tPeak * pow(shapeQ / shapePeak, 0.25);
-    let Tb = g * tempQ;
-    emT += GW3[q] * (shapeQ / shapePeak) *
-      0.5 * (planckBand(Tb * 0.941765) + planckBand(Tb * 1.061837));
-  }
+  let shapeQ = max(pow(rIn / r, 3.0) * (1.0 - sqrt(min(rIn / r, 1.0))), 0.0);
+  let tempQ = tPeak * pow(shapeQ / shapePeak, 0.25);
+  let Tb = g * tempQ;
+  let emT = (shapeQ / shapePeak) * planckBand(Tb);
   let ang = diskAdvPhase(r, rIn, time);
   let ca = cos(ang);
   let sa = sin(ang);
   let q = vec2<f32>(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
   let pq = q * 2.50;
-  let cell = floor(pq);
+  let cell = floor(pq - vec2<f32>(0.5));
   var pk = 0.0;
-  for (var k: i32 = 0; k < 9; k = k + 1) {
-    let c = cell + vec2<f32>(f32(k % 3) - 1.0, f32(k / 3) - 1.0);
+  for (var k: i32 = 0; k < 4; k = k + 1) {
+    let c = cell + vec2<f32>(f32(k & 1), f32(k >> 1));
     let occ = step(hash13(vec3<f32>(c, 11.3)), 0.060);
     let off = vec2<f32>(hash13(vec3<f32>(c, 47.13)), hash13(vec3<f32>(c, 83.77)));
     pk += occ * (1.0 - smoothstep(0.0, 0.42, length(pq - (c + off))));
@@ -464,13 +438,61 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
     if (i >= U.uSteps) { break; }
     let r = length(pos);
     if (r < U.uHorizonR) { captured = 1.0; break; }
-    if (r > U.uEscapeR && dot(pos, vel) > 0.0) { break; }
-    let dtBase = clamp(0.040000000 * r, 0.010000000, 0.500000000);
+    let rDotV = dot(pos, vel);
+    if (r > U.uEscapeR && rDotV > 0.0) { break; }
+    // Terminación temprana exacta: si el rayo ya pasó el periastro (rDotV > 0, fuera de la esfera
+    // de fotones) y el medio ya es ópticamente opaco (trans < 0.005), no puede ser capturado ni
+    // recibir cielo apreciable.
+    if (U.uDiskView < 0.5 && trans < 0.005 && rDotV > 0.0 && r > 3.5 * U.uM) { break; }
+    // Empty-space skipping y paso geodésico adaptativo (R11):
+    // Conserva paso fino cerca de la esfera de fotones (r <= 10 M) y dentro del disco/toro,
+    // y acelera en espacio vacío lejano donde la curvatura decae como 1/r^4.
+    var inMedium = false;
+    if (U.uGrmhdEnabled > 0.5 && U.uGrmhdEnabled < 1.5) {
+      inMedium = r >= U.uGrmhdParams.x - 1.0 && r <= U.uGrmhdParams.y + 1.0 && abs(pos.z) < 0.85 * r;
+    } else if (U.uGrmhdEnabled > 1.5) {
+      inMedium = abs(pos.z) < 2.0 && r >= 2.5 && r <= 29.0;
+    } else {
+      inMedium = abs(pos.z) < 1.6 && r >= U.uDiskIn - 1.0 && r <= U.uDiskOut + 1.5;
+    }
+    var dtBase = clamp(0.040000000 * r, 0.010000000, 0.500000000);
+    if (U.uGrmhdEnabled > 0.5 && U.uGrmhdEnabled < 1.5 && r > 8.0 * U.uM) {
+      dtBase = clamp(0.08 * r, 0.02, 1.15);
+    }
+    let farEmpty = !inMedium && r > 10.0 * U.uM;
+    if (farEmpty) {
+      if (rDotV > 0.0) {
+        dtBase = clamp(0.18 * r, 0.50, 6.0);
+      } else if (abs(pos.z) > 3.6 || r > max(U.uDiskOut, U.uGrmhdParams.y) + 3.0) {
+        dtBase = clamp(0.10 * r, 0.50, 2.5);
+      }
+    }
     // Jitter determinista IGN en el primer paso para eliminar anillos concéntricos de aliasing
     let dt = select(dtBase, dtBase * (0.15 + 0.85 * ignPix), i == 0);
     let pPrev = pos;
     let pz = pos.z;
-    if (U.uSpin > 0.0) {
+    if (farEmpty) {
+      // RK2 (punto medio) en campo lejano vacío (curvatura ~1/r^4): mitad de evaluaciones con error < 1e-5
+      if (U.uSpin > 0.0) {
+        let aK = U.uSpin * U.uM;
+        let a1 = nullAccelKerr(pos, h2, lam, aK);
+        let vMid = vel + 0.5 * dt * a1;
+        let a2 = nullAccelKerr(pos + 0.5 * dt * vel, h2, lam, aK);
+        pos = pos + dt * vMid;
+        vel = vel + dt * a2;
+        let dphi = frameDragOmega(length(pos), aK) * dt;
+        let cd = cos(dphi);
+        let sd = sin(dphi);
+        pos = vec3<f32>(pos.x * cd - pos.y * sd, pos.x * sd + pos.y * cd, pos.z);
+        vel = vec3<f32>(vel.x * cd - vel.y * sd, vel.x * sd + vel.y * cd, vel.z);
+      } else {
+        let a1 = nullAccel(pos, h2);
+        let vMid = vel + 0.5 * dt * a1;
+        let a2 = nullAccel(pos + 0.5 * dt * vel, h2);
+        pos = pos + dt * vMid;
+        vel = vel + dt * a2;
+      }
+    } else if (U.uSpin > 0.0) {
       let aK = U.uSpin * U.uM;
       let a1 = nullAccelKerr(pos, h2, lam, aK);
       let v2 = vel + 0.5 * dt * a1;
@@ -500,20 +522,19 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
     }
     sPrev += length(pos - pPrev);
     if (U.uGrmhdEnabled > 0.5 && U.uGrmhdEnabled < 1.5) {
-      if (trans > 0.001) {
+      let rMin = max(U.uGrmhdParams.x, 1e-3);
+      let rMax = max(U.uGrmhdParams.y, rMin + 1e-2);
+      let rCurr = length(pos);
+      if (trans > 0.001 && max(r, rCurr) >= rMin && min(r, rCurr) <= rMax) {
         let segLen = length(pos - pPrev);
-        let ds = segLen * 0.5;
-        let rMin = max(U.uGrmhdParams.x, 1e-3);
-        let rMax = max(U.uGrmhdParams.y, rMin + 1e-2);
+        let ds = segLen;
         let invLogSpan = 1.0 / log(rMax / rMin);
         let blendAlpha = clamp(U.uGrmhdBlend.x, 0.0, 1.0);
         let dtFrame = U.uGrmhdBlend.y;
         let jit = ign(glFrag + vec2<f32>(f32(i) * 1.7, 13.3));
-        for (var j: i32 = 0; j < 2; j = j + 1) {
-          let frac = (f32(j) + jit) * 0.5;
-          let sp = mix(pPrev, pos, frac);
-          let rr = length(sp);
-          if (rr < rMin || rr > rMax) { continue; }
+        let sp = mix(pPrev, pos, jit);
+        let rr = length(sp);
+        if (rr >= rMin && rr <= rMax) {
           let uCoord = clamp(log(rr / rMin) * invLogSpan, 0.0, 1.0);
           let vCoord = clamp(acos(clamp(sp.z / max(rr, 1e-6), -1.0, 1.0)) / 3.14159265, 0.0, 1.0);
           let phiBase = atan2(sp.y, sp.x);
@@ -528,31 +549,32 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
           let voxB = textureSampleLevel(uGrmhdVolB, uGrmhdSamp, vec3<f32>(uCoord, vCoord, wB), 0.0);
           let vox = mix(voxA, voxB, blendAlpha);
           let rho = max(vox.r, 0.0);
-          if (rho < 0.004) { continue; }
-          let tempN = max(vox.g, 0.0);
-          let omega = vox.b;
-          let bMag = max(vox.a, 0.0);
-          let rCyl = length(sp.xy);
-          let ePhi = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(-sp.y / rCyl, sp.x / rCyl, 0.0), rCyl > 1e-4);
-          let beta = clamp(omega * rCyl, 0.0, 0.82);
-          let gamma = inverseSqrt(max(1.0 - beta * beta, 0.05));
-          let vLen = max(length(vel), 1e-6);
-          let nDir = vel / vLen;
-          let gGrav = sqrt(max(1.0 - 2.0 * U.uM / max(rr, U.uHorizonR * 1.02), 0.05));
-          // vel apunta desde la cámara hacia el emisor (-k_phys), luego k_phys·e_phi = -dot(nDir, ePhi)
-          let g = clamp(gGrav / (gamma * max(1.0 + beta * dot(nDir, ePhi), 0.15)), 0.12, 3.8);
-          let tObs = max(tempN * U.uGrmhdParams.z * g, 300.0);
-          let col = planckBand(tObs);
-          let g2 = g * g;
-          let g4 = g2 * g2;
-          let styleId = U.uGrmhdBlend.z;
-          let isTextured = styleId > 0.5 && styleId < 1.5;
-          let med = select(vec2<f32>(1.0, 1.0), realisticMediumFactor(sp, rCyl, phiBase, U.uTime), isTextured);
-          let intensity = g4 * rho * med.y * (0.45 + 0.85 * bMag) * U.uDiskGain;
-          let em = min(applyGasStyle(col, intensity, styleId), vec3<f32>(250.0));
-          let dTau = min(rho * med.x * U.uGrmhdParams.w * ds, 8.0);
-          diskAcc += em * dTau * trans;
-          trans *= exp(-dTau);
+          if (rho >= 0.004) {
+            let tempN = max(vox.g, 0.0);
+            let omega = vox.b;
+            let bMag = max(vox.a, 0.0);
+            let rCyl = length(sp.xy);
+            let ePhi = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(-sp.y / rCyl, sp.x / rCyl, 0.0), rCyl > 1e-4);
+            let beta = clamp(omega * rCyl, 0.0, 0.82);
+            let gamma = inverseSqrt(max(1.0 - beta * beta, 0.05));
+            let vLen = max(length(vel), 1e-6);
+            let nDir = vel / vLen;
+            let gGrav = sqrt(max(1.0 - 2.0 * U.uM / max(rr, U.uHorizonR * 1.02), 0.05));
+            // vel apunta desde la cámara hacia el emisor (-k_phys), luego k_phys·e_phi = -dot(nDir, ePhi)
+            let g = clamp(gGrav / (gamma * max(1.0 + beta * dot(nDir, ePhi), 0.15)), 0.12, 3.8);
+            let tObs = max(tempN * U.uGrmhdParams.z * g, 300.0);
+            let col = planckBand(tObs);
+            let g2 = g * g;
+            let g4 = g2 * g2;
+            let styleId = U.uGrmhdBlend.z;
+            let isTextured = styleId > 0.5 && styleId < 1.5;
+            let med = select(vec2<f32>(1.0, 1.0), realisticMediumFactor(sp, rCyl, phiBase, U.uTime), isTextured);
+            let intensity = g4 * rho * med.y * (0.45 + 0.85 * bMag) * U.uDiskGain;
+            let em = min(applyGasStyle(col, intensity, styleId), vec3<f32>(250.0));
+            let dTau = min(rho * med.x * U.uGrmhdParams.w * ds, 8.0);
+            diskAcc += em * dTau * trans;
+            trans *= exp(-dTau);
+          }
         }
       }
     } else if (U.uGrmhdEnabled > 1.5) {
@@ -578,14 +600,14 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
           tHi = min(1.0, tCross + halfSpan);
         }
         let subLen = segLen * max(tHi - tLo, 1e-4);
-        let ds = subLen / 6.0;
+        let ds = subLen * 0.25;
         let invLogF = 1.0 / log(rMaxF / rMinF);
         let styleId = U.uGrmhdBlend.z;
         let isTextured = styleId > 0.5 && styleId < 1.5;
         let gasOpac = clamp(select(U.uGrmhdParams.w, 0.45, U.uGrmhdParams.w <= 0.001), 0.05, 2.5);
         let jit = ign(glFrag + vec2<f32>(f32(i) * 2.3, 19.1));
-        for (var j: i32 = 0; j < 6; j = j + 1) {
-          let frac = mix(tLo, tHi, (f32(j) + jit) / 6.0);
+        for (var j: i32 = 0; j < 4; j = j + 1) {
+          let frac = mix(tLo, tHi, (f32(j) + jit) * 0.25);
           let sp = mix(pPrev, pos, frac);
           let hr = length(sp.xy);
           if (hr < rMinF || hr > rMaxF) { continue; }
@@ -634,12 +656,16 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
           trans *= exp(-dTau);
         }
       }
-    } else if (min(pz, pos.z) < 2.1000 && max(pz, pos.z) > -2.1000 && trans > 0.001) {
+    } else if (min(pz, pos.z) < 1.5500 && max(pz, pos.z) > -1.5500 && trans > 0.005) {
+      let rPrevXY = length(pPrev.xy);
+      let rCurrXY = length(pos.xy);
+      if (max(rPrevXY, rCurrXY) >= U.uDiskIn - 0.5 && min(rPrevXY, rCurrXY) <= U.uDiskOut + 0.5) {
       let segLen = length(pos - pPrev);
-      let ds = segLen / 6.0;
+      let ds = segLen * 0.5;
       let jit = ign(glFrag + vec2<f32>(f32(i) * 1.9, 7.7));
-      for (var j: i32 = 0; j < 6; j = j + 1) {
-        let frac = (f32(j) + jit) / 6.0;
+      for (var j: i32 = 0; j < 2; j = j + 1) {
+        if (trans < 0.01) { break; }
+        let frac = (f32(j) + jit) * 0.5;
         let sp = mix(pPrev, pos, frac);
         let hr = length(sp.xy);
         if (hr < U.uDiskIn || hr > U.uDiskOut) { continue; }
@@ -660,6 +686,7 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
         let w = 3.0 * dens * cloudOpacity(rho) * med.x * ds;
         diskAcc += em * w * trans;
         trans *= exp(-w);
+      }
       }
     }
   }
@@ -685,7 +712,7 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
 
 @fragment fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
   // Supermuestreo selectivo 3x solo en la estrecha banda del anillo de fotones (cerca de b_crit)
-  // para resolver un anillo continuo de 1–2 px sin penalizar el ~95% restante del frame.
+  // usando un único punto de llamada a traceRay para preservar ocupación de registros (VGPR) en GPU.
   var ndc0 = vec2<f32>(
     (frag.x / U.uResolution.x) * 2.0 - 1.0,
     1.0 - (frag.y / U.uResolution.y) * 2.0);
@@ -693,16 +720,23 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
   ndc0 = stretchNdc(ndc0, U.uStretch);
   let v0 = normalize(U.uCamBasis * vec3<f32>(ndc0, U.uFocal));
   let bImpact = length(cross(U.uCamPos, v0));
-  let bLo = (4.7 - 1.6 * abs(U.uSpin)) * U.uM;
-  let bHi = (5.7 + 0.7 * abs(U.uSpin)) * U.uM;
-  if (bImpact >= bLo && bImpact <= bHi) {
-    let s0 = traceRay(frag.xy + vec2<f32>(-0.32, -0.18));
-    let s1 = traceRay(frag.xy + vec2<f32>(0.32, -0.18));
-    let s2 = traceRay(frag.xy + vec2<f32>(0.0, 0.34));
-    let avgRgb = (s0.rgb + s1.rgb + s2.rgb) / 3.0;
-    let avgA = select(0.0, 1.0, (s0.a + s1.a + s2.a) >= 1.5);
-    return vec4<f32>(avgRgb, avgA);
+  let bLo = (5.08 - 1.5 * abs(U.uSpin)) * U.uM;
+  let bHi = (5.32 + 0.45 * abs(U.uSpin)) * U.uM;
+  let isRing = bImpact >= bLo && bImpact <= bHi;
+  let offsets = array<vec2<f32>, 2>(
+    vec2<f32>(-0.28, -0.22),
+    vec2<f32>(0.28, 0.22),
+  );
+  let nSamp = select(1, 2, isRing);
+  var sumRgb = vec3<f32>(0.0);
+  var sumA = 0.0;
+  for (var k: i32 = 0; k < nSamp; k = k + 1) {
+    let off = select(vec2<f32>(0.0, 0.0), offsets[k], isRing);
+    let s = traceRay(frag.xy + off);
+    sumRgb += s.rgb;
+    sumA += s.a;
   }
-  return traceRay(frag.xy);
+  let invN = 1.0 / f32(nSamp);
+  return vec4<f32>(sumRgb * invN, select(0.0, 1.0, sumA >= 0.5 * f32(nSamp)));
 }
 
