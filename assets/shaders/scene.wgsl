@@ -22,9 +22,13 @@ struct SceneUniforms {
   uLens: f32,
   uGrav: f32,
   uSpin: f32,
+  uGrmhdEnabled: f32,
+  uGrmhdParams: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> U: SceneUniforms;
 @group(0) @binding(1) var uPlanckLut: texture_2d<f32>;
+@group(0) @binding(2) var uGrmhdVol: texture_3d<f32>;
+@group(0) @binding(3) var uGrmhdSamp: sampler;
 
 fn hash13(p_in: vec3<f32>) -> f32 {
   var p = fract(p_in * 0.1031);
@@ -387,7 +391,48 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
       vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
     }
     sPrev += length(pos - pPrev);
-    if (min(pz, pos.z) < 2.1000 && max(pz, pos.z) > -2.1000 && trans > 0.001) {
+    if (U.uGrmhdEnabled > 0.5) {
+      if (trans > 0.001) {
+        let segLen = length(pos - pPrev);
+        let ds = segLen * 0.5;
+        let rMin = max(U.uGrmhdParams.x, 1e-3);
+        let rMax = max(U.uGrmhdParams.y, rMin + 1e-2);
+        let invLogSpan = 1.0 / log(rMax / rMin);
+        let jit = hash13(vec3<f32>(glFrag, 13.3));
+        for (var j: i32 = 0; j < 2; j = j + 1) {
+          let frac = (f32(j) + jit) * 0.5;
+          let sp = mix(pPrev, pos, frac);
+          let rr = length(sp);
+          if (rr < rMin || rr > rMax) { continue; }
+          let uCoord = clamp(log(rr / rMin) * invLogSpan, 0.0, 1.0);
+          let vCoord = clamp(acos(clamp(sp.z / max(rr, 1e-6), -1.0, 1.0)) / 3.14159265, 0.0, 1.0);
+          let phi = atan2(sp.y, sp.x) - 0.15 * U.uTime;
+          let wCoord = fract(phi / 6.28318530 + 1.0);
+          let vox = textureSampleLevel(uGrmhdVol, uGrmhdSamp, vec3<f32>(uCoord, vCoord, wCoord), 0.0);
+          let rho = max(vox.r, 0.0);
+          if (rho < 0.004) { continue; }
+          let tempN = max(vox.g, 0.0);
+          let omega = vox.b;
+          let bMag = max(vox.a, 0.0);
+          let rCyl = length(sp.xy);
+          let ePhi = select(vec3<f32>(0.0, 1.0, 0.0), vec3<f32>(-sp.y / rCyl, sp.x / rCyl, 0.0), rCyl > 1e-4);
+          let beta = clamp(omega * rCyl, 0.0, 0.82);
+          let gamma = inverseSqrt(max(1.0 - beta * beta, 0.05));
+          let vLen = max(length(vel), 1e-6);
+          let nDir = vel / vLen;
+          let gGrav = sqrt(max(1.0 - 2.0 * U.uM / max(rr, U.uHorizonR * 1.02), 0.05));
+          let g = clamp(gGrav / (gamma * max(1.0 - beta * dot(nDir, ePhi), 0.15)), 0.12, 3.8);
+          let tObs = max(tempN * U.uGrmhdParams.z * g, 300.0);
+          let col = planckBand(tObs);
+          let g2 = g * g;
+          let g4 = g2 * g2;
+          let em = col * g4 * rho * (0.55 + 0.9 * bMag) * U.uDiskGain;
+          let dTau = rho * U.uGrmhdParams.w * ds;
+          diskAcc += em * dTau * trans;
+          trans *= exp(-dTau);
+        }
+      }
+    } else if (min(pz, pos.z) < 2.1000 && max(pz, pos.z) > -2.1000 && trans > 0.001) {
       let segLen = length(pos - pPrev);
       let ds = segLen / 6.0;
       let jit = hash13(vec3<f32>(glFrag, 7.7));

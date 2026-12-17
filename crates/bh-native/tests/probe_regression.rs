@@ -2,7 +2,9 @@
 //! verifica paridad exacta contra el viewport baseline Brave 780×441 (`frac≈0.0401`, `[324, 455]`,
 //! disco `0.5380`, spin ratio `3.58`) y contra 780×580 nativo.
 
-use bh_native::probe::{assert_probe_contract, probe_kerr_stability, run_probe_suite};
+use bh_native::probe::{
+    assert_probe_contract, probe_grmhd_volume, probe_kerr_stability, run_probe_suite,
+};
 use bh_physics::config::RENDER_STEPS;
 
 #[test]
@@ -74,4 +76,27 @@ fn kerr_high_spin_low_quality_has_zero_nan_or_inf_in_scene() {
             );
         }
     }
+}
+
+#[test]
+fn grmhd_3d_torus_renders_without_nan_and_preserves_shadow() {
+    let rep = probe_grmhd_volume(640, 480, false, None)
+        .expect("probe_grmhd_volume debe renderizar toro Fishbone–Moncrief 3D");
+    assert_eq!(rep.scene_non_finite_pixels, 0, "NaN/Inf detectados en ray-marching GRMHD");
+    assert!(
+        rep.div_b_max < 1e-12,
+        "diagnóstico ∇·B del toro GRMHD debe ser ~0: {}",
+        rep.div_b_max
+    );
+    assert!(
+        rep.lit_pixels > 5000,
+        "emisión volumétrica GRMHD demasiado baja: {} px iluminados",
+        rep.lit_pixels
+    );
+    assert!(
+        (0.02..=0.12).contains(&rep.black_frac),
+        "sombra en modo GRMHD fuera de rango: black_frac={:.4}",
+        rep.black_frac
+    );
+    assert!(rep.regime_label.contains("GRMHD ideal / no radiativo"));
 }

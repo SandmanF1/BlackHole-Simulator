@@ -13,7 +13,7 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::camera::look_at;
 
-/// Uniforms de la pasada principal (`assets/shaders/scene.wgsl`, 160 bytes).
+/// Uniforms de la pasada principal (`assets/shaders/scene.wgsl`, 176 bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct SceneUniforms {
@@ -43,7 +43,10 @@ pub struct SceneUniforms {
     pub u_lens: f32,
     pub u_grav: f32,
     pub u_spin: f32,
-    pub _pad2: f32,
+    /// `0.0` = disco analítico Page–Thorne, `1.0` = volumen 3D GRMHD `.bhvol`.
+    pub u_grmhd_enabled: f32,
+    /// `[r_min, r_max, temp_scale_k, opacity_gain]` del volumen GRMHD activo.
+    pub u_grmhd_params: [f32; 4],
 }
 
 impl SceneUniforms {
@@ -87,7 +90,8 @@ impl SceneUniforms {
             u_lens: 1.0,
             u_grav: 1.0,
             u_spin: KERR_A_STAR as f32,
-            _pad2: 0.0,
+            u_grmhd_enabled: 0.0,
+            u_grmhd_params: [1.5, 36.0, 14_000.0, 2.4],
         }
     }
 }
@@ -164,7 +168,7 @@ mod tests {
 
     #[test]
     fn scene_uniforms_match_wgsl_layout_exactly() {
-        assert_eq!(size_of::<SceneUniforms>(), 160);
+        assert_eq!(size_of::<SceneUniforms>(), 176);
         assert_eq!(offset_of!(SceneUniforms, u_cam_pos), 0);
         assert_eq!(offset_of!(SceneUniforms, u_cam_basis), 16);
         assert_eq!(offset_of!(SceneUniforms, u_m), 64);
@@ -188,6 +192,8 @@ mod tests {
         assert_eq!(offset_of!(SceneUniforms, u_lens), 144);
         assert_eq!(offset_of!(SceneUniforms, u_grav), 148);
         assert_eq!(offset_of!(SceneUniforms, u_spin), 152);
+        assert_eq!(offset_of!(SceneUniforms, u_grmhd_enabled), 156);
+        assert_eq!(offset_of!(SceneUniforms, u_grmhd_params), 160);
     }
 
     #[test]

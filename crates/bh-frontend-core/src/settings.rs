@@ -18,6 +18,8 @@ pub struct Settings {
     pub lens: bool,
     pub grav: bool,
     pub disk_view: bool,
+    #[serde(default)]
+    pub grmhd_enabled: bool,
     pub overlays: bool,
     pub muted: bool,
 }
@@ -32,6 +34,7 @@ impl Default for Settings {
             lens: true,
             grav: true,
             disk_view: false,
+            grmhd_enabled: false,
             overlays: false,
             muted: false,
         }

@@ -568,6 +568,106 @@ pub fn probe_kerr_stability(
     })
 }
 
+/// Reporte de sonda headless del volumen 3D GRMHD `.bhvol` (R7.2/R7.3).
+#[derive(Debug, Clone)]
+pub struct GrmhdProbeReport {
+    pub scene_non_finite_pixels: usize,
+    pub lit_pixels: usize,
+    pub black_frac: f64,
+    pub div_b_max: f32,
+    pub regime_label: &'static str,
+}
+
+/// Renderiza el toro Fishbone–Moncrief `.bhvol` en 3D vía ray-marching volumétrico y valida
+/// ausencia de NaN/Inf, emisión térmica visible y conservación de sombra.
+pub fn probe_grmhd_volume(
+    width: u32,
+    height: u32,
+    force_software: bool,
+    out_png: Option<&Path>,
+) -> Result<GrmhdProbeReport, String> {
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        1,
+    );
+    let hdr = renderer.grmhd_header();
+
+    let mut u = SceneUniforms::default_for_resolution(width, height);
+    u.u_spin = hdr.spin_a;
+    u.u_horizon_r = kerr_horizon_r(f64::from(hdr.spin_a), M)
+        .map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
+    u.u_grmhd_enabled = 1.0;
+    u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 2.4];
+
+    let (out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-grmhd-out",
+    );
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("bh-grmhd-enc"),
+        });
+    renderer.render_to_view(&gpu.queue, &mut encoder, &out_view, &u);
+    let img_rb = encode_readback(&gpu.device, &mut encoder, &out_tex, width, height, 4);
+    let (scene_tex, sw, sh) = renderer.scene_texture();
+    let scene_rb = encode_readback(&gpu.device, &mut encoder, scene_tex, sw, sh, 8);
+    gpu.queue.submit(Some(encoder.finish()));
+
+    let img = map_readback_sync(&gpu.device, &img_rb)?;
+    let hdr_raw = map_readback_sync(&gpu.device, &scene_rb)?;
+    if let Some(path) = out_png {
+        write_png(path, width, height, &img)?;
+    }
+
+    let mut scene_non_finite_pixels = 0usize;
+    let mut captured_px = 0usize;
+    let total_px = (width as usize) * (height as usize);
+    for px in hdr_raw.as_chunks::<8>().0 {
+        let mut bad = false;
+        let mut alpha = 1.0_f32;
+        for c in 0..4 {
+            let bits = u16::from_le_bytes([px[c * 2], px[c * 2 + 1]]);
+            let v = half_to_f32(bits);
+            if !v.is_finite() {
+                bad = true;
+            } else if c == 3 {
+                alpha = v;
+            }
+        }
+        if bad {
+            scene_non_finite_pixels += 1;
+        }
+        if alpha < 0.5 {
+            captured_px += 1;
+        }
+    }
+
+    let mut lit_pixels = 0usize;
+    for px in img.as_chunks::<4>().0 {
+        let m = px[0].max(px[1]).max(px[2]);
+        if m > 20 {
+            lit_pixels += 1;
+        }
+    }
+
+    Ok(GrmhdProbeReport {
+        scene_non_finite_pixels,
+        lit_pixels,
+        black_frac: captured_px as f64 / total_px.max(1) as f64,
+        div_b_max: hdr.div_b_max,
+        regime_label: hdr.regime_label(),
+    })
+}
+
 /// Valida el reporte contra el contrato de `tools/browser-check.sh` para cualquier resolución.
 pub fn assert_probe_contract(report: &ProbeReport) -> Result<(), String> {
     let b = &report.baseline;

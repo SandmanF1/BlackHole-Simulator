@@ -30,5 +30,6 @@ wgpu = "30.0.2"
 winit = "0.30.13"
 
 bh-physics = { path = "crates/bh-physics" }
+bh-grmhd = { path = "crates/bh-grmhd" }
 bh-render = { path = "crates/bh-render" }
 bh-frontend-core = { path = "crates/bh-frontend-core" }

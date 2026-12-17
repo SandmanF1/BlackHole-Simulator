@@ -227,6 +227,11 @@ impl InteractiveApp {
         u.u_lens = if self.settings.lens { 1.0 } else { 0.0 };
         u.u_grav = if self.settings.grav { 1.0 } else { 0.0 };
         u.u_disk_view = if self.settings.disk_view { 1.0 } else { 0.0 };
+        u.u_grmhd_enabled = if self.settings.grmhd_enabled { 1.0 } else { 0.0 };
+        if let Some(gpu) = self.gpu.as_ref() {
+            let hdr = gpu.renderer.grmhd_header();
+            u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 2.4];
+        }
         u.u_time = self.visual_time as f32;
         if self.sim.state.phase == Phase::Captured {
             let lvl = capture_flash_level(self.capture_flash_frames);
@@ -332,6 +337,7 @@ impl InteractiveApp {
         }
 
         let uniforms = self.build_uniforms(width, height);
+        let grmhd_hdr = gpu.renderer.grmhd_header();
         let tel = telemetry(&self.sim).ok();
         let adapter_name = gpu.adapter_name.clone();
         let fps = self.fps_smooth;
@@ -453,6 +459,23 @@ impl InteractiveApp {
                         ui.checkbox(&mut settings.lens, "Lente gravitacional [L]");
                         ui.checkbox(&mut settings.grav, "Gravedad GR [G]");
                         ui.checkbox(&mut settings.disk_view, "Vista solo disco");
+                        ui.checkbox(
+                            &mut settings.grmhd_enabled,
+                            "Volumen GRMHD 3D (.bhvol) ↔ Disco analítico",
+                        );
+                        if settings.grmhd_enabled {
+                            ui.small(format!(
+                                "Régimen: {}",
+                                grmhd_hdr.regime_label()
+                            ));
+                            ui.small(format!(
+                                "Malla {:?} · a*={:.2} · Γ={:.2} · max|∇·B|={:.1e}",
+                                grmhd_hdr.dims,
+                                grmhd_hdr.spin_a,
+                                grmhd_hdr.eos_gamma,
+                                grmhd_hdr.div_b_max
+                            ));
+                        }
                         ui.checkbox(&mut paused, "Pausa [P]");
 
                         ui.separator();

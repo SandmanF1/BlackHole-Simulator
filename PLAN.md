@@ -171,12 +171,12 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
   - **Gate:** `./verify-rust.sh` verde; comparación física contra literatura y referencia CPU `bh-ref-cpu`.
 
 #### R7 — Pipeline GRMHD offline (`bh-grmhd`) y volúmenes 3D `wgpu`
-- [ ] **R7.1 — Formato compacto `.bhvol` y herramienta de ingesta offline** *(activar STOP-4 si requiere decisión sobre HDF5 C-lib vs conversor Python)*
+- [x] **R7.1 — Formato compacto `.bhvol` y herramienta de ingesta offline** *(activar STOP-4 si requiere decisión sobre HDF5 C-lib vs conversor Python)*
   - Especificar formato binario `.bhvol`: cabecera con métrica ($a_*$), tipo de malla (esférica-logarítmica / Boyer–Lindquist / Kerr–Schild), metadatos de EOS, diagnóstico de $\nabla \cdot B \approx 0$ y etiquetas explícitas de régimen (GRMHD ideal / no radiativo) + campos $\rho, T/\varepsilon, u^\mu, B$ empaquetados en `f16`.
   - Conversor reproducible desde salidas de HARM3D / Athena++ / BHAC (toro Fishbone–Moncrief magnetizado) + fixture sintético determinista para tests.
-- [ ] **R7.2 — Lector en memoria (`wasm32`-safe) y texturas 3D en `bh-render`**
+- [x] **R7.2 — Lector en memoria (`wasm32`-safe) y texturas 3D en `bh-render`**
   - Subir volúmenes `.bhvol` a texturas 3D `wgpu` (`Rgba16Float`), con ray-marching volumétrico relativista sobre las geodésicas Kerr (post-proceso térmico Planck en primera fase; sincrotrón/polarización en fase posterior).
-- [ ] **R7.3 — Toggle en vivo GRMHD ↔ disco analítico**
+- [x] **R7.3 — Toggle en vivo GRMHD ↔ disco analítico**
   - Selector en `bh-native` (y expuesto en `bh-frontend-core`) para alternar en vivo entre volumen GRMHD y disco Page–Thorne, mostrando siempre la etiqueta de límites físicos del snapshot cargado.
   - **Gate:** `./verify-rust.sh` verde; render GRMHD validado en sonda headless y `bh-ref-cpu`.
 
