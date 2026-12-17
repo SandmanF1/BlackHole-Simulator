@@ -138,6 +138,8 @@ pub struct AdvancedParams {
     pub fluid_mdot: f64,
     pub fluid_inject_r: f64,
     pub fluid_clumpy_inflow: bool,
+    pub disk_aspect_h_r: f64,
+    pub gas_opacity: f64,
 }
 
 impl Default for AdvancedParams {
@@ -158,6 +160,8 @@ impl Default for AdvancedParams {
             fluid_mdot: 0.35,
             fluid_inject_r: 12.0,
             fluid_clumpy_inflow: true,
+            disk_aspect_h_r: 0.025,
+            gas_opacity: 0.45,
         }
     }
 }

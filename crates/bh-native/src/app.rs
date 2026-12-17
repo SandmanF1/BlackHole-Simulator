@@ -333,9 +333,16 @@ impl InteractiveApp {
         };
         if let Some(gpu) = self.gpu.as_ref() {
             let hdr = gpu.renderer.grmhd_header();
-            u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 1.1];
+            let op = adv.gas_opacity.clamp(0.05, 2.5) as f32;
+            let op_param = if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
+                1.1 * op
+            } else {
+                op
+            };
+            u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, op_param];
         }
         u.u_grmhd_blend[2] = self.settings.gas_style.as_shader_id();
+        u.u_grmhd_blend[3] = adv.disk_aspect_h_r.clamp(0.008, 0.20) as f32;
         if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
             if let Some(seq) = self.grmhd_seq.as_ref() {
                 let (_, _, alpha, dt_frame) = seq.sample_pair(self.visual_time, self.grmhd_loop);
@@ -643,6 +650,14 @@ impl InteractiveApp {
                                     .text("Ganancia emisión"),
                             );
                             ui.add(
+                                egui::Slider::new(&mut settings.advanced.disk_aspect_h_r, 0.008..=0.20)
+                                    .text("Relación aspecto H/R"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.gas_opacity, 0.05..=2.0)
+                                    .text("Opacidad del gas"),
+                            );
+                            ui.add(
                                 egui::Slider::new(&mut settings.advanced.fluid_alpha_visc, 0.005..=0.25)
                                     .text("Viscosidad α (Fluido 2D)"),
                             );
@@ -840,6 +855,10 @@ impl InteractiveApp {
                             ui.add(
                                 egui::Slider::new(&mut settings.advanced.fluid_inject_r, 4.5..=26.0)
                                     .text("Radio de inyección [M]"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.gas_opacity, 0.05..=2.0)
+                                    .text("Opacidad del gas"),
                             );
                             ui.checkbox(
                                 &mut settings.advanced.fluid_clumpy_inflow,

@@ -1155,6 +1155,8 @@ pub fn probe_live_fluid_2d(
     u.u_spin = 0.90;
     u.u_horizon_r = kerr_horizon_r(0.90, M).map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
     u.u_grmhd_enabled = 2.0;
+    u.u_grmhd_params[3] = 0.45; // opacidad realista por defecto
+    u.u_grmhd_blend[3] = 0.025; // disco delgado H/R = 0.025
     if let Ok(style_str) = std::env::var("BH_FLUID2D_STYLE") {
         if let Ok(sid) = style_str.parse::<f32>() {
             u.u_grmhd_blend[2] = sid;

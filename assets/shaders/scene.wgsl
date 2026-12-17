@@ -274,24 +274,35 @@ fn ehtAfmhot(xIn: f32) -> vec3<f32> {
   return vec3<f32>(r, g, b);
 }
 
-// Textura volumétrica astrofísica multi-escala (filamentos cizallados + grumos densos)
-// para el modo cinematográfico SIN alterar el color físico de cuerpo negro de Planck.
+// Partículas dispersas y grumos orgánicos volumétricos (sin nitidez artificial)
+// para el modo texturizado conservando 100% el color físico de cuerpo negro de Planck.
 fn realisticMediumFactor(sp: vec3<f32>, hr: f32, phi: f32, time: f32) -> vec2<f32> {
-  let lnR = log(max(hr, 1.0));
   let om = omegaKerrDisk(hr, U.uM, U.uSpin);
-  let phAdv = phi - om * time;
-  let ca = cos(0.35 * om * time);
-  let sa = sin(0.35 * om * time);
+  let ang = 0.25 * om * time;
+  let ca = cos(ang);
+  let sa = sin(ang);
   let q2 = vec2<f32>(sp.x * ca + sp.y * sa, -sp.x * sa + sp.y * ca);
-  let n1 = vnoise3(vec3<f32>(q2 * 0.55, sp.z * 1.4));
-  let n2 = vnoise3(vec3<f32>(q2 * 1.45 + vec2<f32>(17.3, -9.1), sp.z * 2.8));
-  let n3 = vnoise3(vec3<f32>(q2 * 3.10 + vec2<f32>(-23.7, 31.4), sp.z * 5.0));
-  let ridge1 = 1.0 - abs(2.0 * n1 - 1.0);
-  let ridge2 = 1.0 - abs(2.0 * n2 - 1.0);
-  let stria = 0.5 + 0.5 * sin(8.0 * phAdv - 18.0 * lnR + 3.0 * n1);
-  let knots = smoothstep(0.28, 0.86, 0.45 * ridge1 * ridge1 + 0.35 * ridge2 + 0.20 * n3);
-  let densityMod = clamp(0.25 + 1.55 * knots * (0.60 + 0.65 * stria), 0.15, 2.2);
-  let emitMod = clamp(0.40 + 1.35 * pow(knots, 1.3) * (0.65 + 0.70 * stria), 0.20, 2.4);
+  // Nubes suaves multi-escala (fBM orgánico, sin estrías sinusoidales artificiales)
+  let nLarge = vnoise3(vec3<f32>(q2 * 0.38, sp.z * 2.2));
+  let nMid = vnoise3(vec3<f32>(q2 * 0.95 + vec2<f32>(11.7, -7.3), sp.z * 4.5));
+  let nFine = vnoise3(vec3<f32>(q2 * 2.20 + vec2<f32>(-19.1, 23.4), sp.z * 8.0));
+  let wispy = smoothstep(0.22, 0.82, 0.55 * nLarge + 0.30 * nMid + 0.15 * nFine);
+  // Grumos / partículas dispersas en celdas 3D suaves
+  let pCell = vec3<f32>(q2 * 1.15, sp.z * 3.5);
+  let cellId = floor(pCell);
+  let cellF = fract(pCell);
+  let rndPos = vec3<f32>(
+    0.25 + 0.50 * hash13(cellId + vec3<f32>(3.1, 7.3, 1.7)),
+    0.25 + 0.50 * hash13(cellId + vec3<f32>(17.9, 5.1, 11.3)),
+    0.25 + 0.50 * hash13(cellId + vec3<f32>(29.3, 13.7, 2.9)),
+  );
+  let clumpOcc = smoothstep(0.42, 0.90, hash13(cellId + vec3<f32>(41.2, 19.8, 7.1)));
+  let dClump = length(cellF - rndPos);
+  let cellEdge = min(min(cellF.x, 1.0 - cellF.x), min(cellF.y, 1.0 - cellF.y));
+  let clump = clumpOcc * exp(-10.0 * dClump * dClump) * smoothstep(0.0, 0.22, cellEdge);
+  let densityMod = clamp(0.35 + 0.95 * wispy + 0.85 * clump, 0.15, 2.1);
+  let emitMod = clamp(0.45 + 0.85 * wispy + 0.95 * clump, 0.25, 2.2);
+  let _unused = phi;
   return vec2<f32>(densityMod, emitMod);
 }
 
@@ -540,29 +551,54 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
         }
       }
     } else if (U.uGrmhdEnabled > 1.5) {
-      // Modo LiveFluid2D: lee (Σ, T_n, v_r, dv_phi) desde textura 2D del Compute Shader MUSCL-MC
-      if (min(pz, pos.z) < 2.2000 && max(pz, pos.z) > -2.2000 && trans > 0.001) {
-        let segLen = length(pos - pPrev);
-        let ds = segLen / 5.0;
-        let rMinF = 3.0;
-        let rMaxF = 28.0;
+      // Modo LiveFluid2D: disco delgado físico H(r) = (H/R) * r * f_ISCO(r) con cruce ecuatorial seguro
+      let rMinF = 3.0;
+      let rMaxF = 28.0;
+      let aspectHR = clamp(select(U.uGrmhdBlend.w, 0.025, U.uGrmhdBlend.w <= 0.001), 0.008, 0.20);
+      let hrMid = 0.5 * (length(pPrev.xy) + length(pos.xy));
+      let fIscoMid = sqrt(max(1.0 - sqrt(min(rMinF / max(hrMid, rMinF), 1.0)), 0.08));
+      let hMax = max(aspectHR * min(hrMid, rMaxF) * fIscoMid, 0.03);
+      let crossedEq = (pz * pos.z) <= 0.0;
+      let nearEq = min(abs(pz), abs(pos.z)) < 3.5 * hMax;
+      if ((crossedEq || nearEq) && trans > 0.001) {
+        let segVec = pos - pPrev;
+        let segLen = length(segVec);
+        // Sub-ventana local centrada en el cruce ecuatorial para no saltar discos finos (H/R ~ 0.025)
+        var tLo = 0.0;
+        var tHi = 1.0;
+        if (crossedEq && abs(segVec.z) > 1e-4) {
+          let tCross = clamp(-pz / segVec.z, 0.0, 1.0);
+          let halfSpan = clamp(3.5 * hMax / abs(segVec.z), 0.02, 1.0);
+          tLo = max(0.0, tCross - halfSpan);
+          tHi = min(1.0, tCross + halfSpan);
+        }
+        let subLen = segLen * max(tHi - tLo, 1e-4);
+        let ds = subLen / 6.0;
         let invLogF = 1.0 / log(rMaxF / rMinF);
         let styleId = U.uGrmhdBlend.z;
         let isTextured = styleId > 0.5 && styleId < 1.5;
+        let gasOpac = clamp(select(U.uGrmhdParams.w, 0.45, U.uGrmhdParams.w <= 0.001), 0.05, 2.5);
         let jit = ign(glFrag + vec2<f32>(f32(i) * 2.3, 19.1));
-        for (var j: i32 = 0; j < 5; j = j + 1) {
-          let frac = (f32(j) + jit) / 5.0;
+        for (var j: i32 = 0; j < 6; j = j + 1) {
+          let frac = mix(tLo, tHi, (f32(j) + jit) / 6.0);
           let sp = mix(pPrev, pos, frac);
           let hr = length(sp.xy);
           if (hr < rMinF || hr > rMaxF) { continue; }
-          let densZ = slabDensity(sp.z, hr, rMinF, 0.28);
-          if (densZ < 0.02) { continue; }
+          let fIsco = sqrt(max(1.0 - sqrt(min(rMinF / hr, 1.0)), 0.08));
+          let hLocal = max(aspectHR * hr * fIsco, 0.025);
+          let zRatio = sp.z / hLocal;
+          if (abs(zRatio) > 3.5) { continue; }
+          // Perfil vertical gaussiano físico exp(-z^2 / (2 H^2)) sin inflado de colas altas
+          let densZ = exp(-0.5 * zRatio * zRatio);
+          // Atenuación radial suave en bordes interior y exterior (elimina pared vertical en r_max)
+          let edgeFade = smoothstep(rMinF, rMinF * 1.18, hr) * smoothstep(rMaxF, rMaxF * 0.76, hr);
+          if (edgeFade < 0.002) { continue; }
           let uF = clamp(log(hr / rMinF) * invLogF, 0.0, 1.0);
           let phiF = atan2(sp.y, sp.x);
           let vF = fract(phiF / 6.28318530 + 1.0);
           let st = textureSampleLevel(uFluid2D, uFluidSamp, vec2<f32>(uF, vF), 0.0);
-          let sig = max(st.r, 0.0);
-          if (sig < 0.003) { continue; }
+          let sig = max(st.r, 0.0) * edgeFade;
+          if (sig < 0.002) { continue; }
           let tempN = clamp(st.g, 0.10, 4.0);
           let vr = st.b;
           let vKep = clamp(hr * omegaKerrDisk(hr, U.uM, U.uSpin), 0.05, 0.72);
@@ -576,23 +612,19 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
           let gGrav = sqrt(max(1.0 - 2.0 * U.uM / max(hr, U.uHorizonR * 1.02), 0.05));
           // vel apunta desde cámara hacia emisor (-k_phys)
           let g = clamp(gGrav / (gamma * max(1.0 + dot(nDir, vVec), 0.15)), 0.12, 3.8);
-          // Escala térmica calibrada: T_em ~ 8500–10500 K en el ISCO enfriándose a ~2400 K en el borde
-          // -> con T_obs = g*T_em e I_obs = g^4*I_em: ala izquierda azul-blanco (g>1), derecha ámbar-rojo (g<1)
-          let tEm = tempN * 6200.0;
+          // Escala térmica Planck realista: núcleo interior blanco-azulado (~10000 K), medio amarillo-naranja, borde rojo
+          let tEm = tempN * 5800.0 * mix(0.65, 1.15, edgeFade);
           let tObs = max(tEm * g, 300.0);
           let col = planckBand(tObs);
           let g2 = g * g;
           let g4 = g2 * g2;
           let med = select(vec2<f32>(1.0, 1.0), realisticMediumFactor(sp, hr, phiF, U.uTime), isTextured);
-          // Filamentos finos cizallados acoplados a la densidad local del fluido 2D
-          let streak = 0.65 + 0.70 * smoothstep(0.25, 0.85,
-            0.55 * (0.5 + 0.5 * sin(6.0 * phiF - 14.0 * log(hr) + 0.5 * U.uTime * omegaKerrDisk(hr, U.uM, U.uSpin)))
-            + 0.45 * vnoise3(vec3<f32>(sp.xy * 0.45, sp.z * 0.8)));
-          let sigSharp = pow(sig, 1.25) * streak;
-          let intensity = g4 * sigSharp * med.y * U.uDiskGain * 0.55;
+          // Densidad volumétrica física ρ = Σ / (√(2π) H) * exp(-z^2 / (2 H^2))
+          let rhoVol = (sig * densZ) / max(2.5066 * hLocal, 0.08);
+          let intensity = g4 * rhoVol * med.y * U.uDiskGain * 0.65;
           let em = min(applyGasStyle(col, intensity, styleId), vec3<f32>(250.0));
-          // Opacidad físicamente gruesa en regiones densas, semitransparente en bordes exteriores
-          let dTau = min(5.8 * densZ * sigSharp * med.x * ds, 12.0);
+          // Opacidad controlada por gasOpac: colas altas nunca saturan τ > 1
+          let dTau = min(2.6 * gasOpac * rhoVol * med.x * ds, 6.0);
           diskAcc += em * dTau * trans;
           trans *= exp(-dTau);
         }
