@@ -57,9 +57,12 @@
       if (!site.meta.pills.some(function (p) { return p.label === 'Rama rust · Bloque A (R0–R3) cerrado'; })) {
         site.meta.pills.push({ label: 'Rama rust · Bloque A (R0–R3) cerrado', cls: 'pill-cyan' });
       }
-      site.meta.searchPlaceholder = 'Buscar en Rust R0–R3 (Bloque A), Núcleo Físicas, Interface o Render y visuales...';
+      if (!site.meta.pills.some(function (p) { return p.label === 'Rama rust · R4–R6 cerrados'; })) {
+        site.meta.pills.push({ label: 'Rama rust · R4–R6 cerrados', cls: 'pill-green' });
+      }
+      site.meta.searchPlaceholder = 'Buscar en Rust R0–R6, Núcleo Físicas, Interface o Render y visuales...';
       if (Array.isArray(site.meta.originalDocs)) {
-        ['PLAN.md', 'verify-rust.sh', 'tests/fixtures/oracle-v1.json', 'crates/bh-render/src/pipeline.rs', 'crates/bh-native/src/probe.rs', 'crates/bh-frontend-core/src/keymap.rs', 'crates/bh-frontend-core/src/settings.rs', 'crates/bh-frontend-core/src/input.rs', 'crates/bh-native/src/app.rs', 'assets/shaders/scene.wgsl'].forEach(function (d) {
+        ['PLAN.md', 'verify-rust.sh', 'tests/fixtures/oracle-v1.json', 'crates/bh-render/src/pipeline.rs', 'crates/bh-native/src/probe.rs', 'crates/bh-frontend-core/src/keymap.rs', 'crates/bh-frontend-core/src/settings.rs', 'crates/bh-frontend-core/src/input.rs', 'crates/bh-native/src/app.rs', 'assets/shaders/scene.wgsl', 'crates/bh-ref-cpu/src/tracer.rs', 'crates/bh-ref-cpu/src/validation.rs', 'crates/bh-physics/src/kerr3d.rs', 'crates/bh-physics/src/rk45.rs', 'crates/bh-physics/src/tetrad.rs', 'crates/bh-physics/src/spectrum.rs'].forEach(function (d) {
           if (site.meta.originalDocs.indexOf(d) === -1) site.meta.originalDocs.push(d);
         });
       }
@@ -71,6 +74,7 @@
 
     if (site.overview) {
       var rustDesc = ' Rama rust activa (2026-12-17): Bloque A completo (R0–R3) con workspace de 7 crates, wrapper tools/cargo.sh, fixture oracle-v1.json (12 casos / 212 semillas), port completo de los 13 módulos de física f64 a crates/bh-physics con paridad |Δ| ≤ 1e-12, pipeline wgpu HDR de 5 pasadas con sonda headless Vulkan nativa RX 7600, además de R3 cerrado: bh-frontend-core (keymap/settings/input wasm32-safe), app nativa interactiva winit+egui-wgpu con persistencia JSON y --bench (64.1 FPS a 780×580 / 17.7 FPS a 1920×1080 en RX 7600), limpieza de legado JS, default_fonts en egui, sanitización HDR/presets de spin e integrador Kerr 3D con Carter Q y Lense-Thirring.';
+      rustDesc += ' Bloque B R4–R6 cerrado (2026-12-17): bh-ref-cpu f64+rayon (RK4 orden 3.998/4.004, deriva nula Kerr ~3e-14, constantes E/Lz/Q 1e-16..1e-14), kerr3d Boyer–Lindquist en tiempo de Mino + Carter Q con rk45 adaptativo (anillos de fotones n≥2) y tétrada ZAMO ortonormal (<1e-13) con aberración/Doppler y tensor de marea, y LUT espectral Planck f64→Rgba32Float de 1024 muestras en ln(T) [300 K, 1e7 K] con error <1e-3, textureLoad+mix wasm32-safe y benchmark RX 7600 780×580 64.1→117.7 FPS / 1080p 17.7→32.9 FPS.';
       if (typeof site.overview.desc === 'string' && site.overview.desc.indexOf('Rama rust activa') === -1) {
         site.overview.desc += rustDesc;
       }
@@ -85,10 +89,20 @@
           { value: 'winit+egui', label: 'app nativa interactiva (R3.2)', sub: 'panel científico · persistencia JSON · captura PNG · --bench' },
           { value: '64.1 FPS', label: 'bench RX 7600 · 780×580 (R3.3)', sub: '15.60 ms/frame · 120 frames · calidad Media 384 pasos' },
           { value: '17.7 FPS', label: 'bench RX 7600 · 1920×1080 (R3.3)', sub: '56.52 ms/frame · Planck 32-nodos por sub-muestra → LUT en R6' },
-          { value: 'Kerr 3D', label: 'Carter Q + Lense-Thirring (R3.3-fix3)', sub: 'nullAccelKerr + frameDragOmega · a*=0.98 ratio 3.68 · black_frac 0.0377' }
+          { value: 'Kerr 3D', label: 'Carter Q + Lense-Thirring (R3.3-fix3)', sub: 'nullAccelKerr + frameDragOmega · a*=0.98 ratio 3.68 · black_frac 0.0377' },
+          { value: 'RK4 3.998/4.004', label: 'bh-ref-cpu f64+rayon (R4)', sub: 'deriva nula Kerr ~3e-14 · ΔE/E 6.97e-16 · ΔQ/Q 1.06e-14' },
+          { value: 'kerr3d + rk45', label: 'Kerr 3D BL Mino + tétrada ZAMO (R5)', sub: 'Carter E/Lz/Q · anillos n≥2 · ortonormal <1e-13 · aberración/Doppler + marea' },
+          { value: '117.7 FPS', label: 'LUT Planck + bench RX 7600 (R6)', sub: '1024 muestras ln(T) [300 K,1e7 K] · error <1e-3 · 1080p 32.9 FPS' }
         );
       }
       if (Array.isArray(site.overview.callouts)) {
+        if (!site.overview.callouts.some(function (c) { return c.title && c.title.indexOf('cierre de R4, R5 y R6') !== -1; })) {
+          site.overview.callouts.unshift({
+            kind: 'gold',
+            title: 'Rama rust — cierre de R4, R5 y R6 (2026-12-17)',
+            html: '<strong>Bloque B avanzado: R4, R5 y R6 cerrados</strong> (siguiente hito R7 GRMHD offline). <strong>R4</strong> <code>bh-ref-cpu</code> en <code>f64</code> + <code>rayon</code>: trazador CPU multihilo <code>tracer.rs</code> (exportación PNG ACES + binario HDR <code>"BHHDR001"</code> <code>f32</code>, métricas <code>L₂/L∞</code>, paridad de sombra <code>black_frac ≈ 0.0401</code>) y suite <code>validation.rs</code> (5 tests): convergencia RK4 <code>Δλ = 0.2 → 0.1 → 0.05</code> errores <code>3.688e-7 → 2.308e-8 → 1.438e-9</code> con orden empírico <strong>3.998 / 4.004</strong>; deriva de condición nula Kerr <code>3.11e-14</code>–<code>3.98e-14</code> (<code>a* ∈ {0, 0.5, 0.9, 0.99}</code>); deriva de constantes <code>ΔE/E = 6.97e-16</code>, <code>ΔL_z/L_z = 5.15e-15</code>, <code>ΔQ/Q = 1.06e-14</code>. <strong>R5</strong> <code>kerr3d</code>, <code>rk45</code> y <code>tetrad</code> en <code>bh-physics</code> (<code>wasm32</code>-safe, 34 tests en <code>bh-physics</code>): geodésicas Kerr 3D exactas en Boyer–Lindquist con tiempo de Mino y constantes de Carter <code>(E, L_z, Q)</code> (<code>|g_μν k^μ k^ν| &lt; 1e-11</code> en 3D fuera del ecuador para <code>a* ∈ [0, 0.998]</code>), RK45 adaptativo Dormand–Prince resolviendo anillos de fotones <code>n ≥ 2</code> cerca de <code>b_crit</code> con reflexión polar limpia y captura en <code>r₊</code>, tétrada ZAMO ortonormal <code>&lt; 1e-13</code> + aberración/Doppler + tensor de marea sin traza. <strong>R6</strong> disco Kerr físico + LUT espectral Planck <code>f64</code> → GPU: <code>build_planck_lut_rgba32f()</code> en <code>spectrum.rs</code> (1024 muestras, eje logarítmico <code>ln(T) ∈ [300 K, 1e7 K]</code>, cromaticidad normalizada separada de <code>I_obs = g⁴ I_em</code>, error relativo <code>&lt; 1e-3</code>), subida <code>Rgba32Float</code> en <code>pipeline.rs</code>, interpolación manual <code>textureLoad + mix</code> en <code>scene.wgsl</code> (sin <code>FLOAT32_FILTERABLE</code>, 100% <code>wasm32</code>-safe), Page–Thorne/NT + transferencia emisión/absorción + hotspots con retardo de tiempo de vuelo. Benchmark RX 7600 (<code>--release</code>, 120 frames, Media 384 pasos): <code>780×580</code> <strong>64.1 → 117.7 FPS</strong> (<code>15.60 → 8.50 ms</code>, +84%); <code>1920×1080</code> <strong>17.7 → 32.9 FPS</strong> (<code>56.52 → 30.37 ms</code>, +86%). <code>./verify-rust.sh --bench</code> verde con 0 warnings (<code>wasm32</code> OK).'
+          });
+        }
         if (!site.overview.callouts.some(function (c) { return c.title && c.title.indexOf('cierre de R3 y Bloque A') !== -1; })) {
           site.overview.callouts.unshift({
             kind: 'gold',
@@ -112,10 +126,10 @@
       if (Array.isArray(site.overview.catalog) && !site.overview.catalog.some(function (c) { return c.viewId === 'sec-rust-r0-r2'; })) {
         site.overview.catalog.unshift({
           viewId: 'sec-rust-r0-r2',
-          title: 'Rust-First · R0–R3 (Bloque A)',
-          sub: 'Cargo workspace · tools/cargo.sh · oracle-v1.json · bh-physics f64 · wgpu HDR 5 pasadas · probe Vulkan · bh-frontend-core · app nativa winit+egui · --bench · Kerr 3D Carter Q + LT',
-          desc: 'Rama rust activa: Bloque A completo con cierre de R0 (workspace de 7 crates, wrapper de Cargo, fixture congelado del oráculo 12/212, assets WGSL), R1 (port completo de los 13 módulos de física f64 a crates/bh-physics con paridad |Δ| ≤ 1e-12), R2 (uniforms #[repr(C)] y cámara pura, pipeline wgpu HDR de 5 pasadas con readback offscreen, sonda headless bh-native --probe con paridad visual Vulkan nativa RX 7600) y R3 (bh-frontend-core keymap/settings/input wasm32-safe, app nativa interactiva winit+egui-wgpu con persistencia JSON y modo --bench, retiro de legado JS, unicidad wgpu en verify-rust.sh, benchmarks RX 7600 64.1 FPS @ 780×580 / 17.7 FPS @ 1920×1080, default_fonts egui, sanitización HDR/presets de spin e integrador Kerr 3D con Carter Q y Lense-Thirring).',
-          badge: 'inline · 20 ítems',
+          title: 'Rust-First · R0–R6 (Bloques A y B parcial)',
+          sub: 'Cargo workspace · tools/cargo.sh · oracle-v1.json · bh-physics f64 · wgpu HDR 5 pasadas · probe Vulkan · bh-frontend-core · app nativa winit+egui · --bench · Kerr 3D Carter Q + LT · bh-ref-cpu f64+rayon · kerr3d/rk45/tetrad ZAMO · LUT Planck Rgba32Float',
+          desc: 'Rama rust activa: Bloque A completo (R0–R3) y R4–R6 cerrados: R4 bh-ref-cpu f64+rayon (RK4 orden 3.998/4.004, deriva nula Kerr ~3e-14, constantes E/Lz/Q 1e-16..1e-14), R5 kerr3d Boyer–Lindquist en tiempo de Mino + Carter Q con rk45 adaptativo (anillos de fotones n≥2) y tétrada ZAMO ortonormal <1e-13 + aberración/Doppler + tensor de marea, y R6 LUT espectral Planck f64→Rgba32Float de 1024 muestras en ln(T) [300 K,1e7 K] (error <1e-3, textureLoad+mix wasm32-safe) con benchmark RX 7600 780×580 64.1→117.7 FPS y 1080p 17.7→32.9 FPS. Siguiente: R7 GRMHD offline.',
+          badge: 'inline · 27 ítems',
           accent: '#fb923c'
         });
       }
@@ -125,12 +139,12 @@
       site.sections.push({
         id: 'sec-rust-r0-r2',
         group: 'rust',
-        navLabel: 'Rust R0–R2',
+        navLabel: 'Rust R0–R6',
         icon: '🦀',
         accent: '#fb923c',
-        kicker: 'RAMA rust · BLOQUE A (R0–R3) CERRADO · RUST-FIRST + WGPU + NÚCLEO WASM32-SAFE',
-        title: 'Rust-First · Cierre R0–R3 (Bloque A)',
-        desc: 'Bloque A completo en la rama rust: workspace Cargo de 7 crates con wrapper tools/cargo.sh y fixture congelado del oráculo (oracle-v1.json, 12/212), port completo de los 13 módulos de src/physics/ a crates/bh-physics en f64 con paridad |Δ| ≤ 1e-12, pipeline wgpu HDR de 5 pasadas con readback offscreen y sonda headless bh-native --probe sobre Vulkan nativo RX 7600, además de R3: estado UI puro en bh-frontend-core (keymap/settings/input wasm32-safe), app nativa interactiva winit+egui-wgpu con persistencia JSON y --bench, retiro de legado JS y unicidad wgpu en verify-rust.sh, default_fonts en egui, sanitización HDR/presets de spin e integrador Kerr 3D con Carter Q y Lense-Thirring. Detenido en CHECKPOINT STOP-3 antes de Bloque B (R4–R7).',
+        kicker: 'RAMA rust · BLOQUE A (R0–R3) + R4–R6 CERRADOS · RUST-FIRST + WGPU + NÚCLEO WASM32-SAFE',
+        title: 'Rust-First · R0–R6 (Bloque A y Bloque B parcial)',
+        desc: 'Rama rust: Bloque A completo (R0–R3) y hitos R4–R6 cerrados: workspace Cargo de 7 crates con wrapper tools/cargo.sh y fixture congelado del oráculo (oracle-v1.json, 12/212), port completo de los 13 módulos de src/physics/ a crates/bh-physics en f64 con paridad |Δ| ≤ 1e-12, pipeline wgpu HDR de 5 pasadas con readback offscreen y sonda headless bh-native --probe sobre Vulkan nativo RX 7600, R3 (bh-frontend-core keymap/settings/input wasm32-safe, app nativa interactiva winit+egui-wgpu con persistencia JSON y --bench, retiro de legado JS, unicidad wgpu, default_fonts egui, sanitización HDR/presets e integrador Kerr 3D con Carter Q y Lense-Thirring), R4 bh-ref-cpu f64+rayon (RK4 orden 3.998/4.004, deriva nula Kerr ~3e-14, constantes E/Lz/Q 1e-16..1e-14), R5 kerr3d Boyer–Lindquist en tiempo de Mino + Carter Q, rk45 adaptativo (anillos de fotones n≥2) y tétrada ZAMO ortonormal <1e-13 con aberración/Doppler y tensor de marea, y R6 LUT espectral Planck f64→Rgba32Float de 1024 muestras en ln(T) [300 K,1e7 K] (error <1e-3, textureLoad+mix wasm32-safe) con benchmark RX 7600 780×580 64.1→117.7 FPS y 1080p 17.7→32.9 FPS. Próximo hito: R7 GRMHD offline.',
         pills: [
           { label: '7 crates en workspace', cls: 'pill-cyan' },
           { label: 'oracle-v1.json · 12/212', cls: 'pill-green' },
@@ -142,22 +156,33 @@
           { label: 'R3.2 app nativa winit+egui', cls: 'pill-cyan' },
           { label: 'R3.3 bench 64.1 / 17.7 FPS', cls: 'pill-green' },
           { label: 'Kerr 3D · Carter Q + LT', cls: 'pill-green' },
+          { label: 'R4 RK4 3.998/4.004 · deriva ~3e-14', cls: 'pill-green' },
+          { label: 'R5 kerr3d Mino + rk45 + ZAMO', cls: 'pill-cyan' },
+          { label: 'R6 LUT Planck 1024 · 117.7 FPS', cls: 'pill-green' },
           { label: 'verify-rust.sh 0 warnings', cls: 'pill-dim' }
         ],
         callouts: [
           {
             kind: 'gold',
+            title: 'Estado de la rama rust: R4, R5 y R6 cerrados (2026-12-17)',
+            html: '<strong>R4, R5 y R6 cerrados</strong> (Bloque B parcial; siguiente hito <strong>R7 GRMHD offline</strong>). <strong>R4</strong> <code>bh-ref-cpu</code> <code>f64</code> + <code>rayon</code>: <code>tracer.rs</code> (PNG ACES + binario HDR <code>"BHHDR001"</code> <code>f32</code>, métricas <code>L₂/L∞</code>, paridad de sombra <code>black_frac ≈ 0.0401</code>) y <code>validation.rs</code> (5 tests): convergencia RK4 <code>3.688e-7 → 2.308e-8 → 1.438e-9</code> con orden empírico <strong>3.998 / 4.004</strong>; deriva nula Kerr <code>3.11e-14</code>–<code>3.98e-14</code>; deriva constantes <code>ΔE/E = 6.97e-16</code>, <code>ΔL_z/L_z = 5.15e-15</code>, <code>ΔQ/Q = 1.06e-14</code>. <strong>R5</strong> <code>kerr3d</code>, <code>rk45</code> y <code>tetrad</code> (<code>wasm32</code>-safe, 34 tests en <code>bh-physics</code>): geodésicas Kerr 3D Boyer–Lindquist en tiempo de Mino + Carter <code>(E, L_z, Q)</code> (<code>|g_μνk^μk^ν| &lt; 1e-11</code> para <code>a* ∈ [0, 0.998]</code>), RK45 adaptativo Dormand–Prince con anillos de fotones <code>n ≥ 2</code> cerca de <code>b_crit</code>, reflexión polar limpia y captura en <code>r₊</code>, tétrada ZAMO ortonormal <code>&lt; 1e-13</code> + aberración/Doppler + tensor de marea sin traza. <strong>R6</strong> disco Kerr físico + LUT Planck <code>f64</code>→GPU: <code>build_planck_lut_rgba32f()</code> (1024 muestras, <code>ln(T) ∈ [300 K, 1e7 K]</code>, cromaticidad normalizada separada de <code>I_obs = g⁴ I_em</code>, error <code>&lt; 1e-3</code>), subida <code>Rgba32Float</code> en <code>pipeline.rs</code>, <code>textureLoad + mix</code> en <code>scene.wgsl</code> (sin <code>FLOAT32_FILTERABLE</code>, 100% <code>wasm32</code>-safe), Page–Thorne/NT + transferencia emisión/absorción + hotspots con retardo de tiempo de vuelo. Benchmark RX 7600 (<code>--release</code>, 120 frames, Media 384 pasos): <code>780×580</code> <strong>64.1 → 117.7 FPS</strong> (+84%); <code>1920×1080</code> <strong>17.7 → 32.9 FPS</strong> (+86%). <code>./verify-rust.sh --bench</code> verde (0 warnings, paridad sonda intacta, <code>wasm32</code> OK).'
+          },
+          {
+            kind: 'gold',
             title: 'Estado de la rama rust: Bloque A (R0–R3) cerrado (2026-12-17)',
-            html: '<strong>R3 cerrado / Bloque A completo (CHECKPOINT STOP-3).</strong> <strong>R3.1</strong> <code>bh-frontend-core</code> consolidó <code>keymap</code>, <code>settings</code> e <code>input</code> (<code>InputState</code> → <code>ControlFrame</code> → <code>ThrustCommands</code>) 100% <code>wasm32</code>-safe; <strong>R3.2</strong> app nativa interactiva <code>winit 0.30</code> + <code>egui-wgpu/egui-winit 0.38</code> en <code>crates/bh-native/src/app.rs</code> con panel científico, telemetría, cámara libre/nave, persistencia JSON (<code>~/.config/blackhole-sim/</code>), captura PNG y modo <code>--bench</code>; <strong>R3.3</strong> retiro de legado JS/WASM (Web preservada en <code>master@48bd6d0</code>), unicidad <code>wgpu</code> en <code>verify-rust.sh</code> y benchmarks RX 7600 Vulkan: <code>780×580</code> <strong>15.60 ms/frame (64.1 FPS)</strong>, <code>1920×1080</code> <strong>56.52 ms/frame (17.7 FPS)</strong>; <strong>R3.3-fix</strong> <code>default_fonts</code> en <code>egui</code> + test de glifos; <strong>R3.3-fix2</strong> sanitización HDR/NaN en <code>scene/bright/compose.wgsl</code>, <code>SPIN_PRESETS</code> y test de alta rotación; <strong>R3.3-fix3</strong> integrador Kerr 3D <code>nullAccelKerr</code> con Carter <code>Q</code> y arrastre <code>frameDragOmega</code> (Lense-Thirring), verificado en <code>1280×720 a*=0.98</code> (<code>ratio=3.68</code>, <code>black_frac=0.0377</code> vs <code>0.0399</code> Schwarzschild). <code>./verify-rust.sh</code> verde con 0 warnings (<code>wasm32</code> OK). Hitos previos R0–R2 documentados en sus pestañas; siguiente bloque tras STOP-3: <strong>Bloque B (R4–R7)</strong>.'
+            html: '<strong>R3 cerrado / Bloque A completo (CHECKPOINT STOP-3).</strong> <strong>R3.1</strong> <code>bh-frontend-core</code> consolidó <code>keymap</code>, <code>settings</code> e <code>input</code> (<code>InputState</code> → <code>ControlFrame</code> → <code>ThrustCommands</code>) 100% <code>wasm32</code>-safe; <strong>R3.2</strong> app nativa interactiva <code>winit 0.30</code> + <code>egui-wgpu/egui-winit 0.38</code> en <code>crates/bh-native/src/app.rs</code> con panel científico, telemetría, cámara libre/nave, persistencia JSON (<code>~/.config/blackhole-sim/</code>), captura PNG y modo <code>--bench</code>; <strong>R3.3</strong> retiro de legado JS/WASM (Web preservada en <code>master@48bd6d0</code>), unicidad <code>wgpu</code> en <code>verify-rust.sh</code> y benchmarks RX 7600 Vulkan: <code>780×580</code> <strong>15.60 ms/frame (64.1 FPS)</strong>, <code>1920×1080</code> <strong>56.52 ms/frame (17.7 FPS)</strong>; <strong>R3.3-fix</strong> <code>default_fonts</code> en <code>egui</code> + test de glifos; <strong>R3.3-fix2</strong> sanitización HDR/NaN en <code>scene/bright/compose.wgsl</code>, <code>SPIN_PRESETS</code> y test de alta rotación; <strong>R3.3-fix3</strong> integrador Kerr 3D <code>nullAccelKerr</code> con Carter <code>Q</code> y arrastre <code>frameDragOmega</code> (Lense-Thirring), verificado en <code>1280×720 a*=0.98</code> (<code>ratio=3.68</code>, <code>black_frac=0.0377</code> vs <code>0.0399</code> Schwarzschild). <code>./verify-rust.sh</code> verde con 0 warnings (<code>wasm32</code> OK). Hitos previos R0–R2 documentados en sus pestañas; tras STOP-3 se cerraron <strong>R4–R6</strong>.'
           }
         ],
         tabs: [
           { id: 'r0', label: 'R0 · Workspace y oráculo' },
           { id: 'r1', label: 'R1 · bh-physics f64' },
           { id: 'r2', label: 'R2 · bh-render y probe' },
-          { id: 'r3', label: 'R3 · Bloque A: UI nativa y cierre' }
+          { id: 'r3', label: 'R3 · Bloque A: UI nativa y cierre' },
+          { id: 'r4', label: 'R4 · bh-ref-cpu f64+rayon' },
+          { id: 'r5', label: 'R5 · kerr3d, rk45 y tétrada' },
+          { id: 'r6', label: 'R6 · LUT Planck y disco Kerr' }
         ],
-        itemsHeading: '⚙️ Detalle de hitos R0–R3 (Bloque A)',
+        itemsHeading: '⚙️ Detalle de hitos R0–R6 (Bloque A y Bloque B parcial)',
         items: [
           {
             id: 'rust-workspace',
@@ -465,6 +490,114 @@
               '<strong>Bloque A (R0–R3) completo.</strong> Rama detenida en <strong>CHECKPOINT STOP-3</strong> para revisión conjunta antes de iniciar <strong>Bloque B (R4–R7)</strong>.',
               'Versión Web completa (W0–W4) preservada sin cambios en <code>master@48bd6d0</code>.'
             ]
+          },
+          {
+            id: 'rust-r4-tracer',
+            title: 'R4 — bh-ref-cpu: trazador CPU f64 + rayon y exportación HDR/PNG',
+            tag: 'bh-ref-cpu',
+            status: 'verified',
+            tab: 'r4',
+            source: { file: 'crates/bh-ref-cpu/src/tracer.rs', lines: 'trazador multihilo + exportación', symbols: ['BHHDR001', 'L₂/L∞', 'black_frac ≈ 0.0401'] },
+            bullets: [
+              'Trazador CPU multihilo en <code>f64</code> con <code>rayon</code> implementado en <code>crates/bh-ref-cpu/src/tracer.rs</code> como referencia numérica y generador de golden images.',
+              'Exportación PNG ACES y binario HDR <code>"BHHDR001"</code> en <code>f32</code>, más métricas <code>L₂</code>/<code>L∞</code> y paridad de sombra <code>black_frac ≈ 0.0401</code>.',
+              'Gate: <code>./verify-rust.sh</code> verde (5 tests en <code>bh-ref-cpu</code>, 0 warnings, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-r4-validation',
+            title: 'R4 — Suite de validación: RK4 orden 4 y conservación de constantes',
+            tag: 'bh-ref-cpu',
+            status: 'verified',
+            tab: 'r4',
+            source: { file: 'crates/bh-ref-cpu/src/validation.rs', lines: 'convergencia + deriva nula + constantes', symbols: ['ConvergenceReport', 'NullDriftReport', 'ConstantsDriftReport', 'photon_convergence_study', 'kerr_null_condition_drift', 'inclined_orbit_constants_drift'] },
+            bullets: [
+              'Convergencia RK4 (<code>Δλ = 0.2 → 0.1 → 0.05</code>): errores <code>3.688e-7 → 2.308e-8 → 1.438e-9</code>, orden empírico <strong>3.998 / 4.004</strong>.',
+              'Deriva de condición nula Kerr (<code>C = |ṙ² − R̃/r⁴|</code>, 4000 pasos <code>dt=0.01</code>): <code>a*=0.00: 3.11e-14</code>, <code>0.50: 3.98e-14</code>, <code>0.90: 3.26e-14</code>, <code>0.99: 3.43e-14</code>.',
+              'Deriva de constantes en órbita inclinada (<code>i = π/4</code>, 2000 pasos <code>dt=1e-3</code>): <code>ΔE/E = 6.97e-16</code>, <code>ΔL_z/L_z = 5.15e-15</code>, <code>ΔQ/Q = 1.06e-14</code>.'
+            ],
+            table: {
+              title: 'Validación R4 — convergencia y conservación',
+              headers: ['Prueba', 'Resultado', 'Contrato'],
+              rows: [
+                ['RK4 Δλ = 0.2 / 0.1 / 0.05', '3.688e-7 / 2.308e-8 / 1.438e-9', 'orden empírico 3.998 / 4.004'],
+                ['Condición nula Kerr (a* 0–0.99)', '3.11e-14 – 3.98e-14', 'sin deriva apreciable en 4000 pasos'],
+                ['Constantes órbita inclinada (i=π/4)', 'ΔE/E 6.97e-16 · ΔLz/Lz 5.15e-15 · ΔQ/Q 1.06e-14', 'conservación f64 en 2000 pasos']
+              ]
+            }
+          },
+          {
+            id: 'rust-r5-kerr3d',
+            title: 'R5 — kerr3d: geodésicas Kerr 3D exactas en Boyer–Lindquist (tiempo de Mino)',
+            tag: 'bh-physics',
+            status: 'verified',
+            tab: 'r5',
+            source: { file: 'crates/bh-physics/src/kerr3d.rs', lines: 'BL + tiempo de Mino + Carter Q', symbols: ['CarterConstants', 'KerrMetricBL', 'kerr_metric_bl', 'radial_potential_r', 'polar_potential_theta', 'kerr3d_mino_rhs', 'metric_norm_invariant', 'init_null_ray_from_screen', 'bl_to_cartesian'] },
+            bullets: [
+              'Geodésicas Kerr 3D exactas en coordenadas de Boyer–Lindquist con tiempo de Mino y constantes de Carter <code>(E, L_z, Q)</code> en <code>crates/bh-physics/src/kerr3d.rs</code>.',
+              'Condición nula <code>|g_μν k^μ k^ν| &lt; 1e-11</code> en 3D fuera del ecuador para <code>a* ∈ [0, 0.998]</code>; inicialización de rayos nulos desde pantalla y conversión BL→cartesiana.',
+              '<code>wasm32</code>-safe (sin <code>std::fs</code>/<code>std::thread</code>); incluido en los 34 tests de <code>bh-physics</code>.'
+            ]
+          },
+          {
+            id: 'rust-r5-rk45',
+            title: 'R5 — rk45: integrador adaptativo Dormand–Prince y anillos de fotones n≥2',
+            tag: 'bh-physics',
+            status: 'verified',
+            tab: 'r5',
+            source: { file: 'crates/bh-physics/src/rk45.rs', lines: 'Dormand–Prince adaptativo', symbols: ['rk45', 'anillos n≥2', 'reflexión polar', 'captura r₊'] },
+            bullets: [
+              'Integrador adaptativo Dormand–Prince RK45 en <code>crates/bh-physics/src/rk45.rs</code> sobre las ecuaciones de Mino de <code>kerr3d</code>.',
+              'Resuelve anillos de fotones <code>n ≥ 2</code> cerca de <code>b_crit</code> con reflexión polar limpia en <code>θ = π/2</code> y captura en el horizonte <code>r₊</code>.',
+              'Mantiene el núcleo puro <code>wasm32</code>-safe y determinista en <code>f64</code>.'
+            ]
+          },
+          {
+            id: 'rust-r5-tetrad',
+            title: 'R5 — tetrad: tétrada ZAMO ortonormal, aberración/Doppler y marea',
+            tag: 'bh-physics',
+            status: 'verified',
+            tab: 'r5',
+            source: { file: 'crates/bh-physics/src/tetrad.rs', lines: 'tétrada ZAMO + observables', symbols: ['ZAMO', 'aberración/Doppler', 'tensor de marea'] },
+            bullets: [
+              'Tétrada ZAMO ortonormal verificada con error <code>&lt; 1e-13</code> en <code>crates/bh-physics/src/tetrad.rs</code>.',
+              'Incluye transformación de aberración/Doppler entre observador ZAMO y emisor, y tensor de marea sin traza (<code>g^μν T_μν = 0</code>).',
+              'Gate R5: <code>./verify-rust.sh</code> verde con 34 tests en <code>bh-physics</code>, 0 warnings y <code>wasm32</code> OK.'
+            ]
+          },
+          {
+            id: 'rust-r6-planck-lut',
+            title: 'R6 — LUT espectral Planck f64→Rgba32Float y disco Kerr físico',
+            tag: 'bh-physics · bh-render',
+            status: 'verified',
+            tab: 'r6',
+            source: { file: 'crates/bh-physics/src/spectrum.rs + crates/bh-render/src/pipeline.rs + assets/shaders/scene.wgsl', lines: 'LUT 1024 muestras ln(T)', symbols: ['build_planck_lut_rgba32f', 'sample_planck_lut', 'Rgba32Float', 'textureLoad', 'mix'] },
+            bullets: [
+              '<code>build_planck_lut_rgba32f()</code> en <code>crates/bh-physics/src/spectrum.rs</code>: 1024 muestras en eje logarítmico <code>ln(T) ∈ [300 K, 1e7 K]</code>, cromaticidad normalizada separada de <code>I_obs = g⁴ I_em</code>, error relativo <code>&lt; 1e-3</code> frente a la integral <code>f64</code> en todo el rango.',
+              'Subida como textura <code>Rgba32Float</code> en <code>crates/bh-render/src/pipeline.rs</code> e interpolación manual <code>textureLoad + mix</code> en <code>assets/shaders/scene.wgsl</code> (sin <code>FLOAT32_FILTERABLE</code>, 100% <code>wasm32</code>-safe).',
+              'Disco Kerr físico completo: Page–Thorne/NT, transferencia emisión/absorción e <em>hotspots</em> con retardo de tiempo de vuelo.'
+            ]
+          },
+          {
+            id: 'rust-r6-bench',
+            title: 'R6 — Benchmark RX 7600: LUT Planck y paridad de sonda',
+            tag: 'gate',
+            status: 'verified',
+            tab: 'r6',
+            source: { file: 'verify-rust.sh --bench + crates/bh-native', lines: 'bench RX 7600 --release 120 frames', symbols: ['--bench', '780×580', '1920×1080'] },
+            bullets: [
+              'Benchmark GPU nativo RX 7600 (<code>--release</code>, 120 frames, calidad Media 384 pasos): <code>780×580</code> <code>15.60 ms (64.1 FPS)</code> → <strong>8.50 ms (117.7 FPS)</strong> (+84%); <code>1920×1080</code> <code>56.52 ms (17.7 FPS)</code> → <strong>30.37 ms (32.9 FPS)</strong> (+86%).',
+              '<code>./verify-rust.sh --bench</code> verde: 0 warnings, paridad de sonda intacta y <code>wasm32</code> OK.',
+              'Siguiente hito: <strong>R7</strong> — pipeline GRMHD offline (<code>.bhvol</code> + texturas 3D <code>wgpu</code> + toggle en vivo GRMHD ↔ disco analítico).'
+            ],
+            table: {
+              title: 'Benchmark GPU nativo RX 7600 — antes (R3) vs después (R6 LUT Planck)',
+              headers: ['Resolución', 'R3.3 legacy', 'R6 con LUT', 'Mejora'],
+              rows: [
+                ['780×580', '15.60 ms · 64.1 FPS', '8.50 ms · 117.7 FPS', '+84%'],
+                ['1920×1080', '56.52 ms · 17.7 FPS', '30.37 ms · 32.9 FPS', '+86%']
+              ]
+            }
           }
         ]
       });
@@ -524,6 +657,51 @@
         why: 'Cerrar el Bloque A (R0–R3) con la aplicación nativa interactiva y el renderer físico corregido en Kerr 3D, y detener la rama en CHECKPOINT STOP-3 para revisión conjunta antes de iniciar el Bloque B (R4–R7).',
         items: ['rust-frontend-r31', 'rust-native-app-r32', 'rust-r33-cleanup', 'rust-r33-fix1', 'rust-r33-fix2', 'rust-r33-fix3', 'rust-r3-verify']
       });
+    }
+
+    if (Array.isArray(changelog)) {
+      if (!changelog.some(function (e) { return e.id === 'chg-r4'; })) {
+        changelog.unshift({
+          id: 'chg-r4',
+          version: 'R4 — bh-ref-cpu f64 + rayon',
+          date: '2026-12-17',
+          type: 'feat',
+          category: 'Rust · Referencia CPU',
+          impact: 'Trazador CPU multihilo f64+rayon con exportación PNG ACES/binario HDR y suite de validación: convergencia RK4 orden 3.998/4.004, deriva nula Kerr ~3e-14 y constantes E/Lz/Q conservadas 1e-16..1e-14; verify-rust.sh verde (5 tests, 0 warnings, wasm32 OK)',
+          title: 'R4 cerrado: motor de referencia CPU f64+rayon y suite de convergencia/conservación',
+          what: 'crates/bh-ref-cpu/src/tracer.rs implementa el trazador CPU multihilo en f64 con rayon, exportación PNG ACES y binario HDR "BHHDR001" en f32, métricas L₂/L∞ y paridad de sombra black_frac ≈ 0.0401. crates/bh-ref-cpu/src/validation.rs añade convergencia RK4 (Δλ = 0.2 → 0.1 → 0.05: errores 3.688e-7 → 2.308e-8 → 1.438e-9, orden empírico 3.998/4.004), deriva de condición nula Kerr (C = |ṙ² − R̃/r⁴|, 4000 pasos dt=0.01: a*=0.00 3.11e-14, 0.50 3.98e-14, 0.90 3.26e-14, 0.99 3.43e-14) y deriva de constantes en órbita inclinada (i=π/4, 2000 pasos dt=1e-3: ΔE/E=6.97e-16, ΔLz/Lz=5.15e-15, ΔQ/Q=1.06e-14). Verificación: ./verify-rust.sh verde (5 tests en bh-ref-cpu, 0 warnings, wasm32 OK).',
+          why: 'Dotar al proyecto de un oráculo numérico CPU f64 multihilo que valide convergencia de orden 4 y conservación de las constantes de Kerr antes de construir el motor óptico GPU de R6.',
+          items: ['rust-r4-tracer', 'rust-r4-validation']
+        });
+      }
+      if (!changelog.some(function (e) { return e.id === 'chg-r5'; })) {
+        changelog.unshift({
+          id: 'chg-r5',
+          version: 'R5 — kerr3d, rk45 y tétrada ZAMO',
+          date: '2026-12-17',
+          type: 'feat',
+          category: 'Rust · Física Kerr 3D',
+          impact: 'Geodésicas Kerr 3D exactas en Boyer–Lindquist con tiempo de Mino y Carter Q (|g_μνk^μk^ν| < 1e-11 para a* ∈ [0,0.998]), RK45 adaptativo con anillos de fotones n≥2 y tétrada ZAMO ortonormal <1e-13 + aberración/Doppler + marea; 34 tests en bh-physics, verify-rust.sh verde',
+          title: 'R5 cerrado: Kerr 3D exacto en tiempo de Mino, RK45 adaptativo y tétrada ZAMO',
+          what: 'crates/bh-physics/src/kerr3d.rs introduce geodésicas Kerr 3D exactas en coordenadas de Boyer–Lindquist con tiempo de Mino y constantes de Carter (E, L_z, Q), verificando |g_μν k^μ k^ν| < 1e-11 en 3D fuera del ecuador para a* ∈ [0, 0.998]. crates/bh-physics/src/rk45.rs añade el integrador adaptativo Dormand–Prince RK45 que resuelve anillos de fotones n ≥ 2 cerca de b_crit con reflexión polar limpia y captura en r₊. crates/bh-physics/src/tetrad.rs implementa la tétrada ZAMO ortonormal (< 1e-13) con transformación de aberración/Doppler y tensor de marea sin traza. Todo wasm32-safe. Verificación: ./verify-rust.sh verde (34 tests en bh-physics, 0 warnings, wasm32 OK).',
+          why: 'Llevar el trazado de fotones y la física de observación a Kerr 3D exacto (Carter Q en tiempo de Mino, anillos de fotones de orden superior y observadores ZAMO) dentro del núcleo wasm32-safe.',
+          items: ['rust-r5-kerr3d', 'rust-r5-rk45', 'rust-r5-tetrad']
+        });
+      }
+      if (!changelog.some(function (e) { return e.id === 'chg-r6'; })) {
+        changelog.unshift({
+          id: 'chg-r6',
+          version: 'R6 — LUT espectral Planck y disco Kerr físico',
+          date: '2026-12-17',
+          type: 'perf',
+          category: 'Rust · Render y espectro',
+          impact: 'LUT Planck f64→Rgba32Float de 1024 muestras en ln(T) [300 K, 1e7 K] con error <1e-3 y textureLoad+mix wasm32-safe; disco Kerr físico (Page–Thorne/NT, emisión/absorción, hotspots); RX 7600 780×580 64.1→117.7 FPS y 1080p 17.7→32.9 FPS',
+          title: 'R6 cerrado: LUT espectral Planck en GPU y disco Kerr físico con hotspots',
+          what: 'build_planck_lut_rgba32f() en crates/bh-physics/src/spectrum.rs genera 1024 muestras en eje logarítmico ln(T) ∈ [300 K, 1e7 K] con cromaticidad normalizada separada de I_obs = g⁴ I_em y error relativo < 1e-3 frente a la integral f64 en todo el rango. crates/bh-render/src/pipeline.rs sube la textura Rgba32Float y assets/shaders/scene.wgsl interpola manualmente con textureLoad + mix (sin FLOAT32_FILTERABLE, 100% wasm32-safe), junto con Page–Thorne/NT, transferencia emisión/absorción y hotspots con retardo de tiempo de vuelo. Benchmark GPU nativo RX 7600 (--release, 120 frames, Media 384 pasos): 780×580 15.60 ms (64.1 FPS) → 8.50 ms (117.7 FPS) (+84%); 1920×1080 56.52 ms (17.7 FPS) → 30.37 ms (32.9 FPS) (+86%). Verificación: ./verify-rust.sh --bench verde (0 warnings, paridad de sonda intacta, wasm32 OK).',
+          why: 'Eliminar el cuello de botella de la cuadratura de Planck de 32 nodos por sub-muestra manteniendo exactitud espectral y completar el disco Kerr físico en GPU sin romper wasm32 ni la paridad de la sonda.',
+          items: ['rust-r6-planck-lut', 'rust-r6-bench']
+        });
+      }
     }
   })();
   </script>
