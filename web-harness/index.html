@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>BlackHole/Alone — Harness WebGPU + WASM (bh-web R13)</title>
+  <style>
+    :root { color-scheme: dark; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 24px; background: #090b10; color: #e8edf5; }
+    main { max-width: 820px; margin: 0 auto; }
+    .card { background: #111622; border: 1px solid #222b3e; border-radius: 10px; padding: 16px 20px; margin: 16px 0; }
+    label { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+    code, pre { background: #0b0e16; border-radius: 6px; padding: 2px 6px; font-size: 0.9rem; }
+    pre { padding: 12px; overflow-x: auto; line-height: 1.45; }
+    .ok { color: #5ce69a; }
+    .warn { color: #f7c95c; }
+    .err { color: #ff6b6b; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>BlackHole/Alone — Harness WebGPU + WASM (<code>bh-web</code>)</h1>
+    <p>Validación en navegador de la única fuente de verdad Rust (<code>bh-physics</code> + <code>bh-render</code> + <code>bh-frontend-core</code> + <code>assets/shaders/*.wgsl</code>).</p>
+
+    <div class="card">
+      <h2>1. Núcleo WASM (<code>bh_web.wasm</code>)</h2>
+      <label>
+        Spin Kerr a*:
+        <input id="spin" type="range" min="0" max="0.998" step="0.002" value="0.900" />
+        <code id="spin-val">0.900</code>
+      </label>
+      <pre id="wasm-out">Cargando bh_web.wasm...</pre>
+    </div>
+
+    <div class="card">
+      <h2>2. Compilación WebGPU de <code>assets/shaders/scene.wgsl</code></h2>
+      <pre id="gpu-out">Inspeccionando navigator.gpu...</pre>
+    </div>
+  </main>
+  <script type="module" src="./main.js"></script>
+</body>
+</html>

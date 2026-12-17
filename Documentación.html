@@ -63,7 +63,10 @@
       if (!site.meta.pills.some(function (p) { return p.label === 'Rama rust · R7–R8 cerrados'; })) {
         site.meta.pills.push({ label: 'Rama rust · R7–R8 cerrados', cls: 'pill-green' });
       }
-      site.meta.searchPlaceholder = 'Buscar en Rust R0–R8, Núcleo Físicas, Interface o Render y visuales...';
+      if (!site.meta.pills.some(function (p) { return p.label === 'v2.0-rust-refined · R9–R13 cerrados'; })) {
+        site.meta.pills.push({ label: 'v2.0-rust-refined · R9–R13 cerrados', cls: 'pill-green' });
+      }
+      site.meta.searchPlaceholder = 'Buscar en Rust R0–R13, Núcleo Físicas, Interface o Render y visuales...';
       if (Array.isArray(site.meta.originalDocs)) {
         ['PLAN.md', 'verify-rust.sh', 'tests/fixtures/oracle-v1.json', 'crates/bh-render/src/pipeline.rs', 'crates/bh-native/src/probe.rs', 'crates/bh-frontend-core/src/keymap.rs', 'crates/bh-frontend-core/src/settings.rs', 'crates/bh-frontend-core/src/input.rs', 'crates/bh-native/src/app.rs', 'assets/shaders/scene.wgsl', 'crates/bh-ref-cpu/src/tracer.rs', 'crates/bh-ref-cpu/src/validation.rs', 'crates/bh-physics/src/kerr3d.rs', 'crates/bh-physics/src/rk45.rs', 'crates/bh-physics/src/tetrad.rs', 'crates/bh-physics/src/spectrum.rs', 'crates/bh-grmhd/src/format.rs', 'crates/bh-grmhd/src/sequence.rs', 'crates/bh-grmhd/src/torus.rs', 'crates/bh-render/src/fluid2d.rs', 'assets/shaders/fluid2d_step.wgsl', 'crates/bh-web/src/lib.rs', 'tools/hdf5_to_bhvol.py'].forEach(function (d) {
           if (site.meta.originalDocs.indexOf(d) === -1) site.meta.originalDocs.push(d);
@@ -100,10 +103,21 @@
           { value: 'BHVOL001/002', label: 'pipeline GRMHD .bhvol (R7)', sub: 'toro Fishbone–Moncrief solenoidal · div B < 1e-12 · SANE/MAD multi-frame' },
           { value: '3 modos', label: 'evolución dinámica (R7.4–R7.7)', sub: 'KinematicAnalytic · Grmhd4D · LiveFluid2D MUSCL+MC HLLE 256×256' },
           { value: '274.1 FPS', label: 'LiveFluid2D bench RX 7600 (R7.7)', sub: '780×580 3.65 ms · 1920×1080 12.96 ms (77.2 FPS)' },
-          { value: 'R8.1–R8.2', label: 'overlays + CSV/JSON + bh-web (R8)', sub: 'r+/r_ph/ISCO/sombra · puente binario WASM 32 B / 192 B · cierre documental' }
+          { value: 'R8.1–R8.2', label: 'overlays + CSV/JSON + bh-web (R8)', sub: 'r+/r_ph/ISCO/sombra · puente binario WASM 32 B / 192 B · cierre documental' },
+          { value: 'AgX + Kawase', label: 'post-proceso HDR cinematográfico (R9)', sub: 'tonemapping AgX · exposición EV · pirámide PSF 4 niveles · AA en b_crit' },
+          { value: '9 presets', label: 'catálogo astrofísico + JSON (R10)', sub: 'Schwarzschild · Thorne · Kerr retrógrado/NHEK · Cyg X-1 · Sgr A* · M87* · Censura Cósmica' },
+          { value: '59.9–70.3 FPS', label: 'bench RX 7600 · 1920×1080 nativo (R11)', sub: 'Analytic 23.0→59.9 FPS (2.6×) · GRMHD 32.9→66.6 FPS (2.0×) · Fluid2D 70.3 FPS' },
+          { value: 'Sincrotrón + Web', label: 'GRMHD EHT + harness bh-web (R12–R13)', sub: 'j_ν(n_e,T_e,|B|) ópticamente delgado · malla MKS 128×96×64 · bh_web.wasm + WebGPU' }
         );
       }
       if (Array.isArray(site.overview.callouts)) {
+        if (!site.overview.callouts.some(function (c) { return c.title && c.title.indexOf('v2.0-rust-refined') !== -1; })) {
+          site.overview.callouts.unshift({
+            kind: 'gold',
+            title: 'Ciclo de refinamiento v2.0-rust-refined — R9–R13 cerrados (2026-12-17)',
+            html: '<strong>R9–R13 cerrados sobre la rama rust:</strong> <strong>R9</strong> tonemapping <strong>AgX</strong> por defecto (vs ACES) con exposición EV y auto-exposición logarítmica suave, pirámide PSF de lente <strong>Dual-Kawase de 4 niveles</strong> (<code>W/2..W/16</code> en <code>Rgba16Float</code>), estratos keplerianos log-polares y AA selectivo alrededor de <code>b_crit</code>. <strong>R10</strong> catálogo de 9 presets astrofísicos calibrados (<code>Schwarzschild 75°</code>, <code>Thorne 82°</code>, <code>Kerr retrógrado ISCO 8.7 M</code>, <code>Kerr extremal NHEK</code>, <code>Super-extremal</code> bloqueado por Censura Cósmica, <code>Cyg X-1 27°</code>, <code>Sgr A* a*=0.50 30°</code>, <code>M87* a*=0.90 17°</code>, <code>Anillos de fotones 88°</code>) y perfiles JSON por archivo en <code>~/.config/blackhole-sim/presets/*.json</code>. <strong>R11</strong> empty-space skipping + paso geodésico adaptativo + RK2 en campo lejano + terminación temprana exacta tras periastro + escala interna <code>0.50×–1.00×</code> (perfiles <code>Interactivo 0.75×</code> / <code>Científico 1.0×</code> / <code>Captura Alta</code>): en RX 7600 <code>1920×1080</code> nativo <code>KinematicAnalytic</code> sube de <strong>23.0 → 59.9 FPS (2.6×)</strong>, <code>Grmhd4D</code> de <strong>32.9 → 66.6 FPS (2.0×)</strong> y <code>LiveFluid2D</code> alcanza <strong>70.3 FPS</strong> (229–247 FPS en 780×580). <strong>R12</strong> canal de emisión <strong>sincrotrón térmica relativista</strong> ópticamente delgada (<code>j_ν ∝ n_e B² θ_e² exp(-1.8899 X^(1/3))</code>, <code>I_obs = g³ j_ν ds</code>) seleccionable en <code>Grmhd4D</code> + re-muestreo polar estirado MKS (<code>--polar-stretch</code>, <code>--generate-mri-fixture 128×96×64</code>) en <code>tools/hdf5_to_bhvol.py</code>. <strong>R13</strong> harness WebGPU/WASM en <code>web-harness/</code> + <code>tools/build-wasm.sh</code> validado contra <code>bh_web.wasm</code> (<code>wasm32-unknown-unknown --release</code>).'
+          });
+        }
         if (!site.overview.callouts.some(function (c) { return c.title && c.title.indexOf('cierre de R7 y R8') !== -1; })) {
           site.overview.callouts.unshift({
             kind: 'gold',
@@ -776,6 +790,20 @@
               'Verificación final integral: <code>./verify-rust.sh</code> verde con 0 warnings (<code>check</code>, <code>test</code>, <code>clippy -D warnings</code> y <code>wasm32-unknown-unknown</code>), <code>bh-native --probe</code> a 780×580 y 1080p, suite <code>bh-ref-cpu</code> y árbol de trabajo limpio.',
               '<strong>Bloques A, B y C completos (R0–R8).</strong> La versión Web completa (W0–W4) permanece preservada en <code>master@48bd6d0</code> y el puente <code>bh-web</code> queda disponible para integración opcional.'
             ]
+          },
+          {
+            id: 'rust-r9-r13-refined',
+            title: 'R9–R13 — Ciclo de refinamiento v2.0-rust-refined (AgX, Kawase, Presets, 60 FPS 1080p, Sincrotrón, WebGPU)',
+            tag: 'v2.0-rust-refined',
+            status: 'verified',
+            tab: 'r8',
+            source: { file: 'PLAN.md + progress.md + assets/shaders/{scene,blur,compose}.wgsl + web-harness/', lines: 'R9.1–R13', symbols: ['AgX', 'Dual-Kawase', 'GrmhdEmissionModel', 'resize_scaled', 'bh_web.wasm'] },
+            bullets: [
+              '<strong>R9 (Fidelidad visual HDR):</strong> tonemapping <code>AgX</code> (evita viraje a cian en picos azules Doppler) + exposición EV + auto-exposición suave en <code>compose.wgsl</code>; pirámide <code>Dual-Kawase</code> de 4 niveles (<code>W/2..W/16</code>) en <code>blur.wgsl</code>/<code>pipeline.rs</code>; estratos keplerianos y AA selectivo en <code>b_crit</code> en <code>scene.wgsl</code>.',
+              '<strong>R10 (Presets astrofísicos):</strong> 9 perfiles calibrados con bloqueo de Censura Cósmica para <code>|a*| ≥ 1</code> y persistencia por archivo en <code>~/.config/blackhole-sim/presets/*.json</code>.',
+              '<strong>R11 (Fluidez 1080p RX 7600):</strong> empty-space skipping, RK2 en campo lejano vacío, terminación temprana exacta tras periastro y escala interna <code>0.50×–1.00×</code>: <code>KinematicAnalytic</code> <strong>23.0 → 59.9 FPS</strong>, <code>Grmhd4D</code> <strong>32.9 → 66.6 FPS</strong>, <code>LiveFluid2D</code> <strong>70.3 FPS</strong> en 1080p nativo.',
+              '<strong>R12–R13 (Sincrotrón + Web):</strong> emisión sincrotrón térmica ópticamente delgada en <code>Grmhd4D</code> + re-muestreo polar estirado MKS en <code>tools/hdf5_to_bhvol.py</code> + harness WebGPU/WASM <code>web-harness/</code> y <code>tools/build-wasm.sh</code>.'
+            ]
           }
         ]
       });
@@ -906,6 +934,321 @@
           what: 'crates/bh-native/src/app.rs añade overlays vectoriales conmutables proyectando r₊ (con escala en km), r_ph, r_ISCO(a*) y el contorno analítico de sombra b_crit sobre el viewport, más exportación de telemetría completa en JSON y CSV (Exportar CSV/JSON) con t_sim_m, t_fluid_m, spin, masa solar, radios característicos, b_crit, modo de evolución, estilo de gas, FPS/frame-ms y estado de la nave. crates/bh-web/src/lib.rs expone el puente binario wasm32-safe: WebMetricSummary #[repr(C)] 32 B, scene_uniforms_bytes 192 B, validate_bhvol_bytes (BHVOL001/BHVOL002) y ABI C mínima bh_web_shader_count, bh_web_scene_uniforms_size, bh_web_kerr_horizon_r y bh_web_kerr_isco_r. R8.2 sincronizó Documentación.html con R7–R8 y cerró la verificación integral: ./verify-rust.sh verde (0 warnings, wasm32 OK), bh-native --probe 780×580 y 1080p, suite bh-ref-cpu y árbol limpio.',
           why: 'Cerrar el Bloque C con herramientas pedagógicas y de exportación en la app nativa, dejar un puente binario mínimo para merge opcional con la rama Web (master) y completar la documentación y verificación final de la rama rust (R0–R8).',
           items: ['rust-r8-overlays-wasm', 'rust-r8-close']
+        });
+      }
+      if (!changelog.some(function (e) { return e.id === 'chg-r9-r13'; })) {
+        changelog.unshift({
+          id: 'chg-r9-r13',
+          version: 'v2.0-rust-refined — Ciclo de refinamiento (R9–R13)',
+          date: '2026-12-17',
+          type: 'feat',
+          category: 'Rust · Refinamiento v2.0',
+          impact: 'AgX + Dual-Kawase 4 niveles + AA en anillo de fotones, 9 presets astrofísicos + JSON, 1080p RX 7600 hasta 59.9–70.3 FPS (2.6×), sincrotrón térmico GRMHD + MKS 128×96×64 y harness WebGPU/WASM bh-web',
+          title: 'Ciclo R9–R13 cerrado: fidelidad visual HDR, 60 FPS en 1080p, sincrotrón GRMHD y harness WebGPU',
+          what: 'R9 implementó AgX + exposición EV + auto-exposición (compose.wgsl), pirámide PSF Dual-Kawase de 4 niveles (blur.wgsl/pipeline.rs), estratos keplerianos y AA selectivo en b_crit (scene.wgsl). R10 alineó los 9 presets astrofísicos con Censura Cósmica y perfiles JSON por archivo. R11 aplicó empty-space skipping, paso adaptativo, RK2 en campo lejano vacío, terminación temprana exacta y escala interna 0.50×–1.00× llevando RX 7600 en 1080p nativo de 23.0→59.9 FPS (Analytic), 32.9→66.6 FPS (GRMHD) y 70.3 FPS (Fluid2D). R12 añadió emisión sincrotrón térmica relativista en Grmhd4D y re-muestreo polar estirado MKS en tools/hdf5_to_bhvol.py. R13 creó web-harness/ + tools/build-wasm.sh validando bh_web.wasm (wasm32-unknown-unknown --release) y actualizó Documentación.html.',
+          why: 'Elevar la fidelidad visual HDR, llevar el simulador nativo a ~60+ FPS en 1080p en RX 7600, habilitar emisión sincrotrón EHT en volúmenes GRMHD y cerrar la entrega WebGPU/WASM reproducible para v2.0-rust-refined.',
+          items: ['rust-r9-r13-refined']
+        });
+      }
+    }
+  })();
+  </script>
+  <script>
+  (function () {
+    var site = window.DOC_SITE;
+    var changelog = window.DOC_CHANGELOG;
+    if (!site) return;
+
+    if (site.meta && Array.isArray(site.meta.pills)) {
+      if (!site.meta.pills.some(function (p) { return p.label === 'Rama rust · v2.0-rust-refined (R9–R13) cerrado'; })) {
+        site.meta.pills.push({ label: 'Rama rust · v2.0-rust-refined (R9–R13) cerrado', cls: 'pill-green' });
+      }
+      site.meta.searchPlaceholder = 'Buscar en Rust R0–R13 (v2.0-rust-refined), Núcleo Físicas, Interface o Render y visuales...';
+      if (Array.isArray(site.meta.originalDocs)) {
+        ['web-harness/index.html', 'web-harness/main.js', 'tools/build-wasm.sh', 'crates/bh-frontend-core/src/presets.rs', 'assets/shaders/blur.wgsl', 'assets/shaders/bright.wgsl', 'assets/shaders/compose.wgsl', 'assets/shaders/fluid2d_step.wgsl'].forEach(function (d) {
+          if (site.meta.originalDocs.indexOf(d) === -1) site.meta.originalDocs.push(d);
+        });
+      }
+    }
+
+    if (Array.isArray(site.navGroups) && !site.navGroups.some(function (g) { return g.id === 'rust'; })) {
+      site.navGroups.push({ id: 'rust', label: 'Rust-First' });
+    }
+
+    if (site.overview) {
+      var v2Desc = ' Ciclo de refinamiento v2.0-rust-refined R9–R13 cerrado (2026-12-17): R9.1 tonemapping AgX por defecto (selector AgX/ACES, exposición manual EV −3..+3 y auto-exposición logarítmica suave), R9.2 pirámide Dual-Kawase de 4 niveles (W/2..W/16 en Rgba16Float) para la PSF de lente, R9.3 estratos keplerianos log-polares finos y AA selectivo 3× en el anillo de fotones, R10 catálogo de 9 presets astrofísicos con Censura Cósmica para super-extremales y perfiles JSON por archivo, R11 optimización 1080p (empty-space skipping, RK2 en campo lejano, terminación temprana y escala interna 0.50×–1.00×) llevando KinematicAnalytic a 59.9 FPS y Grmhd4D a 66.6 FPS en RX 7600, R12 emisión sincrotrón térmica relativista en Grmhd4D y re-muestreo polar estirado MKS en tools/hdf5_to_bhvol.py, y R13 harness WebGPU/WASM en web-harness/ + tools/build-wasm.sh.';
+      if (typeof site.overview.desc === 'string' && site.overview.desc.indexOf('v2.0-rust-refined R9–R13') === -1) {
+        site.overview.desc += v2Desc;
+      }
+      if (Array.isArray(site.overview.stats)) {
+        site.overview.stats.push(
+          { value: 'AgX / ACES', label: 'tonemapping HDR (R9.1)', sub: 'curva AgX por defecto · exposición EV −3..+3 · auto-exposición logarítmica suave' },
+          { value: 'Dual-Kawase 4 niveles', label: 'PSF de lente HDR (R9.2)', sub: 'W/2..W/16 Rgba16Float · downsample 5-taps + upsample 8-taps · pesos 0.42/0.36/0.28' },
+          { value: 'AA 3× selectivo', label: 'filamentos y anillo de fotones (R9.3)', sub: 'estratos keplerianos log-polares · banda b ∈ [b_lo, b_hi] alrededor de b_crit' },
+          { value: '9 presets', label: 'catálogo astrofísico (R10)', sub: 'Schwarzschild · Thorne · Kerr retrógrado · NHEK · Cyg X-1 · Sgr A* · M87* · anillos · Censura Cósmica' },
+          { value: '59.9 / 66.6 / 70.3 FPS', label: 'bench RX 7600 1080p (R11)', sub: 'KinematicAnalytic 23.0→59.9 · Grmhd4D 32.9→66.6 · LiveFluid2D 70.3 FPS · escala 0.50×–1.00×' },
+          { value: 'Sincrotrón térmico', label: 'emisión GRMHD 4D (R12)', sub: 'j_ν ∝ n_e B² θ_e² exp(−1.8899 X^⅓) · I_obs = g³ j_ν ds · re-muestreo polar MKS' },
+          { value: 'harness WebGPU/WASM', label: 'entrega web y cierre v2 (R13)', sub: 'web-harness/ + tools/build-wasm.sh · bh_web.wasm · scene.wgsl en navegador' }
+        );
+      }
+      if (Array.isArray(site.overview.callouts) && !site.overview.callouts.some(function (c) { return c.title && c.title.indexOf('cierre v2.0-rust-refined') !== -1; })) {
+        site.overview.callouts.unshift({
+          kind: 'gold',
+          title: 'Rama rust — cierre v2.0-rust-refined (R9–R13, 2026-12-17)',
+          html: '<strong>Ciclo de refinamiento R9–R13 completado: BlackHole/Alone v2.0-rust-refined.</strong> <strong>R9.1</strong> tonemapping AgX (inset → log2 → sigmoide de 6.º orden → outset) seleccionable frente a ACES en <code>compose.wgsl</code> con <code>u_tonemap</code> a offset 20 y <code>ComposeUniforms</code> de 32 B intactos, slider <code>Exposición [EV]</code> (−3..+3) y auto-exposición logarítmica con adaptación temporal suave. <strong>R9.2</strong> pirámide <strong>Dual-Kawase de 4 niveles</strong> (<code>W/2</code>, <code>W/4</code>, <code>W/8</code>, <code>W/16</code> en <code>Rgba16Float</code>, downsample 5-taps + upsample aditivo 8-taps con pesos <code>[0.42, 0.36, 0.28]</code>) para un halo ancho de baja energía con núcleo estrecho sin lavar la sombra (<code>black_frac</code> intacto). <strong>R9.3</strong> estratos keplerianos log-polares cizallados <code>strata1</code>/<code>strata2</code> con atenuación de borde exterior y supermuestreo selectivo 3× restringido a la banda <code>b ∈ [b_lo, b_hi]</code> alrededor de <code>b_crit</code>. <strong>R10</strong> catálogo de 9 presets astrofísicos (Schwarzschild 75°, Thorne 82°, Kerr retrógrado ISCO 8.7 M, Kerr extremal NHEK, super-extremal bloqueado por Censura Cósmica Débil, Cyg X-1 27°, Sgr A* a*=0.50 30°, M87* a*=0.90 17°, Anillos de fotones 88°) y persistencia JSON en <code>~/.config/blackhole-sim/presets/*.json</code>. <strong>R11</strong> optimización 1080p en RX 7600: <code>KinematicAnalytic</code> <strong>23.0 → 59.9 FPS</strong>, <code>Grmhd4D</code> <strong>32.9 → 66.6 FPS</strong> y <code>LiveFluid2D</code> <strong>70.3 FPS</strong>, con escala interna <code>0.50×–1.00×</code>. <strong>R12</strong> emisión sincrotrón térmica relativista en <code>Grmhd4D</code> y re-muestreo polar estirado MKS en <code>tools/hdf5_to_bhvol.py</code>. <strong>R13</strong> harness WebGPU/WASM en <code>web-harness/</code> y <code>tools/build-wasm.sh</code>.'
+        });
+      }
+      if (Array.isArray(site.overview.catalog) && !site.overview.catalog.some(function (c) { return c.viewId === 'sec-rust-r9-r13'; })) {
+        site.overview.catalog.unshift({
+          viewId: 'sec-rust-r9-r13',
+          title: 'Rust-First · R9–R13 (v2.0-rust-refined)',
+          sub: 'AgX + exposición EV · PSF Dual-Kawase 4 niveles · estratos keplerianos + AA selectivo · 9 presets astrofísicos + JSON · optimización 1080p 59.9/66.6/70.3 FPS · sincrotrón térmico + MKS · harness WebGPU/WASM',
+          desc: 'Ciclo de refinamiento v2.0-rust-refined (R9–R13): acabado cinematográfico HDR con AgX, auto-exposición y pirámide Dual-Kawase de 4 niveles; filamentos keplerianos y AA selectivo 3× en el anillo de fotones; catálogo de 9 presets astrofísicos con Censura Cósmica y perfiles JSON; optimización 1080p en RX 7600 (KinematicAnalytic 59.9 FPS, Grmhd4D 66.6 FPS, LiveFluid2D 70.3 FPS) con escala interna 0.50×–1.00×; emisión sincrotrón térmica relativista en Grmhd4D, re-muestreo polar estirado MKS y harness WebGPU/WASM.',
+          badge: 'inline · 7 ítems',
+          accent: '#fb923c'
+        });
+      }
+    }
+
+    if (Array.isArray(site.sections) && !site.sections.some(function (s) { return s.id === 'sec-rust-r9-r13'; })) {
+      site.sections.push({
+        id: 'sec-rust-r9-r13',
+        group: 'rust',
+        navLabel: 'Rust R9–R13',
+        icon: '🦀',
+        accent: '#fb923c',
+        kicker: 'RAMA rust · CICLO DE REFINAMIENTO v2.0-rust-refined (R9–R13) · AGX + DUAL-KAWASE + PRESETS + 1080P + SINCRROTRÓN + WEB HARNESS',
+        title: 'Rust-First · v2.0-rust-refined (R9–R13)',
+        desc: 'Ciclo de refinamiento v2.0-rust-refined sobre la base R0–R8: R9 acabado cinematográfico HDR (R9.1 tonemapping AgX vs ACES con exposición EV y auto-exposición logarítmica; R9.2 pirámide PSF Dual-Kawase de 4 niveles; R9.3 estratos keplerianos finos y AA selectivo 3× en el anillo de fotones), R10 catálogo de 9 presets astrofísicos con Censura Cósmica para super-extremales y perfiles JSON por archivo, R11 optimización 1080p en RX 7600 (empty-space skipping, RK2 en campo lejano, terminación temprana y escala interna 0.50×–1.00×; KinematicAnalytic 23.0 → 59.9 FPS, Grmhd4D 32.9 → 66.6 FPS, LiveFluid2D 70.3 FPS), R12 emisión sincrotrón térmica relativista en Grmhd4D y re-muestreo polar estirado MKS en tools/hdf5_to_bhvol.py, y R13 harness WebGPU/WASM en web-harness/ + tools/build-wasm.sh.',
+        pills: [
+          { label: 'AgX por defecto · ACES opcional', cls: 'pill-cyan' },
+          { label: 'Exposición −3..+3 EV + auto-exposición', cls: 'pill-cyan' },
+          { label: 'PSF Dual-Kawase · 4 niveles', cls: 'pill-green' },
+          { label: 'AA selectivo 3× en b_crit', cls: 'pill-green' },
+          { label: '9 presets astrofísicos + JSON', cls: 'pill-cyan' },
+          { label: 'Super-extremal bloqueado · Censura Cósmica', cls: 'pill-dim' },
+          { label: '1080p · 59.9 / 66.6 / 70.3 FPS', cls: 'pill-green' },
+          { label: 'Escala interna 0.50×–1.00×', cls: 'pill-cyan' },
+          { label: 'Sincrotrón térmico · I_obs = g³ j_ν ds', cls: 'pill-green' },
+          { label: 'Re-muestreo polar MKS · 128×96×64', cls: 'pill-cyan' },
+          { label: 'Harness WebGPU/WASM · build-wasm.sh', cls: 'pill-cyan' },
+          { label: 'verify-rust.sh 0 warnings', cls: 'pill-dim' }
+        ],
+        callouts: [
+          {
+            kind: 'gold',
+            title: 'Estado v2.0-rust-refined: R9–R13 cerrados (2026-12-17)',
+            html: '<strong>R9.1</strong> curva <strong>AgX</strong> (matriz inset → log2 → sigmoide 6.º orden → matriz outset) en <code>compose.wgsl</code>, selector <code>TonemapMode</code> (<code>AgX</code> por defecto / <code>ACES</code>) en <code>uniforms.rs</code> (<code>u_tonemap</code> offset 20, 32 B intactos) y <code>settings.rs</code>, slider <code>Exposición [EV]</code> (−3..+3) y auto-exposición logarítmica suave en <code>app.rs</code>. <strong>R9.2</strong> pirámide <strong>Dual-Kawase de 4 niveles</strong> (<code>W/2</code>, <code>W/4</code>, <code>W/8</code>, <code>W/16</code> en <code>Rgba16Float</code>, downsample 5-taps + upsample aditivo 8-taps con pesos <code>[0.42, 0.36, 0.28]</code>) en <code>blur.wgsl</code> y <code>pipeline.rs</code>. <strong>R9.3</strong> estratos log-polares keplerianos cizallados <code>strata1</code>/<code>strata2</code> y AA selectivo 3× en la banda <code>b ∈ [b_lo, b_hi]</code> alrededor de <code>b_crit</code> en <code>scene.wgsl</code>. <strong>R10</strong> 9 presets astrofísicos en <code>presets.rs</code> y perfiles JSON en <code>~/.config/blackhole-sim/presets/*.json</code> en <code>app.rs</code>. <strong>R11</strong> optimizaciones 1080p y <code>render_scale</code> <code>0.50×–1.00×</code>: <code>KinematicAnalytic</code> <strong>23.0 → 59.9 FPS</strong>, <code>Grmhd4D</code> <strong>32.9 → 66.6 FPS</strong>, <code>LiveFluid2D</code> <strong>70.3 FPS</strong> en RX 7600. <strong>R12</strong> <code>GrmhdEmissionModel</code> (<code>ThermalPlanck</code> / <code>ThermalSynchrotron</code>) y re-muestreo polar estirado MKS en <code>tools/hdf5_to_bhvol.py</code>. <strong>R13</strong> harness WebGPU/WASM en <code>web-harness/</code> y <code>tools/build-wasm.sh</code>.'
+          }
+        ],
+        tabs: [
+          { id: 'r9', label: 'R9 · HDR, PSF y anillo' },
+          { id: 'r10', label: 'R10 · Presets astrofísicos' },
+          { id: 'r11', label: 'R11 · Optimización 1080p' },
+          { id: 'r12', label: 'R12 · Sincrotrón + MKS' },
+          { id: 'r13', label: 'R13 · Harness WebGPU/WASM' }
+        ],
+        itemsHeading: '⚙️ Detalle de hitos R9–R13 (v2.0-rust-refined)',
+        items: [
+          {
+            id: 'rust-r9-1-agx',
+            title: 'R9.1 — Tonemapping AgX vs ACES, exposición EV y auto-exposición HDR',
+            tag: 'bh-render · bh-frontend-core',
+            status: 'verified',
+            tab: 'r9',
+            source: { file: 'assets/shaders/compose.wgsl + crates/bh-render/src/uniforms.rs + crates/bh-frontend-core/src/settings.rs + crates/bh-native/src/app.rs', lines: 'AgX vs ACES + control de exposición', symbols: ['TonemapMode', 'u_tonemap', 'Exposición [EV]', 'auto-exposición logarítmica', 'ComposeUniforms 32 B'] },
+            bullets: [
+              'Implementada la curva <strong>AgX</strong> en <code>assets/shaders/compose.wgsl</code>: matriz <em>inset</em> → <code>log2</code> → sigmoide de 6.º orden → matriz <em>outset</em>, orientada a evitar el viraje a cian en el ala azul de alto <em>beaming</em> y preservar detalle en las hebras tenues del ala que se aleja.',
+              'Añadido selector <code>TonemapMode</code> (<code>AgX</code> por defecto / <code>ACES</code>) en <code>crates/bh-render/src/uniforms.rs</code> mediante <code>u_tonemap</code> en offset 20 con <code>ComposeUniforms</code> de 32 B intactos, expuesto en <code>crates/bh-frontend-core/src/settings.rs</code> y el panel nativo.',
+              'Control de exposición manual <code>Exposición [EV]</code> en rango <code>−3..+3 EV</code> y <em>auto-exposición</em> logarítmica suave con adaptación temporal en <code>crates/bh-native/src/app.rs</code>; la exposición efectiva compone <code>exposure × 2^(EV manual + EV automático)</code> en <code>ComposeUniforms</code>.',
+              'Gate: <code>./verify-rust.sh</code> verde (0 warnings, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-r9-2-dual-kawase',
+            title: 'R9.2 — PSF de lente multi-escala: pirámide Dual-Kawase de 4 niveles',
+            tag: 'bh-render · HDR',
+            status: 'verified',
+            tab: 'r9',
+            source: { file: 'assets/shaders/blur.wgsl + crates/bh-render/src/pipeline.rs', lines: 'pirámide 4 niveles en Rgba16Float', symbols: ['Dual-Kawase', 'Rgba16Float', 'downsample 5-taps', 'upsample aditivo 8-taps', '[0.42, 0.36, 0.28]'] },
+            bullets: [
+              'Sustituido el blur separable de 1 nivel por una pirámide <strong>Dual-Kawase de 4 niveles</strong> con resoluciones decrecientes <code>W/2</code>, <code>W/4</code>, <code>W/8</code> y <code>W/16</code> en texturas <code>Rgba16Float</code>, implementada en <code>assets/shaders/blur.wgsl</code> y <code>crates/bh-render/src/pipeline.rs</code>.',
+              'Downsample de 5 taps (centro ×4 + 4 diagonales ×1) y upsample aditivo de 8 taps tipo <em>tent filter</em> (4 cardinales ×1 + 4 diagonales ×2) con pesos calibrados <code>[0.42, 0.36, 0.28]</code> por nivel.',
+              'Resultado: halo ancho de baja energía acompañando el pico asimétrico de <code>g⁴</code> junto a un núcleo estrecho, sin lavar la sombra del horizonte ni el contraste de los filamentos; <code>black_frac</code> en la sonda permanece intacto.',
+              'Gate: <code>./verify-rust.sh</code> verde (0 warnings, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-r9-3-kepler-aa',
+            title: 'R9.3 — Estratos keplerianos finos y AA selectivo 3× en el anillo de fotones',
+            tag: 'shader · KinematicAnalytic',
+            status: 'verified',
+            tab: 'r9',
+            source: { file: 'assets/shaders/scene.wgsl + crates/bh-render/src/pipeline.rs', lines: 'strata1/strata2 + AA selectivo 3×', symbols: ['strata1', 'strata2', 'b_crit', 'AA selectivo 3×', 'anillo de fotones'] },
+            bullets: [
+              'Añadidos estratos log-polares keplerianos cizallados <code>strata1</code>/<code>strata2</code> con atenuación de borde exterior en <code>KinematicAnalytic</code>, refinando la estructura filamentosa del disco analítico con cizalladura diferencial y semitransparencia en bordes.',
+              'Implementado supermuestreo selectivo 3× en <code>assets/shaders/scene.wgsl</code> restringido a la estrecha banda del parámetro de impacto crítico <code>b ∈ [b_lo, b_hi]</code> alrededor de <code>b_crit</code>.',
+              'Resuelve un anillo de fotones continuo de <code>1–2 px</code> sin penalizar el ~95% restante del frame; la paridad de la sonda y la asimetría de <em>beaming</em> se conservan.',
+              'Gate: <code>./verify-rust.sh</code> verde (0 warnings, paridad sonda intacta, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-r10-presets',
+            title: 'R10 — Catálogo de 9 presets astrofísicos y perfiles JSON por archivo',
+            tag: 'bh-frontend-core · bh-native',
+            status: 'verified',
+            tab: 'r10',
+            source: { file: 'crates/bh-frontend-core/src/presets.rs + crates/bh-native/src/app.rs', lines: '9 presets integrados + persistencia JSON', symbols: ['AstrophysicalProfile', 'builtin_astrophysical_presets', 'UserProfileStore', '~/.config/blackhole-sim/presets/*.json', 'Censura Cósmica'] },
+            bullets: [
+              'Alineados los 9 presets astrofísicos integrados en <code>crates/bh-frontend-core/src/presets.rs</code> (datos puros <code>Serialize</code>/<code>Deserialize</code> y <code>wasm32</code>-safe) con las inclinaciones y espines exactos de <code>PLAN.md</code>; cada perfil encapsula agujero negro, disco, emisión, cámara e inclinación y calidad.',
+              'Contrato de honestidad: si un preset GRMHD (<code>Sgr A*</code> / <code>M87*</code>) no dispone de un <code>.bhvol</code> externo cargado, la UI muestra la etiqueta explícita del sustituto activo (<code>grmhd_hint</code>) en lugar de simular datos reales.',
+              'Contrato físico: el preset <strong>Super-extremal</strong> (<code>|a*| &gt; 1</code>) se conserva como entrada rechazada con mensaje explicativo de la <strong>Hipótesis de Censura Cósmica Débil</strong> (Penrose 1969), sin corromper la métrica; la simulación permanece en el dominio <code>|a*| ≤ 0.998</code>.',
+              'Persistencia de perfiles personalizados del usuario por archivo JSON en <code>~/.config/blackhole-sim/presets/*.json</code> solo en <code>bh-native</code> (<code>UserProfileStore</code> con validación <code>Settings::validate</code>, <code>upsert</code>/<code>remove_by_id</code>); <code>bh-frontend-core</code> permanece agnóstico a sistema de archivos.',
+              'Gate: tests unitarios de serialización y validación en <code>bh-frontend-core</code> + <code>./verify-rust.sh</code> verde (0 warnings, <code>wasm32</code> OK).'
+            ],
+            table: {
+              title: 'Catálogo R10 de 9 presets astrofísicos integrados',
+              headers: ['Preset', 'Parámetros físicos', 'Nota'],
+              rows: [
+                ['Schwarzschild canónico', 'a* = 0.000 · 10 M☉ · Page–Thorne · θ₀ = 75°', 'Referencia analítica exacta'],
+                ['Límite de Thorne', 'a* = +0.998 · 10 M☉ · Page–Thorne · θ₀ = 82°', 'Tope físico de espín (Thorne 1974)'],
+                ['Kerr retrógrado', 'a* = −0.900 · 10 M☉ · r_ISCO ≈ 8.72 M', 'Disco contrarrotante con ISCO extendido'],
+                ['Kerr extremal (NHEK)', 'a* ≈ 0.9999', 'Nota pedagógica sobre el límite NHEK'],
+                ['Super-extremal', '|a*| > 1 · bloqueado', 'Excluido por Censura Cósmica Débil con mensaje en UI'],
+                ['Binaria X estelar (Cyg X-1)', '21 M☉ · a* = +0.950 · θ₀ = 27°', 'Disco delgado caliente'],
+                ['Sgr A* (RIAF / SANE)', '4.3×10⁶ M☉ · a* = +0.500 · θ₀ = 30°', 'Usa demo SANE 4D si no hay .bhvol externo'],
+                ['M87* (EHT / MAD)', '6.5×10⁹ M☉ · a* = +0.900 · θ₀ = 17°', 'Usa demo MAD 4D si no hay .bhvol externo'],
+                ['Anillos de fotones (laboratorio)', 'a* = +0.940 · θ₀ = 88° · disco estrecho', 'Alta precisión enfocada en r_ph y b_crit']
+              ]
+            }
+          },
+          {
+            id: 'rust-r11-opt1080p',
+            title: 'R11 — Optimización 1080p: empty-space skipping, RK2 lejano, bloom half-res y escala interna 0.50×–1.00×',
+            tag: 'rendimiento · 1080p',
+            status: 'verified',
+            tab: 'r11',
+            source: { file: 'assets/shaders/scene.wgsl + crates/bh-render/src/pipeline.rs + crates/bh-frontend-core/src/settings.rs + crates/bh-native/src/app.rs', lines: 'optimizaciones 1080p + render_scale', symbols: ['empty-space skipping', 'RK2', 'trans < 0.005', 'render_scale', 'resize_scaled', 'Interactivo 0.75×', 'Científico 1.0×', 'Captura Alta'] },
+            bullets: [
+              'Implementados <em>empty-space skipping</em> y paso geodésico adaptativo en <code>assets/shaders/scene.wgsl</code>, más integración <strong>RK2</strong> en campo vacío lejano (<code>r &gt; 10 M</code>, <code>!inMedium</code>), reduciendo a la mitad las evaluaciones de curvatura con error controlado.',
+              'Terminación temprana exacta tras el periastro (<code>trans &lt; 0.005</code> con <code>rDotV &gt; 0</code> y <code>r &gt; 3.5 M</code>) y 1 punto de llamada a <code>traceRay</code> en el AA selectivo 2× del anillo de fotones; reducción de octavas/sub-muestras y bloom a media resolución en <code>pipeline.rs</code> y <code>scene.wgsl</code>.',
+              'Añadida escala interna <code>render_scale</code> en <code>0.50×–1.00×</code> en <code>settings.rs</code> (validación de rango), redimensionado escalado de texturas HDR con <code>resize_scaled</code> en <code>pipeline.rs</code> y perfiles <code>Interactivo 0.75×</code>, <code>Científico 1.0×</code> y <code>Captura Alta</code> en <code>app.rs</code>.',
+              'Gate: <code>./verify-rust.sh</code> verde (0 warnings, paridad sonda intacta, <code>wasm32</code> OK). Benchmark RX 7600 (<code>--release</code>, 60 frames, Media 384 pasos, <code>1.0×</code> nativo): tabla antes/después inferior.'
+            ],
+            table: {
+              title: 'Benchmark RX 7600 (--release, 60 frames, Media 384 pasos, 1.0× nativo) — antes vs después R11',
+              headers: ['Modo', '780×580 antes → después', '1920×1080 antes → después', 'Ganancia 1080p'],
+              rows: [
+                ['KinematicAnalytic', '12.23 ms · 81.8 FPS → 4.35 ms · 229.7 FPS', '43.50 ms · 23.0 FPS → 16.70 ms · 59.9 FPS', '2.6×'],
+                ['Grmhd4D', '7.80 ms · 128.2 FPS → 4.18 ms · 239.5 FPS', '30.41 ms · 32.9 FPS → 15.03 ms · 66.6 FPS', '2.0×'],
+                ['LiveFluid2D', '3.65 ms · 274.1 FPS → 4.05 ms · 247.2 FPS', '12.96 ms · 77.2 FPS → 14.23 ms · 70.3 FPS', '70.3 FPS con AA/refinamiento']
+              ]
+            }
+          },
+          {
+            id: 'rust-r12-synchrotron',
+            title: 'R12 — Emisión sincrotrón térmica relativista en Grmhd4D y re-muestreo polar estirado MKS',
+            tag: 'bh-grmhd · shader',
+            status: 'verified',
+            tab: 'r12',
+            source: { file: 'crates/bh-frontend-core/src/settings.rs + crates/bh-native/src/app.rs + assets/shaders/scene.wgsl + tools/hdf5_to_bhvol.py + crates/bh-native/tests/probe_regression.rs', lines: 'emisión sincrotrón + re-muestreo MKS', symbols: ['GrmhdEmissionModel', 'ThermalPlanck', 'ThermalSynchrotron', 'resample_polar_stretched', '--polar-stretch', '--target-ntheta', '--generate-mri-fixture', 'grmhd_4d_synchrotron_renders_without_nan_and_preserves_shadow'] },
+            bullets: [
+              'Añadido <code>GrmhdEmissionModel</code> (<code>ThermalPlanck</code> / <code>ThermalSynchrotron</code>) en <code>crates/bh-frontend-core/src/settings.rs</code> con selector en <code>crates/bh-native/src/app.rs</code> para conmutar la emisión en modo <code>Grmhd4D</code> entre Planck térmico y sincrotrón térmico.',
+              'Canal de emisión sincrotrón relativista ópticamente delgada en <code>assets/shaders/scene.wgsl</code>: <code>j_ν ∝ n_e B² θ_e² exp(−1.8899 X^(1/3))</code> e <code>I_obs = g³ j_{ν_em} ds</code>, usando densidad, temperatura electrónica y campo magnético |B| almacenados en <code>.bhvol</code>; los voxeles transportan <code>rho</code>, <code>temp</code>, <code>omega</code> y <code>bmag</code>.',
+              'Actualizado <code>tools/hdf5_to_bhvol.py</code> con re-muestreo polar estirado <strong>MKS</strong>: <code>resample_polar_stretched</code> mapea la malla <code>θ(x2) = π x2 + 0.5(1 − h) sin(2π x2)</code> a una malla uniforme <code>θ ∈ [0, π]</code> mediante interpolación lineal, con banderas <code>--polar-stretch</code> (<code>h_slope</code>; &lt;1 concentra la resolución en el ecuador) y <code>--target-ntheta</code>.',
+              'Generador reproducible <code>--generate-mri-fixture</code> de snapshot MRI magnetizado <code>128×96×64</code> (<code>h_slope = 0.35</code>, turbulencia multi-modo <code>m = 1, 2, 3, 5</code>, <code>r_min = 1.5</code>, <code>r_max = 36</code>) para validar sin archivo externo; añadida regresión GPU <code>grmhd_4d_synchrotron_renders_without_nan_and_preserves_shadow</code> en <code>crates/bh-native/tests/probe_regression.rs</code>.',
+              'Gate: <code>./verify-rust.sh</code> verde (0 warnings, 8/8 regresiones GPU, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-r13-web-harness',
+            title: 'R13 — Harness WebGPU/WASM en web-harness/ y compilación con tools/build-wasm.sh',
+            tag: 'bh-web · entrega web',
+            status: 'verified',
+            tab: 'r13',
+            source: { file: 'web-harness/index.html + web-harness/main.js + tools/build-wasm.sh + crates/bh-web/src/lib.rs', lines: 'harness WebGPU/WASM + build wasm32', symbols: ['bh_web.wasm', 'navigator.gpu', 'scene.wgsl', 'getCompilationInfo', 'bh_web_kerr_photon_r', 'build-wasm.sh'] },
+            bullets: [
+              'Creado el harness mínimo en <code>web-harness/index.html</code> + <code>web-harness/main.js</code> para validar la única fuente de verdad Rust/WGPU en navegador: tarjeta 1 carga <code>./bh_web.wasm</code> con <code>fetch</code> + <code>WebAssembly.instantiate</code>, slider de espín <code>a* ∈ [0, 0.998]</code> (por defecto <code>0.900</code>) y consulta la ABI C <code>bh_web_kerr_horizon_r</code>, <code>bh_web_kerr_photon_r</code>, <code>bh_web_kerr_isco_r</code>, <code>bh_web_b_crit</code>, además de <code>bh_web_shader_count</code> y <code>bh_web_scene_uniforms_size</code>.',
+              'Tarjeta 2 comprueba <code>navigator.gpu</code>, solicita adaptador y dispositivo WebGPU, descarga <code>../assets/shaders/scene.wgsl</code>, crea el <code>GPUShaderModule</code> y reporta errores de compilación WGSL con <code>getCompilationInfo()</code> (0 errores si el shader compila).',
+              '<code>tools/build-wasm.sh</code> compila <code>./tools/cargo.sh build -p bh-web --target wasm32-unknown-unknown --release</code> y copia <code>bh_web.wasm</code> desde <code>CARGO_TARGET_DIR</code> (<code>~/.cache/blackhole-sim-target/wasm32-unknown-unknown/release/bh_web.wasm</code>) a <code>web-harness/bh_web.wasm</code>; si el archivo falta, el harness muestra el error HTTP e indica ejecutar el script.',
+              'Servir la raíz del repo por HTTP (el harness usa módulos ES y <code>fetch</code>, no funciona sobre <code>file://</code>): <code>python3 -m http.server 8080</code> y abrir <code>http://localhost:8080/web-harness/</code>.',
+              'Gate R13: build <code>wasm32</code> funcional con <code>tools/build-wasm.sh</code> + <code>./verify-rust.sh</code> verde (0 warnings) y cierre del ciclo <code>v2.0-rust-refined</code>.'
+            ],
+            code: { lang: 'bash', snippet: './tools/build-wasm.sh\npython3 -m http.server 8080\n# abrir http://localhost:8080/web-harness/' }
+          }
+        ]
+      });
+    }
+
+    if (Array.isArray(changelog)) {
+      if (!changelog.some(function (e) { return e.id === 'chg-r9'; })) {
+        changelog.unshift({
+          id: 'chg-r9',
+          version: 'R9 — HDR cinematográfico: AgX, PSF Dual-Kawase y anillo de fotones (R9.1–R9.3)',
+          date: '2026-12-17',
+          type: 'feat',
+          category: 'Rust · Render HDR',
+          impact: 'Tonemapping AgX por defecto frente a ACES con exposición EV −3..+3 y auto-exposición logarítmica; pirámide PSF Dual-Kawase de 4 niveles (W/2..W/16, pesos 0.42/0.36/0.28) sin degradar black_frac; estratos keplerianos finos y AA selectivo 3× en el anillo de fotones; verify-rust.sh verde sin warnings',
+          title: 'R9 cerrado: acabado cinematográfico HDR con AgX, PSF multi-escala y AA selectivo en b_crit',
+          what: 'R9.1 implementa la curva AgX (matriz inset → log2 → sigmoide de 6.º orden → matriz outset) en assets/shaders/compose.wgsl con selector TonemapMode (AgX por defecto / ACES) en crates/bh-render/src/uniforms.rs (u_tonemap en offset 20, ComposeUniforms de 32 B intactos) y crates/bh-frontend-core/src/settings.rs, más slider Exposición [EV] (−3..+3) y auto-exposición logarítmica con adaptación temporal suave en crates/bh-native/src/app.rs. R9.2 sustituye el blur separable de 1 nivel por una pirámide Dual-Kawase de 4 niveles (W/2, W/4, W/8, W/16 en Rgba16Float, downsample 5-taps + upsample aditivo 8-taps con pesos [0.42, 0.36, 0.28]) en assets/shaders/blur.wgsl y crates/bh-render/src/pipeline.rs, preservando el núcleo estrecho y la sombra del horizonte. R9.3 añade estratos log-polares keplerianos cizallados strata1/strata2 con atenuación de borde exterior en KinematicAnalytic y supermuestreo selectivo 3× en assets/shaders/scene.wgsl restringido a la banda b ∈ [b_lo, b_hi] alrededor de b_crit para resolver el anillo de fotones continuo de 1–2 px sin penalizar el ~95% restante del frame. Verificación: ./verify-rust.sh verde (0 warnings, paridad de sonda intacta, wasm32 OK).',
+          why: 'Alcanzar el acabado visual cinematográfico del panel (c) preservando T_obs = g T_em e I_obs = g⁴ I_em, sin lavar la sombra ni el contraste de filamentos y sin penalizar el rendimiento del frame completo.',
+          items: ['rust-r9-1-agx', 'rust-r9-2-dual-kawase', 'rust-r9-3-kepler-aa']
+        });
+      }
+      if (!changelog.some(function (e) { return e.id === 'chg-r10'; })) {
+        changelog.unshift({
+          id: 'chg-r10',
+          version: 'R10 — Catálogo de presets astrofísicos y perfiles JSON',
+          date: '2026-12-17',
+          type: 'feat',
+          category: 'Rust · Presets',
+          impact: '9 presets integrados (Schwarzschild 75°, Thorne 82°, Kerr retrógrado ISCO 8.7 M, Kerr extremal NHEK, super-extremal bloqueado por Censura Cósmica, Cyg X-1 27°, Sgr A* 30°, M87* 17°, Anillos de fotones 88°) y persistencia JSON por archivo en ~/.config/blackhole-sim/presets/*.json; verify-rust.sh verde',
+          title: 'R10 cerrado: catálogo de 9 presets astrofísicos con contrato de honestidad y perfiles JSON',
+          what: 'Alineados los 9 presets astrofísicos integrados en crates/bh-frontend-core/src/presets.rs (Serialize/Deserialize, wasm32-safe) con las inclinaciones y espines exactos de PLAN.md: Schwarzschild canónico (a*=0.000, 10 M☉, Page–Thorne, θ₀=75°), Límite de Thorne (a*=+0.998, 10 M☉, Page–Thorne, θ₀=82°), Kerr retrógrado (a*=−0.900, 10 M☉, r_ISCO≈8.72 M), Kerr extremal (a*≈0.9999, nota NHEK), Super-extremal (|a*|>1 bloqueado por Censura Cósmica Débil con mensaje explicativo en UI sin corromper la métrica), Cyg X-1 (21 M☉, a*=+0.950, θ₀=27°), Sgr A* RIAF/SANE (4.3×10⁶ M☉, a*=+0.500, θ₀=30°), M87* EHT/MAD (6.5×10⁹ M☉, a*=+0.900, θ₀=17°) y Anillos de fotones (a*=+0.940, θ₀=88°, disco estrecho). Contrato de honestidad: los presets GRMHD sin .bhvol externo muestran etiqueta explícita del sustituto activo. Persistencia de perfiles personalizados por archivo JSON en ~/.config/blackhole-sim/presets/*.json solo en bh-native (UserProfileStore con validación, upsert y remove_by_id). Verificación: tests unitarios de serialización/validación + ./verify-rust.sh verde (0 warnings, wasm32 OK).',
+          why: 'Unificar parámetros de agujero negro, disco, emisión, cámara y calidad en perfiles reproducibles y compartibles, manteniendo rigor físico (censura cósmica y etiquetado explícito de sustitutos) y núcleo wasm32-safe.',
+          items: ['rust-r10-presets']
+        });
+      }
+      if (!changelog.some(function (e) { return e.id === 'chg-r11'; })) {
+        changelog.unshift({
+          id: 'chg-r11',
+          version: 'R11 — Optimización 1080p (empty-space skipping, RK2 lejano y escala interna)',
+          date: '2026-12-17',
+          type: 'perf',
+          category: 'Rust · Rendimiento',
+          impact: 'RX 7600 1080p: KinematicAnalytic 23.0→59.9 FPS (2.6×), Grmhd4D 32.9→66.6 FPS (2.0×), LiveFluid2D 70.3 FPS; escala interna 0.50×–1.00× con perfiles Interactivo 0.75× / Científico 1.0× / Captura Alta; verify-rust.sh verde',
+          title: 'R11 cerrado: fluidez 1080p en RX 7600 con empty-space skipping, RK2 en campo lejano y resolución dinámica',
+          what: 'assets/shaders/scene.wgsl incorpora empty-space skipping y paso geodésico adaptativo, RK2 en campo vacío lejano (r>10 M, !inMedium), terminación temprana exacta tras el periastro (trans<0.005, rDotV>0, r>3.5 M), 1 punto de llamada a traceRay en el AA selectivo 2× del anillo de fotones y reducción de octavas/sub-muestras; pipeline.rs aplica bloom a media resolución. settings.rs añade render_scale validado en [0.50, 1.00], pipeline.rs implementa resize_scaled para texturas HDR escaladas y app.rs expone los perfiles Interactivo 0.75×, Científico 1.0× y Captura Alta. Benchmark RX 7600 (--release, 60 frames, Media 384 pasos, 1.0× nativo): KinematicAnalytic 780×580 12.23→4.35 ms (81.8→229.7 FPS) | 1080p 43.50→16.70 ms (23.0→59.9 FPS, 2.6×); Grmhd4D 780×580 7.80→4.18 ms (128.2→239.5 FPS) | 1080p 30.41→15.03 ms (32.9→66.6 FPS, 2.0×); LiveFluid2D 780×580 4.05 ms (247.2 FPS) | 1080p 14.23 ms (70.3 FPS). Verificación: ./verify-rust.sh verde (0 warnings, paridad sonda intacta, wasm32 OK).',
+          why: 'Llevar la experiencia interactiva a ≥60 FPS en 1080p sobre RX 7600 sin sacrificar precisión de sombra y ofreciendo un compromiso explícito entre fluidez y calidad científica.',
+          items: ['rust-r11-opt1080p']
+        });
+      }
+      if (!changelog.some(function (e) { return e.id === 'chg-r12'; })) {
+        changelog.unshift({
+          id: 'chg-r12',
+          version: 'R12 — Emisión sincrotrón térmica GRMHD y re-muestreo polar MKS',
+          date: '2026-12-17',
+          type: 'feat',
+          category: 'Rust · GRMHD',
+          impact: 'GrmhdEmissionModel (ThermalPlanck/ThermalSynchrotron) en Grmhd4D con j_ν ∝ n_e B² θ_e² exp(−1.8899 X^⅓) e I_obs = g³ j_ν ds; tools/hdf5_to_bhvol.py con re-muestreo polar estirado MKS (--polar-stretch, --target-ntheta) y fixture MRI 128×96×64 (--generate-mri-fixture); 8/8 regresiones GPU y verify-rust.sh verde',
+          title: 'R12 cerrado: emisión sincrotrón térmica relativista y soporte de malla polar estirada MKS en snapshots GRMHD',
+          what: 'crates/bh-frontend-core/src/settings.rs añade GrmhdEmissionModel (ThermalPlanck / ThermalSynchrotron) con selector en crates/bh-native/src/app.rs, y assets/shaders/scene.wgsl implementa el canal de emisión sincrotrón relativista ópticamente delgada j_ν ∝ n_e B² θ_e² exp(−1.8899 X^(1/3)), I_obs = g³ j_{ν_em} ds, a partir de densidad, temperatura electrónica y |B| del .bhvol. tools/hdf5_to_bhvol.py incorpora resample_polar_stretched para mapear la malla MKS θ(x2)=π x2 + 0.5(1−h) sin(2π x2) a θ uniforme con --polar-stretch y --target-ntheta, más --generate-mri-fixture determinista 128×96×64 (h_slope=0.35, spin 0.90, turbulencia m=1,2,3,5). Añadida regresión GPU grmhd_4d_synchrotron_renders_without_nan_and_preserves_shadow en crates/bh-native/tests/probe_regression.rs. Verificación: ./verify-rust.sh verde (0 warnings, 8/8 regresiones GPU, wasm32 OK).',
+          why: 'Habilitar visualización de datos GRMHD reales (Athena++/BHAC/HARM3D) con emisión físicamente acorde a flujos ópticamente delgados y soportar la malla polar estirada típica hacia el ecuador.',
+          items: ['rust-r12-synchrotron']
+        });
+      }
+      if (!changelog.some(function (e) { return e.id === 'chg-r13'; })) {
+        changelog.unshift({
+          id: 'chg-r13',
+          version: 'v2.0-rust-refined — R13: Harness WebGPU/WASM y cierre v2',
+          date: '2026-12-17',
+          type: 'feat',
+          category: 'Rust · Entrega Web',
+          impact: 'Harness WebGPU/WASM en web-harness/ (bh_web.wasm + ABI C de radios Kerr + compilación de scene.wgsl en navegador) y tools/build-wasm.sh; cierre del ciclo v2.0-rust-refined (R9–R13)',
+          title: 'R13 cerrado: harness WebGPU/WASM en navegador y compilación reproducible con tools/build-wasm.sh',
+          what: 'web-harness/index.html + web-harness/main.js cargan bh_web.wasm y exponen un slider de espín a* ∈ [0, 0.998] que consulta la ABI C bh_web_kerr_horizon_r, bh_web_kerr_photon_r, bh_web_kerr_isco_r, bh_web_b_crit, bh_web_shader_count y bh_web_scene_uniforms_size; la segunda tarjeta valida navigator.gpu, solicita adaptador/dispositivo WebGPU, descarga ../assets/shaders/scene.wgsl y comprueba su compilación WGSL con getCompilationInfo(). tools/build-wasm.sh compila ./tools/cargo.sh build -p bh-web --target wasm32-unknown-unknown --release y copia bh_web.wasm desde CARGO_TARGET_DIR a web-harness/. Guía de servicio local: python3 -m http.server 8080 y abrir http://localhost:8080/web-harness/. Cierra el ciclo de refinamiento v2.0-rust-refined documentando R9–R13 en Documentación.html.',
+          why: 'Exponer el núcleo Rust/WGPU en navegador manteniendo una sola fuente de verdad, con un harness mínimo reproducible que valide WASM y WGSL antes de integraciones web mayores, y cerrar el ciclo v2.0-rust-refined.',
+          items: ['rust-r13-web-harness']
         });
       }
     }

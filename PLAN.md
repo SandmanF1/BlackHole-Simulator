@@ -86,7 +86,7 @@ Verificar visualmente en `bh-native` el perfil delgado `H/R = 0.025` de `R7.7-fi
 
 ---
 
-## [ ] R13 — Entrega Web (`bh-web`) y cierre v2
+## [x] R13 — Entrega Web (`bh-web`) y cierre v2
 **Objetivo:** Exponer el núcleo Rust/WGPU en navegador manteniendo una sola fuente de verdad.
 
 - **Archivos:** `crates/bh-web/`, documentación HTML.

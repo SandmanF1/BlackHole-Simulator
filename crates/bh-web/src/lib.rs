@@ -95,6 +95,18 @@ pub extern "C" fn bh_web_kerr_isco_r(spin_a: f64) -> f64 {
     isco_pro(spin_a.clamp(0.0, 0.998), M).unwrap_or(6.0 * M)
 }
 
+/// ABI C mínima exportable a `wasm32`: radio de la esfera de fotones prógrada `r_ph(a*, M=1)`.
+#[no_mangle]
+pub extern "C" fn bh_web_kerr_photon_r(spin_a: f64) -> f64 {
+    photon_sphere_r_pro(spin_a.clamp(0.0, 0.998), M).unwrap_or(3.0 * M)
+}
+
+/// ABI C mínima exportable a `wasm32`: parámetro de impacto crítico Schwarzschild `b_crit = 3√3 M`.
+#[no_mangle]
+pub extern "C" fn bh_web_b_crit() -> f64 {
+    B_CRIT * M
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
