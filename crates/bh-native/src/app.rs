@@ -789,3 +789,23 @@ pub fn run_interactive() -> Result<(), String> {
         .run_app(&mut app)
         .map_err(|e| format!("run_app falló: {e}"))
 }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn egui_default_fonts_are_embedded() {
+        let defs = egui::FontDefinitions::default();
+        assert!(
+            !defs.font_data.is_empty(),
+            "egui::FontDefinitions::default().font_data está vacío — falta feature default_fonts en egui"
+        );
+        let prop = defs
+            .families
+            .get(&egui::FontFamily::Proportional)
+            .expect("familia Proportional");
+        assert!(
+            !prop.is_empty(),
+            "la familia Proportional de egui no tiene fuentes registradas"
+        );
+    }
+}

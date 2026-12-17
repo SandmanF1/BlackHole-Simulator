@@ -24,6 +24,7 @@ Bitácora activa compacta. Plan activo: `PLAN.md` (`R0`–`R8`). Rama Web comple
   - **Benchmark GPU nativo (`AMD Radeon RX 7600 / Vulkan`, `--release`, 120 frames, calidad Media 384 pasos, shader legacy sin LUT):**
     - `780×580`: **15.60 ms/frame (64.1 FPS)**
     - `1920×1080`: **56.52 ms/frame (17.7 FPS)** — cuello de botella esperado por la cuadratura de Planck 32-nodos evaluada por sub-muestra en `scene.wgsl` (optimización planificada en **R6** con LUTs 1D/2D).
+- **R3.3-fix completado:** habilitada feature `default_fonts` en `egui = "0.38.1"` en `Cargo.toml` raíz (`egui 0.38.1` define `default = []`, dejando `FontDefinitions` vacío y renderizando glifos como `▯`); añadido test unitario `app::tests::egui_default_fonts_are_embedded` y registradas restricciones científicas de LUT de Planck para `R6.2` en `PLAN.md`. `./verify-rust.sh` verde (0 warnings, `epaint_default_fonts` en `Cargo.lock`).
 - **Estado:** **DETENIDO en CHECKPOINT `STOP-3`** para revisión conjunta de Bloque A antes de iniciar **Bloque B (`R4–R7`)**.
 
 ## Lecciones clave
