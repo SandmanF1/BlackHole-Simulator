@@ -9,9 +9,6 @@ members = [
   "crates/bh-native",
   "crates/bh-web",
 ]
-exclude = [
-  "wasm/frontend",
-]
 
 [workspace.package]
 version = "0.1.0"

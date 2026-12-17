@@ -7,7 +7,7 @@
 | Campo | Valor |
 |---|---|
 | Proyecto | `BlackHole/Alone` — simulación relativista Schwarzschild/Kerr + GRMHD |
-| Rama / Estado | `rust` — **ACTIVO (`R2` cerrado; siguiente: `R3.1`)** |
+| Rama / Estado | `rust` — **CHECKPOINT STOP-3 (Bloque A `R0–R3` cerrado; pendiente revisión para Bloque B `R4–R7`)** |
 | Baseline congelada | `baa1cdf` / `master@48bd6d0` (32 suites JS + oráculo `12/212`) |
 | Fixture de paridad | `tests/fixtures/oracle-v1.json` (12 casos / 212 semillas, `sha256=326873a797207a0d80a1346577ac4e205438d9f6e2e101f3e31d8ecff8b1bc94`) |
 | Métricas sonda visual (780×580) | `frac ≈ 0.0401`, borde `[324, 455]`, disco `0.5380`, spin ratio `3.58` |
@@ -125,7 +125,7 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
   - Verificar ausencia de pánicos al redimensionar ventana o minimizar (`width/height == 0`).
   - **Gate:** `./verify-rust.sh` verde; prueba de humo en ejecución real o `--frames N --headless` + benchmark de frame-time en release (`--release`) a 780×580 y 1920×1080.
 
-- [ ] **R3.3 — Limpieza de legado JS en rama `rust` y benchmark comparativo (CHECKPOINT STOP-3)**
+- [x] **R3.3 — Limpieza de legado JS en rama `rust` y benchmark comparativo (CHECKPOINT STOP-3)**
   - Retirar de la rama `rust` los archivos JS/WebGL/WASM-legacy obsoletos que ya fueron sustituidos (conservando `tests/fixtures/oracle-v1.json`, `assets/`, `docs/`, `EXPANSIONS.md`, `PLAN.md`, `progress.md` y referencia visual `Example.jpg`).
   - Actualizar `verify-rust.sh` (añadir check de `cargo tree -d` para vigilar unicidad de `wgpu` y modo benchmark `--bench`).
   - Registrar en `progress.md` tabla comparativa de rendimiento (FPS / ms por frame en 780×580 y 1080p) frente a la rama Web.
