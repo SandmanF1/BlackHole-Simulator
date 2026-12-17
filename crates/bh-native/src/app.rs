@@ -813,19 +813,40 @@ impl InteractiveApp {
 
                         if panel_tab == PanelTab::Presets {
                             ui.strong("Presets astrofísicos integrados");
+                            if let Some(active) = builtin_presets
+                                .iter()
+                                .find(|p| p.id == active_profile_id)
+                            {
+                                ui.small(format!("Activo: {} — {}", active.name, active.description));
+                            }
                             egui::ScrollArea::vertical().max_height(310.0).show(ui, |ui| {
-                                for p in &builtin_presets {
-                                    let selected = active_profile_id == p.id;
-                                    let label = if p.is_physically_allowed() {
-                                        p.name.as_str()
-                                    } else {
-                                        "⛔ Super-Extremal (|a*| > 1)"
-                                    };
-                                    if ui.selectable_label(selected, label).clicked() {
-                                        apply_profile_req = Some(p.clone());
+                                for cat in [
+                                    "Clases Observacionales & Jets",
+                                    "Objetos Reales (EHT / Rayos X)",
+                                    "Laboratorio & Métrica",
+                                ] {
+                                    let items: Vec<&AstrophysicalProfile> = builtin_presets
+                                        .iter()
+                                        .filter(|p| p.category == cat)
+                                        .collect();
+                                    if items.is_empty() {
+                                        continue;
                                     }
-                                    ui.small(&p.description);
-                                    ui.add_space(3.0);
+                                    ui.add_space(4.0);
+                                    ui.strong(cat);
+                                    for p in items {
+                                        let selected = active_profile_id == p.id;
+                                        let label = if p.is_physically_allowed() {
+                                            p.name.as_str()
+                                        } else {
+                                            "⛔ Super-Extremal (|a*| > 1)"
+                                        };
+                                        if ui.selectable_label(selected, label).clicked() {
+                                            apply_profile_req = Some(p.clone());
+                                        }
+                                        ui.small(&p.description);
+                                        ui.add_space(2.0);
+                                    }
                                 }
                             });
                             ui.separator();
@@ -1511,6 +1532,7 @@ impl InteractiveApp {
             let prof = AstrophysicalProfile {
                 id: id.clone(),
                 name: name.clone(),
+                category: "Personalizado".into(),
                 description: format!(
                     "a*={:.3} · M={:.2e} M☉ · {:?}",
                     self.settings.spin, self.settings.mass_sun, self.settings.evolution_mode

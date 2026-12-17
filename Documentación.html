@@ -66,7 +66,10 @@
       if (!site.meta.pills.some(function (p) { return p.label === 'v2.0-rust-refined · R9–R13 cerrados'; })) {
         site.meta.pills.push({ label: 'v2.0-rust-refined · R9–R13 cerrados', cls: 'pill-green' });
       }
-      site.meta.searchPlaceholder = 'Buscar en Rust R0–R13, Núcleo Físicas, Interface o Render y visuales...';
+      if (!site.meta.pills.some(function (p) { return p.label === 'R14–R15 · Catálogo .bhcat + Jets BZ'; })) {
+        site.meta.pills.push({ label: 'R14–R15 · Catálogo .bhcat + Jets BZ', cls: 'pill-green' });
+      }
+      site.meta.searchPlaceholder = 'Buscar en Rust R0–R15, Núcleo Físicas, Interface o Render y visuales...';
       if (Array.isArray(site.meta.originalDocs)) {
         ['PLAN.md', 'verify-rust.sh', 'tests/fixtures/oracle-v1.json', 'crates/bh-render/src/pipeline.rs', 'crates/bh-native/src/probe.rs', 'crates/bh-frontend-core/src/keymap.rs', 'crates/bh-frontend-core/src/settings.rs', 'crates/bh-frontend-core/src/input.rs', 'crates/bh-native/src/app.rs', 'assets/shaders/scene.wgsl', 'crates/bh-ref-cpu/src/tracer.rs', 'crates/bh-ref-cpu/src/validation.rs', 'crates/bh-physics/src/kerr3d.rs', 'crates/bh-physics/src/rk45.rs', 'crates/bh-physics/src/tetrad.rs', 'crates/bh-physics/src/spectrum.rs', 'crates/bh-grmhd/src/format.rs', 'crates/bh-grmhd/src/sequence.rs', 'crates/bh-grmhd/src/torus.rs', 'crates/bh-render/src/fluid2d.rs', 'assets/shaders/fluid2d_step.wgsl', 'crates/bh-web/src/lib.rs', 'tools/hdf5_to_bhvol.py'].forEach(function (d) {
           if (site.meta.originalDocs.indexOf(d) === -1) site.meta.originalDocs.push(d);
@@ -107,10 +110,19 @@
           { value: 'AgX + Kawase', label: 'post-proceso HDR cinematográfico (R9)', sub: 'tonemapping AgX · exposición EV · pirámide PSF 4 niveles · AA en b_crit' },
           { value: '9 presets', label: 'catálogo astrofísico + JSON (R10)', sub: 'Schwarzschild · Thorne · Kerr retrógrado/NHEK · Cyg X-1 · Sgr A* · M87* · Censura Cósmica' },
           { value: '59.9–70.3 FPS', label: 'bench RX 7600 · 1920×1080 nativo (R11)', sub: 'Analytic 23.0→59.9 FPS (2.6×) · GRMHD 32.9→66.6 FPS (2.0×) · Fluid2D 70.3 FPS' },
-          { value: 'Sincrotrón + Web', label: 'GRMHD EHT + harness bh-web (R12–R13)', sub: 'j_ν(n_e,T_e,|B|) ópticamente delgado · malla MKS 128×96×64 · bh_web.wasm + WebGPU' }
+          { value: 'Sincrotrón + Web', label: 'GRMHD EHT + harness bh-web (R12–R13)', sub: 'j_ν(n_e,T_e,|B|) ópticamente delgado · malla MKS 128×96×64 · bh_web.wasm + WebGPU' },
+          { value: '40k .bhcat', label: 'catálogo estelar + Vía Láctea J2000 (R14)', sub: 'BHCAT001 cubemap 6×64×64 · PSF 1–2 px + LUT Planck · polvo fractal enrojecido' },
+          { value: 'Jets BZ + 14 clases', label: 'jets relativistas y clases AGN (R15)', sub: 'Blandford–Znajek δ^(3+α) spine–sheath · Cuásar · Blázar · Microcuásar · Megamáser · Sin disco' }
         );
       }
       if (Array.isArray(site.overview.callouts)) {
+        if (!site.overview.callouts.some(function (c) { return c.title && c.title.indexOf('R14–R15') !== -1; })) {
+          site.overview.callouts.unshift({
+            kind: 'gold',
+            title: 'Expansión R14–R15 — Catálogo Estelar Real, Jets Relativistas y 14 Clases Astrofísicas (2026-12-17)',
+            html: '<strong>R14–R15 cerrados:</strong> <strong>R14</strong> formato binario <code>BHCAT001</code> indexado en cubemap <code>6×64×64</code> (<code>star_catalog.rs</code> <code>wasm32</code>-safe + <code>tools/build_star_catalog.py</code> para HYG v3 / Gaia DR3 + 40 000 estrellas J2000 embebidas), búsqueda 3×3 en GPU con PSF puntual 1–2 px, colorimetría Planck y Vía Láctea fotográfica J2000 con polvo fractal enrojecido (translúcido a 100% opaco) y micro-estrellas granulares. <strong>R15</strong> módulo volumétrico de <strong>jets relativistas Blandford–Znajek</strong> (<code>SceneUniforms</code> 240 B, potencia ∝ Ω<sub>H</sub>² = (a*/2r₊)², colimación parabólica <em>spine–sheath</em> y beaming Doppler <code>I_obs ∝ δ^(3+α)</code>) + <strong>14 presets agrupados por categoría</strong>: <code>Sin Disco (Lente Pura)</code>, <code>Cuásar (QSO)</code>, <code>Blázar (3C 273)</code>, <code>Microcuásar (GRS 1915+105)</code>, <code>Disco Megamáser (NGC 4258)</code>, <code>Sgr A*</code>, <code>M87*</code>, <code>Cyg X-1</code> y laboratorio. Además, <code>LiveFluid2D</code> ahora arranca por defecto en <strong>Supernova / Nebulosa (Fallback)</strong> con colapso vertical 3D. Benchmark RX 7600 <code>1080p</code>: <strong>56.1–70.3 FPS</strong>; <code>./verify-rust.sh</code> verde (0 warnings, 12/12 regresiones GPU, <code>wasm32</code> OK).'
+          });
+        }
         if (!site.overview.callouts.some(function (c) { return c.title && c.title.indexOf('v2.0-rust-refined') !== -1; })) {
           site.overview.callouts.unshift({
             kind: 'gold',
@@ -947,6 +959,20 @@
           title: 'Ciclo R9–R13 cerrado: fidelidad visual HDR, 60 FPS en 1080p, sincrotrón GRMHD y harness WebGPU',
           what: 'R9 implementó AgX + exposición EV + auto-exposición (compose.wgsl), pirámide PSF Dual-Kawase de 4 niveles (blur.wgsl/pipeline.rs), estratos keplerianos y AA selectivo en b_crit (scene.wgsl). R10 alineó los 9 presets astrofísicos con Censura Cósmica y perfiles JSON por archivo. R11 aplicó empty-space skipping, paso adaptativo, RK2 en campo lejano vacío, terminación temprana exacta y escala interna 0.50×–1.00× llevando RX 7600 en 1080p nativo de 23.0→59.9 FPS (Analytic), 32.9→66.6 FPS (GRMHD) y 70.3 FPS (Fluid2D). R12 añadió emisión sincrotrón térmica relativista en Grmhd4D y re-muestreo polar estirado MKS en tools/hdf5_to_bhvol.py. R13 creó web-harness/ + tools/build-wasm.sh validando bh_web.wasm (wasm32-unknown-unknown --release) y actualizó Documentación.html.',
           why: 'Elevar la fidelidad visual HDR, llevar el simulador nativo a ~60+ FPS en 1080p en RX 7600, habilitar emisión sincrotrón EHT en volúmenes GRMHD y cerrar la entrega WebGPU/WASM reproducible para v2.0-rust-refined.',
+          items: ['rust-r9-r13-refined']
+        });
+      }
+      if (!changelog.some(function (e) { return e.id === 'chg-r14-r15'; })) {
+        changelog.unshift({
+          id: 'chg-r14-r15',
+          version: 'R14–R15 — Catálogo Estelar Real .bhcat, Jets Blandford–Znajek y 14 Clases',
+          date: '2026-12-17',
+          type: 'feat',
+          category: 'Rust · Astrofísica y Cielo Real',
+          impact: 'Formato BHCAT001 en cubemap 6×64×64 (40k estrellas + HYG/Gaia CSV), Vía Láctea J2000 con polvo fractal enrojecido opaco, jets relativistas Blandford–Znajek spine–sheath δ^(3+α) y 14 presets agrupados (Sin disco, Cuásar, Blázar, Microcuásar, Megamáser)',
+          title: 'R14–R15 cerrados: catálogo estelar real con lente gravitacional, jets relativistas y clases AGN',
+          what: 'R14 implementó BHCAT001 (crates/bh-render/src/star_catalog.rs + tools/build_star_catalog.py), storage buffers star_cells/star_records en pipeline.rs, búsqueda 3×3 en cubemap con PSF 1–2 px + LUT Planck y Vía Láctea J2000 fotográfica con extinción por polvo fractal enrojecido y micro-estrellas densas. R15 añadió evalRelativisticJet en scene.wgsl (colimación parabólica, estructura spine–sheath, turbulencia advectada, eficiencia Blandford–Znajek ∝ Ω_H² y beaming δ^(3+α)) y amplió presets.rs a 14 perfiles categorizados incluyendo Sin Disco, Cuásar, Blázar, Microcuásar y Megamáser, con 12/12 regresiones GPU y ./verify-rust.sh verde.',
+          why: 'Dotar al simulador de fondo celeste astronómico nítido bajo anillos de Einstein, física de jets relativistas AGN/Blázar acoplada al espín de Kerr y acceso inmediato a las principales clases observacionales de agujeros negros.',
           items: ['rust-r9-r13-refined']
         });
       }

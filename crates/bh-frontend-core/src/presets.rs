@@ -7,7 +7,14 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::settings::{AdvancedParams, DiskEvolutionMode, GasVisualStyle, Settings};
+use crate::settings::{
+    AdvancedParams, DiskEvolutionMode, GasVisualStyle, GrmhdEmissionModel, Settings,
+    StarBackgroundMode,
+};
+
+fn default_preset_category() -> String {
+    "Laboratorio & Métrica".to_string()
+}
 
 /// Configuración de cámara orbital para un preset astrofísico.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -46,6 +53,8 @@ impl PresetCamera {
 pub struct AstrophysicalProfile {
     pub id: String,
     pub name: String,
+    #[serde(default = "default_preset_category")]
+    pub category: String,
     pub description: String,
     /// Si `Some(...)`, el preset es físicamente inválido (p. ej. Super-Extremal `|a*| > 1`)
     /// y la UI muestra el mensaje científico explicativo sin corromper la métrica.
@@ -108,6 +117,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         AstrophysicalProfile {
         id: "schwarzschild_canonico".into(),
         name: "Schwarzschild Canónico".into(),
+        category: "Laboratorio & Métrica".into(),
         description: "a* = 0.000, 10 M☉, r_s = 2 M, ISCO = 6 M, θ₀ = 75°. Referencia analítica exacta.".into(),
         rejected_reason: None,
         grmhd_hint: None,
@@ -122,6 +132,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         AstrophysicalProfile {
         id: "limite_thorne".into(),
         name: "Límite de Thorne (a* = 0.998)".into(),
+        category: "Laboratorio & Métrica".into(),
         description: "Tope físico de espín por captura de fotones retrógrados (Thorne 1974). Disco delgado vivo.".into(),
         rejected_reason: None,
         grmhd_hint: None,
@@ -149,6 +160,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         AstrophysicalProfile {
         id: "kerr_retrogrado".into(),
         name: "Kerr Retrógrado (ISCO ≈ 8.7 M)".into(),
+        category: "Laboratorio & Métrica".into(),
         description: "Disco contrarrotante con borde interior en el ISCO retrógrado (~8.7 M para a*=0.90) y overlays activos.".into(),
         rejected_reason: None,
         grmhd_hint: None,
@@ -175,6 +187,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         AstrophysicalProfile {
         id: "kerr_extremal".into(),
         name: "Kerr Extremal (Medio texturizado)".into(),
+        category: "Laboratorio & Métrica".into(),
         description: "a* = 0.998 con sombra en 'D' pronunciada y plasma texturizado multi-escala (Planck intacto).".into(),
         rejected_reason: None,
         grmhd_hint: None,
@@ -201,6 +214,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         AstrophysicalProfile {
         id: "super_extremal".into(),
         name: "Super-Extremal (|a*| > 1 · Prohibido)".into(),
+        category: "Laboratorio & Métrica".into(),
         description: "Régimen sin horizonte de eventos (singularidad desnuda). Excluido por rigor físico.".into(),
         rejected_reason: Some(
             "Excluido por la Hipótesis de Censura Cósmica Débil (Penrose 1969): para |a*| > 1 \
@@ -216,6 +230,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         AstrophysicalProfile {
         id: "binaria_x_estelar".into(),
         name: "Binaria X Estelar (Cygnus X-1)".into(),
+        category: "Objetos Reales (EHT / Rayos X)".into(),
         description: "M = 21.2 M☉, a* = +0.950, inclinación θ₀ = 27°, disco delgado caliente en evolución 2D.".into(),
         rejected_reason: None,
         grmhd_hint: None,
@@ -244,8 +259,9 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         // 7. Sgr A* (RIAF / SANE)
         AstrophysicalProfile {
         id: "sgr_a_star".into(),
-        name: "Sgr A* (RIAF / SANE)".into(),
-        description: "M = 4.3×10⁶ M☉, a* = +0.500, θ₀ = 30°. Usa demo SANE 4D si no hay .bhvol externo.".into(),
+        name: "Sgr A* (Supermasivo inactivo · RIAF/SANE)".into(),
+        category: "Objetos Reales (EHT / Rayos X)".into(),
+        description: "M = 4.3×10⁶ M☉, a* = +0.500, θ₀ = 30°, sincrotrón ópticamente delgado sin jet. Demo SANE 4D si falta .bhvol.".into(),
         rejected_reason: None,
         grmhd_hint: Some("sane_t800".into()),
         settings: Settings {
@@ -255,6 +271,11 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
             evolution_mode: DiskEvolutionMode::Grmhd4D,
             gas_style: GasVisualStyle::ScientificPlanck,
             time_speed_m_per_s: 100.0,
+            advanced: AdvancedParams {
+                grmhd_emission: GrmhdEmissionModel::ThermalSynchrotron,
+                jet_enabled: false,
+                ..AdvancedParams::default()
+            },
             ..Settings::default()
         },
         camera: PresetCamera {
@@ -266,8 +287,9 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         // 8. M87* (EHT / MAD)
         AstrophysicalProfile {
         id: "m87_star".into(),
-        name: "M87* (EHT / MAD)".into(),
-        description: "M = 6.5×10⁹ M☉, a* = +0.900, θ₀ = 17° (EHT). Usa demo MAD 4D si no hay .bhvol externo.".into(),
+        name: "M87* (Supermasivo EHT · MAD + Jet)".into(),
+        category: "Objetos Reales (EHT / Rayos X)".into(),
+        description: "M = 6.5×10⁹ M☉, a* = +0.900, θ₀ = 17° (EHT): sincrotrón MAD + jet moderado (Γ = 3.5). Demo si falta .bhvol.".into(),
         rejected_reason: None,
         grmhd_hint: Some("mad_t1500".into()),
         settings: Settings {
@@ -277,6 +299,14 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
             evolution_mode: DiskEvolutionMode::Grmhd4D,
             gas_style: GasVisualStyle::EhtFalseColor,
             time_speed_m_per_s: 150.0,
+            advanced: AdvancedParams {
+                grmhd_emission: GrmhdEmissionModel::ThermalSynchrotron,
+                jet_enabled: true,
+                jet_lorentz_gamma: 3.5,
+                jet_opening_angle: 0.16,
+                jet_power_scale: 0.9,
+                ..AdvancedParams::default()
+            },
             ..Settings::default()
         },
         camera: PresetCamera {
@@ -289,6 +319,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         AstrophysicalProfile {
         id: "anillos_fotones".into(),
         name: "Anillos de Fotones (laboratorio)".into(),
+        category: "Laboratorio & Métrica".into(),
         description: "a* = +0.940, θ₀ = 88°, disco estrecho y alta precisión enfocados en r_ph y b_crit.".into(),
         rejected_reason: None,
         grmhd_hint: None,
@@ -312,6 +343,163 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
             azimuth_deg: 0.0,
         },
         },
+        // 10. Sin disco (lente gravitacional pura / agujero negro errante)
+        AstrophysicalProfile {
+        id: "sin_disco_lente_pura".into(),
+        name: "Sin Disco (Lente Gravitacional Pura)".into(),
+        category: "Clases Observacionales & Jets".into(),
+        description: "Agujero negro aislado (disco apagado, catálogo real .bhcat activo): sombra pura y anillos de Einstein.".into(),
+        rejected_reason: None,
+        grmhd_hint: None,
+        settings: Settings {
+            spin: 0.0,
+            mass_sun: 10.0,
+            evolution_mode: DiskEvolutionMode::KinematicAnalytic,
+            gas_style: GasVisualStyle::ScientificPlanck,
+            time_speed_m_per_s: 0.0,
+            advanced: AdvancedParams {
+                disk_enabled: false,
+                jet_enabled: false,
+                star_background: StarBackgroundMode::RealCatalog,
+                star_exposure: 1.5,
+                galactic_band: true,
+                galactic_band_intensity: 0.65,
+                ..AdvancedParams::default()
+            },
+            ..Settings::default()
+        },
+        camera: PresetCamera {
+            distance_m: 25.0,
+            inclination_deg: 72.0,
+            azimuth_deg: 185.0,
+        },
+        },
+        // 11. Cuásar (QSO / AGN)
+        AstrophysicalProfile {
+        id: "cuasar_qso".into(),
+        name: "Cuásar (QSO / AGN)".into(),
+        category: "Clases Observacionales & Jets".into(),
+        description: "10⁹ M☉, a* = +0.950, θ₀ = 55°: disco interno muy caliente y jet bipolar colimado (Γ = 6.0).".into(),
+        rejected_reason: None,
+        grmhd_hint: None,
+        settings: Settings {
+            spin: 0.95,
+            mass_sun: 1.0e9,
+            evolution_mode: DiskEvolutionMode::KinematicAnalytic,
+            gas_style: GasVisualStyle::ScientificPlanck,
+            time_speed_m_per_s: 35.0,
+            advanced: AdvancedParams {
+                disk_enabled: true,
+                disk_temp: 14_500.0,
+                disk_gain: 1.45,
+                jet_enabled: true,
+                jet_lorentz_gamma: 6.0,
+                jet_opening_angle: 0.15,
+                jet_power_scale: 1.4,
+                jet_spectral_alpha: 0.7,
+                ..AdvancedParams::default()
+            },
+            ..Settings::default()
+        },
+        camera: PresetCamera {
+            distance_m: 34.0,
+            inclination_deg: 55.0,
+            azimuth_deg: 0.0,
+        },
+        },
+        // 12. Blázar (tipo 3C 273 / OJ 287)
+        AstrophysicalProfile {
+        id: "blazar_3c273".into(),
+        name: "Blázar (tipo 3C 273 / OJ 287)".into(),
+        category: "Clases Observacionales & Jets".into(),
+        description: "5×10⁸ M☉, a* = +0.980, θ₀ = 5°: jet relativista extremo (Γ = 12) apuntando a cámara con contrajet suprimido.".into(),
+        rejected_reason: None,
+        grmhd_hint: None,
+        settings: Settings {
+            spin: 0.98,
+            mass_sun: 5.0e8,
+            evolution_mode: DiskEvolutionMode::KinematicAnalytic,
+            gas_style: GasVisualStyle::ScientificPlanck,
+            time_speed_m_per_s: 40.0,
+            advanced: AdvancedParams {
+                disk_enabled: true,
+                disk_temp: 13_000.0,
+                jet_enabled: true,
+                jet_lorentz_gamma: 12.0,
+                jet_opening_angle: 0.14,
+                jet_power_scale: 1.6,
+                jet_spectral_alpha: 0.75,
+                ..AdvancedParams::default()
+            },
+            ..Settings::default()
+        },
+        camera: PresetCamera {
+            distance_m: 32.0,
+            inclination_deg: 5.0,
+            azimuth_deg: 0.0,
+        },
+        },
+        // 13. Microcuásar (tipo GRS 1915+105)
+        AstrophysicalProfile {
+        id: "microcuasar_grs1915".into(),
+        name: "Microcuásar (GRS 1915+105)".into(),
+        category: "Clases Observacionales & Jets".into(),
+        description: "12 M☉, a* = +0.950, θ₀ = 65°: disco delgado de evolución rápida y jet fino colimado (Γ = 3.0).".into(),
+        rejected_reason: None,
+        grmhd_hint: None,
+        settings: Settings {
+            spin: 0.95,
+            mass_sun: 12.0,
+            evolution_mode: DiskEvolutionMode::KinematicAnalytic,
+            gas_style: GasVisualStyle::ScientificPlanck,
+            time_speed_m_per_s: 250.0,
+            advanced: AdvancedParams {
+                disk_enabled: true,
+                disk_temp: 15_000.0,
+                jet_enabled: true,
+                jet_lorentz_gamma: 3.0,
+                jet_opening_angle: 0.10,
+                jet_power_scale: 1.15,
+                jet_spectral_alpha: 0.65,
+                ..AdvancedParams::default()
+            },
+            ..Settings::default()
+        },
+        camera: PresetCamera {
+            distance_m: 30.0,
+            inclination_deg: 65.0,
+            azimuth_deg: 0.0,
+        },
+        },
+        // 14. Disco Megamáser (tipo NGC 4258)
+        AstrophysicalProfile {
+        id: "megamaser_ngc4258".into(),
+        name: "Disco Megamáser (NGC 4258)".into(),
+        category: "Clases Observacionales & Jets".into(),
+        description: "3.9×10⁷ M☉, a* = +0.700, θ₀ = 86°: disco molecular delgado de canto en falso color radio/microondas (22 GHz).".into(),
+        rejected_reason: None,
+        grmhd_hint: None,
+        settings: Settings {
+            spin: 0.70,
+            mass_sun: 3.9e7,
+            evolution_mode: DiskEvolutionMode::KinematicAnalytic,
+            gas_style: GasVisualStyle::EhtFalseColor,
+            time_speed_m_per_s: 15.0,
+            advanced: AdvancedParams {
+                disk_enabled: true,
+                disk_out: 20.0,
+                disk_temp: 4_800.0,
+                jet_enabled: false,
+                ..AdvancedParams::default()
+            },
+            ..Settings::default()
+        },
+        camera: PresetCamera {
+            distance_m: 36.0,
+            inclination_deg: 86.0,
+            azimuth_deg: 0.0,
+        },
+        },
     ]
 }
 
@@ -322,7 +510,19 @@ mod tests {
     #[test]
     fn builtin_presets_are_valid_and_super_extremal_is_rejected() {
         let presets = builtin_astrophysical_presets();
-        assert_eq!(presets.len(), 9);
+        assert_eq!(presets.len(), 14);
+        for req_id in [
+            "sin_disco_lente_pura",
+            "cuasar_qso",
+            "blazar_3c273",
+            "microcuasar_grs1915",
+            "megamaser_ngc4258",
+        ] {
+            assert!(
+                presets.iter().any(|p| p.id == req_id),
+                "falta preset requerido R15.2: {req_id}"
+            );
+        }
         let mut saw_super = false;
         for p in &presets {
             if p.id == "super_extremal" {

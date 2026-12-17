@@ -47,7 +47,7 @@ Continuación directa tras completar el ciclo de refinamiento `R9`–`R13` (tag 
     - **Acoplamiento con el espín $a_*$:** escalar la potencia física base del jet con la eficiencia Blandford–Znajek ($\propto \Omega_H^2 \propto a_*^2 / r_+^2$), desactivándose de forma natural si $a_* = 0$.
 - **Gate:** Test de regresión GPU comparando brillo del jet a inclinación lateral ($\theta_0 = 60^\circ$) vs. polar ($\theta_0 = 5^\circ$) verificando el aumento de flujo por *beaming* relativista y 0 `NaN`/`Inf` + `./verify-rust.sh` verde + commit `R15.1: módulo volumétrico de jets relativistas Blandford-Znajek con beaming Doppler`.
 
-### [ ] R15.2 — Catálogo ampliado de clases de agujeros negros
+### [x] R15.2 — Catálogo ampliado de clases de agujeros negros
 - **Archivos:** `crates/bh-frontend-core/src/presets.rs`, `crates/bh-native/src/app.rs`.
 - **Implementación:**
   - Ampliar `SimulationPreset` (de `R10`) con soporte para `disk_enabled: bool`, `jet_params` y `star_catalog_mode`, añadiendo las siguientes clases astrofísicas listas para un clic:
