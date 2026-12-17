@@ -7,7 +7,7 @@
 | Campo | Valor |
 |---|---|
 | Proyecto | `BlackHole/Alone` — simulación relativista Schwarzschild/Kerr + GRMHD |
-| Rama / Estado | `rust` — **ACTIVO (`R1` cerrado; siguiente: `R2.1`)** |
+| Rama / Estado | `rust` — **ACTIVO (`R2` cerrado; siguiente: `R3.1`)** |
 | Baseline congelada | `baa1cdf` / `master@48bd6d0` (32 suites JS + oráculo `12/212`) |
 | Fixture de paridad | `tests/fixtures/oracle-v1.json` (12 casos / 212 semillas, `sha256=326873a797207a0d80a1346577ac4e205438d9f6e2e101f3e31d8ecff8b1bc94`) |
 | Métricas sonda visual (780×580) | `frac ≈ 0.0401`, borde `[324, 455]`, disco `0.5380`, spin ratio `3.58` |
@@ -106,7 +106,7 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
   - Mantener `bh-render` 100% libre de `winit` y `std::fs`.
   - **Gate:** `./verify-rust.sh` verde (incluyendo `wasm32`).
 
-- [ ] **R2.3 — Sonda headless `bh-native --probe` y paridad visual**
+- [x] **R2.3 — Sonda headless `bh-native --probe` y paridad visual**
   - Implementar en `bh-native` inicialización `wgpu` headless (GPU Vulkan y fallback a adaptador software/Lavapipe con bandera `--software` o automático si no hay GPU) y cálculo de métricas idénticas a `tools/cdp-probe.mjs`: `black-frac`, centroide, borde `[x_min, x_max]`, `bg-max`, flujo disco, ratio spin y exportación PNG (`--out`).
   - Ejecutar `bh-native --probe` a 780×580 (y 1080p) y comparar contra baseline: `frac ≈ 0.0401`, borde `[324, 455]`, disco `0.5380`, spin ratio `3.58`.
   - Añadir prueba de regresión automatizada del probe (marcada apropiadamente si requiere adaptador gráfico en CI, pero ejecutada obligatoriamente en verificación local).

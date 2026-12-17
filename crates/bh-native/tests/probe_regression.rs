@@ -1,0 +1,45 @@
+//! Prueba de regresión headless de la sonda visual (R2.3):
+//! verifica paridad exacta contra el viewport baseline Brave 780×441 (`frac≈0.0401`, `[324, 455]`,
+//! disco `0.5380`, spin ratio `3.58`) y contra 780×580 nativo.
+
+use bh_native::probe::{assert_probe_contract, run_probe_suite};
+
+#[test]
+fn headless_probe_matches_visual_baseline_and_780x580() {
+    // 1. Viewport exacto de Brave --window-size=780,580 (canvas 780×441):
+    let r_brave = run_probe_suite(780, 441, false, None)
+        .expect("wgpu headless debe renderizar 780x441");
+    assert_probe_contract(&r_brave).expect("contrato 780x441");
+    assert!(
+        (r_brave.baseline.black_frac - 0.0401).abs() < 0.002,
+        "frac 780x441={:.4} != 0.0401",
+        r_brave.baseline.black_frac
+    );
+    assert!(
+        (r_brave.baseline.shadow_left - 324).abs() <= 1
+            && (r_brave.baseline.shadow_right - 455).abs() <= 1,
+        "borde 780x441=[{},{}] != [324,455]",
+        r_brave.baseline.shadow_left,
+        r_brave.baseline.shadow_right
+    );
+    assert!(
+        (r_brave.disk.disk_frac - 0.5380).abs() < 0.015,
+        "disco 780x441={:.4} != 0.5380",
+        r_brave.disk.disk_frac
+    );
+    assert!(
+        (0.015..=0.035).contains(&r_brave.spin.disk_frac),
+        "spin disk_frac 780x441={:.4} fuera de [0.015, 0.035]",
+        r_brave.spin.disk_frac
+    );
+    assert!(
+        (r_brave.spin_ratio - 3.58).abs() < 0.25,
+        "spin ratio 780x441={:.2} != 3.58",
+        r_brave.spin_ratio
+    );
+
+    // 2. Resolución completa 780×580 nativa:
+    let r_full = run_probe_suite(780, 580, false, None)
+        .expect("wgpu headless debe renderizar 780x580");
+    assert_probe_contract(&r_full).expect("contrato 780x580");
+}

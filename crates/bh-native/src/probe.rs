@@ -1,0 +1,460 @@
+//! Sonda headless `wgpu` para paridad visual contra la baseline 780×580
+//! (`frac ≈ 0.0401`, borde `[324, 455]`, disco `0.5380`, spin ratio `3.58`) y exportación PNG.
+
+use std::fs::File;
+use std::io::BufWriter;
+use std::path::Path;
+use std::sync::mpsc;
+
+use bh_physics::config::{AA_SUPERSAMPLE_DEFAULT, B_CRIT, CAM_POS, CAM_WORLD_UP, M, RENDER_FOCAL};
+use bh_physics::kerr::horizon_r as kerr_horizon_r;
+use bh_physics::vec::{v_cross, v_dot, v_len, v_norm_or_zero};
+use bh_render::camera::look_at;
+use bh_render::pipeline::{
+    create_offscreen_target, encode_readback, half_to_f32, strip_row_padding, ReadbackBuffer,
+    Renderer,
+};
+use bh_render::uniforms::SceneUniforms;
+
+/// Métricas de un frame renderizado (paridad exacta con `publishMask` de `src/frontend/main.js`).
+#[derive(Debug, Clone, Copy)]
+pub struct FrameMetrics {
+    pub width: u32,
+    pub height: u32,
+    pub bg_max: f64,
+    pub disk_frac: f64,
+    pub disk_contrast: f64,
+    pub black_frac: f64,
+    pub black_cx: f64,
+    pub black_cy: f64,
+    pub shadow_left: i32,
+    pub shadow_right: i32,
+}
+
+/// Resultado completo de la batería de sondas baseline (default + disco + spin 0.999).
+#[derive(Debug, Clone)]
+pub struct ProbeReport {
+    pub adapter_name: String,
+    pub backend: String,
+    pub baseline: FrameMetrics,
+    pub disk: FrameMetrics,
+    pub spin: FrameMetrics,
+    pub spin_l: i32,
+    pub spin_r: i32,
+    pub spin_ratio: f64,
+}
+
+pub struct HeadlessGpu {
+    pub adapter_name: String,
+    pub backend: String,
+    pub device: wgpu::Device,
+    pub queue: wgpu::Queue,
+}
+
+/// Inicializa un dispositivo `wgpu` headless (Vulkan nativo por defecto; fallback software si se solicita o falla hardware).
+pub fn init_headless_gpu(force_software: bool) -> Result<HeadlessGpu, String> {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    let adapter = if force_software {
+        pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::LowPower,
+            force_fallback_adapter: true,
+            ..wgpu::RequestAdapterOptions::default()
+        }))
+        .map_err(|e| format!("Sin adaptador fallback software: {e}"))?
+    } else {
+        match pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            force_fallback_adapter: false,
+            ..wgpu::RequestAdapterOptions::default()
+        })) {
+            Ok(a) => a,
+            Err(_) => pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+                power_preference: wgpu::PowerPreference::LowPower,
+                force_fallback_adapter: true,
+                ..wgpu::RequestAdapterOptions::default()
+            }))
+            .map_err(|e| format!("Sin adaptador GPU ni fallback software: {e}"))?,
+        }
+    };
+
+    let info = adapter.get_info();
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("bh-headless-device"),
+        required_features: wgpu::Features::empty(),
+        required_limits: wgpu::Limits::default(),
+        memory_hints: wgpu::MemoryHints::default(),
+        experimental_features: wgpu::ExperimentalFeatures::disabled(),
+        trace: wgpu::Trace::Off,
+    }))
+    .map_err(|e| format!("request_device falló: {e}"))?;
+
+    Ok(HeadlessGpu {
+        adapter_name: info.name,
+        backend: format!("{:?}", info.backend),
+        device,
+        queue,
+    })
+}
+
+fn map_readback_sync(device: &wgpu::Device, rb: &ReadbackBuffer) -> Result<Vec<u8>, String> {
+    let slice = rb.buffer.slice(..);
+    let (tx, rx) = mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |res| {
+        let _ = tx.send(res);
+    });
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| format!("device.poll falló: {e}"))?;
+    rx.recv()
+        .map_err(|e| format!("map_async channel error: {e}"))?
+        .map_err(|e| format!("map_async falló: {e}"))?;
+    let data = slice
+        .get_mapped_range()
+        .map_err(|e| format!("get_mapped_range falló: {e}"))?;
+    let out = strip_row_padding(
+        &data,
+        rb.width,
+        rb.height,
+        rb.bytes_per_texel,
+        rb.bytes_per_row,
+    );
+    drop(data);
+    rb.buffer.unmap();
+    Ok(out)
+}
+
+fn render_and_measure(
+    gpu: &HeadlessGpu,
+    renderer: &Renderer,
+    width: u32,
+    height: u32,
+    uniforms: &SceneUniforms,
+    disk_view: bool,
+) -> Result<(FrameMetrics, Vec<u8>), String> {
+    let (out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-probe-out",
+    );
+
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("bh-probe-encoder"),
+        });
+    renderer.render_to_view(&gpu.queue, &mut encoder, &out_view, uniforms);
+
+    let img_rb = encode_readback(&gpu.device, &mut encoder, &out_tex, width, height, 4);
+    let (scene_tex, sw, sh) = renderer.scene_texture();
+    let mask_rb = encode_readback(&gpu.device, &mut encoder, scene_tex, sw, sh, 8);
+    gpu.queue.submit(Some(encoder.finish()));
+
+    let img = map_readback_sync(&gpu.device, &img_rb)?;
+    let mask_bytes = map_readback_sync(&gpu.device, &mask_rb)?;
+
+    // Métricas RGB8 (paridad con publishMask de src/frontend/main.js).
+    let n = (width * height) as f64;
+    let mut bg_max: u8 = 0;
+    let mut lit: u32 = 0;
+    let mut hist = [0u32; 256];
+    for px in img.as_chunks::<4>().0 {
+        let m = px[0].max(px[1]).max(px[2]);
+        if m > bg_max {
+            bg_max = m;
+        }
+        if disk_view && m > 8 {
+            lit += 1;
+            hist[m as usize] += 1;
+        }
+    }
+
+    let disk_frac = if disk_view { f64::from(lit) / n } else { 0.0 };
+    let disk_contrast = if disk_view && lit > 0 {
+        let half = lit >> 1;
+        let top = lit - (lit / 100).max(1);
+        let mut acc = 0u32;
+        let mut p50 = 0u32;
+        let mut p99 = 0u32;
+        for (v, &cnt) in hist.iter().enumerate().skip(1) {
+            acc += cnt;
+            if p50 == 0 && acc > half {
+                p50 = v as u32;
+            }
+            if acc > top {
+                p99 = v as u32;
+                break;
+            }
+        }
+        f64::from(p99.saturating_sub(p50)) / 255.0
+    } else {
+        0.0
+    };
+
+    // Máscara de sombra: alpha half-float del target de escena (< 0.5 => capturado).
+    let mw = sw as usize;
+    let mh = sh as usize;
+    let mn = (mw * mh) as f64;
+    let is_shadow = |x: usize, y: usize| -> bool {
+        // Convención bottom-up igual que publishMask (WebGPU top-down -> invertimos y para cy).
+        let row = mh - 1 - y;
+        let off = (row * mw + x) * 8 + 6; // canal alpha = 4º u16 = offset +6 bytes
+        let h = u16::from_le_bytes([mask_bytes[off], mask_bytes[off + 1]]);
+        half_to_f32(h) < 0.5
+    };
+
+    let mut shadow: u64 = 0;
+    let mut cx: f64 = 0.0;
+    let mut cy: f64 = 0.0;
+    for y in 0..mh {
+        for x in 0..mw {
+            if is_shadow(x, y) {
+                shadow += 1;
+                cx += x as f64;
+                cy += y as f64;
+            }
+        }
+    }
+    let black_frac = (shadow as f64) / mn;
+    let black_cx = if shadow == 0 {
+        0.0
+    } else {
+        (cx / (shadow as f64) / (mw as f64)) * 2.0 - 1.0
+    };
+    let black_cy = if shadow == 0 {
+        0.0
+    } else {
+        (cy / (shadow as f64) / (mh as f64)) * 2.0 - 1.0
+    };
+
+    let py = mh >> 1;
+    let mut shadow_left: i32 = -1;
+    let mut shadow_right: i32 = -1;
+    for x in 0..mw {
+        if is_shadow(x, py) {
+            if shadow_left == -1 {
+                shadow_left = x as i32;
+            }
+            shadow_right = x as i32;
+        }
+    }
+
+    Ok((
+        FrameMetrics {
+            width,
+            height,
+            bg_max: f64::from(bg_max) / 255.0,
+            disk_frac,
+            disk_contrast,
+            black_frac,
+            black_cx,
+            black_cy,
+            shadow_left,
+            shadow_right,
+        },
+        img,
+    ))
+}
+
+/// Exporta un buffer RGBA8 contiguo a archivo PNG.
+pub fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {
+    let file = File::create(path).map_err(|e| format!("No se pudo crear {}: {e}", path.display()))?;
+    let writer = BufWriter::new(file);
+    let mut encoder = png::Encoder::new(writer, width, height);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_depth(png::BitDepth::Eight);
+    let mut png_writer = encoder
+        .write_header()
+        .map_err(|e| format!("PNG header error: {e}"))?;
+    png_writer
+        .write_image_data(rgba)
+        .map_err(|e| format!("PNG write error: {e}"))?;
+    Ok(())
+}
+
+/// Ejecuta la batería completa de paridad visual (baseline, disco y spin 0.999).
+pub fn run_probe_suite(
+    width: u32,
+    height: u32,
+    force_software: bool,
+    png_out: Option<&Path>,
+) -> Result<ProbeReport, String> {
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        AA_SUPERSAMPLE_DEFAULT,
+    );
+
+    // Run 1: Baseline Schwarzschild (a*=0, campos=[26,0,5], disk_view=0)
+    let u_base = SceneUniforms::default_for_resolution(width, height);
+    let (baseline, base_rgba) =
+        render_and_measure(&gpu, &renderer, width, height, &u_base, false)?;
+    if let Some(path) = png_out {
+        write_png(path, width, height, &base_rgba)?;
+    }
+
+    // Run 2: Disco (disk_view=1, a*=0, campos=[26,0,5])
+    let mut u_disk = u_base;
+    u_disk.u_disk_view = 1.0;
+    let (disk, _) = render_and_measure(&gpu, &renderer, width, height, &u_disk, true)?;
+
+    // Run 3: Spin ecuatorial (a*=0.999, disk_view=1, campos=[26,0,0], uHorizonR = r_h(a*))
+    let mut u_spin = u_base;
+    let spin_pos = [26.0_f64, 0.0, 0.0];
+    let spin_basis = look_at(spin_pos, [0.0, 0.0, 0.0], CAM_WORLD_UP)
+        .map_err(|e| format!("look_at spin: {e}"))?;
+    let spin_horizon = kerr_horizon_r(0.999, M).map_err(|e| format!("kerr_horizon_r: {e}"))?;
+    u_spin.u_cam_pos = [26.0, 0.0, 0.0];
+    u_spin.u_cam_basis = SceneUniforms::pack_basis(&spin_basis);
+    u_spin.u_horizon_r = spin_horizon as f32;
+    u_spin.u_disk_view = 1.0;
+    u_spin.u_spin = 0.999;
+    let (spin, _) = render_and_measure(&gpu, &renderer, width, height, &u_spin, true)?;
+
+    let center_x = (width / 2) as i32;
+    let spin_l = (center_x - spin.shadow_left).abs();
+    let spin_r = (spin.shadow_right - center_x).abs();
+    let mn = spin_l.min(spin_r);
+    let mx = spin_l.max(spin_r);
+    let spin_ratio = if mn > 0 {
+        f64::from(mx) / f64::from(mn)
+    } else {
+        0.0
+    };
+
+    Ok(ProbeReport {
+        adapter_name: gpu.adapter_name,
+        backend: gpu.backend,
+        baseline,
+        disk,
+        spin,
+        spin_l,
+        spin_r,
+        spin_ratio,
+    })
+}
+
+/// Borde analítico exacto de la sombra Schwarzschild en la fila central (port de `tools/shadow-edge.mjs`).
+pub fn analytical_shadow_edge(width: u32, height: u32) -> (f64, f64) {
+    let w = f64::from(width);
+    let h = f64::from(height);
+    let basis = look_at(CAM_POS, [0.0, 0.0, 0.0], CAM_WORLD_UP).expect("CAM_POS válido");
+    let right = [basis[0], basis[1], basis[2]];
+    let fwd = [basis[6], basis[7], basis[8]];
+    let r_obs = v_len(CAM_POS);
+    let b_crit2 = B_CRIT * B_CRIT;
+    let b_edge2 = b_crit2 / (1.0 + (2.0 * M * b_crit2) / (r_obs * r_obs * r_obs));
+
+    let b2_of_pixel = |k: f64| -> f64 {
+        let ndc_x = ((k + 0.5) / w) * 2.0 - 1.0;
+        let sx = ndc_x * (w / h);
+        let v = v_norm_or_zero([
+            right[0] * sx + fwd[0] * RENDER_FOCAL,
+            right[1] * sx + fwd[1] * RENDER_FOCAL,
+            right[2] * sx + fwd[2] * RENDER_FOCAL,
+        ]);
+        let c = v_cross(CAM_POS, v);
+        v_dot(c, c)
+    };
+
+    // Bisección lado izquierdo [0, w/2]
+    let mut lo = 0.0;
+    let mut hi = w * 0.5;
+    for _ in 0..64 {
+        let mid = 0.5 * (lo + hi);
+        if b2_of_pixel(mid) < b_edge2 {
+            hi = mid;
+        } else {
+            lo = mid;
+        }
+    }
+    let left = 0.5 * (lo + hi);
+
+    // Bisección lado derecho [w/2, w - 1]
+    let mut lo = w * 0.5;
+    let mut hi = w - 1.0;
+    for _ in 0..64 {
+        let mid = 0.5 * (lo + hi);
+        if b2_of_pixel(mid) < b_edge2 {
+            lo = mid;
+        } else {
+            hi = mid;
+        }
+    }
+    let right_edge = 0.5 * (lo + hi);
+    (left, right_edge)
+}
+
+/// Valida el reporte contra el contrato de `tools/browser-check.sh` para cualquier resolución.
+pub fn assert_probe_contract(report: &ProbeReport) -> Result<(), String> {
+    let b = &report.baseline;
+    if !(0.02..=0.10).contains(&b.black_frac) {
+        return Err(format!(
+            "baseline black_frac={:.4} fuera de [0.02, 0.10]",
+            b.black_frac
+        ));
+    }
+    if b.black_cx.abs() > 0.02 || b.black_cy.abs() > 0.02 {
+        return Err(format!(
+            "baseline centroide descentrado ({:.4}, {:.4})",
+            b.black_cx, b.black_cy
+        ));
+    }
+    let (exp_l, exp_r) = analytical_shadow_edge(b.width, b.height);
+    if (f64::from(b.shadow_left) - exp_l).abs() > 3.0
+        || (f64::from(b.shadow_right) - exp_r).abs() > 3.0
+    {
+        return Err(format!(
+            "baseline borde [{}, {}] fuera de analítico [{:.1}, {:.1}] ±3 px",
+            b.shadow_left, b.shadow_right, exp_l, exp_r
+        ));
+    }
+    if !(0.20..=1.0).contains(&b.bg_max) {
+        return Err(format!("baseline bg_max={:.4} fuera de [0.20, 1.0]", b.bg_max));
+    }
+    if !(0.35..=0.75).contains(&report.disk.disk_frac) {
+        return Err(format!(
+            "disk_frac={:.4} fuera de [0.35, 0.75]",
+            report.disk.disk_frac
+        ));
+    }
+    if !(0.004..=0.025).contains(&report.spin.black_frac) {
+        return Err(format!(
+            "spin black_frac={:.4} fuera de [0.004, 0.025]",
+            report.spin.black_frac
+        ));
+    }
+    if !(0.015..=0.045).contains(&report.spin.disk_frac) {
+        return Err(format!(
+            "spin disk_frac={:.4} fuera de [0.015, 0.045]",
+            report.spin.disk_frac
+        ));
+    }
+    if report.spin.black_cy.abs() > 0.02 {
+        return Err(format!(
+            "spin cy={:.4} con sesgo vertical > 0.02",
+            report.spin.black_cy
+        ));
+    }
+    let hw0 = f64::from((b.shadow_right - b.shadow_left) / 2);
+    let mn = f64::from(report.spin_l.min(report.spin_r));
+    let mx = f64::from(report.spin_l.max(report.spin_r));
+    if !(2.5..=5.0).contains(&report.spin_ratio) {
+        return Err(format!(
+            "spin ratio={:.2} fuera de [2.5, 5.0] (L={}, R={})",
+            report.spin_ratio, report.spin_l, report.spin_r
+        ));
+    }
+    if !(0.30..=0.55).contains(&(mn / hw0)) || !(1.15..=1.70).contains(&(mx / hw0)) {
+        return Err(format!(
+            "bandas de asimetría spin fuera de rango: mn/hw0={:.2}, mx/hw0={:.2}",
+            mn / hw0,
+            mx / hw0
+        ));
+    }
+    Ok(())
+}

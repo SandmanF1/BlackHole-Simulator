@@ -18,6 +18,25 @@ pub struct ReadbackBuffer {
     pub bytes_per_row: u32,
 }
 
+/// Decodifica IEEE-754 half-float (16 bits) a `f32` (idéntico a `halfToFloat` en `gpu.js`).
+#[inline]
+pub fn half_to_f32(h: u16) -> f32 {
+    let sign = if (h & 0x8000) == 0 { 1.0_f32 } else { -1.0_f32 };
+    let exp = ((h >> 10) & 0x1f) as i32;
+    let frac = (h & 0x03ff) as f32;
+    if exp == 0 {
+        sign * (frac / 1024.0) * 2.0_f32.powi(-14)
+    } else if exp == 31 {
+        if frac == 0.0 {
+            sign * f32::INFINITY
+        } else {
+            f32::NAN
+        }
+    } else {
+        sign * (1.0 + frac / 1024.0) * 2.0_f32.powi(exp - 15)
+    }
+}
+
 /// Calcula `bytes_per_row` alineado a `wgpu::COPY_BYTES_PER_ROW_ALIGNMENT` (256 bytes).
 #[inline]
 pub fn aligned_bytes_per_row(width: u32, bytes_per_texel: u32) -> u32 {
@@ -443,6 +462,16 @@ impl Renderer {
 
     pub fn size(&self) -> (u32, u32) {
         (self.targets.width, self.targets.height)
+    }
+
+    /// Devuelve la textura HDR de la pasada de escena (`rgba16float`) y sus dimensiones
+    /// para readback de máscara de sombra (canal alpha).
+    pub fn scene_texture(&self) -> (&wgpu::Texture, u32, u32) {
+        (
+            &self.targets._scene_tex,
+            self.targets.scene_w,
+            self.targets.scene_h,
+        )
     }
 
     /// Ejecuta las 5 pasadas HDR sobre `target_view`.
