@@ -108,13 +108,13 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         AstrophysicalProfile {
         id: "schwarzschild_canonico".into(),
         name: "Schwarzschild Canónico".into(),
-        description: "a* = 0, r_s = 2 M, ISCO = 6 M. Referencia analítica exacta sin rotación.".into(),
+        description: "a* = 0.000, 10 M☉, r_s = 2 M, ISCO = 6 M, θ₀ = 75°. Referencia analítica exacta.".into(),
         rejected_reason: None,
         grmhd_hint: None,
         settings: Settings::default(),
         camera: PresetCamera {
             distance_m: 42.0,
-            inclination_deg: 83.9,
+            inclination_deg: 75.0,
             azimuth_deg: 0.0,
         },
         },
@@ -216,7 +216,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         AstrophysicalProfile {
         id: "binaria_x_estelar".into(),
         name: "Binaria X Estelar (Cygnus X-1)".into(),
-        description: "M = 21.2 M☉, a* = 0.95, inclinación 63°, disco delgado caliente en evolución 2D rápida.".into(),
+        description: "M = 21.2 M☉, a* = +0.950, inclinación θ₀ = 27°, disco delgado caliente en evolución 2D.".into(),
         rejected_reason: None,
         grmhd_hint: None,
         settings: Settings {
@@ -237,7 +237,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         },
         camera: PresetCamera {
             distance_m: 36.0,
-            inclination_deg: 63.0,
+            inclination_deg: 27.0,
             azimuth_deg: 0.0,
         },
         },
@@ -245,11 +245,11 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         AstrophysicalProfile {
         id: "sgr_a_star".into(),
         name: "Sgr A* (RIAF / SANE)".into(),
-        description: "M = 4.3×10⁶ M☉, a* = 0.90, volumen GRMHD 4D SANE (t=800..4000 M) a inclinación 55°.".into(),
+        description: "M = 4.3×10⁶ M☉, a* = +0.500, θ₀ = 30°. Usa demo SANE 4D si no hay .bhvol externo.".into(),
         rejected_reason: None,
         grmhd_hint: Some("sane_t800".into()),
         settings: Settings {
-            spin: 0.90,
+            spin: 0.50,
             mass_sun: 4.3e6,
             grmhd_enabled: true,
             evolution_mode: DiskEvolutionMode::Grmhd4D,
@@ -259,7 +259,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         },
         camera: PresetCamera {
             distance_m: 38.0,
-            inclination_deg: 55.0,
+            inclination_deg: 30.0,
             azimuth_deg: 0.0,
         },
         },
@@ -267,11 +267,11 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         AstrophysicalProfile {
         id: "m87_star".into(),
         name: "M87* (EHT / MAD)".into(),
-        description: "M = 6.5×10⁹ M☉, a* = 0.94, volumen GRMHD 4D MAD (t=1500..4700 M) en falso color EHT a 17°.".into(),
+        description: "M = 6.5×10⁹ M☉, a* = +0.900, θ₀ = 17° (EHT). Usa demo MAD 4D si no hay .bhvol externo.".into(),
         rejected_reason: None,
         grmhd_hint: Some("mad_t1500".into()),
         settings: Settings {
-            spin: 0.94,
+            spin: 0.90,
             mass_sun: 6.5e9,
             grmhd_enabled: true,
             evolution_mode: DiskEvolutionMode::Grmhd4D,
@@ -285,26 +285,30 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
             azimuth_deg: 0.0,
         },
         },
-        // 9. Anillos de fotones (n >= 2)
+        // 9. Anillos de fotones (laboratorio)
         AstrophysicalProfile {
         id: "anillos_fotones".into(),
-        name: "Anillos de Fotones (b_crit)".into(),
-        description: "Encuadre cercano de alta precisión enfocado en la esfera de fotones r_ph y borde crítico b_crit.".into(),
+        name: "Anillos de Fotones (laboratorio)".into(),
+        description: "a* = +0.940, θ₀ = 88°, disco estrecho y alta precisión enfocados en r_ph y b_crit.".into(),
         rejected_reason: None,
         grmhd_hint: None,
         settings: Settings {
-            spin: 0.90,
+            spin: 0.94,
             mass_sun: 4.3e6,
             quality: "alta".into(),
             overlays: true,
             evolution_mode: DiskEvolutionMode::KinematicAnalytic,
             gas_style: GasVisualStyle::ScientificPlanck,
             time_speed_m_per_s: 10.0,
+            advanced: AdvancedParams {
+                disk_out: 13.5,
+                ..AdvancedParams::default()
+            },
             ..Settings::default()
         },
         camera: PresetCamera {
             distance_m: 24.0,
-            inclination_deg: 86.0,
+            inclination_deg: 88.0,
             azimuth_deg: 0.0,
         },
         },

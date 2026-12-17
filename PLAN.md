@@ -42,7 +42,7 @@ Verificar visualmente en `bh-native` el perfil delgado `H/R = 0.025` de `R7.7-fi
 
 ---
 
-## [ ] R10 — Presets astrofísicos y perfiles de usuario
+## [x] R10 — Presets astrofísicos y perfiles de usuario
 **Objetivo:** Unificar parámetros de agujero negro, disco, emisión, cámara y calidad en perfiles reproducibles.
 
 - **Archivos:** `crates/bh-frontend-core/src/presets.rs` (nuevo, `wasm32`-safe), `crates/bh-native/src/app.rs`.

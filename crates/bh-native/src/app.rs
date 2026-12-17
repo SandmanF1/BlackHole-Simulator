@@ -93,16 +93,39 @@ fn load_user_profiles() -> UserProfileStore {
     let Some(dir) = config_dir() else {
         return UserProfileStore::default();
     };
-    std::fs::read_to_string(dir.join("profiles.json"))
+    let mut store = std::fs::read_to_string(dir.join("profiles.json"))
         .ok()
         .and_then(|raw| UserProfileStore::from_json(&raw).ok())
-        .unwrap_or_default()
+        .unwrap_or_default();
+    let presets_dir = dir.join("presets");
+    if let Ok(entries) = std::fs::read_dir(&presets_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) == Some("json") {
+                if let Ok(raw) = std::fs::read_to_string(&path) {
+                    if let Ok(prof) = serde_json::from_str::<AstrophysicalProfile>(&raw) {
+                        if prof.is_physically_allowed() && prof.settings.validate().is_ok() {
+                            store.upsert(prof);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    store
 }
 
 fn save_user_profiles(store: &UserProfileStore) {
     if let (Some(dir), Ok(json)) = (config_dir(), store.to_json()) {
         let _ = std::fs::create_dir_all(&dir);
         let _ = std::fs::write(dir.join("profiles.json"), json);
+        let presets_dir = dir.join("presets");
+        let _ = std::fs::create_dir_all(&presets_dir);
+        for prof in &store.profiles {
+            if let Ok(p_json) = serde_json::to_string_pretty(prof) {
+                let _ = std::fs::write(presets_dir.join(format!("{}.json", prof.id)), p_json);
+            }
+        }
     }
 }
 
