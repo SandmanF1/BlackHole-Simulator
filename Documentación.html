@@ -60,9 +60,12 @@
       if (!site.meta.pills.some(function (p) { return p.label === 'Rama rust · R4–R6 cerrados'; })) {
         site.meta.pills.push({ label: 'Rama rust · R4–R6 cerrados', cls: 'pill-green' });
       }
-      site.meta.searchPlaceholder = 'Buscar en Rust R0–R6, Núcleo Físicas, Interface o Render y visuales...';
+      if (!site.meta.pills.some(function (p) { return p.label === 'Rama rust · R7–R8 cerrados'; })) {
+        site.meta.pills.push({ label: 'Rama rust · R7–R8 cerrados', cls: 'pill-green' });
+      }
+      site.meta.searchPlaceholder = 'Buscar en Rust R0–R8, Núcleo Físicas, Interface o Render y visuales...';
       if (Array.isArray(site.meta.originalDocs)) {
-        ['PLAN.md', 'verify-rust.sh', 'tests/fixtures/oracle-v1.json', 'crates/bh-render/src/pipeline.rs', 'crates/bh-native/src/probe.rs', 'crates/bh-frontend-core/src/keymap.rs', 'crates/bh-frontend-core/src/settings.rs', 'crates/bh-frontend-core/src/input.rs', 'crates/bh-native/src/app.rs', 'assets/shaders/scene.wgsl', 'crates/bh-ref-cpu/src/tracer.rs', 'crates/bh-ref-cpu/src/validation.rs', 'crates/bh-physics/src/kerr3d.rs', 'crates/bh-physics/src/rk45.rs', 'crates/bh-physics/src/tetrad.rs', 'crates/bh-physics/src/spectrum.rs'].forEach(function (d) {
+        ['PLAN.md', 'verify-rust.sh', 'tests/fixtures/oracle-v1.json', 'crates/bh-render/src/pipeline.rs', 'crates/bh-native/src/probe.rs', 'crates/bh-frontend-core/src/keymap.rs', 'crates/bh-frontend-core/src/settings.rs', 'crates/bh-frontend-core/src/input.rs', 'crates/bh-native/src/app.rs', 'assets/shaders/scene.wgsl', 'crates/bh-ref-cpu/src/tracer.rs', 'crates/bh-ref-cpu/src/validation.rs', 'crates/bh-physics/src/kerr3d.rs', 'crates/bh-physics/src/rk45.rs', 'crates/bh-physics/src/tetrad.rs', 'crates/bh-physics/src/spectrum.rs', 'crates/bh-grmhd/src/format.rs', 'crates/bh-grmhd/src/sequence.rs', 'crates/bh-grmhd/src/torus.rs', 'crates/bh-render/src/fluid2d.rs', 'assets/shaders/fluid2d_step.wgsl', 'crates/bh-web/src/lib.rs', 'tools/hdf5_to_bhvol.py'].forEach(function (d) {
           if (site.meta.originalDocs.indexOf(d) === -1) site.meta.originalDocs.push(d);
         });
       }
@@ -75,6 +78,7 @@
     if (site.overview) {
       var rustDesc = ' Rama rust activa (2026-12-17): Bloque A completo (R0–R3) con workspace de 7 crates, wrapper tools/cargo.sh, fixture oracle-v1.json (12 casos / 212 semillas), port completo de los 13 módulos de física f64 a crates/bh-physics con paridad |Δ| ≤ 1e-12, pipeline wgpu HDR de 5 pasadas con sonda headless Vulkan nativa RX 7600, además de R3 cerrado: bh-frontend-core (keymap/settings/input wasm32-safe), app nativa interactiva winit+egui-wgpu con persistencia JSON y --bench (64.1 FPS a 780×580 / 17.7 FPS a 1920×1080 en RX 7600), limpieza de legado JS, default_fonts en egui, sanitización HDR/presets de spin e integrador Kerr 3D con Carter Q y Lense-Thirring.';
       rustDesc += ' Bloque B R4–R6 cerrado (2026-12-17): bh-ref-cpu f64+rayon (RK4 orden 3.998/4.004, deriva nula Kerr ~3e-14, constantes E/Lz/Q 1e-16..1e-14), kerr3d Boyer–Lindquist en tiempo de Mino + Carter Q con rk45 adaptativo (anillos de fotones n≥2) y tétrada ZAMO ortonormal (<1e-13) con aberración/Doppler y tensor de marea, y LUT espectral Planck f64→Rgba32Float de 1024 muestras en ln(T) [300 K, 1e7 K] con error <1e-3, textureLoad+mix wasm32-safe y benchmark RX 7600 780×580 64.1→117.7 FPS / 1080p 17.7→32.9 FPS.';
+      rustDesc += ' Bloque B/C R7–R8 cerrado (2026-12-17): pipeline GRMHD .bhvol BHVOL001/BHVOL002 con toro Fishbone–Moncrief solenoidal (div B < 1e-12), presets SANE t=800..4000 M y MAD t=1500..4700 M, cargador .bhvol, 3 modos de evolución (KinematicAnalytic, Grmhd4D, LiveFluid2D), solver hidrodinámico 2D MUSCL+MC HLLE 256×256 en Compute Shader WGSL sin relajación interior, flujo externo grumoso, disco delgado H/R=0.025 con cruce ecuatorial seguro y 3 estilos de gas con Planck intacto; pestaña Avanzado; benchmark RX 7600 LiveFluid2D 274.1 FPS @ 780×580 / 77.2 FPS @ 1080p; overlays pedagógicos r+/r_ph/ISCO/sombra, exportación CSV/JSON y puente binario WASM bh-web.';
       if (typeof site.overview.desc === 'string' && site.overview.desc.indexOf('Rama rust activa') === -1) {
         site.overview.desc += rustDesc;
       }
@@ -92,10 +96,21 @@
           { value: 'Kerr 3D', label: 'Carter Q + Lense-Thirring (R3.3-fix3)', sub: 'nullAccelKerr + frameDragOmega · a*=0.98 ratio 3.68 · black_frac 0.0377' },
           { value: 'RK4 3.998/4.004', label: 'bh-ref-cpu f64+rayon (R4)', sub: 'deriva nula Kerr ~3e-14 · ΔE/E 6.97e-16 · ΔQ/Q 1.06e-14' },
           { value: 'kerr3d + rk45', label: 'Kerr 3D BL Mino + tétrada ZAMO (R5)', sub: 'Carter E/Lz/Q · anillos n≥2 · ortonormal <1e-13 · aberración/Doppler + marea' },
-          { value: '117.7 FPS', label: 'LUT Planck + bench RX 7600 (R6)', sub: '1024 muestras ln(T) [300 K,1e7 K] · error <1e-3 · 1080p 32.9 FPS' }
+          { value: '117.7 FPS', label: 'LUT Planck + bench RX 7600 (R6)', sub: '1024 muestras ln(T) [300 K,1e7 K] · error <1e-3 · 1080p 32.9 FPS' },
+          { value: 'BHVOL001/002', label: 'pipeline GRMHD .bhvol (R7)', sub: 'toro Fishbone–Moncrief solenoidal · div B < 1e-12 · SANE/MAD multi-frame' },
+          { value: '3 modos', label: 'evolución dinámica (R7.4–R7.7)', sub: 'KinematicAnalytic · Grmhd4D · LiveFluid2D MUSCL+MC HLLE 256×256' },
+          { value: '274.1 FPS', label: 'LiveFluid2D bench RX 7600 (R7.7)', sub: '780×580 3.65 ms · 1920×1080 12.96 ms (77.2 FPS)' },
+          { value: 'R8.1–R8.2', label: 'overlays + CSV/JSON + bh-web (R8)', sub: 'r+/r_ph/ISCO/sombra · puente binario WASM 32 B / 192 B · cierre documental' }
         );
       }
       if (Array.isArray(site.overview.callouts)) {
+        if (!site.overview.callouts.some(function (c) { return c.title && c.title.indexOf('cierre de R7 y R8') !== -1; })) {
+          site.overview.callouts.unshift({
+            kind: 'gold',
+            title: 'Rama rust — cierre de R7 y R8 (2026-12-17)',
+            html: '<strong>Bloques B y C completos: R7 y R8 cerrados.</strong> <strong>R7</strong> pipeline GRMHD <code>.bhvol</code> (<code>BHVOL001</code> 64 B / <code>BHVOL002</code> multi-frame) en <code>bh-grmhd</code> (<code>wasm32</code>-safe, 0 deps C): toro Fishbone–Moncrief magnetizado solenoidal con <code>div B &lt; 1e-12</code>, presets <code>Toro FM</code>, <code>SANE t=800..4000 M</code> y <code>MAD t=1500..4700 M</code>, conversor offline <code>tools/hdf5_to_bhvol.py</code> (HARM3D/Athena++/BHAC), cargador <code>.bhvol</code> y 3 modos de evolución dinámica: <code>KinematicAnalytic</code> (advección Kerr dual-phase + hotspots), <code>Grmhd4D</code> (doble textura 3D <code>Rgba16Float</code> + interpolación advectada por Ω<sub>Kerr</sub>, timeline) y <code>LiveFluid2D</code> (solver hidrodinámico 2D conservativo <strong>MUSCL + limitador MC + flujos HLLE</strong> en Compute Shader WGSL, malla polar logarítmica <code>256×256</code> <code>Rgba16Float</code>, potencial efectivo Kerr, viscosidad α Shakura–Sunyaev, frontera absorbente en ISCO, <strong>sin relajación interior</strong> — solo compresión/viscosidad y enfriamiento Stefan–Boltzmann —, flujo externo grumoso en <code>r &gt; 0.9 r_max</code>, tope CFL 64 sub-pasos/frame anti-TDR). Render con disco delgado físico <code>H/R = 0.025</code> (rango 0.008..0.20), cruce ecuatorial seguro con sub-ventana local de 6 muestras, borde radial suave, opacidad del gas, 3 estilos de gas (<code>Planck científico</code> por defecto, <code>Medio texturizado</code> y <code>Falso color EHT</code>) preservando <code>T_obs = g T_em</code> e <code>I_obs = g⁴ I_em</code>, jitter IGN anti-aliasing y pestaña <strong>Básico / Avanzado</strong>. Benchmark RX 7600 <code>--release</code> (60 frames, Media 384 pasos): <code>KinematicAnalytic</code> 81.8 / 23.0 FPS, <code>Grmhd4D</code> 128.2 / 32.9 FPS y <code>LiveFluid2D</code> <strong>274.1 FPS @ 780×580</strong> (3.65 ms) / <strong>77.2 FPS @ 1920×1080</strong> (12.96 ms). <strong>R8</strong> overlays pedagógicos vectoriales conmutables (<code>r₊</code> con escala en km, <code>r_ph</code>, <code>r_ISCO(a*)</code> y contorno analítico de sombra <code>b_crit</code>), exportación de telemetría completa CSV/JSON y puente binario WASM en <code>bh-web</code>: <code>WebMetricSummary</code> <code>#[repr(C)]</code> 32 B, <code>scene_uniforms_bytes</code> 192 B, <code>validate_bhvol_bytes</code> y ABI C mínima (<code>bh_web_shader_count</code>, <code>bh_web_scene_uniforms_size</code>, <code>bh_web_kerr_horizon_r</code>, <code>bh_web_kerr_isco_r</code>). R8.2 sincronizó esta documentación y cerró la verificación integral. <code>./verify-rust.sh</code> verde con 0 warnings (<code>wasm32</code> OK).'
+          });
+        }
         if (!site.overview.callouts.some(function (c) { return c.title && c.title.indexOf('cierre de R4, R5 y R6') !== -1; })) {
           site.overview.callouts.unshift({
             kind: 'gold',
@@ -126,10 +141,10 @@
       if (Array.isArray(site.overview.catalog) && !site.overview.catalog.some(function (c) { return c.viewId === 'sec-rust-r0-r2'; })) {
         site.overview.catalog.unshift({
           viewId: 'sec-rust-r0-r2',
-          title: 'Rust-First · R0–R6 (Bloques A y B parcial)',
-          sub: 'Cargo workspace · tools/cargo.sh · oracle-v1.json · bh-physics f64 · wgpu HDR 5 pasadas · probe Vulkan · bh-frontend-core · app nativa winit+egui · --bench · Kerr 3D Carter Q + LT · bh-ref-cpu f64+rayon · kerr3d/rk45/tetrad ZAMO · LUT Planck Rgba32Float',
-          desc: 'Rama rust activa: Bloque A completo (R0–R3) y R4–R6 cerrados: R4 bh-ref-cpu f64+rayon (RK4 orden 3.998/4.004, deriva nula Kerr ~3e-14, constantes E/Lz/Q 1e-16..1e-14), R5 kerr3d Boyer–Lindquist en tiempo de Mino + Carter Q con rk45 adaptativo (anillos de fotones n≥2) y tétrada ZAMO ortonormal <1e-13 + aberración/Doppler + tensor de marea, y R6 LUT espectral Planck f64→Rgba32Float de 1024 muestras en ln(T) [300 K,1e7 K] (error <1e-3, textureLoad+mix wasm32-safe) con benchmark RX 7600 780×580 64.1→117.7 FPS y 1080p 17.7→32.9 FPS. Siguiente: R7 GRMHD offline.',
-          badge: 'inline · 27 ítems',
+          title: 'Rust-First · R0–R8 (Bloques A, B y C completos)',
+          sub: 'Cargo workspace · tools/cargo.sh · oracle-v1.json · bh-physics f64 · wgpu HDR 5 pasadas · probe Vulkan · bh-frontend-core · app nativa winit+egui · --bench · Kerr 3D Carter Q + LT · bh-ref-cpu f64+rayon · kerr3d/rk45/tetrad ZAMO · LUT Planck Rgba32Float · GRMHD .bhvol BHVOL001/002 · 3 modos dinámicos · LiveFluid2D MUSCL+MC HLLE 256×256 · overlays pedagógicos · CSV/JSON · puente WASM bh-web',
+          desc: 'Rama rust activa con Bloques A, B y C completos (R0–R8): R7 pipeline GRMHD .bhvol (BHVOL001/BHVOL002, toro Fishbone–Moncrief solenoidal div B < 1e-12, presets SANE t=800..4000 M / MAD t=1500..4700 M, cargador .bhvol), 3 modos de evolución dinámica (KinematicAnalytic, Grmhd4D, LiveFluid2D), solver hidrodinámico 2D MUSCL+MC HLLE 256×256 en Compute Shader WGSL sin relajación interior, flujo externo grumoso, disco delgado H/R=0.025 con cruce ecuatorial seguro, 3 estilos de gas con Planck intacto, pestaña Avanzado y benchmark RX 7600 LiveFluid2D 274.1 FPS @ 780×580 / 77.2 FPS @ 1080p; R8 overlays pedagógicos r+/r_ph/ISCO/sombra, exportación CSV/JSON y puente binario WASM bh-web.',
+          badge: 'inline · 36 ítems',
           accent: '#fb923c'
         });
       }
@@ -139,12 +154,12 @@
       site.sections.push({
         id: 'sec-rust-r0-r2',
         group: 'rust',
-        navLabel: 'Rust R0–R6',
+        navLabel: 'Rust R0–R8',
         icon: '🦀',
         accent: '#fb923c',
-        kicker: 'RAMA rust · BLOQUE A (R0–R3) + R4–R6 CERRADOS · RUST-FIRST + WGPU + NÚCLEO WASM32-SAFE',
-        title: 'Rust-First · R0–R6 (Bloque A y Bloque B parcial)',
-        desc: 'Rama rust: Bloque A completo (R0–R3) y hitos R4–R6 cerrados: workspace Cargo de 7 crates con wrapper tools/cargo.sh y fixture congelado del oráculo (oracle-v1.json, 12/212), port completo de los 13 módulos de src/physics/ a crates/bh-physics en f64 con paridad |Δ| ≤ 1e-12, pipeline wgpu HDR de 5 pasadas con readback offscreen y sonda headless bh-native --probe sobre Vulkan nativo RX 7600, R3 (bh-frontend-core keymap/settings/input wasm32-safe, app nativa interactiva winit+egui-wgpu con persistencia JSON y --bench, retiro de legado JS, unicidad wgpu, default_fonts egui, sanitización HDR/presets e integrador Kerr 3D con Carter Q y Lense-Thirring), R4 bh-ref-cpu f64+rayon (RK4 orden 3.998/4.004, deriva nula Kerr ~3e-14, constantes E/Lz/Q 1e-16..1e-14), R5 kerr3d Boyer–Lindquist en tiempo de Mino + Carter Q, rk45 adaptativo (anillos de fotones n≥2) y tétrada ZAMO ortonormal <1e-13 con aberración/Doppler y tensor de marea, y R6 LUT espectral Planck f64→Rgba32Float de 1024 muestras en ln(T) [300 K,1e7 K] (error <1e-3, textureLoad+mix wasm32-safe) con benchmark RX 7600 780×580 64.1→117.7 FPS y 1080p 17.7→32.9 FPS. Próximo hito: R7 GRMHD offline.',
+        kicker: 'RAMA rust · BLOQUES A, B Y C CERRADOS (R0–R8) · RUST-FIRST + WGPU + NÚCLEO WASM32-SAFE',
+        title: 'Rust-First · R0–R8 (Bloques A, B y C completos)',
+        desc: 'Rama rust con Bloques A, B y C completos (R0–R8): workspace Cargo de 7 crates con wrapper tools/cargo.sh y fixture congelado del oráculo (oracle-v1.json, 12/212), port completo de los 13 módulos de src/physics/ a crates/bh-physics en f64 con paridad |Δ| ≤ 1e-12, pipeline wgpu HDR de 5 pasadas con readback offscreen y sonda headless bh-native --probe sobre Vulkan nativo RX 7600, R3 (bh-frontend-core keymap/settings/input wasm32-safe, app nativa interactiva winit+egui-wgpu con persistencia JSON y --bench, retiro de legado JS, unicidad wgpu, default_fonts egui, sanitización HDR/presets e integrador Kerr 3D con Carter Q y Lense-Thirring), R4 bh-ref-cpu f64+rayon (RK4 orden 3.998/4.004, deriva nula Kerr ~3e-14, constantes E/Lz/Q 1e-16..1e-14), R5 kerr3d Boyer–Lindquist en tiempo de Mino + Carter Q, rk45 adaptativo (anillos de fotones n≥2) y tétrada ZAMO ortonormal <1e-13 con aberración/Doppler y tensor de marea, R6 LUT espectral Planck f64→Rgba32Float de 1024 muestras en ln(T) [300 K,1e7 K] (error <1e-3, textureLoad+mix wasm32-safe) con benchmark RX 7600 780×580 64.1→117.7 FPS y 1080p 17.7→32.9 FPS, R7 pipeline GRMHD .bhvol (BHVOL001/BHVOL002, toro Fishbone–Moncrief solenoidal div B < 1e-12, presets SANE t=800..4000 M / MAD t=1500..4700 M, cargador .bhvol, 3 modos KinematicAnalytic / Grmhd4D / LiveFluid2D, solver hidrodinámico 2D MUSCL+MC HLLE 256×256 en Compute Shader WGSL sin relajación interior, flujo externo grumoso, disco delgado H/R=0.025 con cruce ecuatorial seguro, 3 estilos de gas con Planck intacto, pestaña Avanzado, benchmark RX 7600 LiveFluid2D 274.1 FPS @ 780×580 / 77.2 FPS @ 1080p) y R8 (overlays pedagógicos r+/r_ph/ISCO/sombra, exportación CSV/JSON y puente binario WASM bh-web).',
         pills: [
           { label: '7 crates en workspace', cls: 'pill-cyan' },
           { label: 'oracle-v1.json · 12/212', cls: 'pill-green' },
@@ -159,9 +174,18 @@
           { label: 'R4 RK4 3.998/4.004 · deriva ~3e-14', cls: 'pill-green' },
           { label: 'R5 kerr3d Mino + rk45 + ZAMO', cls: 'pill-cyan' },
           { label: 'R6 LUT Planck 1024 · 117.7 FPS', cls: 'pill-green' },
+          { label: 'R7 GRMHD .bhvol · 3 modos', cls: 'pill-cyan' },
+          { label: 'LiveFluid2D MUSCL+MC HLLE 256×256', cls: 'pill-green' },
+          { label: 'R7.7 bench 274.1 / 77.2 FPS', cls: 'pill-green' },
+          { label: 'R8 overlays + CSV/JSON + bh-web', cls: 'pill-cyan' },
           { label: 'verify-rust.sh 0 warnings', cls: 'pill-dim' }
         ],
         callouts: [
+          {
+            kind: 'gold',
+            title: 'Estado de la rama rust: R7 y R8 cerrados — Bloques A, B y C completos (2026-12-17)',
+            html: '<strong>R7 y R8 cerrados; rama rust completa (R0–R8).</strong> <strong>R7</strong> <code>.bhvol</code> <code>BHVOL001</code>/<code>BHVOL002</code> (cabecera 64 B, toro Fishbone–Moncrief solenoidal con <code>div B &lt; 1e-12</code>, presets <code>SANE t=800..4000 M</code> y <code>MAD t=1500..4700 M</code>, conversor <code>hdf5_to_bhvol.py</code>, cargador <code>.bhvol</code>), texturas 3D <code>Rgba16Float</code> con ray-marching volumétrico relativista, toggle GRMHD ↔ disco analítico, 3 modos de evolución (<code>KinematicAnalytic</code>, <code>Grmhd4D</code>, <code>LiveFluid2D</code>), solver 2D <strong>MUSCL + limitador MC + flujos HLLE</strong> <code>256×256</code> en Compute Shader WGSL sin relajación interior, flujo externo grumoso, disco delgado <code>H/R=0.025</code> con cruce ecuatorial seguro, 3 estilos de gas con Planck intacto, pestaña <strong>Avanzado</strong> y benchmark RX 7600: <code>LiveFluid2D</code> <strong>274.1 FPS @ 780×580</strong> / <strong>77.2 FPS @ 1080p</strong>. <strong>R8</strong> overlays pedagógicos <code>r₊/r_ph/ISCO/sombra</code>, exportación CSV/JSON y puente binario WASM <code>bh-web</code>. <code>./verify-rust.sh</code> verde con 0 warnings (<code>wasm32</code> OK).'
+          },
           {
             kind: 'gold',
             title: 'Estado de la rama rust: R4, R5 y R6 cerrados (2026-12-17)',
@@ -180,9 +204,11 @@
           { id: 'r3', label: 'R3 · Bloque A: UI nativa y cierre' },
           { id: 'r4', label: 'R4 · bh-ref-cpu f64+rayon' },
           { id: 'r5', label: 'R5 · kerr3d, rk45 y tétrada' },
-          { id: 'r6', label: 'R6 · LUT Planck y disco Kerr' }
+          { id: 'r6', label: 'R6 · LUT Planck y disco Kerr' },
+          { id: 'r7', label: 'R7 · GRMHD .bhvol y fluidos' },
+          { id: 'r8', label: 'R8 · Pedagogía, WASM y cierre' }
         ],
-        itemsHeading: '⚙️ Detalle de hitos R0–R6 (Bloque A y Bloque B parcial)',
+        itemsHeading: '⚙️ Detalle de hitos R0–R8 (Bloques A, B y C completos)',
         items: [
           {
             id: 'rust-workspace',
@@ -598,6 +624,158 @@
                 ['1920×1080', '56.52 ms · 17.7 FPS', '30.37 ms · 32.9 FPS', '+86%']
               ]
             }
+          },
+          {
+            id: 'rust-r7-bhvol',
+            title: 'R7.1 — Formato .bhvol (BHVOL001/BHVOL002), toro Fishbone–Moncrief y conversor offline',
+            tag: 'bh-grmhd',
+            status: 'verified',
+            tab: 'r7',
+            source: { file: 'crates/bh-grmhd/src/{format,sequence,torus,f16}.rs + tools/hdf5_to_bhvol.py', lines: 'formato binario + toro FM + ingesta', symbols: ['BHVOL_MAGIC', 'BHVOL_SEQ_MAGIC', 'BhVolHeader', 'BhVolSequence', 'generate_fishbone_moncrief', 'div_b_max'] },
+            bullets: [
+              'Formato compacto <code>.bhvol</code> en <code>crates/bh-grmhd/src/format.rs</code>: magic <code>BHVOL001</code>, cabecera <code>BhVolHeader</code> <code>#[repr(C)]</code> de 64 B con <code>spin_a</code>, malla esférica-logarítmica (<code>r_min</code>/<code>r_max</code>), <code>eos_gamma</code>, diagnóstico <code>div_b_max</code> y etiqueta explícita de régimen <code>"GRMHD ideal / no radiativo"</code>; vóxeles empaquetados en <code>f16</code> con codificador puro Rust (0 dependencias C, <code>wasm32</code>-safe).',
+              'Formato 4D <code>BHVOL002</code> retrocompatible con <code>BHVOL001</code> en <code>sequence.rs</code> (cabecera de secuencia 32 B, <code>frame_count</code>, <code>dt_geom</code>, <code>t_start_m</code>, muestreo interpolado <code>sample_pair</code>).',
+              'Generador determinista del toro magnetizado Fishbone–Moncrief en equilibrio Kerr (<code>torus.rs</code>): campo magnético solenoidal con <code>div B &lt; 1e-12</code>, superficie equipotencial cerrada y ligada (<code>r_in = 6.0</code>, <code>r_max_p = 9.5</code>, <code>ln(-u_t_in) = -0.0328 &lt; 0</code>, <code>r_out = 24.1 M</code>, <code>θ ∈ [62°, 118°]</code>) y guarda fail-fast <code>ln_ut_in &lt; 0</code>.',
+              'Conversor offline <code>tools/hdf5_to_bhvol.py</code> desde HARM3D / Athena++ / BHAC hacia <code>.bhvol</code>, más fixture sintético determinista etiquetado como demo sintética.'
+            ],
+            table: {
+              title: 'Contratos del pipeline .bhvol',
+              headers: ['Elemento', 'Valor / contrato'],
+              rows: [
+                ['BHVOL001', 'Cabecera 64 B + vóxeles f16 (1 snapshot 3D)'],
+                ['BHVOL002', 'Secuencia multi-frame retrocompatible con BHVOL001'],
+                ['Toro Fishbone–Moncrief', 'div B < 1e-12 · equilibrio Kerr · régimen GRMHD ideal / no radiativo'],
+                ['Ingesta offline', 'tools/hdf5_to_bhvol.py (HARM3D / Athena++ / BHAC)']
+              ]
+            }
+          },
+          {
+            id: 'rust-r7-volume-render',
+            title: 'R7.2 — Lector en memoria wasm32-safe y texturas 3D Rgba16Float con ray-marching relativista',
+            tag: 'bh-render',
+            status: 'verified',
+            tab: 'r7',
+            source: { file: 'crates/bh-render/src/pipeline.rs + assets/shaders/scene.wgsl', lines: 'textura 3D + ray-marching volumétrico', symbols: ['upload_grmhd_volume', 'Rgba16Float', 'SceneUniforms', 'g⁴ I_em', 'LUT Planck'] },
+            bullets: [
+              'Lector en memoria <code>wasm32</code>-safe en <code>bh-grmhd</code> y subida a textura 3D <code>wgpu</code> <code>Rgba16Float</code> (<code>48×32×32</code>, <code>upload_grmhd_volume</code>) desde <code>crates/bh-render/src/pipeline.rs</code>.',
+              'Ray-marching volumétrico relativista en <code>assets/shaders/scene.wgsl</code> sobre las geodésicas Kerr, con corrimiento Doppler/gravitacional <code>g</code>, <code>I_obs = g⁴ I_em</code>, <code>T_obs = g T_em</code> y LUT espectral de Planck de R6.',
+              '<code>SceneUniforms</code> ampliado con parámetros GRMHD (176 B en R7.2 → 192 B en R7.6 para doble volumen 4D y mezcla temporal), manteniendo el contrato <code>#[repr(C)]</code> + <code>bytemuck::Pod</code> y compatibilidad <code>wasm32</code>.'
+            ]
+          },
+          {
+            id: 'rust-r7-toggle',
+            title: 'R7.3 — Toggle en vivo GRMHD 3D ↔ disco analítico y corrección del toro ligado (R7-fix)',
+            tag: 'bh-native · shader',
+            status: 'verified',
+            tab: 'r7',
+            source: { file: 'crates/bh-native/src/app.rs + assets/shaders/scene.wgsl + crates/bh-grmhd/src/torus.rs', lines: 'toggle en vivo + guardas', symbols: ['grmhd_3d_torus_renders_without_nan_and_preserves_shadow', 'ClampToEdge', 'dark_sky_frac'] },
+            bullets: [
+              'Toggle en vivo <strong>Volumen GRMHD 3D ↔ Disco analítico</strong> en <code>crates/bh-native/src/app.rs</code>, con etiqueta obligatoria de régimen físico del snapshot cargado y test de regresión GPU <code>grmhd_3d_torus_renders_without_nan_and_preserves_shadow</code>.',
+              '<strong>R7-fix:</strong> corregido el colapso gris azulado al activar GRMHD 3D en vivo. Causa raíz: parámetros <code>(r_in=5.5, r_max_p=11.5)</code> producían un potencial no ligado (<code>ln(-u_t_in) = +0.0143 &gt; 0</code>), llenando toda la esfera de radio <code>36 M</code> con plasma azulado.',
+              'Corregido a superficie equipotencial cerrada y ligada (<code>r_in=6.0, r_max_p=9.5, ln(-u_t_in)=-0.0328, r_out=24.1 M, θ ∈ [62°, 118°]</code>), guarda fail-fast <code>ln_ut_in &lt; 0</code>, fronteras radiales/polares en vacío con <code>ClampToEdge</code> y tope HDR/óptico seguro en <code>scene.wgsl</code>.',
+              'Test de regresión en vivo (frame analítico → toggle GRMHD): cielo oscuro <code>dark_sky_frac &gt; 0.30</code>, sombra <code>black_frac &gt; 0.02</code>, 0 NaN/Inf y 0 warnings <code>wgpu</code>/<code>naga</code>. <code>./verify-rust.sh</code> verde (0 warnings, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-r7-time-doppler',
+            title: 'R7.4 — Control temporal, DiskEvolutionMode y paridad de beaming Doppler GRMHD',
+            tag: 'bh-frontend-core · bh-native',
+            status: 'verified',
+            tab: 'r7',
+            source: { file: 'crates/bh-frontend-core/src/settings.rs + crates/bh-native/src/app.rs + assets/shaders/scene.wgsl', lines: 'modos de evolución + reloj físico', symbols: ['DiskEvolutionMode', 'KinematicAnalytic', 'Grmhd4D', 'LiveFluid2D', 'time_speed_m_per_s'] },
+            bullets: [
+              'Corregido el signo de beaming Doppler en el ray-marching GRMHD (<code>1 + β (n̂·e_φ)</code> en <code>scene.wgsl</code>), verificado con <code>grmhd_and_analytic_disk_share_doppler_beaming_orientation</code>.',
+              'Añadido enum <code>DiskEvolutionMode</code> con los 3 modos <code>KinematicAnalytic</code>, <code>Grmhd4D</code> y <code>LiveFluid2D</code>, slider logarítmico <code>time_speed_m_per_s</code> (<code>0–500 M/s</code>, ampliado a <code>2000 M/s</code> en R7.7-fix), presets de velocidad, reset <code>t=0</code> y conversión a tiempo físico (<code>ms/s/min/h/d</code>) en <code>settings.rs</code> y <code>app.rs</code>.',
+              'Gate: <code>./verify-rust.sh</code> verde (0 warnings, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-r7-kinematic',
+            title: 'R7.5 — KinematicAnalytic: evolución cinemática dual-phase y hotspots',
+            tag: 'shader',
+            status: 'verified',
+            tab: 'r7',
+            source: { file: 'assets/shaders/scene.wgsl', lines: 'advección Kerr dual-phase + hotspots', symbols: ['omegaKerrDisk', 'T_cycle = 80 M', 'hotspots', 'kinematic_analytic_disk_evolves_over_time_without_altering_shadow'] },
+            bullets: [
+              'Advección diferencial con <code>omegaKerrDisk(r, M, a*)</code> y mapa de flujo de doble fase solapada (<code>T_cycle = 80 M</code>, ampliado a ciclos <code>320–700 M</code> en R7.7-fix, sin estiramiento infinito).',
+              'Ciclo de vida de hotspots: inyección, estiramiento espiral diferencial y decaimiento térmico en <code>scene.wgsl</code>, preservando <code>T_obs = g T_em</code>, <code>I_obs = g⁴ I_em</code> y la paridad baseline en <code>t = 0</code>.',
+              'Validado con <code>kinematic_analytic_disk_evolves_over_time_without_altering_shadow</code> y <code>./verify-rust.sh</code> verde (0 warnings, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-r7-grmhd4d',
+            title: 'R7.6 — Grmhd4D: reproducción multi-frame BHVOL002, presets MRI y cargador .bhvol',
+            tag: 'bh-grmhd · bh-render',
+            status: 'verified',
+            tab: 'r7',
+            source: { file: 'crates/bh-grmhd/src/{sequence,torus}.rs + crates/bh-render/src/pipeline.rs + assets/shaders/scene.wgsl + crates/bh-native/src/app.rs', lines: 'doble textura 3D + presets + timeline', symbols: ['BHVOL002', 'GrmhdPreset', 'SANE t=800..4000 M', 'MAD t=1500..4700 M', 'upload_grmhd_pair', 'grmhd_4d_sequence_interpolates_across_frame_boundary_cleanly'] },
+            bullets: [
+              'Formato <code>BHVOL002</code> retrocompatible con <code>BHVOL001</code> en <code>sequence.rs</code> y <code>tools/hdf5_to_bhvol.py</code>; secuencias multi-frame ampliadas a <code>3200 M</code> (<code>16 frames × 200 M</code>) con evolución secular de turbulencia MRI.',
+              '3 presets multi-frame en <code>torus.rs</code>: <code>Toro FM</code>, <code>SANE post-MRI t=800..4000 M</code> y <code>MAD post-MRI t=1500..4700 M</code>, etiquetados explícitamente como <strong>demo sintética</strong> (no evolución MRI real).',
+              'Doble textura 3D (<code>vol_a</code>/<code>vol_b</code>) con interpolación advectada por <code>Ω_Kerr(r)</code> en <code>pipeline.rs</code> + <code>scene.wgsl</code> (<code>SceneUniforms</code> 192 B).',
+              'Selector de presets, timeline scrubber con bucle y cargador de archivos <code>.bhvol</code> en <code>app.rs</code>; al cargar fija <code>a*</code> del snapshot y activa <code>Grmhd4D</code>. Validado con <code>grmhd_4d_sequence_interpolates_across_frame_boundary_cleanly</code>.'
+            ],
+            table: {
+              title: 'Presets GRMHD 4D (demo sintética multi-frame)',
+              headers: ['Preset', 'Ventana temporal', 'Uso'],
+              rows: [
+                ['Toro FM', 't = 0..3200 M', 'Equilibrio Fishbone–Moncrief → disco turbulento'],
+                ['SANE post-MRI', 't = 800..4000 M', 'Disco SANE saturado en MRI'],
+                ['MAD post-MRI', 't = 1500..4700 M', 'Disco MAD con ciclos de erupciones de flujo magnético']
+              ]
+            }
+          },
+          {
+            id: 'rust-r7-livefluid2d',
+            title: 'R7.7 — LiveFluid2D: solver hidrodinámico 2D MUSCL+MC HLLE 256×256 en Compute Shader WGSL',
+            tag: 'bh-render · compute',
+            status: 'verified',
+            tab: 'r7',
+            source: { file: 'assets/shaders/fluid2d_step.wgsl + crates/bh-render/src/fluid2d.rs + assets/shaders/scene.wgsl + crates/bh-native/src/app.rs', lines: 'solver 2D + disco delgado + estilos de gas', symbols: ['FLUID2D_DIM', 'FLUID2D_MAX_SUBSTEPS', 'MUSCL', 'MC', 'HLLE', 'Stefan–Boltzmann', 'live_fluid_2d_200_steps_is_cfl_stable_and_renders_cleanly'] },
+            bullets: [
+              'Solver hidrodinámico compresible 2D en vivo en <code>assets/shaders/fluid2d_step.wgsl</code> y <code>crates/bh-render/src/fluid2d.rs</code> (<code>wasm32</code>-safe): malla polar logarítmica <code>256×256</code> <code>Rgba16Float</code> con ping-pong par, esquema conservativo de 2.º orden espacial <strong>MUSCL + limitador Monotonized Central (MC) + flujos HLLE</strong> en <code>r</code> y <code>φ</code>, potencial efectivo Kerr, viscosidad turbulenta α Shakura–Sunyaev, frontera interior absorbente en ISCO y tasa de acreción <code>Ṁ</code>.',
+              'Calentamiento por compresión (<code>−∇·v &gt; 0</code>) y viscosidad, enfriamiento radiativo físico Stefan–Boltzmann (<code>−ΛT⁴</code>), perfil térmico NT/ISCO y perturbaciones iniciales multi-modo (<code>m = 1, 2, 3, 5</code> + grumos). <strong>Sin relajación artificial hacia <code>tEq</code> en el interior</strong> (<code>r_ISCO &lt; r &lt; 0.9 r_max</code>).',
+              'Flujo de acreción externo grumoso dependiente de <code>t_sim</code> en <code>r &gt; 0.9 r_max</code>, advección MUSCL 2.º orden de <code>ΣT</code>, calibración <code>T_em = tempN × 6200 K</code>, opacidad gruesa <code>dTau ≤ 12</code>, tope CFL duro de <code>64</code> sub-pasos/frame anti-TDR y botón <code>"Avanzar +2000 M"</code> con reloj <code>t_fluido</code>.',
+              'Render acoplado en <code>scene.wgsl</code>: disco delgado físico <code>H(r) = (H/R)·r·f_ISCO(r)</code> con <code>H/R = 0.025</code> (rango <code>0.008..0.20</code>), cruce ecuatorial seguro (<code>z_prev·z_curr ≤ 0</code> con sub-ventana local centrada en <code>z=0</code> de 6 muestras), perfil gaussiano cortado a <code>|z| ≤ 3.5 H</code>, atenuación radial <code>smoothstep</code>, jitter <strong>IGN</strong> anti-aliasing y <code>T_obs = g T_em</code>, <code>I_obs = g⁴ I_em</code> con LUT de Planck.',
+              '3 estilos de gas en <code>settings.rs</code>/<code>app.rs</code>: <code>Planck científico</code> (por defecto, Planck intacto), <code>Medio texturizado (Cinematográfico)</code> con textura volumétrica multi-escala opaca conservando el color de cuerpo negro, y <code>Falso color EHT</code>. Pestaña <strong>Básico / Avanzado</strong> con edición en vivo de todos los parámetros del agujero negro, disco/materia, fluido 2D, cielo y post-proceso HDR (<code>render_to_view_with_post</code>), inyección continua al mantener presionado y radio de inyección <code>4.5–26.0 M</code>.',
+              'Validado con <code>live_fluid_2d_200_steps_is_cfl_stable_and_renders_cleanly</code> (200 pasos GPU, 0 NaN/Inf, 0 explosiones CFL, 0 warnings <code>wgpu</code>/<code>naga</code>) y en <code>a* = 0.90</code> (<code>azimuthal_contrast &gt; 0.12</code>, <code>beaming_cx &lt; -0.04</code>); <code>./verify-rust.sh</code> verde (0 warnings, <code>wasm32</code> OK).'
+            ],
+            table: {
+              title: 'Benchmark RX 7600 (--release, 60 frames, calidad Media 384 pasos) — 3 modos dinámicos',
+              headers: ['Modo', '780×580', '1920×1080'],
+              rows: [
+                ['KinematicAnalytic', '12.23 ms · 81.8 FPS', '43.50 ms · 23.0 FPS'],
+                ['Grmhd4D', '7.80 ms · 128.2 FPS', '30.41 ms · 32.9 FPS'],
+                ['LiveFluid2D', '3.65 ms · 274.1 FPS', '12.96 ms · 77.2 FPS']
+              ]
+            }
+          },
+          {
+            id: 'rust-r8-overlays-wasm',
+            title: 'R8.1 — Overlays pedagógicos, exportación CSV/JSON y puente binario WASM bh-web',
+            tag: 'bh-native · bh-web',
+            status: 'verified',
+            tab: 'r8',
+            source: { file: 'crates/bh-native/src/app.rs + crates/bh-web/src/lib.rs', lines: 'overlays + exportación + ABI C', symbols: ['draw_pedagogical_overlays', 'export_telemetry_files', 'WebMetricSummary', 'scene_uniforms_bytes', 'validate_bhvol_bytes', 'bh_web_shader_count', 'bh_web_scene_uniforms_size'] },
+            bullets: [
+              'Overlays vectoriales conmutables en <code>crates/bh-native/src/app.rs</code> proyectando sobre el viewport <code>r₊</code> (con escala en km), <code>r_ph</code>, <code>r_ISCO(a*)</code> y el contorno analítico de sombra <code>b_crit</code>.',
+              'Exportación de telemetría completa en JSON y CSV (<code>Exportar CSV/JSON</code>): <code>t_sim_m</code>, <code>t_fluid_m</code>, <code>spin_a_star</code>, masa solar, <code>r_plus_m</code>, <code>r_ph_pro_m</code>, <code>r_isco_pro_m</code>, <code>b_crit_m</code>, modo de evolución, estilo de gas, FPS/frame-ms y estado de la nave (<code>r/r_s</code>, velocidad, <code>z_grav</code>, dilatación, combustible, fase).',
+              'Puente binario WASM en <code>crates/bh-web/src/lib.rs</code>: <code>WebMetricSummary</code> <code>#[repr(C)]</code> de 32 B, <code>scene_uniforms_bytes</code> (192 B), <code>validate_bhvol_bytes</code> (acepta <code>BHVOL001</code> y <code>BHVOL002</code>) y ABI C mínima <code>bh_web_shader_count</code>, <code>bh_web_scene_uniforms_size</code>, <code>bh_web_kerr_horizon_r</code> y <code>bh_web_kerr_isco_r</code>, sin dependencias de OS/DOM.',
+              'Gate: <code>./verify-rust.sh</code> verde (0 warnings, <code>wasm32</code> OK), habilitando el merge opcional con la rama Web (<code>master</code>).'
+            ]
+          },
+          {
+            id: 'rust-r8-close',
+            title: 'R8.2 — Cierre documental y verificación integral de la rama rust (R0–R8)',
+            tag: 'cierre Bloque C',
+            status: 'verified',
+            tab: 'r8',
+            source: { file: 'Documentación.html + progress.md', lines: 'sincronización documental + cierre', symbols: ['R0–R8', 'DOC_VERIFY', 'verify-rust.sh'] },
+            bullets: [
+              'Documentación HTML v2 sincronizada con el cierre de R7 (R7.1–R7.7) y R8 (R8.1–R8.2): sección Rust actualizada a <strong>R0–R8</strong> con pestañas, ítems y entradas de changelog para el pipeline GRMHD, los 3 modos dinámicos, el solver 2D MUSCL+MC HLLE, los estilos de gas, los overlays pedagógicos, la exportación CSV/JSON y el puente WASM <code>bh-web</code>.',
+              'Verificación final integral: <code>./verify-rust.sh</code> verde con 0 warnings (<code>check</code>, <code>test</code>, <code>clippy -D warnings</code> y <code>wasm32-unknown-unknown</code>), <code>bh-native --probe</code> a 780×580 y 1080p, suite <code>bh-ref-cpu</code> y árbol de trabajo limpio.',
+              '<strong>Bloques A, B y C completos (R0–R8).</strong> La versión Web completa (W0–W4) permanece preservada en <code>master@48bd6d0</code> y el puente <code>bh-web</code> queda disponible para integración opcional.'
+            ]
           }
         ]
       });
@@ -700,6 +878,34 @@
           what: 'build_planck_lut_rgba32f() en crates/bh-physics/src/spectrum.rs genera 1024 muestras en eje logarítmico ln(T) ∈ [300 K, 1e7 K] con cromaticidad normalizada separada de I_obs = g⁴ I_em y error relativo < 1e-3 frente a la integral f64 en todo el rango. crates/bh-render/src/pipeline.rs sube la textura Rgba32Float y assets/shaders/scene.wgsl interpola manualmente con textureLoad + mix (sin FLOAT32_FILTERABLE, 100% wasm32-safe), junto con Page–Thorne/NT, transferencia emisión/absorción y hotspots con retardo de tiempo de vuelo. Benchmark GPU nativo RX 7600 (--release, 120 frames, Media 384 pasos): 780×580 15.60 ms (64.1 FPS) → 8.50 ms (117.7 FPS) (+84%); 1920×1080 56.52 ms (17.7 FPS) → 30.37 ms (32.9 FPS) (+86%). Verificación: ./verify-rust.sh --bench verde (0 warnings, paridad de sonda intacta, wasm32 OK).',
           why: 'Eliminar el cuello de botella de la cuadratura de Planck de 32 nodos por sub-muestra manteniendo exactitud espectral y completar el disco Kerr físico en GPU sin romper wasm32 ni la paridad de la sonda.',
           items: ['rust-r6-planck-lut', 'rust-r6-bench']
+        });
+      }
+      if (!changelog.some(function (e) { return e.id === 'chg-r7'; })) {
+        changelog.unshift({
+          id: 'chg-r7',
+          version: 'R7 — Pipeline GRMHD .bhvol, 3 modos dinámicos y solver 2D GPU (R7.1–R7.7)',
+          date: '2026-12-17',
+          type: 'feat',
+          category: 'Rust · GRMHD y fluidos',
+          impact: 'Pipeline .bhvol BHVOL001/BHVOL002 con toro Fishbone–Moncrief solenoidal (div B < 1e-12), presets SANE t=800..4000 M / MAD t=1500..4700 M, cargador .bhvol, 3 modos (KinematicAnalytic, Grmhd4D, LiveFluid2D), solver hidrodinámico 2D MUSCL+MC HLLE 256×256 en Compute Shader WGSL sin relajación interior, flujo externo grumoso, disco delgado H/R=0.025 con cruce ecuatorial seguro, 3 estilos de gas con Planck intacto, pestaña Avanzado y benchmark RX 7600 LiveFluid2D 274.1 FPS @ 780×580 / 77.2 FPS @ 1080p',
+          title: 'R7 cerrado: GRMHD .bhvol, evolución dinámica dual-phase/4D/fluido 2D y render volumétrico relativista',
+          what: 'crates/bh-grmhd implementa el formato binario .bhvol BHVOL001 (BhVolHeader 64 B #[repr(C)], malla esférica-logarítmica, eos_gamma, div_b_max, etiqueta "GRMHD ideal / no radiativo") y la secuencia 4D BHVOL002 retrocompatible, con codificador f16 puro Rust (wasm32-safe, 0 deps C), generador determinista del toro Fishbone–Moncrief solenoidal (div B < 1e-12, superficie equipotencial cerrada r_in=6.0, r_max_p=9.5, r_out=24.1 M) y conversor offline tools/hdf5_to_bhvol.py (HARM3D/Athena++/BHAC). crates/bh-render + scene.wgsl suben texturas 3D Rgba16Float (48×32×32) con ray-marching volumétrico relativista (g, I_obs=g⁴I_em, T_obs=gT_em, LUT Planck) y SceneUniforms 176→192 B. bh-frontend-core + bh-native añaden el toggle GRMHD 3D ↔ disco analítico, etiqueta de régimen, corrección R7-fix del toro ligado (ln(-u_t_in)=-0.0328, guarda ln_ut_in<0, ClampToEdge, tope HDR), corrección de signo de beaming Doppler 1+β(n̂·e_φ), DiskEvolutionMode (KinematicAnalytic, Grmhd4D, LiveFluid2D), slider logarítmico time_speed_m_per_s (hasta 2000 M/s), reset t=0 y conversión a tiempo físico. KinematicAnalytic usa advección Kerr dual-phase (T_cycle 80 M → 320–700 M) y hotspots. Grmhd4D usa BHVOL002 multi-frame (16 frames × 200 M = 3200 M), presets Toro FM, SANE t=800..4000 M y MAD t=1500..4700 M (demo sintética), doble textura 3D con interpolación advectada por Ω_Kerr, timeline scrubber y cargador .bhvol. LiveFluid2D implementa assets/shaders/fluid2d_step.wgsl + crates/bh-render/src/fluid2d.rs: malla polar logarítmica 256×256 Rgba16Float ping-pong, MUSCL + limitador MC + flujos HLLE en r y φ, potencial efectivo Kerr, viscosidad α Shakura–Sunyaev, frontera absorbente en ISCO, Ṁ, tope CFL 64 sub-pasos/frame anti-TDR, calentamiento por compresión/viscosidad y enfriamiento Stefan–Boltzmann sin relajación artificial interior, flujo externo grumoso en r > 0.9 r_max, perturbaciones multi-modo m=1,2,3,5, calibración T_em=tempN×6200 K, opacidad dTau≤12 y botón Avanzar +2000 M. scene.wgsl incorpora disco delgado H(r)=(H/R)·r·f_ISCO(r) con H/R=0.025 (0.008..0.20), cruce ecuatorial seguro z_prev·z_curr≤0 con sub-ventana local de 6 muestras, perfil gaussiano a |z|≤3.5H, atenuación radial smoothstep, jitter IGN y 3 estilos de gas (Planck científico, Medio texturizado, Falso color EHT). Panel con pestaña Básico/Avanzado y edición en vivo de todos los parámetros. Benchmark RX 7600 --release (60 frames, Media 384 pasos): KinematicAnalytic 81.8/23.0 FPS, Grmhd4D 128.2/32.9 FPS, LiveFluid2D 274.1/77.2 FPS (780×580/1080p). Verificación: ./verify-rust.sh verde (0 warnings, wasm32 OK) con tests grmhd_3d_torus_renders_without_nan_and_preserves_shadow, grmhd_and_analytic_disk_share_doppler_beaming_orientation, kinematic_analytic_disk_evolves_over_time_without_altering_shadow, grmhd_4d_sequence_interpolates_across_frame_boundary_cleanly y live_fluid_2d_200_steps_is_cfl_stable_and_renders_cleanly.',
+          why: 'Completar el Bloque B con reproducción GRMHD offline 4D, evolución dinámica en tres regímenes y un solver hidrodinámico GPU de 2.º orden, manteniendo rigor científico (Planck intacto, sin relajación interior artificial) y wasm32-safety.',
+          items: ['rust-r7-bhvol', 'rust-r7-volume-render', 'rust-r7-toggle', 'rust-r7-time-doppler', 'rust-r7-kinematic', 'rust-r7-grmhd4d', 'rust-r7-livefluid2d']
+        });
+      }
+      if (!changelog.some(function (e) { return e.id === 'chg-r8'; })) {
+        changelog.unshift({
+          id: 'chg-r8',
+          version: 'R8 — Overlays pedagógicos, CSV/JSON, puente WASM y cierre (R8.1–R8.2)',
+          date: '2026-12-17',
+          type: 'feat',
+          category: 'Rust · Pedagogía y cierre',
+          impact: 'Overlays vectoriales r+/r_ph/ISCO/sombra b_crit, exportación de telemetría CSV/JSON, puente binario WASM bh-web (WebMetricSummary 32 B, scene_uniforms_bytes 192 B, validate_bhvol_bytes, ABI C mínima) y cierre documental R0–R8 con verify-rust.sh verde sin warnings',
+          title: 'R8 cerrado: pedagogía, telemetría exportable, puente binario WASM y cierre R0–R8',
+          what: 'crates/bh-native/src/app.rs añade overlays vectoriales conmutables proyectando r₊ (con escala en km), r_ph, r_ISCO(a*) y el contorno analítico de sombra b_crit sobre el viewport, más exportación de telemetría completa en JSON y CSV (Exportar CSV/JSON) con t_sim_m, t_fluid_m, spin, masa solar, radios característicos, b_crit, modo de evolución, estilo de gas, FPS/frame-ms y estado de la nave. crates/bh-web/src/lib.rs expone el puente binario wasm32-safe: WebMetricSummary #[repr(C)] 32 B, scene_uniforms_bytes 192 B, validate_bhvol_bytes (BHVOL001/BHVOL002) y ABI C mínima bh_web_shader_count, bh_web_scene_uniforms_size, bh_web_kerr_horizon_r y bh_web_kerr_isco_r. R8.2 sincronizó Documentación.html con R7–R8 y cerró la verificación integral: ./verify-rust.sh verde (0 warnings, wasm32 OK), bh-native --probe 780×580 y 1080p, suite bh-ref-cpu y árbol limpio.',
+          why: 'Cerrar el Bloque C con herramientas pedagógicas y de exportación en la app nativa, dejar un puente binario mínimo para merge opcional con la rama Web (master) y completar la documentación y verificación final de la rama rust (R0–R8).',
+          items: ['rust-r8-overlays-wasm', 'rust-r8-close']
         });
       }
     }

@@ -192,6 +192,6 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
 - [x] **R8.1 — Overlays pedagógicos y puente binario `bh-web`**
   - Overlays conmutables: radio de horizonte ($r_s / r_+$), esfera de fotones, ISCO, contorno analítico de sombra y telemetría exportable (CSV/JSON).
   - Exponer en `bh-web` la interfaz WASM mínima sobre `bh-physics` + `bh-render` + `bh-frontend-core` para permitir merge opcional con la rama Web (`master`).
-- [ ] **R8.2 — Sincronización documental y cierre**
+- [x] **R8.2 — Sincronización documental y cierre**
   - Actualizar `Documentación.html` (`docs/data-*.js`, `docs/changelog.js`), `AGENTS.md`, `EXPANSIONS.md` y `progress.md`.
   - Verificación final integral: `./verify-rust.sh`, `bh-native --probe` (780×580 y 1080p), `bh-ref-cpu` suite, `git status` limpio.
