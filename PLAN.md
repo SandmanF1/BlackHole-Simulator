@@ -33,7 +33,7 @@ Verificar visualmente en `bh-native` el perfil delgado `H/R = 0.025` de `R7.7-fi
   - Calibrar el peso de niveles para lograr un núcleo estrecho y un halo ancho de baja energía que acompañe el pico asimétrico de $g^4$ sin lavar la sombra del horizonte ni el contraste de los filamentos.
 - **Gate:** `./verify-rust.sh` verde + verificación de que `black_frac` en `probe` no se degrada + commit `R9.2: PSF de lente multi-escala dual-Kawase en pipeline HDR`.
 
-### [ ] R9.3 — Filamentos keplerianos finos y nitidez del anillo de fotones ($n \ge 1, 2$)
+### [x] R9.3 — Filamentos keplerianos finos y nitidez del anillo de fotones ($n \ge 1, 2$)
 - **Archivos:** `assets/shaders/scene.wgsl`, `crates/bh-render/src/pipeline.rs`.
 - **Implementación:**
   - Refinar la estructura filamentosa del disco analítico (`KinematicAnalytic`) con múltiples estratos radiales finos en coordenadas log-polares con cizalladura diferencial ($\phi - \Omega_{\text{Kerr}}(r)t$) y semitransparencia en bordes.

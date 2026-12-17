@@ -380,8 +380,13 @@ fn diskEmit(p: vec3<f32>, vel: vec3<f32>, hz: f32, m: f32, rIn: f32, rOut: f32, 
   let fine = fbm2(q * 1.6 + vec2<f32>(4.7) + vec2<f32>(p.z * 0.9, -p.z * 0.6));
   let fil = smoothstep(0.25, 0.75, 0.6 * swirl + 0.4 * fine);
   let phi = atan2(p.y, p.x);
-  let spir = 0.5 + 0.5 * sin(2.0 * phi - 2.0 * diskAdvPhase(r, rIn, time) + 5.0 * log(r));
-  let bands = 0.85 + 0.15 * sin(3.0 * log(r) + 2.5 * swirl);
+  let lnR = log(max(r, 1.0));
+  let adv = diskAdvPhase(r, rIn, time);
+  // Estratos keplerianos finos en coordenadas log-polares con cizalladura diferencial
+  let strata1 = 0.5 + 0.5 * sin(2.0 * phi - 2.0 * adv + 5.0 * lnR);
+  let strata2 = 0.5 + 0.5 * sin(5.0 * phi - 5.0 * adv + 16.0 * lnR + 1.8 * swirl);
+  let spir = 0.68 * strata1 + 0.32 * strata2;
+  let bands = 0.85 + 0.15 * sin(3.0 * lnR + 2.5 * swirl);
   let turb = (0.35 + 1.15 * fil) * bands * (0.72 + 0.56 * spir);
   let t = (r - rIn) / (rOut - rIn);
   let outer = 1.0 - smoothstep(0.72, 1.0, t);
@@ -437,10 +442,10 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
   return vec4<f32>(p[vi], 0.0, 1.0);
 }
 
-@fragment fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
   var ndc = vec2<f32>(
-    (frag.x / U.uResolution.x) * 2.0 - 1.0,
-    1.0 - (frag.y / U.uResolution.y) * 2.0);
+    (fragXY.x / U.uResolution.x) * 2.0 - 1.0,
+    1.0 - (fragXY.y / U.uResolution.y) * 2.0);
   ndc.x *= U.uResolution.x / U.uResolution.y;
   ndc = stretchNdc(ndc, U.uStretch);
   var vel = normalize(U.uCamBasis * vec3<f32>(ndc, U.uFocal));
@@ -453,7 +458,7 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
   var diskAcc = vec3<f32>(0.0);
   var trans = 1.0;
   var sPrev = 0.0;
-  let glFrag = vec2<f32>(frag.x, U.uResolution.y - frag.y);
+  let glFrag = vec2<f32>(fragXY.x, U.uResolution.y - fragXY.y);
   let ignPix = ign(glFrag);
   for (var i: i32 = 0; i < 512; i = i + 1) {
     if (i >= U.uSteps) { break; }
@@ -591,7 +596,7 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
           // Perfil vertical gaussiano físico exp(-z^2 / (2 H^2)) sin inflado de colas altas
           let densZ = exp(-0.5 * zRatio * zRatio);
           // Atenuación radial suave en bordes interior y exterior (elimina pared vertical en r_max)
-          let edgeFade = smoothstep(rMinF, rMinF * 1.18, hr) * smoothstep(rMaxF, rMaxF * 0.76, hr);
+          let edgeFade = smoothstep(rMinF, rMinF * 1.18, hr) * (1.0 - smoothstep(rMaxF * 0.76, rMaxF, hr));
           if (edgeFade < 0.002) { continue; }
           let uF = clamp(log(hr / rMinF) * invLogF, 0.0, 1.0);
           let phiF = atan2(sp.y, sp.x);
@@ -676,5 +681,28 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
     vec3<f32>(0.0),
     vec3<f32>(65000.0));
   return vec4<f32>(safeColor, select(1.0, 0.0, captured > 0.5));
+}
+
+@fragment fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+  // Supermuestreo selectivo 3x solo en la estrecha banda del anillo de fotones (cerca de b_crit)
+  // para resolver un anillo continuo de 1–2 px sin penalizar el ~95% restante del frame.
+  var ndc0 = vec2<f32>(
+    (frag.x / U.uResolution.x) * 2.0 - 1.0,
+    1.0 - (frag.y / U.uResolution.y) * 2.0);
+  ndc0.x *= U.uResolution.x / U.uResolution.y;
+  ndc0 = stretchNdc(ndc0, U.uStretch);
+  let v0 = normalize(U.uCamBasis * vec3<f32>(ndc0, U.uFocal));
+  let bImpact = length(cross(U.uCamPos, v0));
+  let bLo = (4.7 - 1.6 * abs(U.uSpin)) * U.uM;
+  let bHi = (5.7 + 0.7 * abs(U.uSpin)) * U.uM;
+  if (bImpact >= bLo && bImpact <= bHi) {
+    let s0 = traceRay(frag.xy + vec2<f32>(-0.32, -0.18));
+    let s1 = traceRay(frag.xy + vec2<f32>(0.32, -0.18));
+    let s2 = traceRay(frag.xy + vec2<f32>(0.0, 0.34));
+    let avgRgb = (s0.rgb + s1.rgb + s2.rgb) / 3.0;
+    let avgA = select(0.0, 1.0, (s0.a + s1.a + s2.a) >= 1.5);
+    return vec4<f32>(avgRgb, avgA);
+  }
+  return traceRay(frag.xy);
 }
 
