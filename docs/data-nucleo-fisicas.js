@@ -143,7 +143,7 @@ window.DOC_SITE.sections.push({
         "Horizonte exterior `horizonR`: r_h = M + √(M²−a²) (a*=0 ⇒ 2M exacto). Esferas de fotones ecuatoriales `photonSphereRPro/Retro`: 2M{1+cos[(2/3)arccos(∓a/M)]} (a*=0 ⇒ 3M ± fp de cos; a*→1 ⇒ M / 4M).",
         "ISCO de Bardeen `iscoPro/Retro` con `bardeenZ` interno (Z1, Z2): r_ISCO∓ = M(3+Z2∓√((3−Z1)(3+Z1+2Z2))) (a*=0 ⇒ 6M exacto; a*→1 ⇒ M / 9M).",
         "Ergosfera `ergosphereR(aStar, M, cosTheta)` = M + √(M²−a²cos²θ): en el ecuador (cosθ=0) vale 2M para todo spin; cosθ=±1 coincide con r_h. `frameDragOmega(r, aStar, M)` = 2Ma/(r³+a²r+2Ma²) (a*=0 ⇒ 0 exacto; decrece con r).",
-        "Anclas `tests/kerr.test.mjs`: a*=0 exacto (2M/6M/0/2M; 3M ± fp), monotonía en spin en grilla 201, invariantes de orden, límites a*→MAX, valores de literatura (a*=0.5: ISCO 4.233/7.554; a*=0.9: 2.320/8.718), fronteras de dominio, homogeneidad en M y determinismo (tst-kerr-anchors)."
+        "Anclas `tests/physics/kerr.test.mjs`: a*=0 exacto (2M/6M/0/2M; 3M ± fp), monotonía en spin en grilla 201, invariantes de orden, límites a*→MAX, valores de literatura (a*=0.5: ISCO 4.233/7.554; a*=0.9: 2.320/8.718), fronteras de dominio, homogeneidad en M y determinismo (tst-kerr-anchors)."
       ],
       "tab": "fisica"
     },
@@ -172,7 +172,7 @@ window.DOC_SITE.sections.push({
         "`tracePhotonRayKerr(state0, dir, M, aStar, opts)`: RK4 de paso fijo sobre (r, φ, ṙ) con condición nula exacta en el inicio ṙ0 = ±√R̃(r0)/r0² (signo de la componente radial de la dirección) y λ = (r×d̂)·ẑ; captura en r ≤ r_h(a*) y escape en r > escapeR con ṙ > 0.",
         "a* = 0 ⇒ delegación bit-idéntica a `tracePhotonRay` (mismo resultado, ===); para a* > 0 exige entrada ecuatorial (|z|, |v_z| ≤ KERR_EQ_TOL·max(1,|r0|)) y lanza fuera del plano (límite D1: usar rama Schwarzschild + uSpin en el render).",
         "Rama R̃(r0) < 0 defensiva: inalcanzable con dirección unitaria (|λ| ≤ r0) pero validada fail-fast; derivador con guard Δ ≤ 0 dentro del horizonte para no contaminar el paso final con 1/Δ.",
-        "Anclas `tests/gravity_kerr.test.mjs`: delegación a=0, determinismo, captura radial, asimetría pro/ret (= raíz de R̃ < 1e-6), invariante nulo C < 1e-6, fronteras/dominio y anclas a=0 de photonStateKerr (φ̇ = λ/r², r̈ = λ²/r³−3Mλ²/r⁴) (tst-kerr-geodesic)."
+        "Anclas `tests/physics/gravity_kerr.test.mjs`: delegación a=0, determinismo, captura radial, asimetría pro/ret (= raíz de R̃ < 1e-6), invariante nulo C < 1e-6, fronteras/dominio y anclas a=0 de photonStateKerr (φ̇ = λ/r², r̈ = λ²/r³−3Mλ²/r⁴) (tst-kerr-geodesic)."
       ],
       "tab": "fisica"
     },
@@ -213,10 +213,10 @@ window.DOC_SITE.sections.push({
       "tag": "fotones",
       "status": "vigente",
       "source": {
-        "file": "src/frontend/main.js",
-        "lines": "42-95",
+        "file": "src/render/wgsl.js",
+        "lines": "359-483",
         "symbols": [
-          "fsMain"
+          "SCENE_FS_WGSL"
         ]
       },
       "related": [
@@ -227,7 +227,7 @@ window.DOC_SITE.sections.push({
         "Ancla física (T10.1/Hito 10): los fotones con b → b_crit⁺ (= √27·M) dan varias vueltas cerca de la esfera de fotones r = 3M antes de escapar; su periastron mínimo tiende a 3M cuando b → b_crit⁺. El anulote brillante aparece justo fuera del borde de sombra analítico que mide el gate.",
         "Desde T14.3 (B13) el anillo EMERGE de la geodésica real: los rayos con periastron ≈ 3M que escapan tras windings concentran luz pegada al borde (evidencia shot-t143.png). No hay fuente emisora sintética.",
         "Histórico: T10.1 dibujaba emisión aditiva blanca exp(−(minR − 3M)/0.3) para rayos escapados (uniforms uRingGain/uRingWidth/uPhotonR desde config.js). Se RETIRÓ en T14.3: una fuente falsa no es función de b → b_crit⁺ y falsificaba la firma; RING_GAIN/RING_WIDTH_M fuera de config.js, 3 uniforms fuera de render.js (20 en T14.3).",
-        "Exclusiones de contrato: en uDiskView > 0.5 (sonda de disco) solo se compone diskAcc; la máscara de sombra del gate solo cuenta rayos capturados — el anillo natural no altera el borde medido."
+        "Exclusiones de contrato: en `U.uDiskView > 0.5` (sonda de disco) solo se compone diskAcc; la máscara de sombra del gate solo cuenta rayos capturados — el anillo natural no altera el borde medido."
       ],
       "tab": "fisica"
     },
@@ -273,7 +273,7 @@ window.DOC_SITE.sections.push({
       },
       "bullets": [
         "Módulo PURO (A1: sin DOM); fuente única de verdad para los módulos puros de física y cámara.",
-        "Convenciones pin-eadas por tests/vec.test.mjs (regresión ante \"simplificaciones\"): vectores como arrays planos [x, y, z]; sin clases ni estado.",
+        "Convenciones pin-eadas por tests/physics/vec.test.mjs (regresión ante \"simplificaciones\"): vectores como arrays planos [x, y, z]; sin clases ni estado.",
         "Dos normalizaciones, ambas explícitas: vNorm(a) lanza en vector nulo/norma no finita (fail-fast físico; la usa gravity.js — un dir nulo en photonStep debe abortar, no propagar NaN ni colgar el integrador); vNormOrZero(a) guarda a [0,0,0] (la usan camera.js/render.js, cuyos chequeos de degeneración producen los mismos mensajes \"base degenerada\" que antes de la unificación).",
         "vNorm con fail-fast estricto: el guard original de gravity solo cubría l ≤ 0/NaN; Infinity se colaba y devolvía NaN. Dominio inalcanzable tras assertVec3, pero el contrato de la cabecera exige abortar.",
         "La canonización -0 → 0 (convención del oráculo) NO vive aquí: es canonización escalar de salida (camera.js/render.js), fuera del alcance B5."
@@ -303,7 +303,7 @@ window.DOC_SITE.sections.push({
         "Conversión de unidades geométricas (G=c=1, distancias/tiempos en unidades de M) ↔ display. ÚNICA fuente de conversión del proyecto (PLAN.md §especificación física).",
         "Funciones puras con validación fail-fast; sin DOM (A1). Dimensiones soportadas con su unidad base geométrica; factores geométrico→km y geométrico→segundos para una masa dada (en masas solares).",
         "CONTRATO DE SUPERFICIE (decisión congelada KEEP + contrato): consumidas por src: geomToKm, geomToSeconds (hud.js — display físico). API pública deliberada (tests + internas; el display las consumirá en hitos posteriores — podarlas rompería comportamiento testeado sin beneficio): kmToGeom, secondsToGeom, convert, makePixelScale, kmPerGeomUnit, secondsPerGeomUnit.",
-        "La superficie de exports está pineada por tests/config_units.test.mjs: añadir/quitar/renombrar un export exige actualizar este contrato y el test.",
+        "La superficie de exports está pineada por tests/physics/config_units.test.mjs: añadir/quitar/renombrar un export exige actualizar este contrato y el test.",
         "convert: conversión genérica por nombre de unidad, fail-fast ante unidades o dimensiones desconocidas. makePixelScale: escala de pantalla (px por unidad geométrica), devuelve conversores con validación."
       ],
       "tab": "fisica"
@@ -372,7 +372,7 @@ window.DOC_SITE.sections.push({
       "bullets": [
         "Configuración global: TODAS las constantes (física, balance, render, HUD) — regla A4 (magic numbers prohibidos en lógica). Unidades geométricas G = c = 1; masa del BH M (default 1 → r_s = 2).",
         "CONTRATO M=1 INAMOVIBLE (B6/T6.3a): toda la simulación, el display y el oráculo asumen M = 1. Las constantes de display se DERIVAN de M (no son literales) y los módulos puros son M-paramétricos (reciben M por argumento).",
-        "Cambiar M exige: (1) re-derivar/ajustar estas constantes, (2) revisar las anclas físicas de AGENTS.md, (3) re-ejecutar el oráculo (tests/oracle.mjs) — los umbrales 2/3/6 están pineados en tests/config_units.test.mjs y romperán el build si divergen.",
+        "Cambiar M exige: (1) re-derivar/ajustar estas constantes, (2) revisar las anclas físicas de AGENTS.md, (3) re-ejecutar el oráculo (tests/oracle.mjs) — los umbrales 2/3/6 están pineados en tests/physics/config_units.test.mjs y romperán el build si divergen.",
         "Derivadas: RS = 2M, PHOTON_SPHERE = 3M (1.5 r_s, inestable), ISCO = 6M (3 r_s), B_CRIT = √27·M.",
         "Presets de órbita (T5.1, teclas 1–4): {name, opts} — opts se pasan tal cual a createSim/createShip: r = periastro (unidades geométricas, M = 1), e = excentricidad; atRest = spawn en reposo (caída radial L=0; exige e = 0). Tabla congelada; los nombres los muestra el HUD al aplicar el preset.",
         "BUDGET DE RENDER (T6.5): por píxel el raymarching cuesta ≤ RENDER_STEPS iteraciones (bound compile-time RENDER_STEPS_CAP; &steps acotado por hooks.js). Resolución: frameSize clampea el DPR a RENDER_DPR_CAP (mínimos 1 px). Costo por frame ∝ W·H·steps; el gate browser mide 780×443 @ 384.",
@@ -495,9 +495,10 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/render/shaders.js",
-        "lines": "440-450",
+        "file": "src/render/wgsl.js",
+        "lines": "147-326",
         "symbols": [
+          "DISK_WGSL",
           "diskEmit"
         ]
       },
@@ -521,14 +522,12 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/render/shaders.js",
-        "lines": "362-367, 420-508",
+        "file": "src/render/wgsl.js",
+        "lines": "147-326",
         "symbols": [
+          "DISK_WGSL",
           "diskEmit",
-          "GN3",
-          "GW3",
-          "diskAdvPhase",
-          "cloudOpacity"
+          "planckBand"
         ]
       },
       "formula": "T⁴ ∝ r⁻³·(1−√(rIn/r))      T(r) = T_peak·(shape/shape_peak)^{1/4}      pico: r = (49/36)·rIn",
@@ -580,29 +579,27 @@ window.DOC_SITE.sections.push({
       "bullets": [
         "`planckSpectralRadiance(λ, T)`: radiancia espectral de cuerpo negro con constantes CODATA en `src/physics/config.js` (`H_PLANCK`, `C_LIGHT`, `K_BOLTZ`); λ en nm, piso `max(T, 1)` y exponente `min(x, 700)` contra desbordamiento.",
         "Funciones de matching CIE 1931 aprox. Wyman et al. (2013): gaussianas troceadas `cieX/cieY/cieZ` con σ distinto a cada lado de μ.",
-        "`planckBandXYZ(T, N=400)`: cuadratura de Simpson de `B_λ·cmf` sobre la banda visible `[VIS_BAND_MIN_NM, VIS_BAND_MAX_NM] = [380, 780] nm`; `xyzToLinearSRGB` aplica `SRGB_MATRIX_D65` (exportada, fuente única para la generación GLSL de T16.2).",
+        "`planckBandXYZ(T, N=400)`: cuadratura de Simpson de `B_λ·cmf` sobre la banda visible `[VIS_BAND_MIN_NM, VIS_BAND_MAX_NM] = [380, 780] nm`; `xyzToLinearSRGB` aplica `SRGB_MATRIX_D65` (exportada, fuente única para la generación WGSL de `PLANCK_BAND_WGSL` desde T16.2/W2.2).",
         "`planckBandRGB(T, N=400)`: sRGB lineal normalizado por el máximo (contrato de hue; la intensidad se escala fuera en `diskEmit`). Módulo puro (A1/A3): sin estado ni DOM.",
-        "Anclas independientes en `tests/spectrum.test.mjs` (integración numpy/trapezoid 200k): 3000 K sRGB (1.0, 0.484, 0.154) con x=0.436, y=0.405; 5800 K (1.0, 0.882, 0.828) con 0.326, 0.336; 10000 K (0.611, 0.695, 1.0) con 0.281, 0.288 (tol ±0.01 sRGB / ±0.005 cromaticidad). JS Simpson N=400 reproduce las anclas a 4 decimales.",
+        "Anclas independientes en `tests/physics/spectrum.test.mjs` (integración numpy/trapezoid 200k): 3000 K sRGB (1.0, 0.484, 0.154) con x=0.436, y=0.405; 5800 K (1.0, 0.882, 0.828) con 0.326, 0.336; 10000 K (0.611, 0.695, 1.0) con 0.281, 0.288 (tol ±0.01 sRGB / ±0.005 cromaticidad). JS Simpson N=400 reproduce las anclas a 4 decimales.",
         "Monotonía R↓/B↑ de 3000→10000 K y rango [0,1]; fronteras T=1..1e6 sin NaN. Límite de dominio: a T<2000 K la transformada XYZ→sRGB D65 puede dar componentes negativas (fuera de gama), por lo que la monotonía no se exige fuera de 3000→10000 K."
       ],
       "tab": "disco"
     },
     {
       "id": "phys-planck-band-glsl",
-      "title": "planckBand GLSL band-integrado (T16.2)",
+      "title": "planckBand band-integrado WGSL (T16.2 · W2.2)",
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/render/shaders.js",
-        "lines": "83-186, 188-197",
+        "file": "src/render/wgsl.js",
+        "lines": "89-146",
         "symbols": [
           "PLANCK_C1_PER_NM",
           "PLANCK_C2_NM_K",
           "PLANCK_QUAD",
-          "PLANCK_BAND_GLSL",
-          "planckBand",
-          "planckBandJS",
-          "dopplerMixJS"
+          "PLANCK_BAND_WGSL",
+          "planckBand"
         ]
       },
       "formula": "λ_i ∈ [380,780] nm (33 nodos Simpson, N=32)      K[c][i] = w_i·cmf_c(λ_i)·2hc²/λ_i⁵      C2L[i] = (hc/k)/λ_i",
@@ -613,10 +610,10 @@ window.DOC_SITE.sections.push({
         "phys-doppler-broad"
       ],
       "bullets": [
-        "Reemplaza `planckRGB` (3 λ discretas) en `DISK_GLSL`: `planckBand(T)` integra `B_λ(T)` contra el cmf CIE y convierte a sRGB D65 con la misma matriz que `spectrum.js`; `diskEmit` consume `planckBand(g·T)*I` manteniendo el contrato de hue normalizado y la intensidad fuera (`I = g⁴·shape·turb·gain`).",
-        "Cuadratura Simpson N=32 horneada compile-time: `C2L[33]` con `(hc/k)/λ_i` y `KL[99]` aplanado (`i*3+c`, canales R/G/B) con `w_i·cmf_c(λ_i)·2hc²/λ_i⁵`; coeficientes derivados de `src/physics/config.js` (`VIS_BAND_*_NM`, `PLANCK_QUAD_N`) y de `src/physics/spectrum.js` (cmf y `SRGB_MATRIX_D65` como fuente única). Los arrays GLSL se aplanan porque GLSL ES 3.00 no admite arrays de arrays (error real del gate browser en T16.2).",
+        "Reemplaza `planckRGB` (3 λ discretas) en `DISK_WGSL` (WGSL desde W2.2; antes DISK_GLSL): `planckBand(T)` integra `B_λ(T)` contra el cmf CIE y convierte a sRGB D65 con la misma matriz que `spectrum.js`; `diskEmit` consume `planckBand(g·T)*I` manteniendo el contrato de hue normalizado y la intensidad fuera (`I = g⁴·shape·turb·gain`).",
+        "Cuadratura Simpson N=32 horneada compile-time: `var<private> C2L[33]` con `(hc/k)/λ_i` y `KL[99]` aplanado (`i*3+c`, canales R/G/B) con `w_i·cmf_c(λ_i)·2hc²/λ_i⁵`; coeficientes derivados de `src/physics/config.js` (`VIS_BAND_*_NM`, `PLANCK_QUAD_N`) y de `src/physics/spectrum.js` (cmf y `SRGB_MATRIX_D65` como fuente única). Arrays planos en WGSL (var<private>) para evitar arrays anidados, igual que el aplanado GLSL de T16.2.",
         "Guards numéricos float32: `max(T, PLANCK_T_FLOOR=200)`, `min(C2L[i]·invT, PLANCK_X_CLAMP=80)` (`exp(80) < 3.4e38`) y piso de normalización `PLANCK_NORM_FLOOR=1e-30`; sin clamp de x para `T ≥ 468 K` (x(380 nm, 468 K) = 80).",
-        "Mirror JS `planckBandJS(T)` (float64, no bit-exacto con float32) con la misma cuadratura y guards: ancla vs `spectrum.planckBandRGB(T, 400)` con maxErr 5.6e-3 en T ∈ [500, 30000] K (tol ±0.01); monotonía 3000→10000 K, piso de T determinista y extremos 1e6/1e9 finitos en `tests/shaders.test.mjs`.",
+        "Mirror JS `planckBandJS(T)` (float64, no bit-exacto con float32) en `src/render/shaders.js`, con la misma cuadratura y guards: ancla vs `spectrum.planckBandRGB(T, 400)` con maxErr 5.6e-3 en T ∈ [500, 30000] K (tol ±0.01); monotonía 3000→10000 K, piso de T determinista y extremos 1e6/1e9 finitos en `tests/render/shaders.test.mjs`.",
         "T19.3 añade `dopplerMixJS(T, sigma)` (mirror JS de la mezcla Doppler de 2 puntos en ln T sobre `planckBandJS`; `σ=0` ⇒ idéntico a `planckBandJS`) sin alterar `planckBand`/`planckBandJS` (detalle en phys-doppler-broad).",
         "Límites de validez: la cuadratura N=32 está calibrada contra la referencia N=400 en el rango 500–30000 K (N=24 sufre aliasing con la gaussiana σ=11.8 nm del cmf x̄; N=64 mejora 10× a coste 2×). El contrato de monotonía y el ancla numérica se declaran en ese dominio; fuera de él actúan los guards (piso T y clamp x)."
       ],
@@ -628,13 +625,13 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/render/shaders.js",
-        "lines": "420-468",
+        "file": "src/render/wgsl.js",
+        "lines": "147-326",
         "symbols": [
+          "DISK_WGSL",
           "GN3",
           "GW3",
-          "diskEmit",
-          "emT"
+          "diskEmit"
         ]
       },
       "formula": "emT(r) = Σ_q w_q·(s(r_q)/s_peak)·½·[planckBand(Tb_q·e^{−σ}) + planckBand(Tb_q·e^{+σ})]      Tb_q = g·T(r_q)      r_q = emid + ξ_q·ehalf      ξ = {−√(3/5), 0, +√(3/5)}",
@@ -645,11 +642,11 @@ window.DOC_SITE.sections.push({
         "phys-doppler-broad"
       ],
       "bullets": [
-        "`diskEmit` integra el elemento radial resuelto `[r−ds/2, r+ds/2]` clippeado al anillo `[rIn, rOut]` con Gauss–Legendre 3 puntos: nodos `±√(3/5)` y pesos normalizados Σ=1 (`5/18, 4/9, 5/18`) en `src/physics/config.js` como `DISK_TEMP_NODE/W_EDGE/W_MID` (GLSL `GN3/GW3` inyectados).",
+        "`diskEmit` integra el elemento radial resuelto `[r−ds/2, r+ds/2]` clippeado al anillo `[rIn, rOut]` con Gauss–Legendre 3 puntos: nodos `±√(3/5)` y pesos normalizados Σ=1 (`5/18, 4/9, 5/18`) en `src/physics/config.js` como `DISK_TEMP_NODE/W_EDGE/W_MID` (arrays WGSL `GN3`/`GW3` inyectados).",
         "Hue ponderado por `T⁴` (flujo del perfil NT): `emT = Σ_q w_q·(shape_q/shapePeak)·½·(planckBand(Tb_q·e^{−σ}) + planckBand(Tb_q·e^{+σ}))`, con `tempQ = T_peak·(shape_q/shapePeak)^{1/4}` y `Tb_q = g·tempQ` observado en cada nodo (T19.3: mezcla Doppler de 2 puntos en ln T, phys-doppler-broad); el límite `ds→0` colapsa a la fórmula puntual (idempotencia ≤1e-8) y `σ=0` reproduce T16.3 bit a bit.",
         "`g`/Doppler (`g = √(1−3M/r)/(1−Ω·b)` con `b` firmado), textura (turbulencia, ondas espirales, motas) y óptica del slab (transmitancia) siguen siendo puntuales: solo se integra el color/temperatura del elemento radial.",
-        "`src/frontend/main.js` pasa `ds = |pos−pPrev|/DISK_VOL_SAMPLES` (longitud de cada sub-muestra del segmento RK4 dentro del slab) a `diskEmit`, junto con `uDiskTemp`/`uDiskGain`, `rho` (T17.2) y `hs` (T19.2).",
-        "Ancla `tests/shaders.test.mjs` (bloque 6): Gauss-3 vs Simpson N=400 independiente ≤0.01 en grilla r×ds que incluye el kink de `rIn` y ds reales 0.04–0.5 (error calibrado ≤7e-4; Gauss-2 insuficiente 2.3e-2); desde T19.3 la referencia y el integrando GLSL incluyen la mezcla Doppler de 2 puntos (TOL 0.01 sin relajar); idempotencia ds→0 ≤1e-8 y determinismo. Límites: T(r) es el perfil NT de disco delgado (aproximación sin correcciones relativistas del transporte vertical) y la cuadratura GLSL Gauss-3 está calibrada en ese dominio de ds y radios del disco."
+        "`SCENE_FS_WGSL` (src/render/wgsl.js) pasa `ds = segLen / DISK_VOL_SAMPLES` (longitud de cada sub-muestra del segmento RK4 dentro del slab) a `diskEmit`, junto con `uDiskTemp`/`uDiskGain`, `rho` (T17.2) y `hs` (T19.2).",
+        "Ancla `tests/render/shaders.test.mjs` (bloque 6): Gauss-3 vs Simpson N=400 independiente ≤0.01 en grilla r×ds que incluye el kink de `rIn` y ds reales 0.04–0.5 (error calibrado ≤7e-4; Gauss-2 insuficiente 2.3e-2); desde T19.3 la referencia y el integrando WGSL incluyen la mezcla Doppler de 2 puntos (TOL 0.01 sin relajar); idempotencia ds→0 ≤1e-8 y determinismo. Límites: T(r) es el perfil NT de disco delgado (sin correcciones relativistas del transporte vertical) y la cuadratura Gauss-3 está calibrada en ese dominio de ds y radios del disco."
       ],
       "tab": "disco"
     },
@@ -659,12 +656,13 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/render/shaders.js",
-        "lines": "182-228, 278-302",
+        "file": "src/render/wgsl.js",
+        "lines": "147-326",
         "symbols": [
+          "DISK_WGSL",
           "cloudDensity",
-          "cloudDensityJS",
-          "vnoise3JS"
+          "vnoise3",
+          "hash13"
         ]
       },
       "formula": "ρ(q,z) = smoothstep(CLOUD_LO, CLOUD_HI, Σ_{o=0}^{2} 2^{−o}·ridge(n_o)² / Σ 2^{−o})      ridge(n) = 1 − |2n − 1|",
@@ -675,9 +673,9 @@ window.DOC_SITE.sections.push({
         "shaders-module"
       ],
       "bullets": [
-        "`cloudDensity(vec3 qz)` en `DISK_GLSL`: domain-warp de 3 canales de `vnoise3` (offsets 31.7/57.3/91.1; canal z con permutación zyx×1.31; amplitud `CLOUD_WARP`), ridged fbm de 3 octavas sobre `vnoise3` (ridge², ganancia 0.5, lacunaridad 2.07) y `smoothstep(CLOUD_LO, CLOUD_HI, sum/norm)`; salida [0,1] determinista vía `hash13` (A3/A4).",
+        "`cloudDensity(vec3<f32> qz)` en `DISK_WGSL` (WGSL desde W2.2): domain-warp de 3 canales de `vnoise3` (offsets 31.7/57.3/91.1; canal z con permutación zyx×1.31; amplitud `CLOUD_WARP`), ridged fbm de 3 octavas sobre `vnoise3` (ridge², ganancia 0.5, lacunaridad 2.07) y `smoothstep(CLOUD_LO, CLOUD_HI, sum/norm)`; salida [0,1] determinista vía `hash13` (A3/A4).",
         "Constantes en `src/physics/config.js` inyectadas compile-time (`toFixed(2)`): `CLOUD_FREQ=0.7`, `CLOUD_WARP=0.7`, `CLOUD_LO=0.35`, `CLOUD_HI=0.7`.",
-        "Calibración en el anillo (tests/shaders.test.mjs bloque 7, LCG fijo, 2000 muestras): media 0.458, contraste p99−p50 0.603, voids (ρ<0.05) 0.297, grumos (ρ>0.7) 0.367; anclas exigidas: media ∈ [0.35, 0.58], p99−p50 ≥ 0.45, voids ≥ 20%, grumos ≥ 28%.",
+        "Calibración en el anillo (`tests/render/shaders.test.mjs` bloque 7, LCG fijo, 2000 muestras): media 0.458, contraste p99−p50 0.603, voids (ρ<0.05) 0.297, grumos (ρ>0.7) 0.367; anclas exigidas: media ∈ [0.35, 0.58], p99−p50 ≥ 0.45, voids ≥ 20%, grumos ≥ 28%.",
         "Mirror JS `cloudDensityJS(x,y,z)` + `vnoise3JS` (float64, no bit-exacto con float32) en `src/render/shaders.js`; verifica rango [0,1] en grilla y fronteras (q=0, z=0, coords 1e4, 1e-9), determinismo estricto. La entrada es el marco co-rotante q de `diskCloudRho`; el campo no advecta por sí mismo.",
         "Historia: el diagnóstico §7.10 detectó que la turbulencia previa modulaba solo brillo con ruido suave sin umbrales; T17.1 introduce campo+mirror+tests sin cambiar render (gates bit-idénticos)."
       ],
@@ -689,9 +687,11 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/render/shaders.js",
-        "lines": "332-357, 371-379, 439-508",
+        "file": "src/render/wgsl.js",
+        "lines": "147-326, 359-483",
         "symbols": [
+          "DISK_WGSL",
+          "SCENE_FS_WGSL",
           "cloudOpacity",
           "diskCloudRho",
           "diskEmit"
@@ -709,7 +709,7 @@ window.DOC_SITE.sections.push({
       "bullets": [
         "`cloudOpacity(rho) = 0.15 + 0.85·rho` (`CLOUD_RHO_FLOOR=0.15`): piso de gas en voids; ρ=1 ⇒ opacidad 1 exacta (compositing T15.2b intacto: `trans=exp(−Σκ·dens·ds)`) y ρ=0 ⇒ piso apenas absorbente (ancla analítica en tests bloque 8).",
         "`diskCloudRho(p, rIn, rOut, time)`: densidad de nube en el marco co-rotante (rota p.xy por `diskAdvPhase` y evalúa `cloudDensity(vec3(q, p.z))`); devuelve 0 fuera del anillo [rIn, rOut].",
-        "Loop volumétrico (`src/frontend/main.js` FS_SOURCE): por sub-muestra `rho = diskCloudRho(sp, uDiskIn, uDiskOut, uTime)`; desde T19.2 también `hs = hotspotField(sp, uDiskIn, uDiskOut, tRet)` (retardo de vuelo, phys-time-delay); `diskEmit(..., ds, rho, hs)` y profundidad óptica `w = κ·dens·cloudOpacity(rho)·ds`; `trans *= exp(−w)` y `diskAcc += em·w·trans` ⇒ auto-oclusión coherente (lanes/voids oscuros donde ρ baja).",
+        "Loop volumétrico (`SCENE_FS_WGSL` en `src/render/wgsl.js`, antes FS_SOURCE de main.js): por sub-muestra `rho = diskCloudRho(sp, U.uDiskIn, U.uDiskOut, U.uTime)`; desde T19.2 también `hs = hotspotField(sp, U.uDiskIn, U.uDiskOut, tRet)` (retardo de vuelo, phys-time-delay); `diskEmit(..., ds, rho, hs)` y profundidad óptica `w = κ·dens·cloudOpacity(rho)·ds`; `trans *= exp(−w)` y `diskAcc += em·w·trans` ⇒ auto-oclusión coherente (lanes/voids oscuros donde ρ baja).",
         "Emisión: `I = g⁴·(turb·cloudOpacity(rho)·CLOUD_EMIT_NORM + PARTICLE_AMP·pk + hs)·outer·gain` con `CLOUD_EMIT_NORM=1.85` (compensación de luminancia media 1/0.54); hue `planckBand`/multi-temperatura T16.2–T16.3 con mezcla Doppler T19.3 (phys-doppler-broad), g⁴ y perfil NT intactos; motas aditivas T15.9b (`pk`) y hotspots (`hs`, T19.2) aditivos.",
         "Gates T17.2: sombra bit-idéntica (alpha del FBO intacta), disco 0.5383/0.5153 (780×580 / 1080p), dentro de [0.30, 0.85]; captura con lanes de auto-oclusión."
       ],
@@ -721,9 +721,10 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/render/shaders.js",
-        "lines": "310-330, 383-386, 409-411",
+        "file": "src/render/wgsl.js",
+        "lines": "147-326",
         "symbols": [
+          "DISK_WGSL",
           "diskAdvPhase",
           "diskCloudRho",
           "diskEmit"
@@ -750,12 +751,12 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/render/shaders.js",
-        "lines": "247-277, 381-407, 435-436, 504-505",
+        "file": "src/render/wgsl.js",
+        "lines": "147-326",
         "symbols": [
+          "DISK_WGSL",
           "hotspotField",
-          "hotspotFieldJS",
-          "advPhaseJS"
+          "diskAdvPhase"
         ]
       },
       "formula": "hs(q,t) = min(HOTSPOT_AMP, Σ_i A_i·exp(−|q.xy − c_i(t)|²/σ_i²))      c_i(t) = r_i·(cos(ph_i + diskAdvPhase(r_i, rIn, t)), sin(·))",
@@ -767,7 +768,7 @@ window.DOC_SITE.sections.push({
         "tst-hito19-anchors"
       ],
       "bullets": [
-        "`hotspotField(vec3 p, float rIn, float rOut, float time)` en `DISK_GLSL`: campo de `HOTSPOT_N = 5` manchas gaussianas 2D (columna sobre el plano; el espesor vertical lo da el slab), co-rotantes a su radio `ri` vía `ph + diskAdvPhase(ri, rIn, time)` (cizalla acotada T17.3) y nulas fuera del anillo `[rIn, rOut]`.",
+        "`hotspotField(vec3<f32> p, f32 rIn, f32 rOut, f32 time)` en `DISK_WGSL` (WGSL desde W2.2): campo de `HOTSPOT_N = 5` manchas gaussianas 2D (columna sobre el plano; el espesor vertical lo da el slab), co-rotantes a su radio `ri` vía `ph + diskAdvPhase(ri, rIn, time)` (cizalla acotada T17.3) y nulas fuera del anillo `[rIn, rOut]`.",
         "Parámetros deterministas por `hash13(vec3(fi, HOTSPOT_SEED = 17.3, ·))` con offsets 1.7/5.3/9.1/3.9 (A3, sin estado): radio `ri = mix(rIn + 0.10w, rOut − 0.10w, h0)` ∈ [rIn+0.10w, rOut−0.10w] (`w = rOut−rIn`), fase `ph = 2π·h1`, amplitud `amp = HOTSPOT_AMP·(0.45 + 0.55·h2)` ∈ [0.45, 1.0]·HOTSPOT_AMP y sigma `sig = HOTSPOT_SIGMA·(0.7 + 0.6·h3)` ∈ [0.7, 1.3]·HOTSPOT_SIGMA (`HOTSPOT_AMP = 0.85`, `HOTSPOT_SIGMA = 1.1` en `src/physics/config.js`).",
         "Suma gaussiana `amp·exp(−|p.xy − c|²/sig²)` recortada a `HOTSPOT_AMP` (los solapes no divergen) ⇒ rango [0, HOTSPOT_AMP].",
         "Brillo aditivo: `hs` entra en `diskEmit` sumado dentro de `I = g⁴·(turb·cloudOpacity(ρ)·1.85 + PARTICLE_AMP·pk + hs)·outer·gain`; NO modifica opacidad/transmitancia ni alpha (`alpha = captured`) ⇒ sombra y cobertura del gate bit-idénticas.",
@@ -781,10 +782,10 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/frontend/main.js",
-        "lines": "61, 79, 83-84, 97-101",
+        "file": "src/render/wgsl.js",
+        "lines": "359-483",
         "symbols": [
-          "fsMain",
+          "SCENE_FS_WGSL",
           "sPrev",
           "segLen",
           "tRet",
@@ -814,12 +815,13 @@ window.DOC_SITE.sections.push({
       "tag": "disco",
       "status": "vigente",
       "source": {
-        "file": "src/render/shaders.js",
-        "lines": "116-120, 188-197, 462-468",
+        "file": "src/render/wgsl.js",
+        "lines": "111-112, 147-326",
         "symbols": [
           "DOPPLER_EM",
           "DOPPLER_EP",
-          "dopplerMixJS",
+          "DISK_WGSL",
+          "planckBand",
           "diskEmit"
         ]
       },
@@ -834,7 +836,7 @@ window.DOC_SITE.sections.push({
         "Mecanismo: stencil simétrico de 2 puntos en `ln T` por nodo Gauss–Legendre del elemento radial (T16.3) sobre la temperatura observada `Tb = g·tempQ`; nodos `Tb·e^{∓σ}` con peso ½ y coeficientes compile-time `DOPPLER_EM = e^{−σ}`, `DOPPLER_EP = e^{+σ}` a 6 decimales derivados de `DOPPLER_SIGMA = 0.06` (`src/physics/config.js`, A4).",
         "Propiedades: media 0 en ln T y varianza σ² exacta (anchura espectral local); convexidad por pesos positivos Σ=1 y simetría de nodos; continuidad σ→0 con desviación O(σ²); frontera T→0 / T=1e-9 cae al piso `PLANCK_T_FLOOR` sin NaN/Inf.",
         "Límite σ=0: `0.5·(planckBand(Tb) + planckBand(Tb)) = planckBand(Tb)` exacto en FP ⇒ bit-idéntico a T16.3 sin rama; el ancla T16.3 (bloque 6) se actualizó con la misma mezcla (Gauss-3/Simpson/point, TOL 0.01 sin relajar).",
-        "Mirror JS `dopplerMixJS(T, sigma)` sobre `planckBandJS` (float64, NO bit-exacto con float32): `σ=0` devuelve deepEqual exacto a `planckBandJS(T)`; ancla numérica de varianza σ², convexidad/simetría y continuidad en tests bloque 11 (tst-hito19-anchors).",
+        "Mirror JS `dopplerMixJS(T, sigma)` sobre `planckBandJS` (float64, NO bit-exacto con float32) en `src/render/shaders.js`: `σ=0` devuelve deepEqual exacto a `planckBandJS(T)`; ancla numérica de varianza σ², convexidad/simetría y continuidad en `tests/render/shaders.test.mjs` (tst-hito19-anchors).",
         "Coste: 2× `planckBand` por nodo en lugar de 1 (medido: 780×580 9.4→12.1 s y 1080p 41→54 s wall, dentro del budget de gate); sombra bit-idéntica (frac=0.0401/0.0347).",
         "Límite de alcance: σ es una anchura local homogénea (constante), no una dispersión σ_v(r) térmica+cizalla calculada por radio; el jet se omite en este hito (Kerr habilitado por el Hito 20, cerrado 2026-12-16; el jet sigue fuera de alcance, hito posterior)."
       ],
@@ -1305,36 +1307,38 @@ window.DOC_SITE.sections.push({
         "gen-web-layers"
       ],
       "bullets": [
-        "Física/simulación = módulos puros sin DOM/WebGL; el render solo consume estado (solo lectura).",
-        "Plataforma: frontend/main, input, audio, hud y render/gl; render.js cuenta puro (pipeline por parámetro, T3.6).",
-        "Enforcedado por el check 6 de tests/audit.test.mjs (DAG de imports: puros no importan plataforma); desde W1 se organiza en las capas src/physics/, src/render/ y src/frontend/ (ver gen-web-layers)."
+        "Física/simulación = módulos puros sin DOM/GPU; el render solo consume estado (solo lectura).",
+        "Plataforma: frontend/{main,input,audio,hud}.js y render/gpu.js (WebGPU); render.js, uniforms.js, wgsl.js y shaders.js cuentan puros (sin DOM/GPU por parámetro/strings).",
+        "Enforcedado por el check 6 de tests/integration/audit.test.mjs (DAG de imports: puros no importan plataforma); desde W1 se organiza en las capas src/physics/, src/render/ y src/frontend/ (ver gen-web-layers)."
       ],
       "tab": "contrato-tests"
     },
     {
       "id": "gen-web-layers",
-      "title": "Arquitectura Web vigente: capas physics / render / frontend (W1 · plan W0–W4)",
+      "title": "Arquitectura Web vigente: capas physics / render / frontend + WASM (W1–W4 · plan completado)",
       "tag": "arquitectura",
       "status": "vigente",
       "source": {
-        "file": "tests/audit.test.mjs",
-        "lines": "126-153",
+        "file": "tests/integration/audit.test.mjs",
+        "lines": "125-175",
         "symbols": [
           "LAYERS",
-          "PLATFORM"
+          "PLATFORM",
+          "DOM_TOKENS"
         ]
       },
       "related": [
         "gen-layers",
+        "gen-w25-layers",
         "tst-suites",
-        "gl-module",
+        "gpu-module",
         "hooks-module"
       ],
       "bullets": [
-        "src/ se divide en tres capas: src/physics/ (13 módulos puros: checks, config, gravity, integrator, kerr, observables, rng, ship, sim, spectrum, state, units, vec; contenido byte-idéntico al baseline), src/render/ (camera, gl, render, shaders) y src/frontend/ (audio, hooks, hud, input, keymap, main, panel, settings).",
-        "Frontera enforcedada por tests/audit.test.mjs (check 6): physics/* solo importa physics/*; render/* importa render/* y physics/*; frontend/* puede importar las tres capas; única plataforma permitida: render/gl.js y frontend/{main,input,audio,hud}.js.",
-        "Bundle: tools/bundle.mjs usa entrada src/frontend/main.js y root src/ (default del repo); dist/blackhole.js registra 25 módulos con IDs por capa (physics/*, render/*, frontend/*), pineados por tests/bundle.test.mjs.",
-        "Plan maestro activo PLAN.md: refactor Web W0–W4 — W0 planificación/baseline, W1 reorganización modular (completado, commit 762f488; 30 suites + oráculo 12/212 verdes y gates bit-idénticos), W2 Render a WebGPU/WGSL, W3 Frontend a WASM, W4 cierre y documentación. La plantilla Rust+WGPU quedó pospuesta en docs/plans/archive/2026-12-16-pre-web-refactor-*."
+        "src/ se divide en tres capas: src/physics/ (13 módulos puros: checks, config, gravity, integrator, kerr, observables, rng, ship, sim, spectrum, state, units, vec; byte-idénticos al baseline W0), src/render/ (6 archivos: camera, gpu, render, uniforms, wgsl + shaders.js con mirrors JS float64 de test) y src/frontend/ (10 archivos: audio, hooks, hud, input, keymap, main, panel, settings + wasm.js y wasm_bytes.js de W3).",
+        "Frontera enforcedada por tests/integration/audit.test.mjs (check 6): physics/* solo importa physics/*; render/* importa render/* y physics/*; frontend/* puede importar las tres capas; allowlist de plataforma: render/gpu.js y frontend/{main,input,audio,hud}.js; lint de tokens DOM/WebGPU/WebGL fuera de la allowlist (wasm.js/wasm_bytes.js son puros: solo WebAssembly + base64).",
+        "Bundle: tools/bundle.mjs usa entrada src/frontend/main.js y root src/ (default del repo); dist/blackhole.js registra 28 módulos con IDs por capa (13 physics + 5 render + 10 frontend, incluidos frontend/wasm.js y frontend/wasm_bytes.js; shaders.js no entra: solo mirrors de test), pineados por tests/integration/bundle.test.mjs.",
+        "Plan maestro PLAN.md W0–W4 completado: W0 planificación/baseline; W1 reorganización modular (762f488); W2 Render WebGPU/WGSL (a07d78c); W2.5 capas independientes con tests por capa y contrato de edición (5d90536); W3 Frontend a WASM (d44beea: wasm/frontend Rust→wasm32, dist/frontend.wasm ~245 KB, payload offline embebido, shells JS delgados); W4 cierre documental y verificación final (32 suites + oráculo 12/212, gates 780×580 y 1920×1080, física 13/13 hash intacto). La plantilla Rust+WGPU quedó pospuesta en docs/plans/archive/2026-12-16-pre-web-refactor-*."
       ],
       "tab": "contrato-tests"
     },
@@ -1433,19 +1437,60 @@ window.DOC_SITE.sections.push({
       "tab": "contrato-tests"
     },
     {
-      "id": "tst-suites",
-      "title": "30 suites node:test + runner propio",
-      "tag": "tests",
-      "status": "cerrado",
+      "id": "gen-w25-layers",
+      "title": "W2.5/W3: capas independientes con tests por capa y contrato de edición paralela",
+      "tag": "arquitectura",
+      "status": "vigente",
       "source": {
-        "file": "tests/run.mjs"
+        "file": "tests/run.mjs",
+        "lines": "1-60",
+        "symbols": [
+          "testsDir",
+          "layer",
+          "collect",
+          "files"
+        ]
       },
+      "related": [
+        "gen-web-layers",
+        "gen-layers",
+        "tst-suites"
+      ],
       "bullets": [
-        "tests/run.mjs descubre tests/*.test.mjs; exit ≠ 0 ante cualquier fallo.",
-        "audit.test.mjs: checks 1–6 (Math.random, marcadores, A8, console, dead-exports, DAG de imports + cero deps).",
-        "Hito 22 añade tests/keymap.test.mjs (derivación, acciones, validación, conflictos, serialización, persistencia inyectable, remapBinding), tests/settings.test.mjs (defaults, invariante cruzado, validación, round-trip, contrato QUALITY_PRESETS/MASS_PRESETS) y tests/panel.test.mjs (pestañas, keyName, tabla desde keymap, instrucciones, modelos de parámetros puros); bloques T22.1/T22.1b/T22.4b/T22.5/T22.6b en main.test.mjs y hud.test.mjs, y pin de bundle 25 módulos (keymap vía input, panel vía hud, settings vía panel). Oráculo sin cambios (12 casos/212 semillados)."
+        "Tests separados por capa: tests/physics/ (16 suites), tests/render/ (5: camera, gpu, render, shaders, wgsl), tests/frontend/ (8: audio, hooks, hud, input, keymap, panel, settings y wasm de W3) y tests/integration/ (3: audit, bundle, main) = 32 suites. tests/run.mjs descubre tests/**/*.test.mjs recursivamente en orden alfabético y acepta filtro opcional `node tests/run.mjs [physics|render|frontend|integration]`.",
+        "Scripts npm: `npm run test:physics|render|frontend|integration`; `npm test` corre todas y `./verify.sh` corre todas + oráculo 12/212 (contrato global). Exit ≠ 0 ante cualquier fallo; capa desconocida ⇒ exit 2.",
+        "Contrato de edición independiente por capa: un agente de capa solo edita src/<capa>/** y tests/<capa>/** (physics/render/frontend). Los archivos compartidos son contrato de integración y solo se tocan al cambiar el contrato: PLAN.md, progress.md, AGENTS.md, docs/, package.json, verify.sh, tools/bundle.mjs, tools/cdp-probe.mjs, tests/run.mjs, tests/oracle.mjs, tests/harness.mjs, tests/fixtures/ y tests/integration/**.",
+        "Dependencias unidireccionales: physics no importa render/frontend; render importa physics pero nunca frontend; frontend orquesta ambos. Las APIs entre capas son contrato estable; la frontera se enforcea en tests/integration/audit.test.mjs (allowlist de plataforma: render/gpu.js y frontend/{main,input,audio,hud}.js)."
       ],
       "tab": "contrato-tests"
+    },
+    {
+      "id": "tst-suites",
+      "title": "32 suites node:test + runner por capa (W2.5/W3)",
+      "tag": "tests",
+      "status": "vigente",
+      "source": {
+        "file": "tests/run.mjs",
+        "lines": "1-60",
+        "symbols": [
+          "collect",
+          "layer",
+          "files"
+        ]
+      },
+      "bullets": [
+        "tests/run.mjs descubre tests/**/*.test.mjs recursivamente (filtro opcional physics|render|frontend|integration); exit ≠ 0 ante cualquier fallo; capa desconocida ⇒ exit 2. `./verify.sh` corre todas las suites + oráculo 12 casos / 212 semillados.",
+        "Carpetas: tests/physics/ (16), tests/render/ (5), tests/frontend/ (8: audio, hooks, hud, input, keymap, panel, settings, wasm), tests/integration/ (3) = 32 suites; tests/harness.mjs, tests/oracle.mjs y tests/bench.mjs quedan en la raíz de tests/.",
+        "tests/integration/audit.test.mjs: checks 1–6 (Math.random, marcadores, A8, console, dead-exports con KNOWN_DEAD=['NT_LUT_N'] por física intacta, DAG de imports por capa + allowlist de plataforma + cero dependencias).",
+        "Incorporaciones: Hito 22 añadió tests/frontend/{keymap,settings,panel}.test.mjs y bloques T22.1/T22.1b/T22.4b/T22.5/T22.6b en tests/integration/main.test.mjs y tests/frontend/hud.test.mjs; W2 añadió tests/render/gpu.test.mjs (sustituye al retirado gl.test.mjs) y tests/render/wgsl.test.mjs, adaptó tests/render/shaders.test.mjs a mirrors JS float64 y pineó 26 módulos; W3 añadió tests/frontend/wasm.test.mjs (integridad/sincronía/delegación WASM, 31→32 suites) y el bundle quedó pineado en 28 módulos; oráculo sin cambios (12 casos/212 semillados)."
+      ],
+      "tab": "contrato-tests",
+      "related": [
+        "gen-web-layers",
+        "gen-w25-layers",
+        "tst-oracle",
+        "tst-bench"
+      ]
     },
     {
       "id": "tst-bench",
@@ -1469,13 +1514,13 @@ window.DOC_SITE.sections.push({
       "tag": "tests",
       "status": "vigente",
       "source": {
-        "file": "tests/shaders.test.mjs",
-        "lines": "520-681",
+        "file": "tests/render/shaders.test.mjs",
+        "lines": "1-96",
         "symbols": [
           "hotspotFieldJS",
           "dopplerMixJS",
           "planckBandJS",
-          "DISK_GLSL"
+          "hashStarJS"
         ]
       },
       "related": [
@@ -1486,11 +1531,11 @@ window.DOC_SITE.sections.push({
         "tst-suites"
       ],
       "bullets": [
-        "Bloque (11) de `tests/shaders.test.mjs`: pins GLSL/fuentes (firma `hotspotField`, loop `HOTSPOT_N`, `hash13`+semilla, co-rotación vía `diskAdvPhase`, recorte a `HOTSPOT_AMP`, 0 fuera del anillo; loop volumétrico `main.js`: `sPrev`/`tRet`/`hs`; stencil Doppler con `e^{∓σ}` a 6 decimales y peso ½).",
+        "`tests/render/shaders.test.mjs` ancla los mirrors JS float64 (`hotspotFieldJS`, `dopplerMixJS`, `planckBandJS`, `hashStarJS`, `cloudDensityJS`, `nebulaJS`); los pins estructurales WGSL (presencia de `hotspotField`, `diskEmit`, `diskCloudRho`, `sPrev`/`tRet`/`hs`, DOPPLER y constantes inyectadas) viven en `tests/render/wgsl.test.mjs` (W2.4).",
         "Hotspots (T19.1): determinismo estricto y rango [0, AMP] en grilla 40×24 r×φ×t; fronteras (±1e-6, origen) exactas 0; co-rotación en centros esperados para t ∈ {0, 3, 10, 100} (campo ≥ amp_i y ≤ AMP); movimiento de centros entre t=0 y t=5. No se exige periodicidad estricta: la saturación tanh de T17.3 rompe la periodicidad a t grande por diseño.",
         "Retardo de tiempo de vuelo (T19.2): pins de fuente (`sPrev = 0.0`, acumulación `length(pos−pPrev)`, `tRet`, `hs` en `diskEmit`); monotonía del retardo con segmentos ≥ 0 incluyendo longitud 0 (frontera) y Σ segmentos = 0.54 exacto.",
         "Doppler (T19.3): pins `Tb = g·tempQ` y nodos inyectados; σ=0 `deepEqual` exacto a `planckBandJS` en T ∈ {200, 1000, 6500, 30000}; varianza σ² exacta; convexidad/simetría de nodos; continuidad σ→0; fronteras T=0 y T=1e-9 ⇒ piso exacto y finito; `DOPPLER_SIGMA > 0`.",
-        "Ancla T16.3 actualizada (bloque 6): Gauss-3/Simpson/point incorporan la mezcla Doppler de 2 puntos en ln T con TOL 0.01 sin relajar (coeficientes float64 vs literales de 6 decimales, diferencia ~1e-7). Verify: 25 suites + oráculo 12 casos/212 semillados exit 0."
+        "Ancla T16.3 actualizada (bloque 6): Gauss-3/Simpson/point incorporan la mezcla Doppler de 2 puntos en ln T con TOL 0.01 sin relajar (coeficientes float64 vs literales de 6 decimales, diferencia ~1e-7). Verify actual: 32 suites + oráculo 12 casos/212 semillados exit 0 (W3/W4)."
       ],
       "tab": "contrato-tests"
     },
@@ -1500,7 +1545,7 @@ window.DOC_SITE.sections.push({
       "tag": "tests",
       "status": "vigente",
       "source": {
-        "file": "tests/kerr.test.mjs",
+        "file": "tests/physics/kerr.test.mjs",
         "lines": "1-133",
         "symbols": [
           "horizonR",
@@ -1519,7 +1564,7 @@ window.DOC_SITE.sections.push({
         "tst-kerr-geodesic"
       ],
       "bullets": [
-        "`tests/kerr.test.mjs`: anclas a*=0 exactas o con tolerancia fp declarada — r_h = 2M, ISCO pro/ret = 6M, ω = 0, ergosfera ecuatorial = 2M; r_ph pro/ret = 3M ± 1e-12 (fp de cos).",
+        "`tests/physics/kerr.test.mjs`: anclas a*=0 exactas o con tolerancia fp declarada — r_h = 2M, ISCO pro/ret = 6M, ω = 0, ergosfera ecuatorial = 2M; r_ph pro/ret = 3M ± 1e-12 (fp de cos).",
         "Monotonía en spin sobre grilla densa de 201 puntos (ISCO pro↓/ret↑, r_ph pro↓/ret↑, r_h↓), invariantes de orden (r_h < r_ph_pro < ISCO_pro, r_ph_ret ≤ ISCO_ret, ISCO_pro ≤ ISCO_ret, ergosfera ≥ r_h) y finitud en todo punto.",
         "Límites a*→KERR_A_STAR_MAX (ISCO pro→M, ret→9M, r_ph pro→M, ret→4M, r_h→M); valores de literatura a*=0.5 (ISCO 4.233/7.554) y a*=0.9 (2.320/8.718) con tol 5e-3; ω > 0 y decreciente en r para a*>0.",
         "Fronteras de dominio: a* fuera de [0, KERR_A_STAR_MAX], M ≤ 0, cosθ fuera de [−1,1] o r ≤ 0 lanzan; fronteras válidas exactas (cosθ=±1 ⇒ ergosfera = r_h). Homogeneidad en M (radio ∝ M) y determinismo (===)."
@@ -1528,11 +1573,11 @@ window.DOC_SITE.sections.push({
     },
     {
       "id": "tst-kerr-geodesic",
-      "title": "Geodésica Kerr: delegación a=0, invariante nulo y mirror GLSL (T20.2 · T20.4a)",
+      "title": "Geodésica Kerr: delegación a=0, invariante nulo y mirror WGSL/JS (T20.2 · T20.4a)",
       "tag": "tests",
       "status": "vigente",
       "source": {
-        "file": "tests/gravity_kerr.test.mjs",
+        "file": "tests/physics/gravity_kerr.test.mjs",
         "lines": "1-262",
         "symbols": [
           "tracePhotonRayKerr",
@@ -1549,7 +1594,7 @@ window.DOC_SITE.sections.push({
         "tst-kerr-anchors"
       ],
       "bullets": [
-        "Bloques (1)–(7) de `tests/gravity_kerr.test.mjs`: delegación a*=0 bit-idéntica a `tracePhotonRay` (steps/minR/captured/escaped iguales), determinismo, captura radial (λ=0) en pasos finitos, asimetría pro/ret con periastron = raíz de R̃ por bisección (<1e-6) e invariante nulo C = ṙ²−R̃/r⁴ < 1e-6 en 30k pasos.",
+        "Bloques (1)–(7) de `tests/physics/gravity_kerr.test.mjs`: delegación a*=0 bit-idéntica a `tracePhotonRay` (steps/minR/captured/escaped iguales), determinismo, captura radial (λ=0) en pasos finitos, asimetría pro/ret con periastron = raíz de R̃ por bisección (<1e-6) e invariante nulo C = ṙ²−R̃/r⁴ < 1e-6 en 30k pasos.",
         "Fronteras y dominio: inicio dentro del horizonte, dirección puramente tangencial, entrada fuera del plano (D1), dt/maxSteps/escapeR inválidos y a* inválido lanzan; `photonStateKerr` valida Δ ≤ 0/entradas y ancla a*=0 (φ̇=λ/r², r̈=λ²/r³−3Mλ²/r⁴). Rama R̃(r0)<0 defensiva inalcanzable con dirección unitaria.",
         "Bloque (8) T20.4a (mirror JS de la rama Kerr del shader): con dt=0.002 minR y captura son === a `tracePhotonRayKerr` (misma derivada, orden FP y λ vía vLen); con dt adaptativo del shader |ΔminR| < 5e-3 (medido ≤0.0016); asimetría de captura discrete a*=0.999 (λ=+3 escapa, λ=−3 captura; a=0 ambos capturan) y periastron pro > ret."
       ],
