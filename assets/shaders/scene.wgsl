@@ -339,10 +339,10 @@ fn galacticBandDiffuse(dirWorld: vec3<f32>) -> vec3<f32> {
   let bandEnv = coreBand + haloBand;
   if (bandEnv < 0.004) { return vec3<f32>(0.0); }
 
-  // Bulbo galáctico cálido en Sagitario (gx > 0) y brazos a lo largo del ecuador galáctico
+  // Bulbo galáctico cálido en Sagitario (gx > 0) y brazos espirales con estructura a lo largo de los 360°
   let centerFocus = max(gx, 0.0);
   let bulge = exp(-16.0 * b2) * pow(centerFocus, 3.2);
-  let innerDisk = exp(-36.0 * b2) * (0.35 + 0.65 * pow(max(0.5 + 0.5 * gx, 0.0), 1.6));
+  let innerDisk = exp(-36.0 * b2) * (0.55 + 0.45 * pow(max(0.5 + 0.5 * gx, 0.0), 1.4));
 
   // Domain-warped fBM para nubes estelares grumosas (sin manchas lisas de humo)
   let warp = vec3<f32>(
@@ -377,9 +377,9 @@ fn galacticBandDiffuse(dirWorld: vec3<f32>) -> vec3<f32> {
   // Luz estelar integrada con mayor contraste entre zonas ricas y pobres en materia
   let cloudHi = pow(cloudStruct, 1.45);
   let bulgeCol = vec3<f32>(1.00, 0.82, 0.58) * (bulge * (0.35 + 1.25 * cloudHi) * 0.095);
-  let armCol = mix(vec3<f32>(0.52, 0.64, 0.90), vec3<f32>(0.92, 0.83, 0.70), cloudHi)
-    * (innerDisk * (0.14 + 1.10 * cloudHi) * 0.022);
-  let obPatch = vec3<f32>(0.55, 0.74, 1.00) * (coreBand * smoothstep(0.64, 0.90, starCloudFine) * 0.020);
+  let armCol = mix(vec3<f32>(0.52, 0.64, 0.90), vec3<f32>(0.94, 0.84, 0.70), cloudHi)
+    * (innerDisk * (0.08 + 1.35 * cloudHi) * 0.032);
+  let obPatch = vec3<f32>(0.55, 0.74, 1.00) * (coreBand * smoothstep(0.60, 0.88, starCloudFine) * 0.026);
 
   // Dos capas de micro-estrellas densas ultra-finas (1–2 px) ancladas al mundo
   let starDensity = clamp(coreBand * 0.95 + bulge * 0.70 + haloBand * 0.45, 0.0, 1.0);

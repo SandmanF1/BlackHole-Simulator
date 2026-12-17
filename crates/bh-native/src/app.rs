@@ -238,11 +238,12 @@ impl InteractiveApp {
         )
         .expect("transición start");
 
-        // Cámara inicial a distancia prudencial (36 M), centrada con margen y a 5° sobre el ecuador
+        // Cámara inicial a distancia prudencial (36 M), centrada con margen y a 5° sobre el ecuador,
+        // mirando hacia -Y (encuadre frontal del Centro Galáctico / Sgr A* y Great Rift).
         let mut camera = CameraState::default();
         let elev = 5.0_f64.to_radians();
         let dist = 36.0_f64;
-        let init_pos = [0.0, -dist * elev.cos(), dist * elev.sin()];
+        let init_pos = [0.0, dist * elev.cos(), dist * elev.sin()];
         if let Ok(basis) = look_at(init_pos, [0.0, 0.0, 0.0], CAM_WORLD_UP) {
             camera.pos = init_pos;
             camera.basis = basis;
