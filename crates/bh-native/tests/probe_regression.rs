@@ -263,3 +263,23 @@ fn live_fluid_2d_supernova_fallback_evolves_without_nan_and_forms_accretion() {
         "sombra fuera de rango en Supernova fallback: black_frac={black_frac:.4}"
     );
 }
+
+#[test]
+fn star_catalog_lens_renders_without_nan_and_preserves_shadow() {
+    let (nf, lit, dark_sky, black_frac) =
+        bh_native::probe::probe_star_catalog_lens(640, 480, false)
+            .expect("sonda catálogo estelar real BHCAT001");
+    assert_eq!(nf, 0, "NaN/Inf detectados en catálogo estelar BHCAT001");
+    assert!(
+        lit > 100,
+        "demasiado pocas estrellas visibles en catálogo real: {lit} px"
+    );
+    assert!(
+        dark_sky > 0.50,
+        "el fondo estelar no conserva cielo oscuro: dark_sky={dark_sky:.4}"
+    );
+    assert!(
+        (0.02..=0.10).contains(&black_frac),
+        "sombra fuera de rango con catálogo estelar: black_frac={black_frac:.4}"
+    );
+}

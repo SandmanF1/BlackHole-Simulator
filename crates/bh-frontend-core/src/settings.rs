@@ -196,6 +196,27 @@ impl FluidInitialState {
     }
 }
 
+/// Modo de fondo estelar (R14.2).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum StarBackgroundMode {
+    /// Catálogo astronómico real indexado en cubemap (`.bhcat` / anclas J2000 + Vía Láctea).
+    #[default]
+    RealCatalog,
+    /// Fondo estelar procedural legacy.
+    Procedural,
+}
+
+impl StarBackgroundMode {
+    pub const ALL: [Self; 2] = [Self::RealCatalog, Self::Procedural];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::RealCatalog => "Catálogo real (.bhcat)",
+            Self::Procedural => "Procedural",
+        }
+    }
+}
+
 /// Parámetros avanzados editables en vivo (materia/disco, fluido 2D, cielo y post-proceso HDR).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -226,6 +247,14 @@ pub struct AdvancedParams {
     pub grmhd_emission: GrmhdEmissionModel,
     /// Condición inicial de `LiveFluid2D` (Supernova/Nebulosa fallback vs Disco Kepleriano).
     pub fluid_init: FluidInitialState,
+    /// Fondo estelar: catálogo real `.bhcat` vs procedural (R14.2).
+    pub star_background: StarBackgroundMode,
+    /// Exposición/ganancia del catálogo estelar real (`0.2`–`4.0`, R14.2).
+    pub star_exposure: f64,
+    /// Banda galáctica difusa de la Vía Láctea en modo catálogo real (R14.2).
+    pub galactic_band: bool,
+    /// Permite apagar el disco para observar lente gravitacional pura y anillos de Einstein.
+    pub disk_enabled: bool,
 }
 
 impl Default for AdvancedParams {
@@ -254,6 +283,10 @@ impl Default for AdvancedParams {
             render_scale: 1.0,
             grmhd_emission: GrmhdEmissionModel::ThermalPlanck,
             fluid_init: FluidInitialState::SupernovaFallback,
+            star_background: StarBackgroundMode::RealCatalog,
+            star_exposure: 1.25,
+            galactic_band: true,
+            disk_enabled: true,
         }
     }
 }

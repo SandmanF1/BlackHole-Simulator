@@ -43,14 +43,14 @@ pub fn metric_summary(spin_a: f64, m: f64) -> WebMetricSummary {
     }
 }
 
-/// Serializa `SceneUniforms` (192 bytes exactos) listo para escribir en `GPUBuffer` de WebGPU.
-pub fn scene_uniforms_bytes(width: u32, height: u32, spin_a: f32, time_m: f32) -> [u8; 192] {
+/// Serializa `SceneUniforms` (208 bytes exactos) listo para escribir en `GPUBuffer` de WebGPU.
+pub fn scene_uniforms_bytes(width: u32, height: u32, spin_a: f32, time_m: f32) -> [u8; 208] {
     let mut u = SceneUniforms::default_for_resolution(width.max(1), height.max(1));
     let a = f64::from(spin_a.clamp(0.0, 0.998));
     u.u_spin = a as f32;
     u.u_horizon_r = horizon_r(a, M).unwrap_or(2.0 * M) as f32;
     u.u_time = time_m;
-    let mut out = [0u8; 192];
+    let mut out = [0u8; 208];
     out.copy_from_slice(bytemuck::bytes_of(&u));
     out
 }
@@ -117,7 +117,7 @@ mod tests {
         assert_eq!(metric.mass, cfg.mass);
         assert_eq!(n_shaders, 5);
         assert_eq!(bh_web_shader_count(), 5);
-        assert_eq!(bh_web_scene_uniforms_size(), 192);
+        assert_eq!(bh_web_scene_uniforms_size(), 208);
     }
 
     #[test]
@@ -132,7 +132,7 @@ mod tests {
         assert!(s9.r_plus < 1.5 && s9.r_isco_pro < 2.5);
 
         let bytes = scene_uniforms_bytes(1280, 720, 0.9, 10.0);
-        assert_eq!(bytes.len(), 192);
+        assert_eq!(bytes.len(), 208);
         let back: SceneUniforms = *bytemuck::from_bytes(&bytes);
         assert!((back.u_spin - 0.9).abs() < 1e-6);
         assert!((back.u_time - 10.0).abs() < 1e-6);

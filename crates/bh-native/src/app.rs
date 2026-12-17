@@ -14,7 +14,7 @@ use bh_frontend_core::presets::{
 };
 use bh_frontend_core::settings::{
     format_geom_time_physical, AdvancedParams, DiskEvolutionMode, FluidInitialState,
-    GasVisualStyle, GrmhdEmissionModel, Settings,
+    GasVisualStyle, GrmhdEmissionModel, Settings, StarBackgroundMode,
     TonemapMode, TIME_SPEED_MAX_M_PER_S, TIME_SPEED_PRESETS,
 };
 use bh_grmhd::{generate_grmhd_preset_sequence, BhVolSequence, GrmhdPreset};
@@ -439,11 +439,29 @@ impl InteractiveApp {
         u.u_disk_in = adv.disk_in as f32;
         u.u_disk_out = adv.disk_out.max(adv.disk_in + 1.0) as f32;
         u.u_disk_temp = adv.disk_temp as f32;
-        u.u_disk_gain = adv.disk_gain as f32;
+        u.u_disk_gain = if adv.disk_enabled {
+            adv.disk_gain as f32
+        } else {
+            0.0
+        };
         u.u_star_density = adv.star_density as f32;
         u.u_star_bg_density = adv.star_bg_density as f32;
         u.u_star_bg_gain = adv.star_bg_gain as f32;
         u.u_nebula = adv.nebula as f32;
+        let star_grid_res = self
+            .gpu
+            .as_ref()
+            .map_or(64.0, |g| g.renderer.star_catalog_header().grid_res as f32);
+        u.u_star_catalog = [
+            if adv.star_background == StarBackgroundMode::RealCatalog {
+                1.0
+            } else {
+                0.0
+            },
+            star_grid_res,
+            adv.star_exposure.clamp(0.2, 4.0) as f32,
+            if adv.galactic_band { 1.0 } else { 0.0 },
+        ];
         u.u_grmhd_enabled = match self.settings.evolution_mode {
             DiskEvolutionMode::KinematicAnalytic => 0.0,
             DiskEvolutionMode::Grmhd4D => 1.0,
@@ -1017,7 +1035,36 @@ impl InteractiveApp {
 
                         ui.checkbox(&mut settings.lens, "Lente gravitacional [L]");
                         ui.checkbox(&mut settings.grav, "Gravedad GR [G]");
-                        ui.checkbox(&mut settings.disk_view, "Vista solo disco");
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut settings.advanced.disk_enabled, "Mostrar disco");
+                            ui.checkbox(&mut settings.disk_view, "Vista solo disco");
+                        });
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Fondo estelar:");
+                            for sb in StarBackgroundMode::ALL {
+                                if ui
+                                    .selectable_label(
+                                        settings.advanced.star_background == sb,
+                                        sb.label(),
+                                    )
+                                    .clicked()
+                                {
+                                    settings.advanced.star_background = sb;
+                                }
+                            }
+                        });
+                        if settings.advanced.star_background == StarBackgroundMode::RealCatalog {
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.star_exposure, 0.2..=4.0)
+                                        .text("Exposición estelar"),
+                                );
+                            });
+                            ui.checkbox(
+                                &mut settings.advanced.galactic_band,
+                                "Banda galáctica difusa (Vía Láctea)",
+                            );
+                        }
                         ui.checkbox(&mut settings.overlays, "Overlays pedagógicos (r+, r_ph, ISCO, sombra)");
                         ui.checkbox(&mut paused, "Pausa [P]");
 
@@ -1661,7 +1708,12 @@ impl ApplicationHandler for InteractiveApp {
         surface.configure(&device, &surface_config);
 
         let aa = self.settings.quality_preset().map_or(1, |p| p.aa);
-        let renderer = Renderer::new(&device, &queue, format, width, height, aa);
+        let mut renderer = Renderer::new(&device, &queue, format, width, height, aa);
+        if let Ok(bytes) = std::fs::read("assets/catalog/stars_hyg.bhcat") {
+            if let Ok(cat) = bh_render::star_catalog::StarCatalog::from_bytes(&bytes) {
+                renderer.upload_star_catalog(&device, &queue, &cat);
+            }
+        }
         let egui_ctx = egui::Context::default();
         let egui_state = egui_winit::State::new(
             egui_ctx.clone(),

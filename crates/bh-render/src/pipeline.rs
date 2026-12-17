@@ -8,6 +8,7 @@ use bytemuck::{bytes_of, cast_slice};
 
 use crate::fluid2d::Fluid2DSolver;
 use crate::shaders::{BLUR_WGSL, BRIGHT_WGSL, COMPOSE_WGSL, SCENE_WGSL};
+use crate::star_catalog::{BhCatHeader, StarCatalog};
 use crate::uniforms::{BlurUniforms, BrightUniforms, ComposeUniforms, SceneUniforms};
 
 const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -175,10 +176,15 @@ pub struct Renderer {
     _planck_lut_tex: wgpu::Texture,
     planck_lut_view: wgpu::TextureView,
     _grmhd_vol_a_tex: wgpu::Texture,
+    grmhd_vol_a_view: wgpu::TextureView,
     _grmhd_vol_b_tex: wgpu::Texture,
+    grmhd_vol_b_view: wgpu::TextureView,
     grmhd_sampler: wgpu::Sampler,
     grmhd_header: BhVolHeader,
     fluid2d: Fluid2DSolver,
+    star_cells_buf: wgpu::Buffer,
+    star_records_buf: wgpu::Buffer,
+    star_cat_header: BhCatHeader,
     scene_bg: wgpu::BindGroup,
     targets: Targets,
 }
@@ -364,6 +370,10 @@ impl Renderer {
         let (grmhd_vol_b_tex, grmhd_vol_b_view) =
             Self::create_grmhd_texture(device, queue, &default_vol, "bh-grmhd-vol-b");
         let fluid2d = Fluid2DSolver::new(device, queue);
+        let default_cat = StarCatalog::builtin_fallback();
+        let star_cat_header = default_cat.header;
+        let (star_cells_buf, star_records_buf) =
+            Self::create_star_catalog_buffers(device, queue, &default_cat);
 
         let scene_bg = Self::build_scene_bind_group(
             device,
@@ -375,6 +385,8 @@ impl Renderer {
             &grmhd_sampler,
             fluid2d.view(),
             fluid2d.sampler(),
+            &star_cells_buf,
+            &star_records_buf,
         );
 
         let targets = Self::build_targets(
@@ -409,13 +421,47 @@ impl Renderer {
             _planck_lut_tex: planck_lut_tex,
             planck_lut_view,
             _grmhd_vol_a_tex: grmhd_vol_a_tex,
+            grmhd_vol_a_view,
             _grmhd_vol_b_tex: grmhd_vol_b_tex,
+            grmhd_vol_b_view,
             grmhd_sampler,
             grmhd_header,
             fluid2d,
+            star_cells_buf,
+            star_records_buf,
+            star_cat_header,
             scene_bg,
             targets,
         }
+    }
+
+    fn create_star_catalog_buffers(
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        catalog: &StarCatalog,
+    ) -> (wgpu::Buffer, wgpu::Buffer) {
+        let cells_bytes = bytemuck::cast_slice(&catalog.cells);
+        let cells_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("bh-star-cells"),
+            size: (cells_bytes.len().max(8)) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        if !cells_bytes.is_empty() {
+            queue.write_buffer(&cells_buf, 0, cells_bytes);
+        }
+
+        let stars_bytes = bytemuck::cast_slice(&catalog.stars);
+        let stars_buf = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("bh-star-records"),
+            size: (stars_bytes.len().max(32)) as u64,
+            usage: wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        if !stars_bytes.is_empty() {
+            queue.write_buffer(&stars_buf, 0, stars_bytes);
+        }
+        (cells_buf, stars_buf)
     }
 
     fn create_grmhd_texture(
@@ -473,6 +519,8 @@ impl Renderer {
         grmhd_sampler: &wgpu::Sampler,
         fluid2d_view: &wgpu::TextureView,
         fluid2d_sampler: &wgpu::Sampler,
+        star_cells_buf: &wgpu::Buffer,
+        star_records_buf: &wgpu::Buffer,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bh-scene-bg"),
@@ -506,6 +554,14 @@ impl Renderer {
                     binding: 6,
                     resource: wgpu::BindingResource::Sampler(fluid2d_sampler),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: star_cells_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 8,
+                    resource: star_records_buf.as_entire_binding(),
+                },
             ],
         })
     }
@@ -536,10 +592,45 @@ impl Renderer {
             &self.grmhd_sampler,
             self.fluid2d.view(),
             self.fluid2d.sampler(),
+            &self.star_cells_buf,
+            &self.star_records_buf,
         );
         self._grmhd_vol_a_tex = tex_a;
+        self.grmhd_vol_a_view = view_a;
         self._grmhd_vol_b_tex = tex_b;
+        self.grmhd_vol_b_view = view_b;
         self.grmhd_header = vol_a.header;
+    }
+
+    /// Sube un catálogo estelar `.bhcat` (`BHCAT001`) a GPU y reconstruye el bind group de escena.
+    pub fn upload_star_catalog(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        catalog: &StarCatalog,
+    ) {
+        let (cells_buf, stars_buf) = Self::create_star_catalog_buffers(device, queue, catalog);
+        self.scene_bg = Self::build_scene_bind_group(
+            device,
+            &self.scene_pipeline,
+            &self.scene_buf,
+            &self.planck_lut_view,
+            &self.grmhd_vol_a_view,
+            &self.grmhd_vol_b_view,
+            &self.grmhd_sampler,
+            self.fluid2d.view(),
+            self.fluid2d.sampler(),
+            &cells_buf,
+            &stars_buf,
+        );
+        self.star_cells_buf = cells_buf;
+        self.star_records_buf = stars_buf;
+        self.star_cat_header = catalog.header;
+    }
+
+    /// Cabecera del catálogo estelar actualmente cargado en GPU.
+    pub fn star_catalog_header(&self) -> BhCatHeader {
+        self.star_cat_header
     }
 
     /// Sube un único snapshot `.bhvol` (duplicado en `vol_a` y `vol_b`).

@@ -13,7 +13,7 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::camera::look_at;
 
-/// Uniforms de la pasada principal (`assets/shaders/scene.wgsl`, 192 bytes).
+/// Uniforms de la pasada principal (`assets/shaders/scene.wgsl`, 208 bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct SceneUniforms {
@@ -47,8 +47,10 @@ pub struct SceneUniforms {
     pub u_grmhd_enabled: f32,
     /// `[r_min, r_max, temp_scale_k, opacity_gain]` del volumen GRMHD activo.
     pub u_grmhd_params: [f32; 4],
-    /// `[alpha ∈ [0,1], dt_frame_m, reserved, reserved]` para interpolación advectada 4D.
+    /// `[alpha ∈ [0,1], dt_frame_m, gas_style_id, aspect_hr_or_synch]`
     pub u_grmhd_blend: [f32; 4],
+    /// `[catalog_enabled > 0.5, grid_res, star_exposure, galactic_band > 0.5]` (R14.2)
+    pub u_star_catalog: [f32; 4],
 }
 
 impl SceneUniforms {
@@ -95,6 +97,7 @@ impl SceneUniforms {
             u_grmhd_enabled: 0.0,
             u_grmhd_params: [1.5, 36.0, 9_500.0, 1.1],
             u_grmhd_blend: [0.0, 12.0, 0.0, 0.0],
+            u_star_catalog: [0.0, 64.0, 1.0, 0.0],
         }
     }
 }
@@ -194,7 +197,7 @@ mod tests {
 
     #[test]
     fn scene_uniforms_match_wgsl_layout_exactly() {
-        assert_eq!(size_of::<SceneUniforms>(), 192);
+        assert_eq!(size_of::<SceneUniforms>(), 208);
         assert_eq!(offset_of!(SceneUniforms, u_cam_pos), 0);
         assert_eq!(offset_of!(SceneUniforms, u_cam_basis), 16);
         assert_eq!(offset_of!(SceneUniforms, u_m), 64);
@@ -221,6 +224,7 @@ mod tests {
         assert_eq!(offset_of!(SceneUniforms, u_grmhd_enabled), 156);
         assert_eq!(offset_of!(SceneUniforms, u_grmhd_params), 160);
         assert_eq!(offset_of!(SceneUniforms, u_grmhd_blend), 176);
+        assert_eq!(offset_of!(SceneUniforms, u_star_catalog), 192);
     }
 
     #[test]

@@ -1447,6 +1447,82 @@ pub fn probe_live_fluid_2d_supernova(
     ))
 }
 
+/// Sonda headless del catálogo estelar real (`BHCAT001`) con disco apagado para verificar
+/// estrellas visibles, lente gravitacional sin `NaN/Inf`, cielo oscuro y conservación de sombra (R14.2).
+pub fn probe_star_catalog_lens(
+    width: u32,
+    height: u32,
+    force_software: bool,
+) -> Result<(usize, usize, f64, f64), String> {
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        1,
+    );
+    let cat_hdr = renderer.star_catalog_header();
+    let (out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-starcat-out",
+    );
+    let mut u = SceneUniforms::default_for_resolution(width, height);
+    u.u_disk_gain = 0.0;
+    u.u_star_catalog = [1.0, cat_hdr.grid_res as f32, 1.5, 1.0];
+
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("bh-starcat-enc"),
+        });
+    renderer.render_to_view(&gpu.queue, &mut enc, &out_view, &u);
+    let img_rb = encode_readback(&gpu.device, &mut enc, &out_tex, width, height, 4);
+    let (scene_tex, sw, sh) = renderer.scene_texture();
+    let scene_rb = encode_readback(&gpu.device, &mut enc, scene_tex, sw, sh, 8);
+    gpu.queue.submit(Some(enc.finish()));
+
+    let img = map_readback_sync(&gpu.device, &img_rb)?;
+    let hdr = map_readback_sync(&gpu.device, &scene_rb)?;
+
+    let mut nf = 0usize;
+    let mut cap = 0usize;
+    let total = (sw as usize) * (sh as usize);
+    for px in hdr.as_chunks::<8>().0 {
+        let r = half_to_f32(u16::from_le_bytes([px[0], px[1]]));
+        let g = half_to_f32(u16::from_le_bytes([px[2], px[3]]));
+        let b = half_to_f32(u16::from_le_bytes([px[4], px[5]]));
+        let a = half_to_f32(u16::from_le_bytes([px[6], px[7]]));
+        if !r.is_finite() || !g.is_finite() || !b.is_finite() || !a.is_finite() {
+            nf += 1;
+        }
+        if a < 0.5 {
+            cap += 1;
+        }
+    }
+    let mut lit = 0usize;
+    let mut dark = 0usize;
+    for px in img.as_chunks::<4>().0 {
+        let mx = px[0].max(px[1]).max(px[2]);
+        if mx > 35 {
+            lit += 1;
+        }
+        if mx < 28 {
+            dark += 1;
+        }
+    }
+    Ok((
+        nf,
+        lit,
+        dark as f64 / total.max(1) as f64,
+        cap as f64 / total.max(1) as f64,
+    ))
+}
+
 /// Valida el reporte contra el contrato de `tools/browser-check.sh` para cualquier resolución.
 pub fn assert_probe_contract(report: &ProbeReport) -> Result<(), String> {
     let b = &report.baseline;

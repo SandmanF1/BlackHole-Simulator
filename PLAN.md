@@ -18,7 +18,7 @@ Continuación directa tras completar el ciclo de refinamiento `R9`–`R13` (tag 
   - Implementar `tools/build_star_catalog.py` para convertir un CSV de HYG v3 (o subconjunto Gaia DR3 con $G < 11$) a `assets/catalog/stars_hyg.bhcat` (~2–4 MB), más un generador determinista mínimo embebido en Rust como *fallback* si el archivo externo no está presente.
 - **Gate:** Tests unitarios en `bh-render` validando lectura de `BHCAT001`, unicidad de rangos `(offset, count)` y conservación de conteo de estrellas + `./verify-rust.sh` verde + commit `R14.1: formato binario BHCAT001, conversor offline y grilla espacial en cubemap`.
 
-### [ ] R14.2 — Búsqueda en GPU, colorimetría Planck y PSF nítida
+### [x] R14.2 — Búsqueda en GPU, colorimetría Planck y PSF nítida
 - **Archivos:** `crates/bh-render/src/pipeline.rs`, `assets/shaders/scene.wgsl`, `crates/bh-frontend-core/src/settings.rs`.
 - **Implementación:**
   - Subir los buffers `star_cells` (`storage, read`) y `star_records` (`storage, read`) en `bh-render` (100% compatible con WebGPU / `wasm32`).

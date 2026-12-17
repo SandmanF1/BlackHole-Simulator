@@ -25,6 +25,11 @@ struct SceneUniforms {
   uGrmhdEnabled: f32,
   uGrmhdParams: vec4<f32>,
   uGrmhdBlend: vec4<f32>,
+  uStarCatalog: vec4<f32>,
+}
+struct StarRecord {
+  dirMag: vec4<f32>,
+  phys: vec4<f32>,
 }
 @group(0) @binding(0) var<uniform> U: SceneUniforms;
 @group(0) @binding(1) var uPlanckLut: texture_2d<f32>;
@@ -33,6 +38,8 @@ struct SceneUniforms {
 @group(0) @binding(4) var uGrmhdVolB: texture_3d<f32>;
 @group(0) @binding(5) var uFluid2D: texture_2d<f32>;
 @group(0) @binding(6) var uFluidSamp: sampler;
+@group(0) @binding(7) var<storage, read> uStarCells: array<vec2<u32>>;
+@group(0) @binding(8) var<storage, read> uStarRecords: array<StarRecord>;
 
 fn hash13(p_in: vec3<f32>) -> f32 {
   var p = fract(p_in * 0.1031);
@@ -245,6 +252,94 @@ fn planckBand(T: f32) -> vec3<f32> {
   return mix(c0, c1, frac);
 }
 
+// Búsqueda espacial 3x3 en cubemap BHCAT001 + PSF analítica nítida + colorimetría Planck (R14.2).
+fn dirToCubemapFaceUv(d: vec3<f32>) -> vec3<f32> {
+  let ax = abs(d.x);
+  let ay = abs(d.y);
+  let az = abs(d.z);
+  var face = 0.0;
+  var sc = 0.0;
+  var tc = 0.0;
+  var ma = 1.0;
+  if (ax >= ay && ax >= az) {
+    if (d.x >= 0.0) {
+      face = 0.0; sc = -d.z; tc = -d.y; ma = ax;
+    } else {
+      face = 1.0; sc = d.z; tc = -d.y; ma = ax;
+    }
+  } else if (ay >= ax && ay >= az) {
+    if (d.y >= 0.0) {
+      face = 2.0; sc = d.x; tc = d.z; ma = ay;
+    } else {
+      face = 3.0; sc = d.x; tc = -d.z; ma = ay;
+    }
+  } else if (d.z >= 0.0) {
+    face = 4.0; sc = d.x; tc = -d.y; ma = az;
+  } else {
+    face = 5.0; sc = -d.x; tc = -d.y; ma = az;
+  }
+  let inv = 0.5 / max(ma, 1e-8);
+  let u = clamp(sc * inv + 0.5, 0.0, 1.0);
+  let v = clamp(tc * inv + 0.5, 0.0, 1.0);
+  return vec3<f32>(face, u, v);
+}
+
+fn galacticBandDiffuse(d: vec3<f32>) -> vec3<f32> {
+  let gPole = normalize(vec3<f32>(0.8677, 0.1981, 0.4559));
+  let bSin = dot(d, gPole);
+  let band = exp(-14.0 * bSin * bSin);
+  if (band < 0.01) { return vec3<f32>(0.0); }
+  let n0 = vnoise3(d * 3.8 + vec3<f32>(11.3, -4.7, 7.1));
+  let n1 = vnoise3(d * 9.5 + vec3<f32>(-6.2, 13.9, -2.4));
+  let dustLane = 1.0 - 0.65 * exp(-85.0 * bSin * bSin) * smoothstep(0.32, 0.78, n1);
+  let glow = band * dustLane * (0.45 + 0.75 * n0) * 0.12;
+  let tint = mix(vec3<f32>(0.52, 0.62, 0.88), vec3<f32>(0.92, 0.78, 0.58), smoothstep(0.25, 0.80, n0));
+  return tint * glow;
+}
+
+fn starCatalogSky(skyDir: vec3<f32>) -> vec3<f32> {
+  let gridRes = max(i32(U.uStarCatalog.y + 0.5), 4);
+  let exposure = max(U.uStarCatalog.z, 0.05);
+  let fuv = dirToCubemapFaceUv(skyDir);
+  let face = i32(fuv.x + 0.5);
+  let ix0 = clamp(i32(floor(fuv.y * f32(gridRes))), 0, gridRes - 1);
+  let iy0 = clamp(i32(floor(fuv.z * f32(gridRes))), 0, gridRes - 1);
+  // Tamaño angular de píxel en radianes (conserva PSF nítida bajo fuerte magnificación gravitacional)
+  let pxAng = clamp(2.0 / max(U.uFocal * U.uResolution.y, 120.0), 0.0004, 0.006);
+  let sigCore = 0.85 * pxAng;
+  let sigHalo = 3.20 * pxAng;
+  let invCore2 = 1.0 / (sigCore * sigCore);
+  let invHalo2 = 1.0 / (sigHalo * sigHalo);
+  let maxTheta2 = (4.5 * sigHalo) * (4.5 * sigHalo);
+
+  var acc = vec3<f32>(0.0);
+  for (var dy: i32 = -1; dy <= 1; dy = dy + 1) {
+    let iy = iy0 + dy;
+    if (iy < 0 || iy >= gridRes) { continue; }
+    for (var dx: i32 = -1; dx <= 1; dx = dx + 1) {
+      let ix = ix0 + dx;
+      if (ix < 0 || ix >= gridRes) { continue; }
+      let cellIdx = (face * gridRes + iy) * gridRes + ix;
+      let cell = uStarCells[cellIdx];
+      let endIdx = cell.x + min(cell.y, 24u);
+      for (var k: u32 = cell.x; k < endIdx; k = k + 1u) {
+        let rec = uStarRecords[k];
+        let diff = skyDir - rec.dirMag.xyz;
+        let d2 = dot(diff, diff);
+        if (d2 > maxTheta2) { continue; }
+        let psf = exp(-d2 * invCore2) + 0.14 * exp(-d2 * invHalo2);
+        let flux = rec.phys.y * exposure;
+        let col = planckBand(rec.phys.x);
+        acc += col * (psf * flux * 2.2);
+      }
+    }
+  }
+  if (U.uStarCatalog.w > 0.5) {
+    acc += galacticBandDiffuse(skyDir) * exposure;
+  }
+  return acc;
+}
+
 fn ign(p: vec2<f32>) -> f32 {
   return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
 }
@@ -448,7 +543,9 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
     // Conserva paso fino cerca de la esfera de fotones (r <= 10 M) y dentro del disco/toro,
     // y acelera en espacio vacío lejano donde la curvatura decae como 1/r^4.
     var inMedium = false;
-    if (U.uGrmhdEnabled > 0.5 && U.uGrmhdEnabled < 1.5) {
+    if (U.uDiskGain <= 0.0001) {
+      // Disco apagado (lente gravitacional pura / anillos de Einstein): saltar evaluación del medio
+    } else if (U.uGrmhdEnabled > 0.5 && U.uGrmhdEnabled < 1.5) {
       inMedium = r >= U.uGrmhdParams.x - 1.0 && r <= U.uGrmhdParams.y + 1.0 && abs(pos.z) < 0.85 * r;
     } else if (U.uGrmhdEnabled > 1.5) {
       let fluidHR = clamp(select(U.uGrmhdBlend.w, 0.025, U.uGrmhdBlend.w <= 0.001), 0.008, 0.55);
@@ -522,7 +619,9 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
       vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
     }
     sPrev += length(pos - pPrev);
-    if (U.uGrmhdEnabled > 0.5 && U.uGrmhdEnabled < 1.5) {
+    if (U.uDiskGain <= 0.0001) {
+      // Disco apagado (lente gravitacional pura / anillos de Einstein): saltar evaluación del medio
+    } else if (U.uGrmhdEnabled > 0.5 && U.uGrmhdEnabled < 1.5) {
       let rMin = max(U.uGrmhdParams.x, 1e-3);
       let rMax = max(U.uGrmhdParams.y, rMin + 1e-2);
       let rCurr = length(pos);
@@ -731,9 +830,14 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
   } else {
     let vl = length(vel);
     let skyDir = select(normalize(vel0), vel / max(vl, 1e-6), U.uLens > 0.5 && vl > 1e-6);
-    let sky = starLayer(skyDir, U.uStarDensity)
-      + starLayer(skyDir, U.uStarBgDensity) * U.uStarBgGain
-      + nebula(skyDir) * U.uNebula;
+    var sky = vec3<f32>(0.0);
+    if (U.uStarCatalog.x > 0.5) {
+      sky = starCatalogSky(skyDir);
+    } else {
+      sky = starLayer(skyDir, U.uStarDensity)
+        + starLayer(skyDir, U.uStarBgDensity) * U.uStarBgGain
+        + nebula(skyDir) * U.uNebula;
+    }
     color = sky * trans + redshiftDisk(diskAcc, U.uRedshift);
   }
   let safeColor = clamp(
