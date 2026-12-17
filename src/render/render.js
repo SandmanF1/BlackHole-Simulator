@@ -92,7 +92,7 @@ export function frameSize(cssWidth, cssHeight, dpr) {
 export function drawFrame(pipeline, view) {
   if (pipeline === null || typeof pipeline !== 'object'
       || typeof pipeline.use !== 'function' || typeof pipeline.set !== 'function') {
-    throw new Error('drawFrame: pipeline inválido (use createUniformPipeline de gl.js)');
+    throw new Error('drawFrame: pipeline inválido (use uniformPipeline de gpu.js)');
   }
   if (view === null || typeof view !== 'object') {
     throw new Error(`drawFrame: view inválido, recibido: ${String(view)}`);

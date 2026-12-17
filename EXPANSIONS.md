@@ -1,6 +1,6 @@
-# EXPANSIONS.md — BlackHole/Alone (Rust + WGPU)
+# EXPANSIONS.md — BlackHole/Alone (Web actual Physics / Render WebGPU / Frontend WASM)
 
-Backlog activo y priorizado del refactor Rust + WGPU. El backlog histórico del prototipo legacy está archivado en `docs/plans/archive/2026-12-16-pre-rust-EXPANSIONS.md` (no leer completo; consultar solo un ítem concreto si se porta). Referencia visual: `Example.jpg` (guía estética, no pretexto para relajar física).
+Backlog activo tras el refactor Web (W0–W4); los ítems de rigor físico y rendimiento alimentarán la migración final Rust+WGPU pospuesta en `docs/plans/archive/2026-12-16-pre-web-refactor-PLAN.md`. El backlog histórico del prototipo legacy está archivado en `docs/plans/archive/2026-12-16-pre-rust-EXPANSIONS.md` (no leer completo; consultar solo un ítem concreto si se porta). Referencia visual: `Example.jpg` (guía estética, no pretexto para relajar física).
 
 ## Prioridad alta (rigor físico)
 1. **Kerr 3D exacto (constantes de Carter):** geodésicas nulas y temporales `(r,θ,φ)` en Boyer–Lindquist, sombra asimétrica y encuadres fuera del plano ecuatorial; `a=0` idéntico a Schwarzschild. Eliminar la aproximación D1 del legacy.

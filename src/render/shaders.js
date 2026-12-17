@@ -199,7 +199,7 @@ export function nebulaJS(x, y, z) {
     const n111 = corner(1, 1, 1);
     const n = mix(mix(mix(n000, n100, fx), mix(n010, n110, fx), fy),
       mix(mix(n001, n101, fx), mix(n011, n111, fx), fy), fz);
-    // Tinte mix(frio, violeta, n) canal por canal (idéntico al GLSL).
+    // Tinte mix(frio, violeta, n) canal por canal (idéntico al WGSL).
     r += amp * n * mix(0.30, 0.75, n);
     g += amp * n * mix(0.40, 0.35, n);
     b += amp * n * mix(0.85, 0.70, n);

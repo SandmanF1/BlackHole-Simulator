@@ -12,7 +12,7 @@
 // alejándose del centro). El mapeo pantalla→dirección replica el shader:
 // vel = normalize(basis·(ndc·aspect, focal)), ndc.x = ((k+0.5)/w)·2 − 1,
 // fila central (ndc.y = 0) — convención de main.js (ndc.x *= aspect).
-// Las constantes se importan de src/config.js (fuente canónica, A4): el gate
+// Las constantes se importan de src/physics/config.js (fuente canónica, A4): el gate
 // compara esto contra el borde MEDIDO por main.js y catches la deriva del
 // espejo CFG de main.js y de config.js por separado.
 // Uso: node tools/shadow-edge.mjs ANCHO ALTO  →  emprime "L R" (índice px).

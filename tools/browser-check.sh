@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Gate headless WebGPU (W2.4): Brave/Chrome headless sobre file:// vía CDP +
 # ?probe=N. Exit 0 solo si: sin errores de consola + data-ready="1" + log de
-# compilación GLSL vacío + data-probe="N" (ticks simulados) + data-phase="flying"
+# compilación WGSL vacía + data-probe="N" (ticks simulados) + data-phase="flying"
 # + máscara de sombra presente
 # (data-black-frac en [0.02, 0.10], centroide en ±0.15, borde ≈ analítico ±3 px)
 # + fondo estelar presente (data-bg-max en [0.20, 1.0]) + run &steps=1 con
@@ -118,7 +118,7 @@ awk -v m="$SR" -v e="$EXP_R" -v t="$TOL" 'BEGIN { d = m - e; if (d < 0) d = -d; 
 RC=$(run_probe "?probe=$PROBE&steps=1" "$DOM")
 [ -s "$DOM" ] || fail "DOM vacío run steps=1 (browser exit=$RC)"
 grep -q 'data-ready="1"' "$DOM" || fail 'run steps=1 sin data-ready="1"'
-grep -q 'data-wgsl-log=""' "$DOM" || fail "run steps=1 con log GLSL no vacío"
+grep -q 'data-wgsl-log=""' "$DOM" || fail "run steps=1 con log WGSL no vacío"
 check_console
 FRAC1=$(attr "$DOM" black-frac)
 [ -n "$FRAC1" ] || fail "run steps=1 sin data-black-frac"
@@ -134,7 +134,7 @@ DISK_DOM="$TMP/dom-disk.html"
 RC=$(run_probe "?probe=$PROBE&disk=1&shot=1" "$DISK_DOM")
 [ -s "$DISK_DOM" ] || fail "DOM vacío run disk (browser exit=$RC)"
 grep -q 'data-ready="1"' "$DISK_DOM" || fail 'run disk sin data-ready="1"'
-grep -q 'data-wgsl-log=""' "$DISK_DOM" || fail "run disk con log GLSL no vacío"
+grep -q 'data-wgsl-log=""' "$DISK_DOM" || fail "run disk con log WGSL no vacío"
 check_console
 DISK_FRAC=$(attr "$DISK_DOM" disk-frac)
 [ -n "$DISK_FRAC" ] || fail "run disk sin data-disk-frac"
@@ -183,7 +183,7 @@ SPIN_DOM="$TMP/dom-spin.html"
 RC=$(run_probe "?probe=$PROBE&spin=999&disk=1&cam=free&campos=26,0,0" "$SPIN_DOM")
 [ -s "$SPIN_DOM" ] || fail "DOM vacío run spin (browser exit=$RC)"
 grep -q 'data-ready="1"' "$SPIN_DOM" || fail 'run spin sin data-ready="1"'
-grep -q 'data-wgsl-log=""' "$SPIN_DOM" || fail "run spin con log GLSL no vacío"
+grep -q 'data-wgsl-log=""' "$SPIN_DOM" || fail "run spin con log WGSL no vacío"
 grep -q 'data-spin="0.999"' "$SPIN_DOM" || fail 'run spin sin data-spin="0.999"'
 check_console
 SFRC=$(attr "$SPIN_DOM" black-frac)

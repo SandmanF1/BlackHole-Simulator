@@ -2553,7 +2553,7 @@
     function drawFrame(pipeline, view) {
       if (pipeline === null || typeof pipeline !== 'object'
           || typeof pipeline.use !== 'function' || typeof pipeline.set !== 'function') {
-        throw new Error('drawFrame: pipeline inválido (use createUniformPipeline de gl.js)');
+        throw new Error('drawFrame: pipeline inválido (use uniformPipeline de gpu.js)');
       }
       if (view === null || typeof view !== 'object') {
         throw new Error(`drawFrame: view inválido, recibido: ${String(view)}`);
@@ -5130,7 +5130,7 @@
   };
   __modules["frontend/main.js"] = function (__req, __exports) {
     "use strict";
-    // Bootstrap del runtime (T4.3): capa de plataforma (DOM + WebGL); el resto vive en módulos puros.
+    // Bootstrap del runtime: capa de plataforma (DOM + WebGPU); física/render/frontend puros viven en módulos y WASM.
     const {DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED, HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT, ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL, RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX, DISK_H_SCALE, DISK_KAPPA, DISK_VOL_SAMPLES, DISK_ZMAX, HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH, HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE, AA_SUPERSAMPLE_MAX} = __req('physics/config.js');
     const {createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel} = __req('physics/sim.js');
     const {createGPUContext, createRenderProgram, uniformPipeline, createBindGroup, createRenderTarget, destroyRenderTarget, createLinearSampler, beginFullscreenPass, readTexture, halfToFloat} = __req('render/gpu.js');

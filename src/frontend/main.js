@@ -1,4 +1,4 @@
-// Bootstrap del runtime (T4.3): capa de plataforma (DOM + WebGL); el resto vive en módulos puros.
+// Bootstrap del runtime: capa de plataforma (DOM + WebGPU); física/render/frontend puros viven en módulos y WASM.
 import {
   DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED,
   HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT,

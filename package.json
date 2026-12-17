@@ -3,7 +3,7 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "description": "Simulación navegable de agujero negro Schwarzschild/Kerr parametrizado (WebGL2, 100% offline)",
+  "description": "Simulación navegable de agujero negro Schwarzschild/Kerr parametrizado (WebGPU + Frontend WASM, 100% offline)",
   "scripts": {
     "test": "node tests/run.mjs",
     "verify": "bash verify.sh",
