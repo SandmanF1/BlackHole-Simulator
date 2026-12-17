@@ -1,0 +1,12 @@
+[package]
+name = "bh-web"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+bh-frontend-core.workspace = true
+bh-physics.workspace = true
+bh-render.workspace = true

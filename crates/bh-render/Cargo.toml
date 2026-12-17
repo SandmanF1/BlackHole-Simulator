@@ -1,0 +1,9 @@
+[package]
+name = "bh-render"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+bh-physics.workspace = true
+bytemuck.workspace = true
+wgpu.workspace = true

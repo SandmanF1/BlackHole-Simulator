@@ -1,0 +1,7 @@
+[package]
+name = "bh-grmhd"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+bytemuck.workspace = true

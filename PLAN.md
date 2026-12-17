@@ -1,113 +1,60 @@
-# PLAN.md — BlackHole/Alone — refactor modular Web (Physics / Render WebGPU / Frontend WASM)
+# PLAN.md — BlackHole/Alone — Refactor Rust-First (`wgpu` + núcleo `wasm32`-safe)
 
-> **Plan maestro activo (2026-12-16).** Sustituye la plantilla preliminar Rust+WGPU, archivada en `docs/plans/archive/2026-12-16-pre-web-refactor-{PLAN,progress,AGENTS}.md` y `docs/plans/archive/2026-12-16-pre-rust-*`. Objetivo de esta etapa: **pulir la versión Web antes de la migración final**, separando capas y tecnologías sin tocar el motor de físicas.
+> **Plan maestro activo de la rama `rust` (2026-12-16).** La versión Web completa (W0–W4) permanece intacta en `master` (`48bd6d0`). En esta rama se construye el motor científico nativo en Rust desde el día uno, manteniendo los 3 crates núcleo (`bh-physics`, `bh-render`, `bh-frontend-core`) agnósticos a plataforma y compatibles con `wasm32-unknown-unknown`.
 
 ## 0. Metadatos
 
 | Campo | Valor |
 |---|---|
-| Proyecto | `BlackHole/Alone` — simulación navegable Schwarzschild/Kerr con rigor físico |
-| Estado | **ACTIVO — refactor modular Web** |
+| Proyecto | `BlackHole/Alone` — simulación relativista Schwarzschild/Kerr + GRMHD |
+| Rama / Estado | `rust` — **ACTIVO (R0 cerrado, siguiente: R1.1)** |
 | Fecha | 2026-12-16 |
-| Base legacy | commit `baa1cdf` (prototipo congelado, 30 suites + oráculo 12/212 verdes) |
-| Documentos activos | `PLAN.md`, `AGENTS.md`, `progress.md`, `EXPANSIONS.md` |
-| Plan pospuesto | `docs/plans/archive/2026-12-16-pre-web-refactor-PLAN.md` (Rust+WGPU completo, R0–R7) |
+| Baseline congelada | `baa1cdf` / `master@48bd6d0` (32 suites JS + oráculo `12/212`, sonda `frac=0.0401`) |
+| Fixture de paridad | `tests/fixtures/oracle-v1.json` (12 casos, 212 semillas, sha256 determinista) |
+| Verificación Rust | `./verify-rust.sh` (`check`, `test`, `clippy -D warnings`, `wasm32` sobre `bh-web`) |
 
-### Reglas de esta etapa
-- **Física intacta:** el motor de físicas actual (JS puro, `f64` por ser JS number) se conserva **tal cual**: solo se mueve de carpeta; su contenido y comportamiento no cambian (verificado por hash de archivos y por los tests/oráculo existentes).
-- **Render → WebGPU:** se sustituye WebGL2/GLSL por WebGPU/WGSL (shaders modulares, pipelines, buffers/texturas, post-proceso HDR).
-- **Frontend → WASM:** la lógica de frontend se compila a WebAssembly con shell JS mínimo para DOM/WebGPU; sin lógica de negocio duplicada en JS.
-- **Modularidad por capas:** `physics` no importa `render` ni `frontend`; `render` no importa `frontend`; `frontend` orquesta ambos.
-- **Hitos y tareas verificables:** cada tarea deja prueba que falla sin el cambio, `progress.md` actualizado y verificación verde; commits `W<fase>.<n> <resumen>`.
-- **Documentación:** un subagente actualiza docs HTML en paralelo al cerrar cada hito; no se revisa cada vez, solo al cerrar un segmento completo.
-- **Exploración:** usar `@explore` y `grep`/ediciones quirúrgicas; no leer `.md` completos.
-- **Verificación:** `./verify.sh` (tests + oráculo) + gate browser + checks de build/WASM. Sin `|| true`, sin relajar contratos.
-- **Commits:** al cerrar cada tarea grande o antes de compactar; tareas dimensionadas para no quedar a medias.
-
-## 1. Arquitectura objetivo
+## 1. Arquitectura Rust-First (lista para Web sin sacrificar nativo)
 
 ```text
-src/
-  physics/    # motor de físicas puro, sin DOM/GPU (13 módulos, contenido intacto)
-              # config, checks, vec, integrator, rng, state, kerr, gravity,
-              # observables, ship, sim, spectrum, units
-  render/     # capa de render WebGPU/WGSL
-              # gpu.js (device/contexto/buffers/texturas/pipelines/readback)
-              # render.js (cámara, frameSize, drawFrame sobre pipeline WebGPU)
-              # shaders.js + shaders/* (WGSL modular: escena, disco, estrellas,
-              #   nebulosa, captura, post-proceso HDR)
-              # camera.js (estado de cámara y proyección)
-  frontend/   # orquestación/UI; lógica pura compilada a WASM
-              # main.js (shell delgado: DOM + bucle + WebGPU + llamadas WASM)
-              # hud.js, panel.js, input.js, keymap.js, settings.js,
-              # audio.js, hooks.js (puentes/shell DOM o módulos WASM según hito)
-wasm/         # fuente y build del módulo frontend WASM (compilado a dist/frontend.wasm)
-tools/        # bundle.mjs, build-wasm, browser-check.sh, gates
-tests/        # tests por módulo + oráculo (contratos preservados)
-dist/         # blackhole.js (bundle) + frontend.wasm (módulo WASM)
+crates/
+  bh-physics/        # Puro Rust (f64). 0 deps de OS/GPU/red. Compila a nativo y wasm32.
+  bh-render/         # Motor wgpu + WGSL (5 pasadas HDR + texturas 3D). Sin winit ni fs.
+  bh-frontend-core/  # Estado puro de UI/cámara/keymap/presets (evolución de wasm/frontend).
+  bh-ref-cpu/        # SOLO NATIVO: Integrador/path-tracer CPU (f64 + rayon) para golden images.
+  bh-grmhd/          # Ingesta HDF5 (nativo, R7) -> formato .bhvol; lector en memoria wasm-safe.
+  bh-native/         # SOLO NATIVO: Binario principal (winit + egui-wgpu + CLI --probe/--render).
+  bh-web/            # Stub delgado (wasm32): verifica en CI que los 3 crates core compilan a WASM.
+assets/
+  shaders/           # Única fuente de verdad (.wgsl) embebida con include_str!.
+tools/
+  cargo.sh           # Wrapper que exporta CARGO_TARGET_DIR externo fijo.
 ```
 
-### Frontera de módulos (contrato de auditoría)
-- `physics/*` solo importa `physics/*` (mismo directorio).
-- `render/*` puede importar `render/*` y `physics/*`; nunca `frontend/*`.
-- `frontend/*` puede importar las tres capas.
-- Únicas dependencias de plataforma: DOM/WebGPU en `render/gpu.js` y `frontend/main.js`/`audio.js`/`hud.js`; `physics/*` y el resto de render son puros.
-- Cero `node_modules`; bundle offline `file://`, sin `fetch`, `eval` ni imports dinámicos. El WASM se carga como asset local (`dist/frontend.wasm`) o embebido, sin red.
+### Reglas de frontera
+- **Núcleo agnóstico a plataforma:** `bh-physics`, `bh-render` y `bh-frontend-core` nunca usan `std::fs`, `std::thread` ni `std::time::Instant` (el tiempo/dt entra como argumento).
+- **Contratos binarios `#[repr(C)]`:** Todo cruce `bh-physics` → `bh-render` usa structs `#[repr(C)]` con `bytemuck::Pod` + `Zeroable`.
+- **Chequeo continuo `wasm32`:** `./verify-rust.sh` ejecuta `cargo check -p bh-web --target wasm32-unknown-unknown` en cada hito.
+- **Gestión de `CARGO_TARGET_DIR`:** Todo comando Cargo pasa por `./tools/cargo.sh` (`CARGO_TARGET_DIR` externo fijo en `~/.cache/blackhole-sim-target`).
+- **Una sola versión de `wgpu`:** Todas las dependencias gráficas comparten `wgpu = 30.0.2` (`egui = 0.38.1`, `egui-wgpu = 0.38.1`, `winit = 0.30.13`).
 
-### Independencia de capas (contrato de trabajo en paralelo, 2026-12-16)
-Cada capa es una **unidad de trabajo independiente** (carpeta + tests + comando), para migrar Physics, Render y Frontend en paralelo sin pisarse edits:
-- **Frontera de archivos:** un agente de una capa solo edita `src/<capa>/**` y `tests/<capa>/**`. Los archivos compartidos (`PLAN.md`, `progress.md`, `AGENTS.md`, `docs/`, `package.json`, `verify.sh`, `tools/bundle.mjs`, `tools/cdp-probe.mjs`, `tests/run.mjs`, `tests/oracle.mjs`, `tests/harness.mjs`, `tests/fixtures/`, `tests/integration/**`) son **contratos de integración** y solo se tocan al cambiar el contrato, no en cada tarea.
-- **Dependencias unidireccionales:** `physics` no importa `render`/`frontend`; `render` importa `physics` (constantes/mirrors) pero nunca `frontend`; `frontend` orquesta ambos. Las APIs importadas entre capas son contrato estable: si una capa cambia un export usado por otra, coordina el cambio de contrato en `tests/integration/audit.test.mjs` y en este plan.
-- **Tests por capa:** `tests/physics/` (16 suites), `tests/render/` (5), `tests/frontend/` (7), `tests/integration/` (3: auditoría de capas, bundle y runtime main). Comandos independientes:
-  - `npm run test:physics` / `test:render` / `test:frontend` / `test:integration`
-  - `./verify.sh` corre todas + oráculo (contrato global).
-- **Build por capa:** el bundle `node tools/bundle.mjs` resuelve todo el grafo; cada capa puede importarse/testearse aislada con Node sin DOM/GPU salvo `render/gpu.js` y los módulos de plataforma de `frontend/`/`render/` declarados en `PLAN`/auditoría.
-- **Física intacta:** `src/physics/**` no se edita en W2/W3; hash de los 13 archivos congelado desde W0.
-- **Integración:** solo `tests/integration/main.test.mjs` y el gate browser (`tools/browser-check.sh` + `tools/cdp-probe.mjs`) cruzan capas; cambios de interfaz entre capas se validan ahí.
+## 2. Hoja de ruta (`R0`–`R8`)
 
-## 2. Hoja de ruta (hitos y tareas)
+### Bloque A — Paridad y base nativa (`R0`–`R3`)
 
-### W0 — Planificación y baseline
-- Archivar plantilla preliminar Rust+WGPU y snapshot de `src/` + oráculo baseline.
-- Redactar este `PLAN.md`, actualizar `AGENTS.md`/`progress.md`.
-- **CA:** plan activo describe hitos W0–W4; baseline de oráculo guardado; `git status` limpio tras commit.
+| Hito | Alcance | Criterio de cierre (Gate) | Estado |
+|---|---|---|---|
+| **R0 — Workspace y oráculo** | Exportar `tests/fixtures/oracle-v1.json` (12/212); crear workspace Cargo (7 crates), `tools/cargo.sh`, `verify-rust.sh`, `assets/shaders/*.wgsl`, versiones unificadas de `wgpu`/`winit`/`egui-wgpu`. | `./verify-rust.sh` verde (nativo + clippy + `wasm32`); 1 sola versión de `wgpu`; fixture determinista. | **CERRADO** |
+| **R1 — `bh-physics` (`f64`)** | Portar los 13 módulos puros en 3 sub-tickets: **R1.1** (`units, config, rng, vec, checks`), **R1.2** (`integrator, kerr, gravity, spectrum`), **R1.3** (`state, observables, ship, sim`). | Oráculo cruzado `12/212` verde contra `oracle-v1.json` (`\|Δ\| ≤ 1e-12`); doble replay con mismo sha256; fronteras (`r=r_s`, `b=b_crit`, 0 NaN/Inf). | Pendiente |
+| **R2 — `bh-render` y sonda headless** | Pipeline `wgpu` de 5 pasadas HDR (escena, bright, blur H/V, composite ACES), uniforms `#[repr(C)]`, readback offscreen y `bh-native --probe` + PNG. | `bh-native --probe` a 780×580 reproduce baseline (`frac ≈ 0.0401`, borde `[324, 455]`, disco `0.5380`, spin ratio `3.58`) sin errores de validación `wgpu`. | Pendiente |
+| **R3 — App nativa interactiva** | Ventana nativa (`winit` + `egui-wgpu`) conectada a `bh-physics` + `bh-render` + `bh-frontend-core`; cámara libre y nave; keybindings; captura PNG/telemetría; retirar JS legacy conservando fixtures. | 60+ FPS a 1080p; `./verify-rust.sh` 100% verde; benchmark comparativo contra Web. | Pendiente |
 
-### W1 — Reorganización modular Physics / Render / Frontend
-- **W1.1** Mover los 25 módulos de `src/*.js` a `src/physics/`, `src/render/`, `src/frontend/` con `git mv`; `physics/*` byte-idéntico (solo cambia de ruta).
-- **W1.2** Actualizar imports relativos de `render/*` y `frontend/*`; actualizar `tests/*.mjs`, `tests/harness.mjs`, `tests/oracle.mjs`, `tests/bench.mjs`, `tools/bundle.mjs` (`entry=src/frontend/main.js`, `root=src`), `index.html`/`package.json` si aplica.
-- **W1.3** Actualizar `tests/audit.test.mjs` (escaneo recursivo por capa, frontera `physics↛render↛frontend`, plataforma `render/gpu.js`+`frontend/{main,audio,hud,input}`) y `tests/bundle.test.mjs` (IDs `physics/*`, `render/*`, `frontend/*`).
-- **W1.4** Verificar y commitear: `./verify.sh`, `node tools/bundle.mjs`, hash de `src/physics/*` igual al baseline, gate browser WebGL2 todavía verde.
-- **CA:** 30 suites + oráculo 12/212 verdes; bundle 25 módulos con ids por capa; física byte-idéntica; gate browser verde; commit `W1`.
+### Bloque B — Rigor científico y GRMHD (`R4`–`R7`)
 
-### W2 — Render WebGPU (sustitución de WebGL2/GLSL)
-- **W2.1** `src/render/gpu.js`: obtención de adapter/device WebGPU (`navigator.gpu`, fail-fast con mensaje claro), configuración de canvas context, creación de shader modules/pipelines, buffers de uniforms, texturas render-target (`rgba16float`), bind groups y readback (`copyTextureToBuffer` + mapAsync).
-- **W2.2** Shaders WGSL modulares en `src/render/shaders/wgsl/` (o módulos JS que exporten strings): escena (raymarching Schwarzschild/Kerr + disco + estrellas/nebulosa + captura), bright pass, blur separable, composite ACES. Mantener paridad funcional con el shader GLSL actual (uniforms, ramas `spin`, `lens`, `grav`, `diskView`, `stretch`, `redshift`).
-- **W2.3** Reemplazar pipeline GL en `src/frontend/main.js` por pipeline WebGPU: inicialización async, render por frame (scene→bright→blur H/V→composite al swapchain), readback para métricas de sonda (`black-frac`, centroide, borde, bg-max, disco, spin) y captura PNG. Preservar atributos DOM del gate y hooks.
-- **W2.4** Actualizar `tests/render.test.mjs`, sustituir `tests/gl.test.mjs` por `tests/gpu.test.mjs` con mocks/validación de contratos WebGPU; actualizar `tests/shaders.test.mjs` para WGSL (compilación/estructura/invariantes de texto); ajustar `tests/main.test.mjs` y `tools/browser-check.sh` (flags `--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader`).
-- **W2.5** Verificar: `./verify.sh`, gate browser headless con WebGPU (mismos umbrales de sombra/disco/spin), captura visual, determinismo. Commit `W2`.
-- **CA:** cero WebGL2/GLSL en runtime; compilación WGSL sin errores en gate; métricas del gate dentro de rangos existentes; tests de render/WGSL verdes; física intacta.
+- **R4 — `bh-ref-cpu` y suite de validación:** Integrador offline multihilo CPU (`rayon`, `f64`), imágenes *golden* PNG/EXR, pruebas de convergencia ($\Delta\lambda \to \Delta\lambda/2$), deriva de $(E, L_z, Q)$ y condición nula $g_{\mu\nu}k^\mu k^\nu = 0$.
+- **R5 — Kerr 3D exacto, anillos de fotones y observador relativista:** Geodésicas 3D Boyer–Lindquist con Carter $(E, L_z, Q)$, integrador adaptativo (RK45/Cash–Karp) para anillos $n \ge 2$ y manejo de polos/horizonte $r_+$, tétrada completa del observador/nave, validación GPU `f32` vs `bh-ref-cpu` `f64`.
+- **R6 — Disco Kerr físico (Page–Thorne / Novikov–Thorne + transferencia radiativa):** Flujo dependiente de $a_*$ con torque nulo en ISCO, $\Omega_{\text{Kerr}}$, factor $g$ exacto, $I_{\text{obs}} = g^4 I_{\text{em}}$, $T_{\text{obs}} = g T$, LUTs `f64` → texturas 1D/2D y *hotspots* con retardo de tiempo de vuelo.
+- **R7 — Pipeline GRMHD offline (`bh-grmhd`) y volúmenes 3D:** Ingesta HDF5 (HARM3D / Athena++ / BHAC, verificación $\nabla \cdot B \approx 0$) → `.bhvol` (`f16`), texturas 3D `wgpu` con ray-marching volumétrico relativista y *toggle* en vivo GRMHD ↔ disco analítico.
 
-### W3 — Frontend a WASM
-- **W3.1** Definir y crear el módulo WASM del frontend (`wasm/`): estado puro de frontend (settings, keymap, hooks, input/frame lógico, panel/instrucciones, estado de cámara) compilado a `dist/frontend.wasm`; API exportada documentada; tests Node cargan el `.wasm` y verifican paridad de contratos.
-- **W3.2** Shell JS delgado en `src/frontend/` que carga el WASM (offline `file://`), adapta DOM/eventos/telemetría y llama sus exports; `main.js` conserva bucle rAF/probe y pipeline WebGPU. Sin lógica duplicada en JS.
-- **W3.3** Tests de frontend actualizados para consumir WASM (keymap/settings/panel/input/hooks/camera según alcance) y auditoría de que no queda lógica de frontend duplicada; build reproducible documentado.
-- **W3.4** Verificar `./verify.sh`, build WASM, gate browser (DOM/panel/keymap/UI), captura, docs. Commit `W3`.
-- **CA:** `dist/frontend.wasm` cargado en navegador y Node; contratos de UI/input/settings/panel/hooks verdes; gate browser verde; `file://` sin red.
+### Bloque C — Integración opcional con la rama Web (`R8`)
 
-### W4 — Cierre y documentación
-- Subagente de documentación actualiza `Documentación.html` (`docs/data-*.js`, `changelog.js`, `REFERENCIA.md`) con nueva arquitectura y cambios; revisión solo al cerrar el segmento.
-- Limpieza de artefactos obsoletos (gl shaders, tests viejos), actualizar `AGENTS.md`, `EXPANSIONS.md`, `progress.md`.
-- Verificación final completa: `./verify.sh`, `npm run build`, `npm run bench`, gate browser 780×580 y 1080p, `node --check docs/*.js`, `DOC_VERIFY()` 0 errores, `git status` limpio.
-- **CA:** todo verde, historial de commits W1–W3, documentación sincronizada.
-
-## 3. Contrato de verificación (heredado, sin relajar)
-- Doble replay con semilla fija → `canonicalState` y hash sha256 idénticos; semillas distintas divergen.
-- Invariantes universales (cientos de entradas): NaN/Infinity, geodésicas, conservación, captura idempotente, sin entidades residuales.
-- Fronteras: `ticks=0`, listas vacías, `seconds=0`, esquinas exactas (`r=r_s`, `b=b_crit`), dominios inválidos.
-- Exit codes estrictos; `verify.sh`, runner y archivos de invariantes son contrato; ante fallo se corrige código, nunca se relaja prueba.
-- Render: WGSL válido sin errores de dispositivo/consola, golden/paridad de gate, presets de calidad; no se acepta render solo por compilar.
-- Física: `sha256` de cada archivo de `src/physics/` debe permanecer idéntico al baseline de W0; cualquier cambio accidental bloquea el commit.
-
-## 4. Estado y siguiente paso
-- **Activo:** W0 (planificación) → W1 (reorganización). Baseline registrado en `progress.md`.
-- **Bloqueos:** ninguno.
+- **R8 — Puente `bh-web` y cierre documental:** API binaria mínima sobre los 3 crates núcleo, *overlays* pedagógicos (`r_s`, esfera de fotones, ISCO, contornos de sombra) y sincronización de `Documentación.html`.

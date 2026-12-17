@@ -1,21 +1,22 @@
-# progress.md — BlackHole/Alone (refactor modular Web: Physics / Render WebGPU / Frontend WASM)
+# progress.md — BlackHole/Alone (rama `rust`: Rust-First + `wgpu` + núcleo `wasm32`-safe)
 
-Bitácora activa compacta. Plan activo: `PLAN.md` (W0–W4). Plantilla preliminar Rust+WGPU pospuesta en `docs/plans/archive/2026-12-16-pre-web-refactor-*`.
+Bitácora activa compacta. Plan activo: `PLAN.md` (`R0`–`R8`). Rama Web completa preservada en `master` (`48bd6d0`).
 
 ## Estado actual (2026-12-16)
-- **Baseline W0:** commit `baa1cdf`; `tests/oracle.mjs` → 12 casos (212 semillados), 0 fallos. Hash de los 25 archivos de `src/` guardado en la conversación de W0; `physics/*` debe quedar byte-idéntico tras W1.
-- **W1 completado:** `src/` reorganizado en `src/physics/` (13 archivos byte-idénticos al baseline), `src/render/` (4) y `src/frontend/` (8); bundle root `src` con ids por capa; auditoría con frontera `physics↛render↛frontend`; `./verify.sh` 30 suites + oráculo 12/212 verdes; gate browser 780×580 verde (misma baseline `frac=0.0401`).
-- **W2 completado:** Render migrado a WebGPU/WGSL (`src/render/gpu.js`, `uniforms.js`, `wgsl.js`; `main.js` WebGPU async, 5 pasadas HDR, readback de sonda/captura); retirados `gl.js` y GLSL de runtime; `tests/gpu.test.mjs` + `wgsl.test.mjs` + `main.test.mjs` WebGPU. Gate headless vía CDP (`tools/cdp-probe.mjs`) con flags SwiftShader/Vulkan; 780×580 métricas idénticas a baseline (`frac=0.0401`, borde `[324,455]`, disco `0.5380`, spin ratio `3.58`, `data-shot` PNG real). 31 suites + oráculo 12/212 verdes; física 13/13 hash intacto.
-- **Capas independientes (W2.5):** tests movidos a `tests/{physics,render,frontend,integration}/` (31 suites) con scripts `npm run test:<capa>`; frontera de edición/contratos documentada en `PLAN.md`.
-- **W3 completado:** núcleo de frontend en Rust→wasm32 (`wasm/frontend/src/lib.rs`, ABI JSON `fw_alloc/fw_call`) compilado a `dist/frontend.wasm` (245 KB) + payload embebido offline `src/frontend/wasm_bytes.js`; `hooks`, `keymap`, `settings`, `panel` e `input` son shells que delegan en WASM; `tools/build-wasm.sh` reproducible (CARGO_TARGET_DIR fuera del path con `:`); `tests/frontend/wasm.test.mjs` valida integridad/desync/delegación; 32 suites (8 frontend) + oráculo verdes; gate browser 780×580 verde con WASM embebido.
-- **Fase activa:** W4 — cierre, documentación HTML por subagente y verificación final completa.
-- **Sin bloqueos.** Gate browser WebGPU headless verificado con Brave: flags `--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --enable-unsafe-swiftshader` (adapter swiftshader, device OK). El perfil debe existir (copiar `.browser-tmp/profile`); un perfil nuevo cuelga `--dump-dom` en headless.
+- **Rama dedicada:** `rust` creada desde `master@48bd6d0`.
+- **R0 completado:**
+  - **Fixture del oráculo JS congelado:** `tools/export-oracle-fixture.mjs` genera `tests/fixtures/oracle-v1.json` (12 casos / 212 semillas, 331.5 KB, `sha256=326873a797207a0d80a1346577ac4e205438d9f6e2e101f3e31d8ecff8b1bc94`, verificado bit-idéntico en doble corrida). `./verify.sh` sigue 100% verde (32 suites + oráculo 12/212).
+  - **Wrapper de Cargo:** `tools/cargo.sh` exporta `CARGO_TARGET_DIR` externo fijo (`~/.cache/blackhole-sim-target`) y reenvía argumentos a `cargo`.
+  - **Cargo Workspace (7 crates):** `bh-physics`, `bh-render`, `bh-frontend-core`, `bh-ref-cpu`, `bh-grmhd`, `bh-native`, `bh-web` (`wasm/frontend` excluido para no romper el árbol JS durante R0–R2).
+  - **Versiones unificadas:** `wgpu = 30.0.2`, `winit = 0.30.13`, `egui = 0.38.1`, `egui-wgpu = 0.38.1`, `bytemuck = 1.25.2`, `rayon = 1.12.0`, `clap = 4.6.10`, `serde = 1.0.230`, `serde_json = 1.0.157`. Una sola versión de `wgpu` en `Cargo.lock` (`cargo tree -d --depth 0` sin duplicados de `wgpu`).
+  - **Assets WGSL:** `assets/shaders/{scene,bright,blur,compose}.wgsl` exportados desde `src/render/wgsl.js` y embebidos vía `include_str!` en `bh-render`.
+  - **Verificación:** `./verify-rust.sh` verde con 0 warnings (`cargo check --workspace`, `cargo test --workspace` — 6/6 unit tests, `cargo clippy --workspace -- -D warnings`, `cargo check -p bh-web --target wasm32-unknown-unknown`); `bh-native --probe` OK.
+- **Siguiente hito:** **R1.1** — portar `units`, `config`, `rng`, `vec`, `checks` a `crates/bh-physics`.
 
 ## Lecciones clave
-- Física intacta: mover archivos de `src/physics/` con `git mv` y verificar sha256 contra baseline; no editar su contenido.
-- Frontera de capas en auditoría: `physics` no importa `render`/`frontend`; `render` no importa `frontend`.
-- Gate browser: el perfil headless persistente evita el cuelgue de primer arranque; flags WebGPU SwiftShader permiten Dawn en software.
-- Documentación: subagente en paralelo al cerrar cada hito; revisión solo al cerrar segmento.
+- `egui-wgpu 0.38.1` fija `wgpu ^30.0` (no `31.x`); pinear `wgpu = "30.0.2"` evita duplicación en `Cargo.lock`.
+- `rustc 1.100.1` activa lints de dependencias/campos no usados en `Cargo.toml`; mantener `[workspace.dependencies]` y dependencias por crate estrictamente alineadas a lo que se usa en cada hito.
+- `wgpu 30.0.2` + `bytemuck` + `serde` compilan limpiamente a `wasm32-unknown-unknown` sin configuración extra cuando los crates núcleo evitan `std::fs`/`std::thread`/OS.
 
 ## Próximos registros
-Al cerrar cada tarea W*: cambio, verificación (comando/resultado) y lección nueva en 1–3 líneas.
+Al cerrar cada tarea `R*`: cambio, verificación (comando/resultado) y lección nueva en 1–3 líneas.

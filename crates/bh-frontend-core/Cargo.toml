@@ -1,0 +1,11 @@
+[package]
+name = "bh-frontend-core"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+bh-physics.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

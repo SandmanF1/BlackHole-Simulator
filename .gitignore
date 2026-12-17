@@ -4,3 +4,4 @@ tmp-sabotage/
 .opencode/
 
 wasm/frontend/target/
+/target/
