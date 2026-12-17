@@ -753,6 +753,106 @@ pub fn probe_beaming_parity(
     Ok((cx_analytic, cx_grmhd))
 }
 
+/// Reporte de evolución cinemática temporal del disco analítico entre `t=0` y `t=dt_m` (R7.5).
+#[derive(Debug, Clone)]
+pub struct KinematicEvolutionReport {
+    pub rgb_diff_rms: f64,
+    pub black_frac_t0: f64,
+    pub black_frac_t1: f64,
+    pub non_finite_pixels: usize,
+}
+
+/// Renderiza dos frames separados por `dt_m > 0` en modo `KinematicAnalytic` y verifica
+/// evolución real del disco sin alterar la sombra ni producir NaN/Inf.
+pub fn probe_kinematic_evolution(
+    width: u32,
+    height: u32,
+    spin: f64,
+    dt_m: f32,
+    force_software: bool,
+) -> Result<KinematicEvolutionReport, String> {
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        1,
+    );
+    let (out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-kin-out",
+    );
+
+    let render_at = |t_m: f32| -> Result<(Vec<u8>, usize, f64), String> {
+        let mut u = SceneUniforms::default_for_resolution(width, height);
+        u.u_spin = spin as f32;
+        u.u_horizon_r = if spin > 0.0 {
+            kerr_horizon_r(spin, M).map_err(|e| format!("kerr_horizon_r: {e}"))? as f32
+        } else {
+            bh_physics::config::RS as f32
+        };
+        u.u_time = t_m;
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bh-kin-enc"),
+            });
+        renderer.render_to_view(&gpu.queue, &mut enc, &out_view, &u);
+        let img_rb = encode_readback(&gpu.device, &mut enc, &out_tex, width, height, 4);
+        let (scene_tex, sw, sh) = renderer.scene_texture();
+        let hdr_rb = encode_readback(&gpu.device, &mut enc, scene_tex, sw, sh, 8);
+        gpu.queue.submit(Some(enc.finish()));
+        let img = map_readback_sync(&gpu.device, &img_rb)?;
+        let hdr = map_readback_sync(&gpu.device, &hdr_rb)?;
+
+        let mut non_finite = 0usize;
+        let mut captured = 0usize;
+        for px in hdr.as_chunks::<8>().0 {
+            let mut bad = false;
+            let mut alpha = 1.0_f32;
+            for c in 0..4 {
+                let v = half_to_f32(u16::from_le_bytes([px[c * 2], px[c * 2 + 1]]));
+                if !v.is_finite() {
+                    bad = true;
+                } else if c == 3 {
+                    alpha = v;
+                }
+            }
+            if bad {
+                non_finite += 1;
+            }
+            if alpha < 0.5 {
+                captured += 1;
+            }
+        }
+        let bf = captured as f64 / ((width as usize) * (height as usize)).max(1) as f64;
+        Ok((img, non_finite, bf))
+    };
+
+    let (img0, nf0, bf0) = render_at(0.0)?;
+    let (img1, nf1, bf1) = render_at(dt_m)?;
+    let mut sum_sq = 0.0_f64;
+    let n = img0.len() / 4;
+    for (p0, p1) in img0.as_chunks::<4>().0.iter().zip(img1.as_chunks::<4>().0.iter()) {
+        for c in 0..3 {
+            let d = f64::from(p1[c]) - f64::from(p0[c]);
+            sum_sq += d * d;
+        }
+    }
+    let rms = (sum_sq / (n.max(1) * 3) as f64).sqrt();
+    Ok(KinematicEvolutionReport {
+        rgb_diff_rms: rms,
+        black_frac_t0: bf0,
+        black_frac_t1: bf1,
+        non_finite_pixels: nf0 + nf1,
+    })
+}
+
 /// Valida el reporte contra el contrato de `tools/browser-check.sh` para cualquier resolución.
 pub fn assert_probe_contract(report: &ProbeReport) -> Result<(), String> {
     let b = &report.baseline;

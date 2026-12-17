@@ -162,27 +162,56 @@ fn cloudOpacity(rho: f32) -> f32 {
   return 0.15 + (1.0 - 0.15) * rho;
 }
 
+fn omegaKerrDisk(r: f32, m: f32, spin: f32) -> f32 {
+  let rm = max(r / max(m, 1e-4), 1.05);
+  return 1.0 / (max(m, 1e-4) * (rm * sqrt(rm) + spin));
+}
+
 fn diskAdvPhase(r: f32, rIn: f32, time: f32) -> f32 {
   let rc = 1.361111 * rIn;
-  let rigid = 6.0 * pow(rc, -1.5) * time;
-  let diff = 6.0 * (pow(r, -1.5) - pow(rc, -1.5)) * time;
+  let omC = omegaKerrDisk(rc, U.uM, U.uSpin);
+  let omR = omegaKerrDisk(r, U.uM, U.uSpin);
+  let rigid = omC * time;
+  let diff = (omR - omC) * time;
   return rigid + 3.141593 * tanh(diff / 3.141593);
 }
 
 fn diskCloudRho(p: vec3<f32>, rIn: f32, rOut: f32, time: f32) -> f32 {
   let r = length(p.xy);
   if (r < rIn || r > rOut) { return 0.0; }
-  let ang = diskAdvPhase(r, rIn, time);
-  let ca = cos(ang);
-  let sa = sin(ang);
-  let q = vec2<f32>(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
-  return cloudDensity(vec3<f32>(q, p.z));
+  if (abs(time) < 1e-5) {
+    return cloudDensity(p);
+  }
+  // Advección diferencial Kerr con mapa de flujo de doble fase solapada (sin estiramiento infinito)
+  let om = omegaKerrDisk(r, U.uM, U.uSpin);
+  let tCycle = 80.0;
+  let tNorm = time / tCycle;
+  let u0 = fract(tNorm);
+  let u1 = fract(tNorm + 0.5);
+  let w0 = 1.0 - abs(2.0 * u0 - 1.0);
+  let w1 = 1.0 - w0;
+  let c0 = floor(tNorm);
+  let c1 = floor(tNorm + 0.5);
+
+  let ang0 = om * (u0 - 0.5) * tCycle;
+  let ang1 = om * (u1 - 0.5) * tCycle;
+  let ca0 = cos(ang0);
+  let sa0 = sin(ang0);
+  let ca1 = cos(ang1);
+  let sa1 = sin(ang1);
+  let q0 = vec3<f32>(p.x * ca0 + p.y * sa0, -p.x * sa0 + p.y * ca0, p.z)
+    + vec3<f32>(17.3 * sin(c0 * 1.7), 19.1 * cos(c0 * 2.3), 0.0);
+  let q1 = vec3<f32>(p.x * ca1 + p.y * sa1, -p.x * sa1 + p.y * ca1, p.z)
+    + vec3<f32>(17.3 * sin(c1 * 1.7 + 3.1), 19.1 * cos(c1 * 2.3 + 1.9), 0.0);
+  return w0 * cloudDensity(q0) + w1 * cloudDensity(q1);
 }
 
 fn hotspotField(p: vec3<f32>, rIn: f32, rOut: f32, time: f32) -> f32 {
   let r = length(p.xy);
   if (r < rIn || r > rOut) { return 0.0; }
   let width = rOut - rIn;
+  let phiP = atan2(p.y, p.x);
+  let omLocal = omegaKerrDisk(r, U.uM, U.uSpin);
   var sum = 0.0;
   for (var i: i32 = 0; i < 5; i = i + 1) {
     let fi = f32(i);
@@ -190,14 +219,25 @@ fn hotspotField(p: vec3<f32>, rIn: f32, rOut: f32, time: f32) -> f32 {
     let h1 = hash13(vec3<f32>(fi, 17.30, 5.3));
     let h2 = hash13(vec3<f32>(fi, 17.30, 9.1));
     let h3 = hash13(vec3<f32>(fi, 17.30, 3.9));
-    let ri = mix(rIn + 0.10 * width, rOut - 0.10 * width, h0);
-    let ph = 6.2831853 * h1;
-    let amp = 0.85 * (0.45 + 0.55 * h2);
-    let sig = 1.10 * (0.7 + 0.6 * h3);
-    let ang = ph + diskAdvPhase(ri, rIn, time);
-    let c = ri * vec2<f32>(cos(ang), sin(ang));
-    let d = p.xy - c;
-    sum += amp * exp(-dot(d, d) / (sig * sig));
+    let life = 110.0 + 90.0 * h3;
+    let cyc = floor((time + life * h1) / life);
+    let phase = fract((time + life * h1) / life);
+    let env = select(pow(sin(3.14159265 * phase), 1.4), 1.0, abs(time) < 1e-5);
+    let rSeed = select(hash13(vec3<f32>(fi, cyc, 7.1)), h0, abs(time) < 1e-5);
+    let pSeed = select(hash13(vec3<f32>(fi, cyc, 11.3)), h1, abs(time) < 1e-5);
+    let ri = mix(rIn + 0.10 * width, rOut - 0.10 * width, rSeed);
+    let omI = omegaKerrDisk(ri, U.uM, U.uSpin);
+    let age = phase * life;
+    let ang = 6.2831853 * pSeed + omI * time;
+    let amp = 0.85 * (0.45 + 0.55 * h2) * env;
+    let sigR = 1.10 * (0.7 + 0.6 * h3);
+    // Estiramiento espiral diferencial a lo largo de la órbita Kepleriana
+    let dR = r - ri;
+    let dPhiRaw = phiP - (ang + clamp((omLocal - omI) * age, -1.8, 1.8));
+    let dPhi = atan2(sin(dPhiRaw), cos(dPhiRaw));
+    let arcDist = ri * dPhi;
+    let sigPhi = sigR * (1.0 + 1.6 * phase);
+    sum += amp * exp(-(dR * dR) / (sigR * sigR) - (arcDist * arcDist) / (sigPhi * sigPhi));
   }
   return min(sum, 0.85);
 }

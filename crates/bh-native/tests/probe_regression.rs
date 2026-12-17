@@ -4,7 +4,7 @@
 
 use bh_native::probe::{
     assert_probe_contract, probe_beaming_parity, probe_grmhd_volume, probe_kerr_stability,
-    run_probe_suite,
+    probe_kinematic_evolution, run_probe_suite,
 };
 use bh_physics::config::RENDER_STEPS;
 
@@ -125,5 +125,23 @@ fn grmhd_and_analytic_disk_share_doppler_beaming_orientation() {
     assert!(
         cx_analytic * cx_grmhd > 0.0,
         "orientación de beaming Doppler invertida entre disco analítico ({cx_analytic:.4}) y GRMHD ({cx_grmhd:.4})"
+    );
+}
+
+#[test]
+fn kinematic_analytic_disk_evolves_over_time_without_altering_shadow() {
+    let rep = probe_kinematic_evolution(480, 360, 0.5, 35.0, false)
+        .expect("probe_kinematic_evolution debe renderizar");
+    assert_eq!(rep.non_finite_pixels, 0, "NaN/Inf detectados en evolución cinemática");
+    assert!(
+        (rep.black_frac_t1 - rep.black_frac_t0).abs() < 0.002,
+        "la sombra cambió al evolucionar el disco: t0={:.4}, t1={:.4}",
+        rep.black_frac_t0,
+        rep.black_frac_t1
+    );
+    assert!(
+        rep.rgb_diff_rms > 1.0,
+        "el disco no muestra evolución temporal significativa: rms={:.3}",
+        rep.rgb_diff_rms
     );
 }
