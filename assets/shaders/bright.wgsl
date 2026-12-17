@@ -21,7 +21,8 @@ struct PostVSOut {
 }
 
 @fragment fn fs(in: PostVSOut) -> @location(0) vec4<f32> {
-  let c = textureSample(uScene, uSamp, in.uv).rgb;
+  let cRaw = textureSample(uScene, uSamp, in.uv).rgb;
+  let c = clamp(select(vec3<f32>(0.0), cRaw, cRaw == cRaw), vec3<f32>(0.0), vec3<f32>(65000.0));
   let br = max(c.r, max(c.g, c.b));
   let w = smoothstep(B.uThreshold, B.uThreshold + B.uKnee, br);
   return vec4<f32>(c * w, 1.0);

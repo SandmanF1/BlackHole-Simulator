@@ -468,6 +468,99 @@ pub fn run_benchmark(
     })
 }
 
+/// Resultado de diagnóstico de estabilidad numérica en el target HDR y compose final.
+#[derive(Debug, Clone, Copy)]
+pub struct StabilityReport {
+    pub scene_non_finite_pixels: usize,
+    pub upper_arc_lit_pixels: usize,
+    pub max_hdr_channel: f32,
+}
+
+/// Renderiza un frame con `(spin, steps)` y verifica ausencia de NaN/Inf en la textura HDR `scene`.
+pub fn probe_kerr_stability(
+    width: u32,
+    height: u32,
+    spin: f64,
+    steps: i32,
+    force_software: bool,
+) -> Result<StabilityReport, String> {
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        AA_SUPERSAMPLE_DEFAULT,
+    );
+    let mut u = SceneUniforms::default_for_resolution(width, height);
+    u.u_spin = spin as f32;
+    u.u_steps = steps;
+    u.u_horizon_r = if spin > 0.0 {
+        kerr_horizon_r(spin, M).map_err(|e| format!("kerr_horizon_r: {e}"))? as f32
+    } else {
+        bh_physics::config::RS as f32
+    };
+
+    let (out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-stab-out",
+    );
+    let mut encoder = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("bh-stab-enc"),
+        });
+    renderer.render_to_view(&gpu.queue, &mut encoder, &out_view, &u);
+    let img_rb = encode_readback(&gpu.device, &mut encoder, &out_tex, width, height, 4);
+    let (scene_tex, sw, sh) = renderer.scene_texture();
+    let scene_rb = encode_readback(&gpu.device, &mut encoder, scene_tex, sw, sh, 8);
+    gpu.queue.submit(Some(encoder.finish()));
+
+    let img = map_readback_sync(&gpu.device, &img_rb)?;
+    let hdr = map_readback_sync(&gpu.device, &scene_rb)?;
+
+    let mut scene_non_finite_pixels = 0usize;
+    let mut max_hdr_channel = 0.0_f32;
+    for px in hdr.as_chunks::<8>().0 {
+        let mut bad = false;
+        for c in 0..4 {
+            let h = u16::from_le_bytes([px[c * 2], px[c * 2 + 1]]);
+            let v = half_to_f32(h);
+            if !v.is_finite() {
+                bad = true;
+            } else if c < 3 && v > max_hdr_channel {
+                max_hdr_channel = v;
+            }
+        }
+        if bad {
+            scene_non_finite_pixels += 1;
+        }
+    }
+
+    // Arco superior del disco (mitad superior del frame, banda central horizontal).
+    let w = width as usize;
+    let h = height as usize;
+    let mut upper_arc_lit_pixels = 0usize;
+    for y in (h / 6)..(h / 2) {
+        for x in (w / 4)..(3 * w / 4) {
+            let off = (y * w + x) * 4;
+            let m = img[off].max(img[off + 1]).max(img[off + 2]);
+            if m > 16 {
+                upper_arc_lit_pixels += 1;
+            }
+        }
+    }
+
+    Ok(StabilityReport {
+        scene_non_finite_pixels,
+        upper_arc_lit_pixels,
+        max_hdr_channel,
+    })
+}
+
 /// Valida el reporte contra el contrato de `tools/browser-check.sh` para cualquier resolución.
 pub fn assert_probe_contract(report: &ProbeReport) -> Result<(), String> {
     let b = &report.baseline;

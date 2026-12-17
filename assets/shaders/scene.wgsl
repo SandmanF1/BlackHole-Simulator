@@ -297,8 +297,8 @@ fn diskEmit(p: vec3<f32>, vel: vec3<f32>, hz: f32, m: f32, rIn: f32, rOut: f32, 
   let ehalf = 0.5 * (eb - ea);
   var emT = vec3<f32>(0.0);
   for (var q: i32 = 0; q < 3; q = q + 1) {
-    let rq = emid + GN3[q] * ehalf;
-    let shapeQ = pow(rIn / rq, 3.0) * (1.0 - sqrt(rIn / rq));
+    let rq = max(emid + GN3[q] * ehalf, rIn);
+    let shapeQ = max(pow(rIn / rq, 3.0) * (1.0 - sqrt(min(rIn / rq, 1.0))), 0.0);
     let tempQ = tPeak * pow(shapeQ / shapePeak, 0.25);
     let Tb = g * tempQ;
     emT += GW3[q] * (shapeQ / shapePeak) *
@@ -342,24 +342,24 @@ fn nullAccel(p: vec3<f32>, h2: f32) -> vec3<f32> {
 }
 
 fn kerrRdd(ri: f32, lam: f32, a: f32) -> f32 {
-  if (ri <= 0.0) { return 0.0; }
+  if (ri <= 0.1) { return 0.0; }
   let ri2 = ri * ri;
   let dl = ri2 - 2.0 * U.uM * ri + a * a;
-  if (dl <= 0.0) { return 0.0; }
+  if (dl <= 1e-4) { return 0.0; }
   let la = lam - a;
   let P = ri2 + a * a - a * lam;
   let R3 = P * P - dl * la * la;
   let Rp = 4.0 * ri * P - 2.0 * (ri - U.uM) * la * la;
   let ri4 = ri2 * ri2;
-  return Rp / (2.0 * ri4) - 2.0 * R3 / (ri4 * ri);
+  return clamp(Rp / (2.0 * ri4) - 2.0 * R3 / (ri4 * ri), -1e3, 1e3);
 }
 
 fn kerrPhid(ri: f32, lam: f32, a: f32) -> f32 {
-  if (ri <= 0.0) { return 0.0; }
+  if (ri <= 0.1) { return 0.0; }
   let ri2 = ri * ri;
   let dl = ri2 - 2.0 * U.uM * ri + a * a;
-  if (dl <= 0.0) { return 0.0; }
-  return (lam - 2.0 * U.uM * (lam - a) / ri) / dl;
+  if (dl <= 1e-4) { return 0.0; }
+  return clamp((lam - 2.0 * U.uM * (lam - a) / ri) / dl, -1e3, 1e3);
 }
 
 
@@ -429,8 +429,9 @@ fn kerrPhid(ri: f32, lam: f32, a: f32) -> f32 {
       let w4 = w + dt * f3;
       kPhi += (dt / 6.0) * (kerrPhid(ri0, lam, aK) + 2.0 * kerrPhid(r2, lam, aK)
         + 2.0 * kerrPhid(r3, lam, aK) + kerrPhid(r4, lam, aK));
+      kPhi = kPhi - 6.2831853 * floor(kPhi / 6.2831853);
       kRi = max(ri0 + (dt / 6.0) * (w + 2.0 * w2 + 2.0 * w3 + w4), 0.0);
-      kRdot = w + (dt / 6.0) * (f1 + 2.0 * f2 + 2.0 * f3 + f4);
+      kRdot = clamp(w + (dt / 6.0) * (f1 + 2.0 * f2 + 2.0 * f3 + f4), -1e3, 1e3);
       kZ += kZdot * dt;
       let pf = kerrPhid(kRi, lam, aK);
       pos = vec3<f32>(kRi * cos(kPhi), kRi * sin(kPhi), kZ);
@@ -477,12 +478,17 @@ fn kerrPhid(ri: f32, lam: f32, a: f32) -> f32 {
   } else if (captured > 0.5) {
     color = diskAcc;
   } else {
-    let skyDir = select(normalize(vel0), normalize(vel), U.uLens > 0.5);
+    let vl = length(vel);
+    let skyDir = select(normalize(vel0), vel / max(vl, 1e-6), U.uLens > 0.5 && vl > 1e-6);
     let sky = starLayer(skyDir, U.uStarDensity)
       + starLayer(skyDir, U.uStarBgDensity) * U.uStarBgGain
       + nebula(skyDir) * U.uNebula;
     color = sky * trans + redshiftDisk(diskAcc, U.uRedshift);
   }
-  return vec4<f32>(color, select(1.0, 0.0, captured > 0.5));
+  let safeColor = clamp(
+    select(vec3<f32>(0.0), color, color == color),
+    vec3<f32>(0.0),
+    vec3<f32>(65000.0));
+  return vec4<f32>(safeColor, select(1.0, 0.0, captured > 0.5));
 }
 

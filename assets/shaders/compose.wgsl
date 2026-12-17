@@ -40,7 +40,9 @@ fn aces(x: vec3<f32>) -> vec3<f32> {
     sc = 0.25 * (s00.rgb + s10.rgb + s01.rgb + s11.rgb);
     sa = 0.25 * (s00.a + s10.a + s01.a + s11.a);
   }
-  let hdr = sc + C.uStrength * bloom * sa;
+  let scSafe = clamp(select(vec3<f32>(0.0), sc, sc == sc), vec3<f32>(0.0), vec3<f32>(65000.0));
+  let blSafe = clamp(select(vec3<f32>(0.0), bloom, bloom == bloom), vec3<f32>(0.0), vec3<f32>(65000.0));
+  let hdr = scSafe + C.uStrength * blSafe * sa;
   let c = aces(hdr * C.uExposure);
   let d = fract(52.9829189 * fract(0.06711056 * in.pos.x + 0.00583715 * in.pos.y));
   return vec4<f32>(c + (d - 0.5) * (0.5 / 255.0), 1.0);

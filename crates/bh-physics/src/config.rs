@@ -14,6 +14,42 @@ pub const KERR_A_STAR_MAX: f64 = 0.999;
 pub const KERR_EQ_TOL: f64 = 1e-9;
 pub const KERR_A_STAR: f64 = 0.0;
 
+/// Presets de rotación (espín adimensional `a* = a / M`) para el panel interactivo.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpinPreset {
+    pub id: &'static str,
+    pub label: &'static str,
+    pub a_star: f64,
+}
+
+pub const SPIN_PRESETS: &[SpinPreset] = &[
+    SpinPreset {
+        id: "schw",
+        label: "0.0",
+        a_star: 0.0,
+    },
+    SpinPreset {
+        id: "mod",
+        label: "0.5",
+        a_star: 0.5,
+    },
+    SpinPreset {
+        id: "high",
+        label: "0.9",
+        a_star: 0.9,
+    },
+    SpinPreset {
+        id: "fast",
+        label: "0.98",
+        a_star: 0.98,
+    },
+    SpinPreset {
+        id: "thorne",
+        label: "0.998",
+        a_star: 0.998,
+    },
+];
+
 // --- Simulación ---
 pub const DT_SIM: f64 = 1.0 / 120.0;
 pub const MAX_TICKS_PER_FRAME: u32 = 8;

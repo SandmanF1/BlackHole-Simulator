@@ -2,7 +2,8 @@
 //! verifica paridad exacta contra el viewport baseline Brave 780×441 (`frac≈0.0401`, `[324, 455]`,
 //! disco `0.5380`, spin ratio `3.58`) y contra 780×580 nativo.
 
-use bh_native::probe::{assert_probe_contract, run_probe_suite};
+use bh_native::probe::{assert_probe_contract, probe_kerr_stability, run_probe_suite};
+use bh_physics::config::RENDER_STEPS;
 
 #[test]
 fn headless_probe_matches_visual_baseline_and_780x580() {
@@ -42,4 +43,30 @@ fn headless_probe_matches_visual_baseline_and_780x580() {
     let r_full = run_probe_suite(780, 580, false, None)
         .expect("wgpu headless debe renderizar 780x580");
     assert_probe_contract(&r_full).expect("contrato 780x580");
+}
+
+#[test]
+fn kerr_high_spin_low_quality_has_zero_nan_or_inf_in_scene() {
+    let low_steps = (RENDER_STEPS / 2) as i32; // Calidad: Baja (192 pasos)
+    for (w, h) in [(780, 580), (1280, 720)] {
+        for spin in [0.98_f64, 0.998_f64] {
+            let rep = probe_kerr_stability(w, h, spin, low_steps, false)
+                .expect("probe_kerr_stability debe renderizar");
+            assert_eq!(
+                rep.scene_non_finite_pixels, 0,
+                "{w}x{h} spin={spin} steps={low_steps}: detectados {} píxeles NaN/Inf en scene.wgsl",
+                rep.scene_non_finite_pixels
+            );
+            assert!(
+                rep.max_hdr_channel <= 65000.0,
+                "{w}x{h} spin={spin}: canal HDR {} desborda rango seguro f16",
+                rep.max_hdr_channel
+            );
+            assert!(
+                rep.upper_arc_lit_pixels > 500,
+                "{w}x{h} spin={spin} steps={low_steps}: arco superior anómalamente oscuro ({} px iluminados)",
+                rep.upper_arc_lit_pixels
+            );
+        }
+    }
 }

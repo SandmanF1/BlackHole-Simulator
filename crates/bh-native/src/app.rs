@@ -12,7 +12,7 @@ use bh_frontend_core::keymap::{EdgeAction, Keymap};
 use bh_frontend_core::settings::Settings;
 use bh_physics::config::{
     DEFAULT_SEED, DT_SIM, KERR_A_STAR_MAX, M, MAX_TICKS_PER_FRAME, ORBIT_PRESETS, QUALITY_PRESETS,
-    RS, STRETCH_GAIN,
+    RS, SPIN_PRESETS, STRETCH_GAIN,
 };
 use bh_physics::kerr::horizon_r as kerr_horizon_r;
 use bh_physics::ship::ShipSpawnOpts;
@@ -403,6 +403,20 @@ impl InteractiveApp {
                             egui::Slider::new(&mut settings.spin, 0.0..=KERR_A_STAR_MAX)
                                 .text("Spin Kerr a*"),
                         );
+                        ui.horizontal(|ui| {
+                            ui.label("Spin:");
+                            for sp in SPIN_PRESETS {
+                                if ui
+                                    .selectable_label(
+                                        (settings.spin - sp.a_star).abs() < 5e-4,
+                                        sp.label,
+                                    )
+                                    .clicked()
+                                {
+                                    settings.spin = sp.a_star;
+                                }
+                            }
+                        });
                         ui.label(if settings.spin > 0.0 {
                             "Modelo: Kerr parametrizado"
                         } else {
