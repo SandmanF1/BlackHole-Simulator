@@ -1577,8 +1577,8 @@ pub fn probe_galactic_band_invariance_and_hdr(
         u.u_cam_basis = SceneUniforms::pack_basis(&basis);
         u.u_lens = 0.0;
         u.u_disk_gain = 0.0;
-        // Exposición estelar = 2.0 (estrellas), Intensidad Vía Láctea = 0.25 (por defecto independiente)
-        u.u_star_catalog = [1.0, cat_hdr.grid_res as f32, 2.0, 0.25];
+        // Exposición estelar = 2.0 (estrellas), Intensidad Vía Láctea = 0.55 (por defecto independiente)
+        u.u_star_catalog = [1.0, cat_hdr.grid_res as f32, 2.0, 0.55];
 
         let mut enc = gpu
             .device

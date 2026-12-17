@@ -297,7 +297,7 @@ impl StarCatalog {
             (3.7914, 24.1051, 2.87, -0.09),   // Alcyone (Pléyades)
         ];
 
-        let mut raw = Vec::with_capacity(12_040);
+        let mut raw = Vec::with_capacity(40_040);
         for &(ra, dec, mag, bv) in BRIGHT_ANCHORS {
             let d = ra_dec_to_dir(ra, dec);
             raw.push(StarRecord {
@@ -327,16 +327,23 @@ impl StarCatalog {
             g_pole[0] * g_u[1] - g_pole[1] * g_u[0],
         ];
 
-        for i in 0..12_000usize {
+        for i in 0..40_000usize {
             let u1 = next_f64();
             let u2 = next_f64();
             let u3 = next_f64();
             let u4 = next_f64();
 
-            let dir = if i % 100 < 55 {
-                // Banda galáctica (latitud galáctica b concentrada alrededor de 0°)
-                let lon = u1 * core::f64::consts::TAU;
-                let sin_b = ((u2 * 2.0 - 1.0) * 0.28).clamp(-0.99, 0.99);
+            let dir = if i % 100 < 68 {
+                // Banda galáctica J2000 (concentrada en latitud b ~ 0° y con sobre-densidad en el bulbo Sgr A*)
+                let lon = if i % 100 < 22 {
+                    // Bulbo galáctico alrededor de l = 0° (g_u = Sgr A*)
+                    ((u1 * 2.0 - 1.0) * 0.65).clamp(-1.4, 1.4)
+                } else {
+                    u1 * core::f64::consts::TAU
+                };
+                // Distribución cuasi-gaussiana en sin(b) usando promedio de dos uniformes
+                let spread = if i % 100 < 22 { 0.24 } else { 0.17 };
+                let sin_b = (((u2 + u4) - 1.0) * spread).clamp(-0.99, 0.99);
                 let cos_b = (1.0 - sin_b * sin_b).sqrt();
                 let cl = lon.cos();
                 let sl = lon.sin();
@@ -353,8 +360,8 @@ impl StarCatalog {
                 [(r_xy * phi.cos()) as f32, (r_xy * phi.sin()) as f32, z as f32]
             };
 
-            // Función de luminosidad realista dN/dm ∝ 10^(0.38 m) en [1.8, 9.4]
-            let mag = (1.8 + 7.6 * u3.powf(0.32)) as f32;
+            // Función de luminosidad realista dN/dm ∝ 10^(0.38 m) en [2.0, 9.8]
+            let mag = (2.0 + 7.8 * u3.powf(0.30)) as f32;
             // Distribución realista de índice B-V (O/B azules ~8%, A/F blancas ~25%, G/K amarillas-naranjas ~55%, M rojas ~12%)
             let bv = if u4 < 0.08 {
                 -0.25 + 0.30 * (u4 / 0.08) as f32

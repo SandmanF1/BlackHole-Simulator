@@ -288,7 +288,7 @@ impl Default for AdvancedParams {
             star_background: StarBackgroundMode::RealCatalog,
             star_exposure: 1.25,
             galactic_band: true,
-            galactic_band_intensity: 0.25,
+            galactic_band_intensity: 0.55,
             disk_enabled: true,
         }
     }
