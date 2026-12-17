@@ -47,6 +47,266 @@
   <script src="docs/data-nucleo-fisicas.js"></script>
   <script src="docs/data-interface.js"></script>
   <script src="docs/data-render-visuales.js"></script>
+  <script>
+  (function () {
+    var site = window.DOC_SITE;
+    var changelog = window.DOC_CHANGELOG;
+    if (!site) return;
+
+    if (site.meta && Array.isArray(site.meta.pills)) {
+      if (!site.meta.pills.some(function (p) { return p.label === 'Rama rust · R0–R1 cerrados'; })) {
+        site.meta.pills.push({ label: 'Rama rust · R0–R1 cerrados', cls: 'pill-cyan' });
+      }
+      site.meta.searchPlaceholder = 'Buscar en Rust R0–R1, Núcleo Físicas, Interface o Render y visuales...';
+      if (Array.isArray(site.meta.originalDocs)) {
+        ['PLAN.md', 'verify-rust.sh', 'tests/fixtures/oracle-v1.json'].forEach(function (d) {
+          if (site.meta.originalDocs.indexOf(d) === -1) site.meta.originalDocs.push(d);
+        });
+      }
+    }
+
+    if (Array.isArray(site.navGroups) && !site.navGroups.some(function (g) { return g.id === 'rust'; })) {
+      site.navGroups.push({ id: 'rust', label: 'Rust-First' });
+    }
+
+    if (site.overview) {
+      var rustDesc = ' Rama rust activa (2026-12-16): hitos R0 y R1 cerrados con workspace de 7 crates, wrapper tools/cargo.sh, fixture oracle-v1.json (12 casos / 212 semillas) y port completo de los 13 módulos de física f64 a crates/bh-physics con paridad |Δ| ≤ 1e-12.';
+      if (typeof site.overview.desc === 'string' && site.overview.desc.indexOf('Rama rust activa') === -1) {
+        site.overview.desc += rustDesc;
+      }
+      if (Array.isArray(site.overview.stats)) {
+        site.overview.stats.push(
+          { value: '7 crates', label: 'workspace Rust (R0)', sub: 'bh-physics · bh-render · bh-frontend-core · bh-ref-cpu · bh-grmhd · bh-native · bh-web' },
+          { value: '13/13', label: 'módulos de física portados (R1)', sub: 'crates/bh-physics en f64 · paridad con src/physics/' },
+          { value: '12/212', label: 'oráculo cruzado R1', sub: 'oracle-v1.json · |Δ| ≤ 1e-12 · doble replay SHA-256' }
+        );
+      }
+      if (Array.isArray(site.overview.callouts)) {
+        site.overview.callouts.unshift({
+          kind: 'gold',
+          title: 'Rama rust — cierre de R0 y R1 (2026-12-16)',
+          html: 'Rama <code>rust</code> creada desde <code>master@48bd6d0</code>. <strong>R0 cerrado:</strong> workspace de 7 crates (<code>bh-physics</code>, <code>bh-render</code>, <code>bh-frontend-core</code>, <code>bh-ref-cpu</code>, <code>bh-grmhd</code>, <code>bh-native</code>, <code>bh-web</code>; <code>wasm/frontend</code> excluido en R0–R2), wrapper obligatorio <code>tools/cargo.sh</code> con <code>CARGO_TARGET_DIR</code> externo, fixture <code>tests/fixtures/oracle-v1.json</code> (12 casos / 212 semillas, <code>sha256=326873a797207a0d80a1346577ac4e205438d9f6e2e101f3e31d8ecff8b1bc94</code>), <code>wgpu 30.0.2</code> único y assets WGSL embebidos vía <code>include_str!</code>. <strong>R1 cerrado:</strong> los 13 módulos de <code>src/physics/</code> portados a <code>crates/bh-physics/src/</code> en <code>f64</code> (R1.1 <code>units</code>, <code>config</code>, <code>rng</code>, <code>vec</code>, <code>checks</code>; R1.2 <code>gravity</code>, <code>kerr</code>, <code>integrator</code>, <code>spectrum</code>; R1.3 <code>state</code>, <code>observables</code>, <code>ship</code>, <code>sim</code>) con suite de integración <code>crates/bh-physics/tests/oracle_parity.rs</code> contra <code>oracle-v1.json</code>: 12 casos / 212 semillas con <code>|Δ| ≤ 1e-12</code>. <code>./verify-rust.sh</code> verde con 0 warnings (27 unit tests + oráculo cruzado, clippy <code>-D warnings</code> y <code>wasm32</code> OK).'
+        });
+      }
+      if (Array.isArray(site.overview.catalog) && !site.overview.catalog.some(function (c) { return c.viewId === 'sec-rust-r0-r1'; })) {
+        site.overview.catalog.unshift({
+          viewId: 'sec-rust-r0-r1',
+          title: 'Rust-First · R0–R1',
+          sub: 'Cargo workspace · tools/cargo.sh · oracle-v1.json · bh-physics f64',
+          desc: 'Rama rust activa: cierre de R0 (workspace de 7 crates, wrapper de Cargo, fixture congelado del oráculo 12/212, assets WGSL) y R1 (port completo de los 13 módulos de física f64 a crates/bh-physics con paridad |Δ| ≤ 1e-12 y verificación estricta verify-rust.sh).',
+          badge: 'inline · 9 ítems',
+          accent: '#fb923c'
+        });
+      }
+    }
+
+    if (Array.isArray(site.sections) && !site.sections.some(function (s) { return s.id === 'sec-rust-r0-r1'; })) {
+      site.sections.push({
+        id: 'sec-rust-r0-r1',
+        group: 'rust',
+        navLabel: 'Rust R0–R1',
+        icon: '🦀',
+        accent: '#fb923c',
+        kicker: 'RAMA rust · R0 Y R1 CERRADOS · RUST-FIRST + WGPU + NÚCLEO WASM32-SAFE',
+        title: 'Rust-First · Cierre R0 y R1',
+        desc: 'Workspace Cargo de 7 crates con el wrapper tools/cargo.sh y el fixture congelado del oráculo (oracle-v1.json, 12 casos / 212 semillas), más el port completo de los 13 módulos de src/physics/ a crates/bh-physics en f64 con paridad |Δ| ≤ 1e-12 y verificación ./verify-rust.sh verde sin warnings.',
+        pills: [
+          { label: '7 crates en workspace', cls: 'pill-cyan' },
+          { label: 'oracle-v1.json · 12/212', cls: 'pill-green' },
+          { label: '13 módulos f64 portados', cls: 'pill-cyan' },
+          { label: '|Δ| ≤ 1e-12', cls: 'pill-green' },
+          { label: 'verify-rust.sh 0 warnings', cls: 'pill-dim' }
+        ],
+        callouts: [
+          {
+            kind: 'gold',
+            title: 'Estado de la rama rust (2026-12-16)',
+            html: 'R0 y R1 completados. Siguiente hito: <strong>R2.1</strong> — pipeline <code>wgpu</code> de 5 pasadas HDR y uniforms <code>#[repr(C)]</code> en <code>crates/bh-render</code>. La rama Web completa (W0–W4) permanece congelada en <code>master@48bd6d0</code>.'
+          }
+        ],
+        tabs: [
+          { id: 'r0', label: 'R0 · Workspace y oráculo' },
+          { id: 'r1', label: 'R1 · bh-physics f64' }
+        ],
+        itemsHeading: '⚙️ Detalle de hitos R0 y R1',
+        items: [
+          {
+            id: 'rust-workspace',
+            title: 'Workspace Cargo de 7 crates (R0)',
+            tag: 'workspace',
+            status: 'verified',
+            tab: 'r0',
+            source: { file: 'Cargo.toml', lines: '1-32', symbols: ['workspace.members', 'workspace.dependencies'] },
+            bullets: [
+              'Miembros: <code>bh-physics</code>, <code>bh-render</code>, <code>bh-frontend-core</code>, <code>bh-ref-cpu</code>, <code>bh-grmhd</code>, <code>bh-native</code> y <code>bh-web</code>.',
+              '<code>wasm/frontend</code> queda excluido para no romper el árbol JS durante R0–R2.',
+              'Crates núcleo agnósticos a plataforma (<code>wasm32-unknown-unknown</code>-safe), sin <code>std::fs</code>, <code>std::thread</code> ni relojes de OS.',
+              'Versiones unificadas en <code>[workspace.dependencies]</code>: wgpu 30.0.2 (único en Cargo.lock), winit 0.30.13, egui/egui-wgpu 0.38.1, bytemuck 1.25.2, rayon 1.12.0, clap 4.6.10, serde 1.0.230, serde_json 1.0.157.',
+              'Assets WGSL en <code>assets/shaders/{scene,bright,blur,compose}.wgsl</code>, exportados desde <code>src/render/wgsl.js</code> e embebidos con <code>include_str!</code> en <code>bh-render</code>.'
+            ],
+            table: {
+              title: 'Crates del workspace',
+              headers: ['Crate', 'Rol'],
+              rows: [
+                ['bh-physics', 'Física pura en f64; sin deps de OS/GPU/red; nativo + wasm32'],
+                ['bh-render', 'Pipeline wgpu + WGSL; consume estado en lectura'],
+                ['bh-frontend-core', 'Estado puro de UI/cámara/keymap/settings/panel/hooks'],
+                ['bh-ref-cpu', 'Solo nativo: integrador/path-tracer CPU f64 + rayon (R4+)'],
+                ['bh-grmhd', 'Ingesta HDF5 offline y lector en memoria wasm-safe (R7)'],
+                ['bh-native', 'Solo nativo: winit + egui-wgpu + CLI --probe/--render'],
+                ['bh-web', 'Stub/adaptador wasm32 que verifica compilación de los 3 crates núcleo']
+              ]
+            }
+          },
+          {
+            id: 'rust-cargo-wrapper',
+            title: 'Wrapper tools/cargo.sh',
+            tag: 'herramienta',
+            status: 'verified',
+            tab: 'r0',
+            source: { file: 'tools/cargo.sh', lines: '1-17', symbols: ['CARGO_TARGET_DIR'] },
+            bullets: [
+              'Exporta <code>CARGO_TARGET_DIR</code> externo fijo (<code>~/.cache/blackhole-sim-target</code>) y reenvía todos los argumentos a <code>cargo</code>.',
+              'Evita rutas locales con <code>:</code> que rompen builds de Cargo y conserva la caché incremental entre invocaciones.',
+              'Todo comando Cargo del proyecto pasa por <code>./tools/cargo.sh</code>.'
+            ],
+            code: { lang: 'bash', snippet: 'export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${XDG_CACHE_HOME:-$HOME/.cargo}/blackhole-sim-target}"\nexec "$CARGO_BIN" "$@"' }
+          },
+          {
+            id: 'rust-oracle-fixture',
+            title: 'Fixture congelado del oráculo: oracle-v1.json',
+            tag: 'paridad',
+            status: 'verified',
+            tab: 'r0',
+            source: { file: 'tests/fixtures/oracle-v1.json', lines: '12 casos / 212 semillas · 331.5 KB', symbols: ['sha256 326873a797207a0d80a1346577ac4e205438d9f6e2e101f3e31d8ecff8b1bc94'] },
+            bullets: [
+              'Generado por <code>tools/export-oracle-fixture.mjs</code> y verificado bit-idéntico en doble corrida.',
+              'Contrato cruzado: 12 casos / 212 semillas con <code>sha256=326873a797207a0d80a1346577ac4e205438d9f6e2e101f3e31d8ecff8b1bc94</code> (331.5 KB).',
+              'Prohibido modificarlo para forzar un verde; <code>./verify.sh</code> heredado sigue 100% verde (32 suites + oráculo 12/212).'
+            ]
+          },
+          {
+            id: 'rust-r0-verify',
+            title: 'Verificación de R0: verify-rust.sh',
+            tag: 'gate',
+            status: 'verified',
+            tab: 'r0',
+            source: { file: 'verify-rust.sh', lines: '1-19', symbols: ['verify-rust.sh'] },
+            bullets: [
+              '<code>./verify-rust.sh</code> ejecuta con <code>set -euo pipefail</code>: <code>cargo check --workspace</code>, <code>cargo test --workspace</code>, <code>cargo clippy --workspace -- -D warnings</code> y <code>cargo check -p bh-web --target wasm32-unknown-unknown</code>.',
+              'Estado R0: verde con 0 warnings (6/6 unit tests iniciales) y <code>bh-native --probe</code> OK.'
+            ]
+          },
+          {
+            id: 'rust-physics-r11',
+            title: 'R1.1 — Base matemática y determinismo',
+            tag: 'bh-physics',
+            status: 'verified',
+            tab: 'r1',
+            source: { file: 'crates/bh-physics/src/{checks,vec,rng,config,units}.rs', lines: '5 módulos', symbols: ['checks', 'vec', 'rng', 'config', 'units'] },
+            bullets: [
+              'Portados <code>checks</code>, <code>vec</code>, <code>rng</code>, <code>config</code> y <code>units</code> a <code>crates/bh-physics/src/</code>.',
+              'Paridad bit-a-bit del PRNG con JS: <code>mulberry32</code>, FNV-1a UTF-16 y <code>splitmix32</code> con anclas JS.',
+              '<code>encode_utf16()</code> en <code>stream_state</code> preserva identidad bit-a-bit con <code>charCodeAt</code> de JS.',
+              'Gate: <code>./verify-rust.sh</code> verde (16 tests en <code>bh-physics</code>, 0 warnings, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-physics-r12',
+            title: 'R1.2 — Métricas, integrador y espectro',
+            tag: 'bh-physics',
+            status: 'verified',
+            tab: 'r1',
+            source: { file: 'crates/bh-physics/src/{gravity,kerr,integrator,spectrum}.rs', lines: '4 módulos', symbols: ['gravity', 'kerr', 'integrator', 'spectrum'] },
+            bullets: [
+              'Portados <code>integrator</code> (RK4 stack-allocated + slice), <code>spectrum</code> (Planck + CIE Wyman + D65), <code>kerr</code> (BL ecuatorial + Bardeen ISCO + NT/Page–Thorne Simpson) y <code>gravity</code> (geodésicas de fotones y nave Schwarzschild + Kerr ecuatorial + 4-aceleración).',
+              '<code>step_array&lt;N&gt;</code> evita alocaciones heap por paso RK4 preservando el orden aritmético exacto de JS.',
+              'Gate: <code>./verify-rust.sh</code> verde (25 tests en <code>bh-physics</code>, 0 warnings, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-physics-r13',
+            title: 'R1.3 — Estado, observables, nave y simulación',
+            tag: 'bh-physics',
+            status: 'verified',
+            tab: 'r1',
+            source: { file: 'crates/bh-physics/src/{observables,state,ship,sim}.rs', lines: '4 módulos', symbols: ['observables', 'state', 'ship', 'sim'] },
+            bullets: [
+              'Portados <code>observables</code>, <code>state</code> (<code>canonicalState</code> + SHA-256), <code>ship</code> y <code>sim</code>.',
+              '<code>propagate_ship</code> retorna estado de 7 elementos (<code>t</code> en índice 6); en el harness <code>ship</code> tiene longitud 6 en <code>ticks=0</code> y 7 tras integrar.',
+              'Gate: <code>./verify-rust.sh</code> verde (27 unit tests + oráculo cruzado, 0 warnings, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-oracle-parity',
+            title: 'Suite de integración oracle_parity.rs (R1.3)',
+            tag: 'oráculo cruzado',
+            status: 'verified',
+            tab: 'r1',
+            source: { file: 'crates/bh-physics/tests/oracle_parity.rs', lines: '1-462', symbols: ['oracle_parity'] },
+            bullets: [
+              'Carga <code>tests/fixtures/oracle-v1.json</code> vía <code>include_str!</code> y verifica los 12 casos / 212 semillas.',
+              'Paridad numérica <code>|Δ| ≤ 1e-12</code> (absoluta o relativa según escala) en todos los campos escalares/vectoriales del <code>canonicalState</code>.',
+              'Doble replay con misma semilla ⇒ hash SHA-256 idéntico; semillas distintas divergen.',
+              'Fronteras exactas: <code>ticks=0</code>, <code>photon=0</code>, captura idempotente, <code>r=r_s</code>, <code>b=b_crit</code>, <code>r&gt;3M</code>, sin <code>NaN</code>/<code>Infinity</code> ni entidades residuales.'
+            ]
+          },
+          {
+            id: 'rust-r1-verify',
+            title: 'Cierre R1 — verificación y 13/13 módulos',
+            tag: 'gate',
+            status: 'verified',
+            tab: 'r1',
+            source: { file: 'verify-rust.sh', lines: '1-19', symbols: ['verify-rust.sh'] },
+            bullets: [
+              '<code>./verify-rust.sh</code> verde con 0 warnings: <code>cargo check --workspace</code>, <code>cargo test --workspace</code> (27 unit tests + oráculo cruzado 12/212 con <code>|Δ| ≤ 1e-12</code>), <code>cargo clippy --workspace -- -D warnings</code> y <code>wasm32-unknown-unknown</code>.',
+              'Port completo de los 13 módulos de <code>src/physics/</code>: <code>checks</code>, <code>config</code>, <code>gravity</code>, <code>integrator</code>, <code>kerr</code>, <code>observables</code>, <code>rng</code>, <code>ship</code>, <code>sim</code>, <code>spectrum</code>, <code>state</code>, <code>units</code> y <code>vec</code>.',
+              'Sin relajar tolerancias ni el fixture; cualquier divergencia &gt; <code>1e-12</code> activa la puerta <strong>STOP-1</strong>.'
+            ],
+            table: {
+              title: '13 módulos de física portados a crates/bh-physics/src/',
+              headers: ['Sub-hito', 'Módulos', 'Estado'],
+              rows: [
+                ['R1.1', 'checks · config · rng · vec · units', 'Portado · paridad bit-a-bit PRNG/UTF-16'],
+                ['R1.2', 'gravity · integrator · kerr · spectrum', 'Portado · RK4 stack + Kerr/BL/NT/Planck'],
+                ['R1.3', 'observables · ship · sim · state', 'Portado · canonicalState + SHA-256 + oráculo 12/212']
+              ]
+            }
+          }
+        ]
+      });
+    }
+
+    if (Array.isArray(changelog) && !changelog.some(function (e) { return e.id === 'chg-r1'; })) {
+      changelog.unshift(
+        {
+          id: 'chg-r1',
+          version: 'R1 — bh-physics f64 (R1.1–R1.3)',
+          date: '2026-12-16',
+          type: 'feat',
+          category: 'Rust · Física',
+          impact: '13/13 módulos de src/physics/ portados a crates/bh-physics en f64 con paridad cruzada 12 casos / 212 semillas |Δ| ≤ 1e-12 y verify-rust.sh verde (27 unit tests + oráculo, 0 warnings, wasm32 OK)',
+          title: 'R1 cerrado: port completo de los 13 módulos de física a Rust f64 con oráculo cruzado',
+          what: 'R1.1 portó checks, vec, rng (paridad bit-a-bit mulberry32 + FNV-1a UTF-16 + splitmix32 con encode_utf16), config y units. R1.2 portó integrator (RK4 stack-allocated step_array), spectrum (Planck + CIE Wyman + D65), kerr (BL ecuatorial + Bardeen ISCO + NT/Page–Thorne Simpson) y gravity (geodésicas fotones/nave Schwarzschild + Kerr ecuatorial + 4-aceleración). R1.3 portó observables, state (canonicalState + SHA-256), ship y sim, y añadió crates/bh-physics/tests/oracle_parity.rs contra tests/fixtures/oracle-v1.json. Verificación: ./verify-rust.sh verde con 27 unit tests + oráculo cruzado 12 casos / 212 semillas |Δ| ≤ 1e-12, clippy -D warnings y wasm32 OK.',
+          why: 'Cerrar la paridad numérica exacta del núcleo físico antes de construir el pipeline wgpu (R2): todo el motor Rust debe reproducir src/physics/ con tolerancia estricta y sin relajar el contrato del oráculo.',
+          items: ['rust-physics-r11', 'rust-physics-r12', 'rust-physics-r13', 'rust-oracle-parity', 'rust-r1-verify']
+        },
+        {
+          id: 'chg-r0',
+          version: 'R0 — Workspace Rust y oráculo',
+          date: '2026-12-16',
+          type: 'arch',
+          category: 'Rust · Infraestructura',
+          impact: 'Workspace Cargo de 7 crates, wrapper tools/cargo.sh, fixture oracle-v1.json congelado (12/212), wgpu 30.0.2 único, assets WGSL embebidos y verify-rust.sh verde sin warnings',
+          title: 'R0 cerrado: workspace Rust de 7 crates, wrapper Cargo y fixture del oráculo',
+          what: 'Creada la rama rust desde master@48bd6d0. Workspace de 7 crates (bh-physics, bh-render, bh-frontend-core, bh-ref-cpu, bh-grmhd, bh-native, bh-web; wasm/frontend excluido en R0–R2). tools/cargo.sh exporta CARGO_TARGET_DIR externo fijo (~/.cache/blackhole-sim-target). Fixture tests/fixtures/oracle-v1.json generado por tools/export-oracle-fixture.mjs (12 casos / 212 semillas, 331.5 KB, sha256 326873a797207a0d80a1346577ac4e205438d9f6e2e101f3e31d8ecff8b1bc94, doble corrida bit-idéntica). Versiones unificadas (wgpu 30.0.2 único en Cargo.lock, winit 0.30.13, egui/egui-wgpu 0.38.1, bytemuck 1.25.2, rayon 1.12.0, clap 4.6.10, serde 1.0.230, serde_json 1.0.157). Assets WGSL scene/bright/blur/compose exportados e incluidos con include_str! en bh-render. Verificación: ./verify-rust.sh verde con 0 warnings (check, test 6/6, clippy -D warnings, wasm32 sobre bh-web) y bh-native --probe OK; ./verify.sh heredado sigue verde (32 suites + oráculo 12/212).',
+          why: 'Fijar la base reproducible del motor científico Rust-First y congelar el contrato de paridad del oráculo antes de portar la física a f64 (R1).',
+          items: ['rust-workspace', 'rust-cargo-wrapper', 'rust-oracle-fixture', 'rust-r0-verify']
+        }
+      );
+    }
+  })();
+  </script>
   <script src="docs/app.js"></script>
 </body>
 </html>
