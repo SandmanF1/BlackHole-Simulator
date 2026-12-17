@@ -11,7 +11,8 @@ Bitácora activa compacta. Plan activo: `PLAN.md` (`R0`–`R8`). Rama Web comple
   - **Versiones unificadas:** `wgpu = 30.0.2`, `winit = 0.30.13`, `egui = 0.38.1`, `egui-wgpu = 0.38.1`, `bytemuck = 1.25.2`, `rayon = 1.12.0`, `clap = 4.6.10`, `serde = 1.0.230`, `serde_json = 1.0.157`. Una sola versión de `wgpu` en `Cargo.lock` (`cargo tree -d --depth 0` sin duplicados de `wgpu`).
   - **Assets WGSL:** `assets/shaders/{scene,bright,blur,compose}.wgsl` exportados desde `src/render/wgsl.js` y embebidos vía `include_str!` en `bh-render`.
   - **Verificación:** `./verify-rust.sh` verde con 0 warnings (`cargo check --workspace`, `cargo test --workspace` — 6/6 unit tests, `cargo clippy --workspace -- -D warnings`, `cargo check -p bh-web --target wasm32-unknown-unknown`); `bh-native --probe` OK.
-- **Siguiente hito:** **R1.1** — portar `units`, `config`, `rng`, `vec`, `checks` a `crates/bh-physics`.
+- **R1.1 completado:** portados `checks`, `vec`, `rng` (paridad bit-a-bit `mulberry32` + FNV-1a UTF-16 + `splitmix32` con anclas JS), `config` y `units` a `crates/bh-physics/src/`. `./verify-rust.sh` verde (16 tests en `bh-physics`, 0 warnings, `wasm32` OK). Lección: `encode_utf16()` en `stream_state` preserva identidad bit-a-bit con JS `charCodeAt`.
+- **Siguiente hito:** **R1.2** — portar `integrator`, `spectrum`, `kerr`, `gravity` a `crates/bh-physics`.
 
 ## Lecciones clave
 - `egui-wgpu 0.38.1` fija `wgpu ^30.0` (no `31.x`); pinear `wgpu = "30.0.2"` evita duplicación en `Cargo.lock`.

@@ -71,7 +71,7 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
 #### R1 — `bh-physics`: paridad numérica `f64` (13 módulos de `src/physics/`)
 > Regla: portar la física **exacta** de `src/physics/*.js` (sin adelantar Kerr 3D ni Page–Thorne). Validar contra `tests/fixtures/oracle-v1.json`.
 
-- [ ] **R1.1 — Base matemática y determinismo (`units`, `config`, `rng`, `vec`, `checks`)**
+- [x] **R1.1 — Base matemática y determinismo (`units`, `config`, `rng`, `vec`, `checks`)**
   - Portar a `crates/bh-physics/src/{units,config,rng,vec,checks}.rs`.
   - Garantizar paridad bit-a-bit del PRNG (`rng`) con JS para las semillas del fixture (verificar aritmética de enteros/unsigned 32-bit igual a JS `>>> 0`, `Math.imul`, etc.).
   - Tests unitarios: invariantes vectoriales, unidades físicas, validación de dominios (`checks`) y secuencia determinista del PRNG.

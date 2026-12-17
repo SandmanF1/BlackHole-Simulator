@@ -1,7 +1,12 @@
-//! Motor de físicas relativistas puro (f64).
+//! Motor de físicas relativistas puro (`f64`).
 //!
 //! Sin dependencias de OS, GPU, red ni I/O; compila a nativo y `wasm32-unknown-unknown`.
-//! La paridad completa con `src/physics/` llega en el hito R1.
+
+pub mod checks;
+pub mod config;
+pub mod rng;
+pub mod units;
+pub mod vec;
 
 use bytemuck::{Pod, Zeroable};
 
@@ -22,9 +27,9 @@ pub struct MetricHeader {
 impl Default for MetricHeader {
     fn default() -> Self {
         Self {
-            mass: 1.0,
-            spin: 0.0,
-            rs: 2.0,
+            mass: config::M as f32,
+            spin: config::KERR_A_STAR as f32,
+            rs: config::RS as f32,
             _pad: 0.0,
         }
     }
