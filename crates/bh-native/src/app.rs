@@ -9,14 +9,17 @@ use std::time::Instant;
 
 use bh_frontend_core::input::InputState;
 use bh_frontend_core::keymap::{EdgeAction, Keymap};
+use bh_frontend_core::presets::{
+    builtin_astrophysical_presets, AstrophysicalProfile, PresetCamera, UserProfileStore,
+};
 use bh_frontend_core::settings::{
     format_geom_time_physical, AdvancedParams, DiskEvolutionMode, GasVisualStyle, Settings,
     TIME_SPEED_MAX_M_PER_S, TIME_SPEED_PRESETS,
 };
 use bh_grmhd::{generate_grmhd_preset_sequence, BhVolSequence, GrmhdPreset};
 use bh_physics::config::{
-    B_CRIT, DEFAULT_SEED, DT_SIM, KERR_A_STAR_MAX, M, MAX_TICKS_PER_FRAME, ORBIT_PRESETS,
-    QUALITY_PRESETS, RENDER_FOCAL, RS, SPIN_PRESETS, STRETCH_GAIN,
+    B_CRIT, CAM_WORLD_UP, DEFAULT_SEED, DT_SIM, KERR_A_STAR_MAX, M, MAX_TICKS_PER_FRAME,
+    ORBIT_PRESETS, QUALITY_PRESETS, RENDER_FOCAL, RS, SPIN_PRESETS, STRETCH_GAIN,
 };
 use bh_physics::kerr::{
     horizon_r as kerr_horizon_r, isco_pro as kerr_isco_pro,
@@ -30,7 +33,7 @@ use bh_physics::sim::{
 use bh_physics::state::{Phase, PhaseCommand};
 use bh_physics::units::{geom_to_km, MASS_PRESETS};
 use bh_render::camera::{
-    create_camera, project_to_screen, update_camera, CameraInput, CameraMode, CameraState,
+    create_camera, look_at, project_to_screen, update_camera, CameraInput, CameraMode, CameraState,
 };
 use bh_render::pipeline::{
     create_offscreen_target, encode_readback, strip_row_padding, Renderer,
@@ -86,6 +89,23 @@ fn save_keymap(keymap: &Keymap) {
     }
 }
 
+fn load_user_profiles() -> UserProfileStore {
+    let Some(dir) = config_dir() else {
+        return UserProfileStore::default();
+    };
+    std::fs::read_to_string(dir.join("profiles.json"))
+        .ok()
+        .and_then(|raw| UserProfileStore::from_json(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_user_profiles(store: &UserProfileStore) {
+    if let (Some(dir), Ok(json)) = (config_dir(), store.to_json()) {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("profiles.json"), json);
+    }
+}
+
 fn keycode_to_dom(code: KeyCode) -> Option<&'static str> {
     Some(match code {
         KeyCode::KeyW => "KeyW",
@@ -135,6 +155,7 @@ struct GpuWindowState {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PanelTab {
     Basic,
+    Presets,
     Advanced,
 }
 
@@ -169,6 +190,10 @@ struct InteractiveApp {
     fluid_reset_pending: bool,
     fluid_time_m: f64,
     fluid_preevolve_remaining_m: f64,
+    builtin_presets: Vec<AstrophysicalProfile>,
+    user_profiles: UserProfileStore,
+    new_profile_name: String,
+    active_profile_id: String,
 }
 
 impl InteractiveApp {
@@ -214,6 +239,68 @@ impl InteractiveApp {
             fluid_reset_pending: false,
             fluid_time_m: 0.0,
             fluid_preevolve_remaining_m: 0.0,
+            builtin_presets: builtin_astrophysical_presets(),
+            user_profiles: load_user_profiles(),
+            new_profile_name: String::new(),
+            active_profile_id: "schwarzschild_canonico".to_string(),
+        }
+    }
+
+    fn apply_astrophysical_profile(&mut self, profile: &AstrophysicalProfile) {
+        if let Some(ref reason) = profile.rejected_reason {
+            self.status_msg = format!("⚠ {}: {reason}", profile.name);
+            return;
+        }
+        self.settings = profile.settings.clone();
+        self.active_profile_id = profile.id.clone();
+
+        // Posicionar cámara libre según (distance_m, inclination_deg, azimuth_deg)
+        let pos = profile.camera.position();
+        if let Ok(basis) = look_at(pos, [0.0, 0.0, 0.0], CAM_WORLD_UP) {
+            self.camera.mode = CameraMode::Free;
+            self.camera.pos = pos;
+            self.camera.basis = basis;
+            self.camera.aim_x = 0.0;
+            self.camera.aim_y = 0.0;
+        }
+
+        // Gestionar requisito GRMHD con degradación explícita si falta el .bhvol externo
+        if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
+            match profile.grmhd_hint.as_deref() {
+                Some("sane_t800") => self.load_grmhd_preset(GrmhdPreset::MriSaneT800),
+                Some("mad_t1500") => self.load_grmhd_preset(GrmhdPreset::MriMadT1500),
+                Some(path) if !path.is_empty() => {
+                    if std::path::Path::new(path).exists() {
+                        self.load_bhvol_from_path(path);
+                    } else {
+                        self.settings.evolution_mode = DiskEvolutionMode::KinematicAnalytic;
+                        self.settings.grmhd_enabled = false;
+                        self.status_msg = format!(
+                            "⚠ Preset '{}' degradado a disco analítico: snapshot '{}' no encontrado",
+                            profile.name, path
+                        );
+                        save_settings(&self.settings);
+                        return;
+                    }
+                }
+                _ => self.load_grmhd_preset(GrmhdPreset::EquilibriumFm),
+            }
+        } else if self.settings.evolution_mode == DiskEvolutionMode::LiveFluid2D {
+            self.fluid_reset_pending = true;
+        }
+        save_settings(&self.settings);
+        self.status_msg = format!("Perfil aplicado: {}", profile.name);
+    }
+
+    fn current_preset_camera(&self) -> PresetCamera {
+        let [x, y, z] = self.camera.pos;
+        let d = (x * x + y * y + z * z).sqrt().max(8.0);
+        let inc = (z / d).clamp(-1.0, 1.0).acos().to_degrees();
+        let az = x.atan2(y).to_degrees();
+        PresetCamera {
+            distance_m: d,
+            inclination_deg: inc,
+            azimuth_deg: az,
         }
     }
 
@@ -551,6 +638,13 @@ impl InteractiveApp {
         let mut fluid_reset_req = false;
         let mut fluid_preevolve_req = false;
         let mut panel_tab = self.panel_tab;
+        let mut apply_profile_req: Option<AstrophysicalProfile> = None;
+        let mut save_user_profile_req = false;
+        let mut delete_user_profile_id: Option<String> = None;
+        let mut new_profile_name = self.new_profile_name.clone();
+        let builtin_presets = self.builtin_presets.clone();
+        let user_profiles_list = self.user_profiles.profiles.clone();
+        let active_profile_id = self.active_profile_id.clone();
         let fluid_time_m = self.fluid_time_m;
         let fluid_preevolve_rem = self.fluid_preevolve_remaining_m;
         let mut sim_time_m = self.visual_time;
@@ -628,13 +722,62 @@ impl InteractiveApp {
                             if ui.selectable_label(panel_tab == PanelTab::Basic, "Básico").clicked() {
                                 panel_tab = PanelTab::Basic;
                             }
+                            if ui.selectable_label(panel_tab == PanelTab::Presets, "Presets").clicked() {
+                                panel_tab = PanelTab::Presets;
+                            }
                             if ui.selectable_label(panel_tab == PanelTab::Advanced, "Avanzado").clicked() {
                                 panel_tab = PanelTab::Advanced;
                             }
                         });
                         ui.separator();
 
-                        if panel_tab == PanelTab::Advanced {
+                        if panel_tab == PanelTab::Presets {
+                            ui.strong("Presets astrofísicos integrados");
+                            egui::ScrollArea::vertical().max_height(310.0).show(ui, |ui| {
+                                for p in &builtin_presets {
+                                    let selected = active_profile_id == p.id;
+                                    let label = if p.is_physically_allowed() {
+                                        p.name.as_str()
+                                    } else {
+                                        "⛔ Super-Extremal (|a*| > 1)"
+                                    };
+                                    if ui.selectable_label(selected, label).clicked() {
+                                        apply_profile_req = Some(p.clone());
+                                    }
+                                    ui.small(&p.description);
+                                    ui.add_space(3.0);
+                                }
+                            });
+                            ui.separator();
+                            ui.strong("Perfiles personalizados (JSON)");
+                            ui.horizontal(|ui| {
+                                ui.add(
+                                    egui::TextEdit::singleline(&mut new_profile_name)
+                                        .hint_text("Nombre del perfil...")
+                                        .desired_width(140.0),
+                                );
+                                if ui.button("Guardar").clicked() {
+                                    save_user_profile_req = true;
+                                }
+                            });
+                            for up in &user_profiles_list {
+                                ui.horizontal(|ui| {
+                                    if ui
+                                        .selectable_label(active_profile_id == up.id, &up.name)
+                                        .clicked()
+                                    {
+                                        apply_profile_req = Some(up.clone());
+                                    }
+                                    if ui.small_button("✕").clicked() {
+                                        delete_user_profile_id = Some(up.id.clone());
+                                    }
+                                });
+                            }
+                            if !status_msg.is_empty() {
+                                ui.separator();
+                                ui.small(&status_msg);
+                            }
+                        } else if panel_tab == PanelTab::Advanced {
                             ui.strong("Agujero negro");
                             ui.add(
                                 egui::Slider::new(&mut settings.spin, 0.0..=KERR_A_STAR_MAX)
@@ -1085,6 +1228,54 @@ impl InteractiveApp {
             self.reset_orbit(idx);
         }
         self.panel_tab = panel_tab;
+        self.new_profile_name = new_profile_name;
+        if let Some(prof) = apply_profile_req {
+            self.apply_astrophysical_profile(&prof);
+        }
+        if save_user_profile_req {
+            let trimmed = self.new_profile_name.trim().to_string();
+            let name = if trimmed.is_empty() {
+                format!("Perfil a*={:.2}", self.settings.spin)
+            } else {
+                trimmed
+            };
+            let id = format!(
+                "user_{}",
+                name.to_lowercase()
+                    .chars()
+                    .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+                    .collect::<String>()
+            );
+            let prof = AstrophysicalProfile {
+                id: id.clone(),
+                name: name.clone(),
+                description: format!(
+                    "a*={:.3} · M={:.2e} M☉ · {:?}",
+                    self.settings.spin, self.settings.mass_sun, self.settings.evolution_mode
+                ),
+                rejected_reason: None,
+                grmhd_hint: if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D
+                    && !self.grmhd_path_input.trim().is_empty()
+                {
+                    Some(self.grmhd_path_input.trim().to_string())
+                } else {
+                    None
+                },
+                settings: self.settings.clone(),
+                camera: self.current_preset_camera(),
+            };
+            self.user_profiles.upsert(prof);
+            save_user_profiles(&self.user_profiles);
+            self.active_profile_id = id;
+            self.new_profile_name.clear();
+            self.status_msg = format!("Perfil personalizado guardado: '{name}'");
+        }
+        if let Some(del_id) = delete_user_profile_id {
+            if self.user_profiles.remove_by_id(&del_id) {
+                save_user_profiles(&self.user_profiles);
+                self.status_msg = "Perfil personalizado eliminado".to_string();
+            }
+        }
         self.visual_time = sim_time_m;
         self.grmhd_loop = grmhd_loop;
         self.grmhd_path_input = grmhd_path_input;
