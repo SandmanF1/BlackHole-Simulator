@@ -91,7 +91,7 @@ impl SceneUniforms {
             u_grav: 1.0,
             u_spin: KERR_A_STAR as f32,
             u_grmhd_enabled: 0.0,
-            u_grmhd_params: [1.5, 36.0, 14_000.0, 2.4],
+            u_grmhd_params: [1.5, 36.0, 9_500.0, 1.1],
         }
     }
 }

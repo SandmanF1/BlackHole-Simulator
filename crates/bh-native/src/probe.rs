@@ -573,13 +573,16 @@ pub fn probe_kerr_stability(
 pub struct GrmhdProbeReport {
     pub scene_non_finite_pixels: usize,
     pub lit_pixels: usize,
+    pub total_pixels: usize,
+    pub dark_sky_frac: f64,
     pub black_frac: f64,
     pub div_b_max: f32,
     pub regime_label: &'static str,
 }
 
-/// Renderiza el toro Fishbone–Moncrief `.bhvol` en 3D vía ray-marching volumétrico y valida
-/// ausencia de NaN/Inf, emisión térmica visible y conservación de sombra.
+/// Simula la secuencia en vivo de `app.rs` (arrancar en modo analítico, renderizar un frame,
+/// activar el toggle GRMHD 3D en vivo, renderizar el siguiente frame) y valida ausencia de
+/// NaN/Inf, fondo oscuro de cielo, sombra del horizonte y emisión volumétrica acotada.
 pub fn probe_grmhd_volume(
     width: u32,
     height: u32,
@@ -597,13 +600,6 @@ pub fn probe_grmhd_volume(
     );
     let hdr = renderer.grmhd_header();
 
-    let mut u = SceneUniforms::default_for_resolution(width, height);
-    u.u_spin = hdr.spin_a;
-    u.u_horizon_r = kerr_horizon_r(f64::from(hdr.spin_a), M)
-        .map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
-    u.u_grmhd_enabled = 1.0;
-    u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 2.4];
-
     let (out_tex, out_view) = create_offscreen_target(
         &gpu.device,
         width,
@@ -611,6 +607,26 @@ pub fn probe_grmhd_volume(
         wgpu::TextureFormat::Rgba8Unorm,
         "bh-grmhd-out",
     );
+
+    // Frame 1: modo analítico por defecto (igual que arranque de app.rs)
+    let mut u = SceneUniforms::default_for_resolution(width, height);
+    u.u_spin = hdr.spin_a;
+    u.u_horizon_r = kerr_horizon_r(f64::from(hdr.spin_a), M)
+        .map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
+    u.u_grmhd_enabled = 0.0;
+    {
+        let mut enc1 = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bh-grmhd-analytic-enc"),
+            });
+        renderer.render_to_view(&gpu.queue, &mut enc1, &out_view, &u);
+        gpu.queue.submit(Some(enc1.finish()));
+    }
+
+    // Frame 2: activar toggle GRMHD en vivo sobre el mismo Renderer
+    u.u_grmhd_enabled = 1.0;
+    u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 1.1];
     let mut encoder = gpu
         .device
         .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -630,7 +646,7 @@ pub fn probe_grmhd_volume(
 
     let mut scene_non_finite_pixels = 0usize;
     let mut captured_px = 0usize;
-    let total_px = (width as usize) * (height as usize);
+    let total_pixels = (width as usize) * (height as usize);
     for px in hdr_raw.as_chunks::<8>().0 {
         let mut bad = false;
         let mut alpha = 1.0_f32;
@@ -652,17 +668,23 @@ pub fn probe_grmhd_volume(
     }
 
     let mut lit_pixels = 0usize;
+    let mut dark_sky_px = 0usize;
     for px in img.as_chunks::<4>().0 {
         let m = px[0].max(px[1]).max(px[2]);
         if m > 20 {
             lit_pixels += 1;
+        }
+        if m < 25 {
+            dark_sky_px += 1;
         }
     }
 
     Ok(GrmhdProbeReport {
         scene_non_finite_pixels,
         lit_pixels,
-        black_frac: captured_px as f64 / total_px.max(1) as f64,
+        total_pixels,
+        dark_sky_frac: dark_sky_px as f64 / total_pixels.max(1) as f64,
+        black_frac: captured_px as f64 / total_pixels.max(1) as f64,
         div_b_max: hdr.div_b_max,
         regime_label: hdr.regime_label(),
     })

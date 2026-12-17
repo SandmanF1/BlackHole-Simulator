@@ -80,7 +80,8 @@ fn kerr_high_spin_low_quality_has_zero_nan_or_inf_in_scene() {
 
 #[test]
 fn grmhd_3d_torus_renders_without_nan_and_preserves_shadow() {
-    let rep = probe_grmhd_volume(640, 480, false, None)
+    let dump = std::env::var_os("BH_DUMP_GRMHD_PNG").map(std::path::PathBuf::from);
+    let rep = probe_grmhd_volume(640, 480, false, dump.as_deref())
         .expect("probe_grmhd_volume debe renderizar toro Fishbone–Moncrief 3D");
     assert_eq!(rep.scene_non_finite_pixels, 0, "NaN/Inf detectados en ray-marching GRMHD");
     assert!(
@@ -92,6 +93,17 @@ fn grmhd_3d_torus_renders_without_nan_and_preserves_shadow() {
         rep.lit_pixels > 5000,
         "emisión volumétrica GRMHD demasiado baja: {} px iluminados",
         rep.lit_pixels
+    );
+    assert!(
+        rep.lit_pixels < (rep.total_pixels * 3) / 4,
+        "saturación/niebla uniforme detectada en modo GRMHD: {}/{} px iluminados",
+        rep.lit_pixels,
+        rep.total_pixels
+    );
+    assert!(
+        rep.dark_sky_frac > 0.30,
+        "fondo oscuro de cielo perdido al activar GRMHD: dark_sky_frac={:.4}",
+        rep.dark_sky_frac
     );
     assert!(
         (0.02..=0.12).contains(&rep.black_frac),

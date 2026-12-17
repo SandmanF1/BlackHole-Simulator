@@ -33,10 +33,10 @@ impl Default for FishboneMoncriefParams {
     fn default() -> Self {
         Self {
             spin_a: 0.9,
-            r_in: 5.5,
-            r_max_p: 11.5,
+            r_in: 6.0,
+            r_max_p: 9.5,
             eos_gamma: 4.0 / 3.0,
-            temp_scale_k: 14_000.0,
+            temp_scale_k: 9_500.0,
             dims: [48, 32, 32],
             r_bounds: [1.5, 36.0],
         }
@@ -116,6 +116,12 @@ pub fn generate_fishbone_moncrief(params: FishboneMoncriefParams) -> Result<BhVo
     let l_const = fm_specific_ang_mom(params.r_max_p, a);
     let (ln_ut_in, _) = torus_potential_and_omega(params.r_in, core::f64::consts::FRAC_PI_2, a, l_const)
         .ok_or_else(|| "r_in fuera del dominio exterior al horizonte".to_string())?;
+    if ln_ut_in >= 0.0 {
+        return Err(format!(
+            "generate_fishbone_moncrief: toro no ligado (ln(-u_t_in)={ln_ut_in:.5} >= 0); \
+             acerca r_max_p a r_in para obtener una superficie equipotencial cerrada"
+        ));
+    }
 
     let ln_r_min = r_min.ln();
     let ln_r_max = r_max.ln();
@@ -220,6 +226,11 @@ pub fn generate_fishbone_moncrief(params: FishboneMoncriefParams) -> Result<BhVo
             for ir in 0..nr_u {
                 let idx2 = ir + it * nr_u;
                 let idx3 = ir + it * nr_u + ip * nr_u * nt_u;
+                // Fronteras radiales y polares estrictamente en vacío para evitar fugas ClampToEdge
+                if ir == 0 || ir == nr_u - 1 || it == 0 || it == nt_u - 1 {
+                    voxels[idx3] = [0, 0, 0, 0];
+                    continue;
+                }
                 let r = (ln_r_min + (ir as f64 + 0.5) / nr_u as f64 * (ln_r_max - ln_r_min)).exp();
                 let spiral = 1.0 + 0.18 * (2.0 * phi - 3.2 * r.ln()).sin();
                 let rho_n = ((rho_2d[idx2] / rho_max) * spiral).clamp(0.0, 1.0) as f32;

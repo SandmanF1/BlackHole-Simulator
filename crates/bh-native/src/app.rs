@@ -230,7 +230,7 @@ impl InteractiveApp {
         u.u_grmhd_enabled = if self.settings.grmhd_enabled { 1.0 } else { 0.0 };
         if let Some(gpu) = self.gpu.as_ref() {
             let hdr = gpu.renderer.grmhd_header();
-            u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 2.4];
+            u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 1.1];
         }
         u.u_time = self.visual_time as f32;
         if self.sim.state.phase == Phase::Captured {

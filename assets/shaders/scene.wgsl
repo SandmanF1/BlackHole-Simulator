@@ -426,8 +426,8 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
           let col = planckBand(tObs);
           let g2 = g * g;
           let g4 = g2 * g2;
-          let em = col * g4 * rho * (0.55 + 0.9 * bMag) * U.uDiskGain;
-          let dTau = rho * U.uGrmhdParams.w * ds;
+          let em = min(col * g4 * rho * (0.45 + 0.85 * bMag) * U.uDiskGain, vec3<f32>(250.0));
+          let dTau = min(rho * U.uGrmhdParams.w * ds, 8.0);
           diskAcc += em * dTau * trans;
           trans *= exp(-dTau);
         }
