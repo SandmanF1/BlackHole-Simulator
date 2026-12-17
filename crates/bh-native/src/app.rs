@@ -156,6 +156,8 @@ struct InteractiveApp {
     fluid_inject_angle: f32,
     fluid_inject_pending: bool,
     fluid_reset_pending: bool,
+    fluid_time_m: f64,
+    fluid_preevolve_remaining_m: f64,
 }
 
 impl InteractiveApp {
@@ -199,6 +201,8 @@ impl InteractiveApp {
             fluid_inject_angle: 0.0,
             fluid_inject_pending: false,
             fluid_reset_pending: false,
+            fluid_time_m: 0.0,
+            fluid_preevolve_remaining_m: 0.0,
         }
     }
 
@@ -438,8 +442,18 @@ impl InteractiveApp {
                 if self.fluid_reset_pending {
                     gpu.renderer.fluid2d().reset(&gpu.queue);
                     self.fluid_reset_pending = false;
+                    self.fluid_time_m = 0.0;
+                    self.fluid_preevolve_remaining_m = 0.0;
                 }
-                let dt_geom = if self.paused {
+                let dt_geom = if self.fluid_preevolve_remaining_m > 0.0 {
+                    // Avance rápido acotado a 64 sub-pasos CFL/frame (~2.24 M/frame) sin bloquear UI ni TDR
+                    let step_m = self.fluid_preevolve_remaining_m.min(
+                        f64::from(bh_render::fluid2d::FLUID2D_MAX_SUBSTEPS)
+                            * f64::from(bh_render::fluid2d::FLUID2D_DT_SUB),
+                    );
+                    self.fluid_preevolve_remaining_m = (self.fluid_preevolve_remaining_m - step_m).max(0.0);
+                    step_m as f32
+                } else if self.paused {
                     0.0
                 } else {
                     (dt * self.settings.time_speed_m_per_s) as f32
@@ -451,15 +465,20 @@ impl InteractiveApp {
                 } else {
                     None
                 };
-                gpu.renderer.fluid2d().step(
-                    &gpu.device,
-                    &gpu.queue,
-                    dt_geom,
-                    self.settings.spin as f32,
-                    self.fluid_alpha_visc,
-                    self.fluid_mdot,
-                    inject,
-                );
+                let max_frame_m = f64::from(bh_render::fluid2d::FLUID2D_MAX_SUBSTEPS)
+                    * f64::from(bh_render::fluid2d::FLUID2D_DT_SUB);
+                if dt_geom > 1e-6 || inject.is_some() {
+                    gpu.renderer.fluid2d().step(
+                        &gpu.device,
+                        &gpu.queue,
+                        dt_geom,
+                        self.settings.spin as f32,
+                        self.fluid_alpha_visc,
+                        self.fluid_mdot,
+                        inject,
+                    );
+                    self.fluid_time_m += f64::from(dt_geom).min(max_frame_m);
+                }
             }
         }
 
@@ -493,6 +512,9 @@ impl InteractiveApp {
         let mut fluid_mdot = self.fluid_mdot;
         let mut fluid_inject_req = false;
         let mut fluid_reset_req = false;
+        let mut fluid_preevolve_req = false;
+        let fluid_time_m = self.fluid_time_m;
+        let fluid_preevolve_rem = self.fluid_preevolve_remaining_m;
         let mut sim_time_m = self.visual_time;
         let mut grmhd_loop = self.grmhd_loop;
         let mut grmhd_path_input = self.grmhd_path_input.clone();
@@ -686,14 +708,27 @@ impl InteractiveApp {
                                 egui::Slider::new(&mut fluid_mdot, 0.0..=2.0)
                                     .text("Tasa de acreción Ṁ"),
                             );
-                            ui.horizontal(|ui| {
+                            ui.horizontal_wrapped(|ui| {
                                 if ui.button("Inyectar nube de gas").clicked() {
                                     fluid_inject_req = true;
+                                }
+                                if ui.button("Avanzar +2000 M").clicked() {
+                                    fluid_preevolve_req = true;
                                 }
                                 if ui.button("Reiniciar disco 2D").clicked() {
                                     fluid_reset_req = true;
                                 }
                             });
+                            ui.small(format!(
+                                "t_fluido = {:.1} M ({}){}",
+                                fluid_time_m,
+                                format_geom_time_physical(fluid_time_m, settings.mass_sun),
+                                if fluid_preevolve_rem > 0.5 {
+                                    format!(" · avanzando ({fluid_preevolve_rem:.0} M rest.)")
+                                } else {
+                                    String::new()
+                                }
+                            ));
                         }
                         ui.add(
                             egui::Slider::new(
@@ -862,6 +897,10 @@ impl InteractiveApp {
         if fluid_inject_req {
             self.fluid_inject_pending = true;
             self.status_msg = "Nube de gas inyectada en el disco 2D".to_string();
+        }
+        if fluid_preevolve_req {
+            self.fluid_preevolve_remaining_m += 2000.0;
+            self.status_msg = "Avanzando solver 2D +2000 M (CFL seguro)...".to_string();
         }
         if fluid_reset_req {
             self.fluid_reset_pending = true;

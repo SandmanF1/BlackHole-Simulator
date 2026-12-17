@@ -137,32 +137,42 @@ impl GrmhdPreset {
     }
 }
 
-/// Genera una secuencia determinista 4D (8 frames, malla 64×40×40) para un `GrmhdPreset`.
+/// Genera una secuencia determinista 4D de larga duración (`16 frames × 200 M = 3200 M`, malla `48×32×32`)
+/// para observar tanto la formación MRI como el régimen estacionario turbulento durante `> 2000 M`.
 pub fn generate_grmhd_preset_sequence(
     preset: GrmhdPreset,
 ) -> Result<crate::sequence::BhVolSequence, String> {
-    let (spin_a, r_in, r_max_p, temp_k, t0_m, turb_amp, mad_erupt) = match preset {
-        GrmhdPreset::EquilibriumFm => (0.90, 6.0, 9.5, 9_500.0, 0.0_f32, 0.22_f64, 0.0_f64),
-        GrmhdPreset::MriSaneT800 => (0.90, 5.2, 8.8, 11_000.0, 800.0_f32, 0.58_f64, 0.15_f64),
-        GrmhdPreset::MriMadT1500 => (0.94, 4.4, 8.0, 12_500.0, 1500.0_f32, 0.72_f64, 0.45_f64),
+    let (spin_a, r_in, r_max_p, temp_k, t0_m, turb_base, turb_peak, mad_erupt) = match preset {
+        // Evoluciona desde toro FM casi laminar (t=0) hasta disco turbulento formado (t=1000..3200 M)
+        GrmhdPreset::EquilibriumFm => (0.90, 6.0, 9.5, 9_500.0, 0.0_f32, 0.14_f64, 0.62_f64, 0.08_f64),
+        // SANE ya saturado en MRI: t = 800..4000 M (3200 M de ventana)
+        GrmhdPreset::MriSaneT800 => (0.90, 5.2, 8.8, 11_000.0, 800.0_f32, 0.55_f64, 0.68_f64, 0.18_f64),
+        // MAD saturado con ciclos de erupciones de flujo magnético: t = 1500..4700 M (3200 M de ventana)
+        GrmhdPreset::MriMadT1500 => (0.94, 4.4, 8.0, 12_500.0, 1500.0_f32, 0.65_f64, 0.78_f64, 0.50_f64),
     };
-    let n_frames = 8usize;
-    let dt_m = 12.0_f32;
+    let n_frames = 16usize;
+    let dt_m = 200.0_f32;
     let mut frames = Vec::with_capacity(n_frames);
     let mut times_m = Vec::with_capacity(n_frames);
     for f in 0..n_frames {
-        let phase = f as f64 / n_frames as f64 * core::f64::consts::TAU;
+        let u_prog = f as f64 / (n_frames - 1) as f64;
+        // Crecimiento sigmoidal suave de turbulencia MRI hasta saturación en t ~ 1000 M
+        let mri_sat = (u_prog * 2.4).min(1.0);
+        let turb_amp = turb_base + (turb_peak - turb_base) * mri_sat * mri_sat * (3.0 - 2.0 * mri_sat);
+        // Dos ciclos completos de fase azimutal + modulación de erupciones a lo largo de 3200 M
+        let phase = f as f64 / n_frames as f64 * (2.0 * core::f64::consts::TAU);
+        let erupt_t = mad_erupt * (0.45 + 0.55 * (u_prog * 3.0 * core::f64::consts::TAU).sin().abs());
         let params = FishboneMoncriefParams {
             spin_a,
             r_in,
             r_max_p,
             eos_gamma: 4.0 / 3.0,
             temp_scale_k: temp_k,
-            dims: [64, 40, 40],
+            dims: [48, 32, 32],
             r_bounds: [1.5, 36.0],
         };
         frames.push(generate_fishbone_moncrief_phase(
-            params, phase, turb_amp, mad_erupt,
+            params, phase, turb_amp, erupt_t,
         )?);
         times_m.push(t0_m + f as f32 * dt_m);
     }

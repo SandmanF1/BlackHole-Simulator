@@ -989,8 +989,8 @@ pub fn probe_grmhd_4d_sequence(
         ))
     };
 
-    let (img_a, nf_a, _, _) = render_4d(4.0)?;
-    let (img_b, nf_b, dark_b, bf_b) = render_4d(18.0)?;
+    let (img_a, nf_a, _, _) = render_4d(100.0)?;
+    let (img_b, nf_b, dark_b, bf_b) = render_4d(300.0)?;
     let mut sum_sq = 0.0_f64;
     for (p0, p1) in img_a.as_chunks::<4>().0.iter().zip(img_b.as_chunks::<4>().0.iter()) {
         for c in 0..3 {

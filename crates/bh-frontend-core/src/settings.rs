@@ -8,14 +8,14 @@ use bh_physics::units::geom_to_seconds;
 use serde::{Deserialize, Serialize};
 
 pub const SETTINGS_VERSION: u32 = 1;
-pub const TIME_SPEED_MAX_M_PER_S: f64 = 500.0;
-pub const TIME_SPEED_DEFAULT_M_PER_S: f64 = 12.0;
+pub const TIME_SPEED_MAX_M_PER_S: f64 = 2000.0;
+pub const TIME_SPEED_DEFAULT_M_PER_S: f64 = 50.0;
 pub const TIME_SPEED_PRESETS: &[(f64, &str)] = &[
     (0.0, "0"),
-    (1.0, "1 M/s"),
-    (12.0, "12 M/s"),
-    (60.0, "60 M/s"),
+    (10.0, "10 M/s"),
+    (50.0, "50 M/s"),
     (250.0, "250 M/s"),
+    (1000.0, "1000 M/s"),
 ];
 
 /// Modo de evolución dinámica del disco de acreción (R7.4–R7.7).

@@ -47,6 +47,7 @@ Bitácora activa compacta. Plan activo: `PLAN.md` (`R0`–`R8`). Rama Web comple
     - `KinematicAnalytic`: `780×580` **12.23 ms (81.8 FPS)** | `1920×1080` **43.50 ms (23.0 FPS)**
     - `Grmhd4D`: `780×580` **7.80 ms (128.2 FPS)** | `1920×1080` **30.41 ms (32.9 FPS)**
     - `LiveFluid2D`: `780×580` **3.65 ms (274.1 FPS)** | `1920×1080` **12.96 ms (77.2 FPS)**
+- **R7.7-fix (ventana temporal ≥ 2000–3200 M):** ampliada la duración de secuencias GRMHD 4D a `3200 M` (`16 frames × 200 M`, con evolución secular de turbulencia MRI desde formación hasta estado estacionario en `Toro FM`, `SANE t=800..4000 M` y `MAD t=1500..4700 M`), ampliado `TIME_SPEED_MAX_M_PER_S` a `2000 M/s`, ciclos `KinematicAnalytic` a `320–700 M`, y `FLUID2D_MAX_SUBSTEPS = 64` + botón `"Avanzar +2000 M"` con reloj `t_fluido` en [app.rs](crates/bh-native/src/app.rs). `./verify-rust.sh` verde (0 warnings, `wasm32` OK).
 - **Cola `R7.4`–`R7.7` completada.** Detenido para revisión visual y de rendimiento antes de iniciar **R8** y fase estética.
 
 ## Lecciones clave

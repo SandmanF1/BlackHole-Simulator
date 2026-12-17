@@ -188,7 +188,7 @@ fn diskCloudRho(p: vec3<f32>, rIn: f32, rOut: f32, time: f32) -> f32 {
   }
   // Advección diferencial Kerr con mapa de flujo de doble fase solapada (sin estiramiento infinito)
   let om = omegaKerrDisk(r, U.uM, U.uSpin);
-  let tCycle = 80.0;
+  let tCycle = 320.0;
   let tNorm = time / tCycle;
   let u0 = fract(tNorm);
   let u1 = fract(tNorm + 0.5);
@@ -223,7 +223,7 @@ fn hotspotField(p: vec3<f32>, rIn: f32, rOut: f32, time: f32) -> f32 {
     let h1 = hash13(vec3<f32>(fi, 17.30, 5.3));
     let h2 = hash13(vec3<f32>(fi, 17.30, 9.1));
     let h3 = hash13(vec3<f32>(fi, 17.30, 3.9));
-    let life = 110.0 + 90.0 * h3;
+    let life = 350.0 + 350.0 * h3;
     let cyc = floor((time + life * h1) / life);
     let phase = fract((time + life * h1) / life);
     let env = select(pow(sin(3.14159265 * phase), 1.4), 1.0, abs(time) < 1e-5);
@@ -454,9 +454,10 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
           let vCoord = clamp(acos(clamp(sp.z / max(rr, 1e-6), -1.0, 1.0)) / 3.14159265, 0.0, 1.0);
           let phiBase = atan2(sp.y, sp.x);
           let omAdv = omegaKerrDisk(rr, U.uM, U.uSpin);
-          // Interpolación advectada 4D: compensa rotación diferencial Ω(r) entre vol_a y vol_b
-          let phiA = phiBase - omAdv * blendAlpha * dtFrame;
-          let phiB = phiBase + omAdv * (1.0 - blendAlpha) * dtFrame;
+          // Interpolación advectada 4D acotada para pasos largos (p. ej. dtFrame = 200 M en series 3200 M)
+          let dtEff = min(dtFrame, 24.0);
+          let phiA = phiBase - omAdv * blendAlpha * dtEff;
+          let phiB = phiBase + omAdv * (1.0 - blendAlpha) * dtEff;
           let wA = fract(phiA / 6.28318530 + 10.0);
           let wB = fract(phiB / 6.28318530 + 10.0);
           let voxA = textureSampleLevel(uGrmhdVolA, uGrmhdSamp, vec3<f32>(uCoord, vCoord, wA), 0.0);

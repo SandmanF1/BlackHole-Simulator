@@ -18,7 +18,7 @@ pub const FLUID2D_R_MAX: f32 = 28.0;
 
 /// Paso máximo por sub-paso CFL (`M`) y tope duro de sub-pasos por frame (anti-TDR Vulkan).
 pub const FLUID2D_DT_SUB: f32 = 0.035;
-pub const FLUID2D_MAX_SUBSTEPS: u32 = 16;
+pub const FLUID2D_MAX_SUBSTEPS: u32 = 64;
 
 /// Uniforms del Compute Shader `assets/shaders/fluid2d_step.wgsl` (48 bytes).
 #[repr(C)]
