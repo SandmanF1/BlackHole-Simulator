@@ -31,7 +31,8 @@ Bitácora activa compacta. Plan activo: `PLAN.md` (`R0`–`R8`). Rama Web comple
   - **Convergencia RK4 ($\Delta\lambda = 0.2 \to 0.1 \to 0.05$):** errores `3.688e-7 → 2.308e-8 → 1.438e-9`, orden empírico **`3.998` / `4.004`**.
   - **Deriva condición nula Kerr** ($C = |\dot{r}^2 - \tilde{R}/r^4|$, 4000 pasos `dt=0.01`): `a*=0.00: 3.11e-14`, `0.50: 3.98e-14`, `0.90: 3.26e-14`, `0.99: 3.43e-14`.
   - **Deriva constantes órbita inclinada** ($i=\pi/4$, 2000 pasos `dt=1e-3`): `ΔE/E = 6.97e-16`, `ΔL_z/L_z = 5.15e-15`, `ΔQ/Q = 1.06e-14`.
-- **Siguiente hito:** **R5.1** — geodésicas Kerr 3D exactas en Boyer–Lindquist con constantes de Carter $(E, L_z, Q)$ en `crates/bh-physics`.
+- **R5 completado (`kerr3d`, `rk45`, `tetrad` en `bh-physics`, `wasm32`-safe):** geodésicas Kerr 3D exactas en Boyer–Lindquist con tiempo de Mino y constantes de Carter $(E, L_z, Q)$ ($|g_{\mu\nu}k^\mu k^\nu| < 10^{-11}$ en 3D fuera del ecuador para $a_* \in [0, 0.998]$), integrador adaptativo Dormand–Prince RK45 resolviendo anillos de fotones $n \ge 2$ cerca de $b_{\text{crit}}$ con reflexión polar limpia y captura en $r_+$, y tétrada ZAMO ortonormal ($< 10^{-13}$) + aberración/Doppler + tensor de marea sin traza. `./verify-rust.sh` verde (34 tests en `bh-physics`, 0 warnings, `wasm32` OK).
+- **Siguiente hito:** **R6** — disco Kerr físico + LUT de Planck `f64` → GPU (`Rgba32Float`, 1024 muestras $\ln(T) \in [300, 10^7]\text{ K}$, `textureLoad` + `mix` `wasm32`-safe).
 
 ## Lecciones clave
 - `egui-wgpu 0.38.1` fija `wgpu ^30.0` (no `31.x`); pinear `wgpu = "30.0.2"` evita duplicación en `Cargo.lock`.

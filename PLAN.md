@@ -7,7 +7,7 @@
 | Campo | Valor |
 |---|---|
 | Proyecto | `BlackHole/Alone` — simulación relativista Schwarzschild/Kerr + GRMHD |
-| Rama / Estado | `rust` — **ACTIVO (Bloque B: `R4` cerrado; siguiente: `R5.1`)** |
+| Rama / Estado | `rust` — **ACTIVO (Bloque B: `R5` cerrado; siguiente: `R6.1`)** |
 | Baseline congelada | `baa1cdf` / `master@48bd6d0` (32 suites JS + oráculo `12/212`) |
 | Fixture de paridad | `tests/fixtures/oracle-v1.json` (12 casos / 212 semillas, `sha256=326873a797207a0d80a1346577ac4e205438d9f6e2e101f3e31d8ecff8b1bc94`) |
 | Métricas sonda visual (780×580) | `frac ≈ 0.0401`, borde `[324, 455]`, disco `0.5380`, spin ratio `3.58` |
@@ -145,13 +145,13 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
   - **Gate:** `./verify-rust.sh` verde; suite `bh-ref-cpu` documentada con tablas de error en `progress.md`.
 
 #### R5 — Kerr 3D exacto, anillos de fotones $n \ge 2$ y observador relativista
-- [ ] **R5.1 — Geodésicas Kerr 3D exactas en Boyer–Lindquist (`bh-physics`)**
+- [x] **R5.1 — Geodésicas Kerr 3D exactas en Boyer–Lindquist (`bh-physics`)**
   - Geodésicas nulas y temporales $(r, \theta, \phi, t)$ con constantes de Carter $(E, L_z, Q)$ en `f64`; eliminar aproximación legacy D1.
   - Verificación estricta: $a = 0$ idéntico a Schwarzschild dentro de tolerancia; sombra asimétrica dependiente de inclinación $\theta_0$ y espín $a_*$.
-- [ ] **R5.2 — Integrador adaptativo (RK45 / Cash–Karp) y anillos de fotones $n \ge 2$**
+- [x] **R5.2 — Integrador adaptativo (RK45 / Cash–Karp) y anillos de fotones $n \ge 2$**
   - Control de error acotado cerca de $b_{\text{crit}}$, manejo numérico seguro de polos ($\theta \to 0, \pi$) y horizonte $r_+$.
   - Resolución física de imágenes de orden superior ($n \ge 2$) sin fuentes sintéticas; validación de la versión GPU (`f32` en `assets/shaders/scene.wgsl`) contra los *golden renders* de `bh-ref-cpu` (`f64`).
-- [ ] **R5.3 — Tétrada completa del observador / nave relativista**
+- [x] **R5.3 — Tétrada completa del observador / nave relativista**
   - Marco ortonormal (ZAMO / comóvil con 4-velocidad) con aberración relativista y corrimiento Doppler exacto.
   - Geodésicas temporales Kerr, empuje por 4-aceleración, tensor de marea (ecuación de desviación geodésica) y relojes de tiempo propio $\tau$ vs coordenado $t$.
   - **Gate:** `./verify-rust.sh` verde; validación `bh-ref-cpu` (`f64`) vs `bh-render` (`f32`) acotada y documentada.
