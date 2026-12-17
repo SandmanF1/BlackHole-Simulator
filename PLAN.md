@@ -7,7 +7,7 @@
 | Campo | Valor |
 |---|---|
 | Proyecto | `BlackHole/Alone` — simulación relativista Schwarzschild/Kerr + GRMHD |
-| Rama / Estado | `rust` — **ACTIVO (`R0` cerrado; siguiente: `R1.1`)** |
+| Rama / Estado | `rust` — **ACTIVO (`R1` cerrado; siguiente: `R2.1`)** |
 | Baseline congelada | `baa1cdf` / `master@48bd6d0` (32 suites JS + oráculo `12/212`) |
 | Fixture de paridad | `tests/fixtures/oracle-v1.json` (12 casos / 212 semillas, `sha256=326873a797207a0d80a1346577ac4e205438d9f6e2e101f3e31d8ecff8b1bc94`) |
 | Métricas sonda visual (780×580) | `frac ≈ 0.0401`, borde `[324, 455]`, disco `0.5380`, spin ratio `3.58` |
@@ -83,7 +83,7 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
   - Tests unitarios por módulo portando las aserciones de `tests/physics/`.
   - **Gate:** `./verify-rust.sh` verde; 0 `NaN`/`Inf` en barrido de fronteras.
 
-- [ ] **R1.3 — Estado, observador, nave, simulación y oráculo cruzado (`state`, `observables`, `ship`, `sim`)**
+- [x] **R1.3 — Estado, observador, nave, simulación y oráculo cruzado (`state`, `observables`, `ship`, `sim`)**
   - Portar `src/physics/{state,observables,ship,sim}.js` y el formato determinista `canonicalState` + hash SHA-256.
   - Escribir test de integración `crates/bh-physics/tests/oracle_parity.rs` que cargue `tests/fixtures/oracle-v1.json` y verifique los **12 casos / 212 semillas**:
     - Paridad numérica: `|Δ| ≤ 1e-12` (o relativa `≤ 1e-12`) en todos los campos escalares/vectoriales del `canonicalState`.

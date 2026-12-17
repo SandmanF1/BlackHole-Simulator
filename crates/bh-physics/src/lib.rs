@@ -7,8 +7,12 @@ pub mod config;
 pub mod gravity;
 pub mod integrator;
 pub mod kerr;
+pub mod observables;
 pub mod rng;
+pub mod ship;
+pub mod sim;
 pub mod spectrum;
+pub mod state;
 pub mod units;
 pub mod vec;
 
