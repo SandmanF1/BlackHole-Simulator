@@ -100,7 +100,7 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
   - Tests de layout (`size_of`, offsets de campos) y validación de compilación de los 4 shaders WGSL con `wgpu`/`naga`.
   - **Gate:** `./verify-rust.sh` verde (incluyendo `wasm32`).
 
-- [ ] **R2.2 — Pipeline HDR de 5 pasadas y readback offscreen en `bh-render`**
+- [x] **R2.2 — Pipeline HDR de 5 pasadas y readback offscreen en `bh-render`**
   - Implementar `Renderer` en `bh-render`: pasadas `scene (rgba16float)` → `bright` → `blur H` → `blur V` → `compose (ACES)` hacia cualquier `TextureView` (swapchain o target offscreen).
   - Implementar soporte de redimensionado dinámico, presets de calidad y readback `copy_texture_to_buffer` para métricas de sonda y captura RGBA8/PNG.
   - Mantener `bh-render` 100% libre de `winit` y `std::fs`.

@@ -4,6 +4,7 @@
 //! `wgpu::Device`/`Queue`/`Surface` (Vulkan nativo o WebGPU).
 
 pub mod camera;
+pub mod pipeline;
 pub mod uniforms;
 
 pub use bh_physics::MetricHeader;
