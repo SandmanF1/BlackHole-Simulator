@@ -798,11 +798,15 @@ export default async function () {
     assert.ok(errors.length >= 1);
   }
 
-  // --- Sin WebGPU: fail explícito, sin lanzar ---
+  // --- Sin WebGPU: fail explícito, sin lanzar, con aviso visible en DOM ---
   {
-    const { attrs, errors } = await runMain({ search: '?probe=5', withGL: false });
+    const { attrs, errors, body } = await runMain({ search: '?probe=5', withGL: false });
     assert.equal(attrs['data-ready'], '0');
     assert.ok(errors.length >= 1 && /WebGPU no disponible/.test(errors[0]));
+    assert.match(attrs['data-error'], /WebGPU no disponible/);
+    const fatal = body.children.find((c) => c.attrs && c.attrs['data-fatal-error']);
+    assert.ok(fatal !== undefined, 'aviso fatal visible (DOM) si WebGPU no está disponible');
+    assert.match(fatal.textContent, /No se pudo iniciar la simulación/);
   }
 
   // --- T4.3: canvas escalable — DPR cap + mínimos 1 px (frameSize cableado) ---

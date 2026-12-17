@@ -6,7 +6,8 @@ Detalle de la estructura, comandos y contratos vigentes. Consultar solo el tramo
 
 ## Estructura
 ```text
-index.html  package.json  verify.sh  PLAN.md  bugs.md  progress.md  AGENTS.md  EXPANSIONS.md
+index.html  abrir.sh  package.json  verify.sh  PLAN.md  bugs.md  progress.md  AGENTS.md  EXPANSIONS.md
+abrir.sh               # lanzador local: abre index.html en Brave/Chromium con WebGPU (Vulkan) habilitado
 Documentación.html + Documentacion.html (symlink ASCII)   # docs v2, 100% offline file://
 docs/  styles.css app.js changelog.js data-core.js data-nucleo-fisicas.js data-interface.js data-render-visuales.js REFERENCIA.md
 src/physics/   # 13 módulos puros, contenido byte-idéntico al baseline W0

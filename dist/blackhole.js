@@ -5236,6 +5236,25 @@
       const fail = (message) => {
         console.error(`main: ${message}`);
         canvas.setAttribute('data-ready', '0');
+        canvas.setAttribute('data-error', String(message));
+        if (typeof document.createElement === 'function' && document.body
+            && typeof document.body.appendChild === 'function') {
+          const box = document.createElement('pre');
+          box.id = 'fatal-error';
+          box.setAttribute('data-fatal-error', String(message));
+          box.textContent = 'No se pudo iniciar la simulación: ' + String(message)
+            + '\n\nWebGPU debe estar disponible en el navegador. En Brave/Chrome puedes abrir con:'
+            + '\n  brave --enable-features=Vulkan --enable-unsafe-webgpu index.html'
+            + '\nO habilita WebGPU en brave://flags/#enable-unsafe-webgpu y reinicia el navegador.'
+            + '\nTambién puedes usar el lanzador ./abrir.sh de la raíz del proyecto.';
+          Object.assign(box.style, {
+            position: 'fixed', left: '16px', top: '16px', maxWidth: 'min(720px, 92vw)',
+            margin: '0', padding: '14px 16px', zIndex: '10000', whiteSpace: 'pre-wrap',
+            color: '#ffd9d9', background: 'rgba(20, 4, 4, 0.92)', border: '1px solid #7a2d2d',
+            borderRadius: '8px', font: '13px/1.45 monospace',
+          });
+          document.body.appendChild(box);
+        }
       };
 
       // --- Pipeline WebGPU (gpu.js + WGSL) ---
