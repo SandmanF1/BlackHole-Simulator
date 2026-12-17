@@ -164,7 +164,28 @@ impl BlurUniforms {
     }
 }
 
-/// Uniforms de composición AgX/ACES + bloom + SSAA (`assets/shaders/compose.wgsl`, 32 bytes).
+/// Uniforms del denoiser espacio-temporal AMD FidelityFX™ (`assets/shaders/ffx_denoise.wgsl`, 16 bytes).
+#[repr(C)]
+#[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
+pub struct FfxDenoiseUniforms {
+    pub u_texel: [f32; 2],
+    /// `0.0` = passthrough exacto, `1.0` = AMD FFX Denoiser activo.
+    pub u_enable: f32,
+    /// Factor de acumulación temporal (`0.0` si cámara en movimiento, `~0.18` en reposo).
+    pub u_temporal_alpha: f32,
+}
+
+impl Default for FfxDenoiseUniforms {
+    fn default() -> Self {
+        Self {
+            u_texel: [1.0 / 780.0, 1.0 / 580.0],
+            u_enable: 0.0,
+            u_temporal_alpha: 0.0,
+        }
+    }
+}
+
+/// Uniforms de composición AgX/ACES + bloom + SSAA + AMD FFX RCAS (`assets/shaders/compose.wgsl`, 48 bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct ComposeUniforms {
@@ -178,6 +199,11 @@ pub struct ComposeUniforms {
     pub u_contrast: f32,
     /// Saturación post-tonemap (`1.0` = neutro).
     pub u_saturation: f32,
+    /// Nitidez AMD FidelityFX™ RCAS (`0.0` = off, `0.0..=1.0`).
+    pub u_rcas_sharpness: f32,
+    /// `1.0` si el denoiser AMD FFX está activo en el pipeline.
+    pub u_ffx_denoise: f32,
+    pub _pad: [f32; 2],
 }
 
 impl ComposeUniforms {
@@ -190,6 +216,9 @@ impl ComposeUniforms {
             u_tonemap: 0.0,
             u_contrast: 1.0,
             u_saturation: 1.0,
+            u_rcas_sharpness: 0.0,
+            u_ffx_denoise: 0.0,
+            _pad: [0.0; 2],
         }
     }
 }
@@ -248,7 +277,8 @@ mod tests {
         assert_eq!(size_of::<BlurUniforms>(), 16);
         assert_eq!(offset_of!(BlurUniforms, u_step), 0);
 
-        assert_eq!(size_of::<ComposeUniforms>(), 32);
+        assert_eq!(size_of::<FfxDenoiseUniforms>(), 16);
+        assert_eq!(size_of::<ComposeUniforms>(), 48);
         assert_eq!(offset_of!(ComposeUniforms, u_strength), 0);
         assert_eq!(offset_of!(ComposeUniforms, u_exposure), 4);
         assert_eq!(offset_of!(ComposeUniforms, u_scene_texel), 8);
@@ -256,5 +286,7 @@ mod tests {
         assert_eq!(offset_of!(ComposeUniforms, u_tonemap), 20);
         assert_eq!(offset_of!(ComposeUniforms, u_contrast), 24);
         assert_eq!(offset_of!(ComposeUniforms, u_saturation), 28);
+        assert_eq!(offset_of!(ComposeUniforms, u_rcas_sharpness), 32);
+        assert_eq!(offset_of!(ComposeUniforms, u_ffx_denoise), 36);
     }
 }

@@ -462,6 +462,8 @@ impl InteractiveApp {
         cfg.disk_temp_peak_k = self.settings.advanced.disk_temp;
         cfg.disk_gain = self.settings.advanced.disk_gain;
         cfg.exposure = self.settings.advanced.exposure;
+        cfg.ffx_denoise = self.settings.advanced.ffx_denoise;
+        cfg.ffx_rcas = self.settings.advanced.ffx_rcas_sharpness;
 
         let total = cfg.num_frames.max(1);
         let prog = Arc::new(AtomicUsize::new(0));
@@ -1347,8 +1349,23 @@ impl InteractiveApp {
                                     }
 
                                     ui.separator();
-                                    // 4. Post-proceso HDR (neutro / sin efectos estéticos por defecto)
-                                    ui.strong("4. Post-proceso (Neutro por defecto)");
+                                    // 4. AMD FidelityFX™ Ray Denoiser & RCAS
+                                    ui.strong("4. AMD FidelityFX (Ray Denoiser + RCAS)");
+                                    ui.checkbox(
+                                        &mut settings.advanced.ffx_denoise,
+                                        "AMD FFX Denoiser (À-Trous + Temporal YCoCg)",
+                                    );
+                                    ui.add(
+                                        egui::Slider::new(
+                                            &mut settings.advanced.ffx_rcas_sharpness,
+                                            0.0..=1.0,
+                                        )
+                                        .text("AMD FFX RCAS Nitidez"),
+                                    );
+
+                                    ui.separator();
+                                    // 5. Post-proceso HDR (neutro / sin efectos estéticos por defecto)
+                                    ui.strong("5. Post-proceso (Neutro por defecto)");
                                     ui.horizontal(|ui| {
                                         ui.label("Tonemapping:");
                                         for tm in TonemapMode::ALL {
@@ -1414,7 +1431,18 @@ impl InteractiveApp {
                                     }
                                 } else {
                                     ui.strong("Visualización Exacta Offline (f64)");
-                                    ui.small("Reproduciendo película/snapshot f64 sin post-proceso estético ni aproximaciones GPU.");
+                                    ui.small("Reproduciendo película/snapshot f64 con reconstrucción AMD FFX AOV-guided.");
+                                    ui.checkbox(
+                                        &mut settings.advanced.ffx_denoise,
+                                        "AMD FFX Denoiser (próximo horneo)",
+                                    );
+                                    ui.add(
+                                        egui::Slider::new(
+                                            &mut settings.advanced.ffx_rcas_sharpness,
+                                            0.0..=1.0,
+                                        )
+                                        .text("AMD FFX RCAS Nitidez"),
+                                    );
                                 }
 
                                 ui.separator();
@@ -2103,6 +2131,13 @@ impl InteractiveApp {
         compose_u.u_tonemap = settings.advanced.tonemap.as_shader_id();
         compose_u.u_contrast = settings.advanced.contrast.clamp(0.5, 1.8) as f32;
         compose_u.u_saturation = settings.advanced.saturation.clamp(0.0, 2.0) as f32;
+        compose_u.u_rcas_sharpness = settings.advanced.ffx_rcas_sharpness.clamp(0.0, 1.0) as f32;
+        compose_u.u_ffx_denoise = if settings.advanced.ffx_denoise {
+            // Reducir peso temporal mientras el usuario arrastra la cámara para cero ghosting
+            if self.mouse_drag { 0.15 } else { 0.85 }
+        } else {
+            0.0
+        };
         gpu.renderer.render_to_view_with_post(
             &gpu.queue,
             &mut encoder,

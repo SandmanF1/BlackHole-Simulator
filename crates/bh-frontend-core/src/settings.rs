@@ -287,6 +287,10 @@ pub struct AdvancedParams {
     pub jet_spectral_alpha: f64,
     /// Acoplamiento físico estricto entre parámetros interdependientes (`a* -> r_ISCO, η, T_peak, jet BZ`).
     pub coupled_physics: bool,
+    /// AMD FidelityFX™ Spatio-Temporal Ray Denoiser (À-Trous Wavelet + YCoCg Variance Clipping).
+    pub ffx_denoise: bool,
+    /// AMD FidelityFX™ RCAS (Robust Contrast-Adaptive Sharpening, `0.0..=1.0`).
+    pub ffx_rcas_sharpness: f64,
     /// Toggles individuales de telemetría en la barra superior (HUD).
     pub hud_show_fps: bool,
     pub hud_show_metric: bool,
@@ -336,6 +340,8 @@ impl Default for AdvancedParams {
             jet_power_scale: 1.0,
             jet_spectral_alpha: 0.7,
             coupled_physics: true,
+            ffx_denoise: true,
+            ffx_rcas_sharpness: 0.30,
             hud_show_fps: true,
             hud_show_metric: true,
             hud_show_time: true,

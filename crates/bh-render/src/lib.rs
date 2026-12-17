@@ -15,16 +15,18 @@ pub use wgpu;
 /// Fuentes WGSL compartidas como única fuente de verdad desde `assets/shaders/`.
 pub mod shaders {
     pub const SCENE_WGSL: &str = include_str!("../../../assets/shaders/scene.wgsl");
+    pub const FFX_DENOISE_WGSL: &str = include_str!("../../../assets/shaders/ffx_denoise.wgsl");
     pub const BRIGHT_WGSL: &str = include_str!("../../../assets/shaders/bright.wgsl");
     pub const BLUR_WGSL: &str = include_str!("../../../assets/shaders/blur.wgsl");
     pub const COMPOSE_WGSL: &str = include_str!("../../../assets/shaders/compose.wgsl");
     pub const FLUID2D_STEP_WGSL: &str = include_str!("../../../assets/shaders/fluid2d_step.wgsl");
 }
 
-/// Devuelve los 5 shaders WGSL embebidos (4 pasadas render + 1 compute shader fluido 2D).
-pub fn shader_sources() -> [&'static str; 5] {
+/// Devuelve los 6 shaders WGSL embebidos (5 pasadas render incluyendo AMD FFX Denoiser + 1 compute fluido 2D).
+pub fn shader_sources() -> [&'static str; 6] {
     [
         shaders::SCENE_WGSL,
+        shaders::FFX_DENOISE_WGSL,
         shaders::BRIGHT_WGSL,
         shaders::BLUR_WGSL,
         shaders::COMPOSE_WGSL,

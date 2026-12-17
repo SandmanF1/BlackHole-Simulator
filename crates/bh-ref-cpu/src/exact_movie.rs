@@ -67,6 +67,10 @@ pub struct ExactMovieConfig {
     pub exposure: f64,
     /// Incluir fondo estelar y banda galáctica lenseada en `f64`.
     pub include_sky: bool,
+    /// Activar denoiser AMD FFX À-Trous Wavelet guiado por AOVs `f64` (Ray Reconstruction).
+    pub ffx_denoise: bool,
+    /// Nitidez AMD FFX RCAS (`0.0..=1.0`, default `0.35`).
+    pub ffx_rcas: f64,
 }
 
 impl Default for ExactMovieConfig {
@@ -98,6 +102,8 @@ impl Default for ExactMovieConfig {
             max_steps: 2_400,
             exposure: 1.8,
             include_sky: true,
+            ffx_denoise: true,
+            ffx_rcas: 0.35,
         }
     }
 }
@@ -731,9 +737,8 @@ pub fn trace_exact_kerr_ray(
         }
     };
 
-    let mut h = 0.010;
+    let mut h = (0.35 / (cfg.cam_r0 * cfg.cam_r0).max(4.0)).clamp(1e-5, 0.02);
     let h_min = 1e-8;
-    let h_max = 0.09;
     let rtol = cfg.rtol.clamp(1e-10, 1e-5);
     let atol = rtol * 1e-2;
     let mut hdr = [0.0_f64; 3];
@@ -744,6 +749,13 @@ pub fn trace_exact_kerr_ray(
     };
 
     for _ in 0..cfg.max_steps {
+        // En tiempo de Mino dr/dλ̃ ~ r²: acotar h_max por r² evita saltos gigantes (Δr > 100 M)
+        // que causaban escalonamiento del cielo y cuerdas falsas cruzando el polo.
+        let r_now = y[1].max(1.5);
+        let max_dr = if r_now <= r_out * 1.15 { 0.45 * m } else { 1.8 * m };
+        let h_max = (max_dr / (r_now * r_now)).clamp(1e-5, 0.06);
+        h = h.min(h_max);
+
         let step_res = match rk45_step(y, h, rtol, atol, |st| kerr3d_mino_rhs(st, &c, a, m)) {
             Ok(s) => s,
             Err(_) => {
@@ -763,13 +775,15 @@ pub fn trace_exact_kerr_ray(
         y = step_res.state;
         h = step_res.h_next.clamp(h_min, h_max);
 
-        // Reflexión limpia en polos (θ -> 0 o π)
-        if y[2] < 1e-5 {
-            y[2] = 1e-5;
+        // Continuación esférica exacta al cruzar los polos (θ -> 0 o π): reflejar θ, invertir θ̇ y sumar π a φ
+        if y[2] < 1e-4 {
+            y[2] = (2e-4 - y[2]).clamp(1e-4, PI - 1e-4);
             y[5] = y[5].abs();
-        } else if y[2] > PI - 1e-5 {
-            y[2] = PI - 1e-5;
+            y[3] += PI;
+        } else if y[2] > PI - 1e-4 {
+            y[2] = (2.0 * (PI - 1e-4) - y[2]).clamp(1e-4, PI - 1e-4);
             y[5] = -y[5].abs();
+            y[3] += PI;
         }
 
         // Integración volumétrica 3D + path-tracing multi-rebote en la región del disco
@@ -880,13 +894,26 @@ pub fn trace_exact_kerr_ray(
             break;
         }
         if y[1] >= r_esc && y[4] > 0.0 {
-            // Rayo escapa al infinito: muestrear cielo estelar y Vía Láctea lenseados en f64
+            // Rayo escapa al infinito: calcular dirección asintótica exacta del vector tangente k^i
+            // (NO la posición esférica en r_esc, que producía escalonamiento radial del cielo).
             if cfg.include_sky && trans > 1e-3 {
-                let sky_dir = [
-                    y[2].sin() * y[3].cos(),
-                    y[2].sin() * y[3].sin(),
-                    y[2].cos(),
-                ];
+                let sky_dir = if let Ok(rhs) = kerr3d_mino_rhs(&y, &c, a, m) {
+                    let dr = rhs[1];
+                    let dth = rhs[2];
+                    let dph = rhs[3];
+                    let r_e = y[1];
+                    let st = y[2].sin();
+                    let ct = y[2].cos();
+                    let sp = y[3].sin();
+                    let cp = y[3].cos();
+                    [
+                        dr * st * cp + r_e * dth * ct * cp - r_e * st * sp * dph,
+                        dr * st * sp + r_e * dth * ct * sp + r_e * st * cp * dph,
+                        dr * ct - r_e * dth * st,
+                    ]
+                } else {
+                    [y[2].sin() * y[3].cos(), y[2].sin() * y[3].sin(), y[2].cos()]
+                };
                 let sky = sample_exact_sky_f64(sky_dir);
                 hdr[0] += trans * sky[0];
                 hdr[1] += trans * sky[1];
@@ -937,22 +964,161 @@ fn agx_f64(val_in: [f64; 3]) -> [f64; 3] {
 
 #[inline]
 fn agx_hdr_to_srgb8(rgb: [f64; 3], exposure: f64) -> [u8; 4] {
+    // AgX (polinomio agxContrastApprox) ya produce valores codificados en espacio display sRGB [0..1]:
+    // aplicar gamma pow(1/2.4) encima causaba doble gamma y blanqueaba la Vía Láctea.
     let mapped = agx_f64([
         rgb[0].max(0.0) * exposure,
         rgb[1].max(0.0) * exposure,
         rgb[2].max(0.0) * exposure,
     ]);
-    let mut out = [0_u8; 4];
-    for c in 0..3 {
-        let srgb = if mapped[c] <= 0.003_130_8 {
-            12.92 * mapped[c]
-        } else {
-            1.055 * mapped[c].powf(1.0 / 2.4) - 0.055
-        };
-        out[c] = (srgb.clamp(0.0, 1.0) * 255.0).round() as u8;
+    [
+        (mapped[0].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (mapped[1].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (mapped[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+        255,
+    ]
+}
+
+/// Denoiser AMD FidelityFX™ estilo À-Trous Wavelet (3 pasadas: paso 1, 2, 4 px) guiado por AOVs `f64`
+/// (`captured`, `r_hit`, `n_crossings`) + supresión de fireflies para reconstrucción de rayos Monte Carlo.
+fn ffx_atrous_denoise_hdr(pixels: &[ExactPixelData], w: u32, h: u32) -> Vec<[f64; 3]> {
+    let n = (w * h) as usize;
+    let wi = w as i32;
+    let hi = h as i32;
+    let mut cur: Vec<[f64; 3]> = pixels.iter().map(|p| p.hdr_rgb).collect();
+
+    // Paso 0: supresión suave de fireflies (recorte al percentil local 3×3 en disco)
+    let mut clamped = cur.clone();
+    for y in 0..hi {
+        for x in 0..wi {
+            let idx = (y * wi + x) as usize;
+            if pixels[idx].n_crossings == 0 {
+                continue; // Preservar estrellas puntuales y cielo intactos
+            }
+            let mut sum_l = 0.0;
+            let mut cnt = 0.0;
+            for dy in -1..=1 {
+                for dx in -1..=1 {
+                    let nx = (x + dx).clamp(0, wi - 1);
+                    let ny = (y + dy).clamp(0, hi - 1);
+                    let c = cur[(ny * wi + nx) as usize];
+                    sum_l += 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+                    cnt += 1.0;
+                }
+            }
+            let mean_l = (sum_l / cnt).max(0.05);
+            let c0 = cur[idx];
+            let l0 = 0.2126 * c0[0] + 0.7152 * c0[1] + 0.0722 * c0[2];
+            let cap = mean_l * 3.5;
+            if l0 > cap && l0 > 1e-6 {
+                let s = cap / l0;
+                clamped[idx] = [c0[0] * s, c0[1] * s, c0[2] * s];
+            }
+        }
     }
-    out[3] = 255;
-    out
+    cur = clamped;
+
+    // 3 pasadas À-Trous Wavelet (kernel B3-spline [1/16, 1/4, 3/8, 1/4, 1/16]) guiadas por AOVs
+    const K5: [f64; 5] = [1.0 / 16.0, 1.0 / 4.0, 3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0];
+    let mut next = vec![[0.0_f64; 3]; n];
+    for step in [1_i32, 2, 4] {
+        next.par_iter_mut().enumerate().for_each(|(idx, out_c)| {
+            let x = (idx as i32) % wi;
+            let y = (idx as i32) / wi;
+            let p0 = pixels[idx];
+            let c0 = cur[idx];
+            // No difuminar cielo estelar ni sombra pura (preserva estrellas de 1 px y borde de sombra)
+            if p0.n_crossings == 0 || p0.captured {
+                *out_c = c0;
+                return;
+            }
+            let l0 = (0.2126 * c0[0] + 0.7152 * c0[1] + 0.0722 * c0[2]).max(1e-4);
+            let mut acc = [0.0_f64; 3];
+            let mut w_sum = 0.0_f64;
+            for ky in -2..=2 {
+                let ny = y + ky * step;
+                if ny < 0 || ny >= hi {
+                    continue;
+                }
+                let wy = K5[(ky + 2) as usize];
+                for kx in -2..=2 {
+                    let nx = x + kx * step;
+                    if nx < 0 || nx >= wi {
+                        continue;
+                    }
+                    let nidx = (ny * wi + nx) as usize;
+                    let pn = pixels[nidx];
+                    if pn.captured != p0.captured || (pn.n_crossings == 0) != (p0.n_crossings == 0) {
+                        continue;
+                    }
+                    let cn = cur[nidx];
+                    let ln = (0.2126 * cn[0] + 0.7152 * cn[1] + 0.0722 * cn[2]).max(1e-4);
+                    // Pesos edge-stopping por luminancia relativa y radio físico r_hit (AOV)
+                    let dl = (l0 - ln).abs() / (0.45 * l0 + 0.12);
+                    let dr = (p0.r_hit - pn.r_hit).abs() / (0.18 * p0.r_hit.max(1.0));
+                    let w_edge = (-dl * dl - 0.5 * dr * dr).exp();
+                    let w_tot = K5[(kx + 2) as usize] * wy * w_edge;
+                    acc[0] += cn[0] * w_tot;
+                    acc[1] += cn[1] * w_tot;
+                    acc[2] += cn[2] * w_tot;
+                    w_sum += w_tot;
+                }
+            }
+            if w_sum > 1e-6 {
+                let inv = 1.0 / w_sum;
+                *out_c = [acc[0] * inv, acc[1] * inv, acc[2] * inv];
+            } else {
+                *out_c = c0;
+            }
+        });
+        std::mem::swap(&mut cur, &mut next);
+    }
+    cur
+}
+
+/// AMD FidelityFX™ RCAS (Robust Contrast-Adaptive Sharpening) en `f64` sobre imagen display [0..1].
+fn ffx_rcas_srgb8(src: &[u8], w: u32, h: u32, sharpness: f64) -> Vec<u8> {
+    let s = sharpness.clamp(0.0, 1.0);
+    if s <= 1e-3 || w < 3 || h < 3 {
+        return src.to_vec();
+    }
+    let wi = w as usize;
+    let hi = h as usize;
+    let mut dst = src.to_vec();
+    let get = |x: usize, y: usize| -> [f64; 3] {
+        let i = (y * wi + x) * 4;
+        [
+            f64::from(src[i]) / 255.0,
+            f64::from(src[i + 1]) / 255.0,
+            f64::from(src[i + 2]) / 255.0,
+        ]
+    };
+    for y in 1..(hi - 1) {
+        for x in 1..(wi - 1) {
+            let e = get(x, y);
+            let b = get(x, y - 1);
+            let d = get(x - 1, y);
+            let f = get(x + 1, y);
+            let hh = get(x, y + 1);
+
+            let mut out_rgb = [0.0_f64; 3];
+            for c in 0..3 {
+                let mn = b[c].min(d[c]).min(f[c]).min(hh[c]).min(e[c]);
+                let mx = b[c].max(d[c]).max(f[c]).max(hh[c]).max(e[c]);
+                // Lóbulo RCAS oficial AMD con anti-ringing estricto
+                let hit_min = mn / (4.0 * mx + 1e-5);
+                let hit_max = (1.0 - mx) / (4.0 * mn - 4.0 - 1e-5);
+                let lobe = (-hit_min.max(hit_max)).clamp(-0.1875, 0.0) * s;
+                let norm = 1.0 / (1.0 + 4.0 * lobe);
+                out_rgb[c] = ((e[c] + lobe * (b[c] + d[c] + f[c] + hh[c])) * norm).clamp(0.0, 1.0);
+            }
+            let i = (y * wi + x) * 4;
+            dst[i] = (out_rgb[0] * 255.0).round() as u8;
+            dst[i + 1] = (out_rgb[1] * 255.0).round() as u8;
+            dst[i + 2] = (out_rgb[2] * 255.0).round() as u8;
+        }
+    }
+    dst
 }
 
 /// Renderiza un único fotograma exacto `f64` en paralelo con `rayon` usando muestreo QMC R2.
@@ -1032,10 +1198,21 @@ pub fn render_exact_frame(
         })
         .collect();
 
+    let hdr_final: Vec<[f64; 3]> = if cfg.ffx_denoise {
+        ffx_atrous_denoise_hdr(&pixels, w, h)
+    } else {
+        pixels.iter().map(|p| p.hdr_rgb).collect()
+    };
+
     let mut rgba8 = Vec::with_capacity((w * h * 4) as usize);
-    for p in &pixels {
-        rgba8.extend_from_slice(&agx_hdr_to_srgb8(p.hdr_rgb, cfg.exposure));
+    for rgb in &hdr_final {
+        rgba8.extend_from_slice(&agx_hdr_to_srgb8(*rgb, cfg.exposure));
     }
+    let rgba8 = if cfg.ffx_rcas > 1e-3 {
+        ffx_rcas_srgb8(&rgba8, w, h, cfg.ffx_rcas)
+    } else {
+        rgba8
+    };
 
     ExactFrame {
         index,

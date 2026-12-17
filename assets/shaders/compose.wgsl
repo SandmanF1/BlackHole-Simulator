@@ -6,6 +6,10 @@ struct ComposeUniforms {
   uTonemap: f32, // 0.0 = ACES, 1.0 = AgX
   uContrast: f32,
   uSaturation: f32,
+  uRcasSharpness: f32, // AMD FidelityFX RCAS (0.0 = off, 0.0..1.0 = nitidez adaptativa anti-ringing)
+  uFfxDenoise: f32,    // 1.0 si el denoiser AMD FFX está activo
+  _pad0: f32,
+  _pad1: f32,
 }
 @group(0) @binding(0) var<uniform> C: ComposeUniforms;
 @group(0) @binding(1) var uScene: texture_2d<f32>;
@@ -65,6 +69,16 @@ fn agx(valIn: vec3<f32>) -> vec3<f32> {
   return clamp(val, vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+fn tonemapHdr(hdrIn: vec3<f32>) -> vec3<f32> {
+  let exposed = hdrIn * C.uExposure;
+  let mapped = select(aces(exposed), agx(exposed), C.uTonemap > 0.5);
+  let contrast = clamp(select(C.uContrast, 1.0, C.uContrast <= 0.01), 0.5, 1.8);
+  let sat = clamp(select(C.uSaturation, 1.0, C.uSaturation < 0.0), 0.0, 2.0);
+  let contrasted = clamp((mapped - vec3<f32>(0.5)) * contrast + vec3<f32>(0.5), vec3<f32>(0.0), vec3<f32>(1.0));
+  let luma = dot(contrasted, vec3<f32>(0.2126, 0.7152, 0.0722));
+  return clamp(mix(vec3<f32>(luma), contrasted, sat), vec3<f32>(0.0), vec3<f32>(1.0));
+}
+
 @fragment fn fs(in: PostVSOut) -> @location(0) vec4<f32> {
   let scene = textureSample(uScene, uSamp, in.uv);
   let bloom = textureSample(uBloom, uSamp, in.uv).rgb;
@@ -82,14 +96,26 @@ fn agx(valIn: vec3<f32>) -> vec3<f32> {
   let scSafe = clamp(select(vec3<f32>(0.0), sc, sc == sc), vec3<f32>(0.0), vec3<f32>(65000.0));
   let blSafe = clamp(select(vec3<f32>(0.0), bloom, bloom == bloom), vec3<f32>(0.0), vec3<f32>(65000.0));
   let hdr = scSafe + C.uStrength * blSafe * sa;
-  let exposed = hdr * C.uExposure;
-  let mapped = select(aces(exposed), agx(exposed), C.uTonemap > 0.5);
-  let contrast = clamp(select(C.uContrast, 1.0, C.uContrast <= 0.01), 0.5, 1.8);
-  let sat = clamp(select(C.uSaturation, 1.0, C.uSaturation < 0.0), 0.0, 2.0);
-  let contrasted = clamp((mapped - vec3<f32>(0.5)) * contrast + vec3<f32>(0.5), vec3<f32>(0.0), vec3<f32>(1.0));
-  let luma = dot(contrasted, vec3<f32>(0.2126, 0.7152, 0.0722));
-  let c = clamp(mix(vec3<f32>(luma), contrasted, sat), vec3<f32>(0.0), vec3<f32>(1.0));
-  let d = fract(52.9829189 * fract(0.06711056 * in.pos.x + 0.00583715 * in.pos.y));
-  return vec4<f32>(c + (d - 0.5) * (0.5 / 255.0), 1.0);
+  var c = tonemapHdr(hdr);
+
+  // AMD FidelityFX™ RCAS (Robust Contrast-Adaptive Sharpening, 5-tap anti-ringing)
+  let rcas = clamp(C.uRcasSharpness, 0.0, 1.0);
+  if (rcas > 0.001) {
+    let tx = C.uSceneTexel;
+    let b = tonemapHdr(clamp(textureSample(uScene, uSamp, in.uv + vec2<f32>(0.0, -tx.y)).rgb, vec3<f32>(0.0), vec3<f32>(65000.0)));
+    let d = tonemapHdr(clamp(textureSample(uScene, uSamp, in.uv + vec2<f32>(-tx.x, 0.0)).rgb, vec3<f32>(0.0), vec3<f32>(65000.0)));
+    let f = tonemapHdr(clamp(textureSample(uScene, uSamp, in.uv + vec2<f32>(tx.x, 0.0)).rgb, vec3<f32>(0.0), vec3<f32>(65000.0)));
+    let h = tonemapHdr(clamp(textureSample(uScene, uSamp, in.uv + vec2<f32>(0.0, tx.y)).rgb, vec3<f32>(0.0), vec3<f32>(65000.0)));
+    let mn = min(min(b, d), min(min(f, h), c));
+    let mx = max(max(b, d), max(max(f, h), c));
+    let hitMin = mn / (4.0 * mx + vec3<f32>(1e-5));
+    let hitMax = (vec3<f32>(1.0) - mx) / (4.0 * mn - vec3<f32>(4.0 + 1e-5));
+    let lobeRgb = clamp(-max(hitMin, hitMax), vec3<f32>(-0.1875), vec3<f32>(0.0));
+    let lobe = max(lobeRgb.r, max(lobeRgb.g, lobeRgb.b)) * rcas;
+    c = clamp((c + lobe * (b + d + f + h)) / (1.0 + 4.0 * lobe), vec3<f32>(0.0), vec3<f32>(1.0));
+  }
+
+  let dith = fract(52.9829189 * fract(0.06711056 * in.pos.x + 0.00583715 * in.pos.y));
+  return vec4<f32>(c + (dith - 0.5) * (0.5 / 255.0), 1.0);
 }
 

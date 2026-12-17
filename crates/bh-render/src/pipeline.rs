@@ -7,9 +7,11 @@ use bh_physics::spectrum::{build_planck_lut_rgba32f, PLANCK_LUT_SIZE};
 use bytemuck::{bytes_of, cast_slice};
 
 use crate::fluid2d::Fluid2DSolver;
-use crate::shaders::{BLUR_WGSL, BRIGHT_WGSL, COMPOSE_WGSL, SCENE_WGSL};
+use crate::shaders::{BLUR_WGSL, BRIGHT_WGSL, COMPOSE_WGSL, FFX_DENOISE_WGSL, SCENE_WGSL};
 use crate::star_catalog::{BhCatHeader, StarCatalog};
-use crate::uniforms::{BlurUniforms, BrightUniforms, ComposeUniforms, SceneUniforms};
+use crate::uniforms::{
+    BlurUniforms, BrightUniforms, ComposeUniforms, FfxDenoiseUniforms, SceneUniforms,
+};
 
 const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 const BLOOM_LEVELS: usize = 4;
@@ -151,6 +153,10 @@ struct Targets {
     scene_h: u32,
     _scene_tex: wgpu::Texture,
     scene_view: wgpu::TextureView,
+    denoised_tex: wgpu::Texture,
+    denoised_view: wgpu::TextureView,
+    history_tex: wgpu::Texture,
+    ffx_denoise_bg: wgpu::BindGroup,
     pyr_dims: [(u32, u32); BLOOM_LEVELS],
     _pyr_tex: [wgpu::Texture; BLOOM_LEVELS],
     pyr_views: [wgpu::TextureView; BLOOM_LEVELS],
@@ -163,12 +169,14 @@ struct Targets {
 /// Motor de renderizado HDR con pirámide Dual-Kawase de 4 niveles sobre cualquier `wgpu::Device`/`Queue`.
 pub struct Renderer {
     scene_pipeline: wgpu::RenderPipeline,
+    ffx_denoise_pipeline: wgpu::RenderPipeline,
     bright_pipeline: wgpu::RenderPipeline,
     blur_down_pipeline: wgpu::RenderPipeline,
     blur_up_pipeline: wgpu::RenderPipeline,
     compose_pipeline: wgpu::RenderPipeline,
     sampler: wgpu::Sampler,
     scene_buf: wgpu::Buffer,
+    ffx_denoise_buf: wgpu::Buffer,
     bright_buf: wgpu::Buffer,
     down_bufs: [wgpu::Buffer; BLOOM_LEVELS - 1],
     up_bufs: [wgpu::Buffer; BLOOM_LEVELS - 1],
@@ -277,6 +285,8 @@ impl Renderer {
                 alpha: wgpu::BlendComponent::OVER,
             }),
         );
+        let ffx_denoise_pipeline =
+            create_fullscreen_pipeline(device, "bh-ffx-denoise", FFX_DENOISE_WGSL, HDR_FORMAT);
         let compose_pipeline =
             create_fullscreen_pipeline(device, "bh-compose", COMPOSE_WGSL, target_format);
 
@@ -293,6 +303,11 @@ impl Renderer {
 
         let scene_buf =
             create_uniform_buffer(device, "bh-scene-u", core::mem::size_of::<SceneUniforms>());
+        let ffx_denoise_buf = create_uniform_buffer(
+            device,
+            "bh-ffx-denoise-u",
+            core::mem::size_of::<FfxDenoiseUniforms>(),
+        );
         let bright_buf = create_uniform_buffer(
             device,
             "bh-bright-u",
@@ -391,11 +406,13 @@ impl Renderer {
 
         let targets = Self::build_targets(
             device,
+            &ffx_denoise_pipeline,
             &bright_pipeline,
             &blur_down_pipeline,
             &blur_up_pipeline,
             &compose_pipeline,
             &sampler,
+            &ffx_denoise_buf,
             &bright_buf,
             &down_bufs,
             &up_bufs,
@@ -408,12 +425,14 @@ impl Renderer {
 
         Self {
             scene_pipeline,
+            ffx_denoise_pipeline,
             bright_pipeline,
             blur_down_pipeline,
             blur_up_pipeline,
             compose_pipeline,
             sampler,
             scene_buf,
+            ffx_denoise_buf,
             bright_buf,
             down_bufs,
             up_bufs,
@@ -651,11 +670,13 @@ impl Renderer {
     #[allow(clippy::too_many_arguments)]
     fn build_targets(
         device: &wgpu::Device,
+        ffx_denoise_pipeline: &wgpu::RenderPipeline,
         bright_pipeline: &wgpu::RenderPipeline,
         blur_down_pipeline: &wgpu::RenderPipeline,
         blur_up_pipeline: &wgpu::RenderPipeline,
         compose_pipeline: &wgpu::RenderPipeline,
         sampler: &wgpu::Sampler,
+        ffx_denoise_buf: &wgpu::Buffer,
         bright_buf: &wgpu::Buffer,
         down_bufs: &[wgpu::Buffer; BLOOM_LEVELS - 1],
         up_bufs: &[wgpu::Buffer; BLOOM_LEVELS - 1],
@@ -679,10 +700,50 @@ impl Renderer {
 
         let (scene_tex, scene_view) =
             create_offscreen_target(device, scene_w, scene_h, HDR_FORMAT, "bh-scene-hdr");
+        let (denoised_tex, denoised_view) =
+            create_offscreen_target(device, scene_w, scene_h, HDR_FORMAT, "bh-ffx-denoised-hdr");
+        let history_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("bh-ffx-history-hdr"),
+            size: wgpu::Extent3d {
+                width: scene_w,
+                height: scene_h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: HDR_FORMAT,
+            usage: wgpu::TextureUsages::COPY_DST | wgpu::TextureUsages::TEXTURE_BINDING,
+            view_formats: &[],
+        });
+        let history_view = history_tex.create_view(&wgpu::TextureViewDescriptor::default());
         let (p0_t, p0_v) = create_offscreen_target(device, pyr_dims[0].0, pyr_dims[0].1, HDR_FORMAT, "bh-pyr-0");
         let (p1_t, p1_v) = create_offscreen_target(device, pyr_dims[1].0, pyr_dims[1].1, HDR_FORMAT, "bh-pyr-1");
         let (p2_t, p2_v) = create_offscreen_target(device, pyr_dims[2].0, pyr_dims[2].1, HDR_FORMAT, "bh-pyr-2");
         let (p3_t, p3_v) = create_offscreen_target(device, pyr_dims[3].0, pyr_dims[3].1, HDR_FORMAT, "bh-pyr-3");
+
+        let ffx_denoise_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("bh-ffx-denoise-bg"),
+            layout: &ffx_denoise_pipeline.get_bind_group_layout(0),
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: ffx_denoise_buf.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&scene_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&history_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(sampler),
+                },
+            ],
+        });
 
         let bright_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bh-bright-bg"),
@@ -694,7 +755,7 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&scene_view),
+                    resource: wgpu::BindingResource::TextureView(&denoised_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -748,7 +809,7 @@ impl Renderer {
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&scene_view),
+                    resource: wgpu::BindingResource::TextureView(&denoised_view),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
@@ -769,6 +830,10 @@ impl Renderer {
             scene_h,
             _scene_tex: scene_tex,
             scene_view,
+            denoised_tex,
+            denoised_view,
+            history_tex,
+            ffx_denoise_bg,
             pyr_dims,
             _pyr_tex: [p0_t, p1_t, p2_t, p3_t],
             pyr_views: [p0_v, p1_v, p2_v, p3_v],
@@ -805,11 +870,13 @@ impl Renderer {
         }
         self.targets = Self::build_targets(
             device,
+            &self.ffx_denoise_pipeline,
             &self.bright_pipeline,
             &self.blur_down_pipeline,
             &self.blur_up_pipeline,
             &self.compose_pipeline,
             &self.sampler,
+            &self.ffx_denoise_buf,
             &self.bright_buf,
             &self.down_bufs,
             &self.up_bufs,
@@ -880,7 +947,21 @@ impl Renderer {
         ];
         compose_u.u_aa = self.targets.aa as f32;
 
+        let ffx_denoise_u = FfxDenoiseUniforms {
+            u_texel: [
+                1.0 / self.targets.scene_w as f32,
+                1.0 / self.targets.scene_h as f32,
+            ],
+            u_enable: if compose_u.u_ffx_denoise > 0.05 { 1.0 } else { 0.0 },
+            // compose_u.u_ffx_denoise en (0.05..=1.0] codifica el peso temporal adaptativo (0.18 en reposo, 0.05 en movimiento)
+            u_temporal_alpha: if compose_u.u_ffx_denoise > 0.05 {
+                (compose_u.u_ffx_denoise * 0.22).clamp(0.0, 0.24)
+            } else {
+                0.0
+            },
+        };
         queue.write_buffer(&self.scene_buf, 0, bytes_of(&scene_u));
+        queue.write_buffer(&self.ffx_denoise_buf, 0, bytes_of(&ffx_denoise_u));
         queue.write_buffer(&self.bright_buf, 0, bytes_of(&bright_u));
         for lvl in 0..(BLOOM_LEVELS - 1) {
             let (sw, sh) = self.targets.pyr_dims[lvl];
@@ -906,6 +987,36 @@ impl Renderer {
             &self.scene_bg,
             true,
         );
+        // 1b. AMD FidelityFX™ Spatio-Temporal Ray Denoiser (o passthrough exacto si u_enable == 0)
+        Self::run_pass(
+            encoder,
+            "bh-pass-ffx-denoise",
+            &self.targets.denoised_view,
+            &self.ffx_denoise_pipeline,
+            &self.targets.ffx_denoise_bg,
+            true,
+        );
+        if ffx_denoise_u.u_enable > 0.5 {
+            encoder.copy_texture_to_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.targets.denoised_tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.targets.history_tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
+                wgpu::Extent3d {
+                    width: self.targets.scene_w,
+                    height: self.targets.scene_h,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         // 2. Extracción bright → pyr[0] (media resolución)
         Self::run_pass(
             encoder,
