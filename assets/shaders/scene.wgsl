@@ -421,7 +421,8 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
           let vLen = max(length(vel), 1e-6);
           let nDir = vel / vLen;
           let gGrav = sqrt(max(1.0 - 2.0 * U.uM / max(rr, U.uHorizonR * 1.02), 0.05));
-          let g = clamp(gGrav / (gamma * max(1.0 - beta * dot(nDir, ePhi), 0.15)), 0.12, 3.8);
+          // vel apunta desde la cámara hacia el emisor (-k_phys), luego k_phys·e_phi = -dot(nDir, ePhi)
+          let g = clamp(gGrav / (gamma * max(1.0 + beta * dot(nDir, ePhi), 0.15)), 0.12, 3.8);
           let tObs = max(tempN * U.uGrmhdParams.z * g, 300.0);
           let col = planckBand(tObs);
           let g2 = g * g;

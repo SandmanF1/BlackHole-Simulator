@@ -690,6 +690,69 @@ pub fn probe_grmhd_volume(
     })
 }
 
+/// Centroide horizontal de luminosidad (`< 0` = lado izquierdo más brillante, `> 0` = derecho)
+/// para verificar paridad de beaming Doppler entre disco analítico y GRMHD (R7.4).
+pub fn probe_beaming_parity(
+    width: u32,
+    height: u32,
+    spin: f64,
+    force_software: bool,
+) -> Result<(f64, f64), String> {
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        1,
+    );
+    let hdr = renderer.grmhd_header();
+    let (out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-beam-out",
+    );
+
+    let render_cx = |grmhd: bool| -> Result<f64, String> {
+        let mut u = SceneUniforms::default_for_resolution(width, height);
+        u.u_spin = spin as f32;
+        u.u_horizon_r = kerr_horizon_r(spin, M)
+            .map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
+        u.u_grmhd_enabled = if grmhd { 1.0 } else { 0.0 };
+        u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 1.1];
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bh-beam-enc"),
+            });
+        renderer.render_to_view(&gpu.queue, &mut enc, &out_view, &u);
+        let rb = encode_readback(&gpu.device, &mut enc, &out_tex, width, height, 4);
+        gpu.queue.submit(Some(enc.finish()));
+        let img = map_readback_sync(&gpu.device, &rb)?;
+
+        let mut sum_w = 0.0_f64;
+        let mut sum_xw = 0.0_f64;
+        let w_f = f64::from(width);
+        for (idx, px) in img.as_chunks::<4>().0.iter().enumerate() {
+            let x = (idx % width as usize) as f64;
+            let lum = 0.2126 * f64::from(px[0])
+                + 0.7152 * f64::from(px[1])
+                + 0.0722 * f64::from(px[2]);
+            let ndc_x = ((x + 0.5) / w_f) * 2.0 - 1.0;
+            sum_w += lum;
+            sum_xw += ndc_x * lum;
+        }
+        Ok(if sum_w > 0.0 { sum_xw / sum_w } else { 0.0 })
+    };
+
+    let cx_analytic = render_cx(false)?;
+    let cx_grmhd = render_cx(true)?;
+    Ok((cx_analytic, cx_grmhd))
+}
+
 /// Valida el reporte contra el contrato de `tools/browser-check.sh` para cualquier resolución.
 pub fn assert_probe_contract(report: &ProbeReport) -> Result<(), String> {
     let b = &report.baseline;

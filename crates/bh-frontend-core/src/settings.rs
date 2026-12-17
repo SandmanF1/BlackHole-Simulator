@@ -4,9 +4,82 @@
 use bh_physics::config::{
     DISPLAY_MASS_SUN, KERR_A_STAR, KERR_A_STAR_MAX, QUALITY_PRESETS, QualityPreset,
 };
+use bh_physics::units::geom_to_seconds;
 use serde::{Deserialize, Serialize};
 
 pub const SETTINGS_VERSION: u32 = 1;
+pub const TIME_SPEED_MAX_M_PER_S: f64 = 500.0;
+pub const TIME_SPEED_DEFAULT_M_PER_S: f64 = 12.0;
+pub const TIME_SPEED_PRESETS: &[(f64, &str)] = &[
+    (0.0, "0"),
+    (1.0, "1 M/s"),
+    (12.0, "12 M/s"),
+    (60.0, "60 M/s"),
+    (250.0, "250 M/s"),
+];
+
+/// Modo de evolución dinámica del disco de acreción (R7.4–R7.7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum DiskEvolutionMode {
+    /// Disco analítico Page–Thorne/NT con cizalladura diferencial dual-phase y hotspots.
+    #[default]
+    KinematicAnalytic,
+    /// Volumen 3D/4D `.bhvol` (GRMHD ideal / no radiativo con interpolación advectada).
+    Grmhd4D,
+    /// Solver hidrodinámico compresible 2D en tiempo real vía Compute Shader WGSL.
+    LiveFluid2D,
+}
+
+impl DiskEvolutionMode {
+    pub const ALL: [Self; 3] = [Self::KinematicAnalytic, Self::Grmhd4D, Self::LiveFluid2D];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::KinematicAnalytic => "Cinemático analítico",
+            Self::Grmhd4D => "GRMHD 4D (.bhvol)",
+            Self::LiveFluid2D => "Fluido 2D vivo (Compute)",
+        }
+    }
+
+    pub fn regime_label(self) -> &'static str {
+        match self {
+            Self::KinematicAnalytic => "Page–Thorne / NT analítico + advección Kepleriana Kerr",
+            Self::Grmhd4D => "Volumen GRMHD 3D/4D ideal / no radiativo (emisión Planck)",
+            Self::LiveFluid2D => "Hidrodinámica compresible 2D (α-viscosidad, potencial Kerr)",
+        }
+    }
+}
+
+fn default_time_speed() -> f64 {
+    TIME_SPEED_DEFAULT_M_PER_S
+}
+
+/// Formatea un intervalo en segundos físicos a una cadena legible (`ms`, `s`, `min`, `h`, `d`).
+pub fn format_physical_duration(seconds: f64) -> String {
+    let s = seconds.abs();
+    if !s.is_finite() {
+        return "—".to_string();
+    }
+    if s < 1.0 {
+        format!("{:.2} ms", s * 1e3)
+    } else if s < 60.0 {
+        format!("{s:.2} s")
+    } else if s < 3600.0 {
+        format!("{:.2} min", s / 60.0)
+    } else if s < 86_400.0 {
+        format!("{:.2} h", s / 3600.0)
+    } else {
+        format!("{:.2} d", s / 86_400.0)
+    }
+}
+
+/// Convierte tiempo geométrico `t_m` (en unidades de `M = GM/c³`) a duración física legible.
+pub fn format_geom_time_physical(t_m: f64, mass_sun: f64) -> String {
+    match geom_to_seconds(t_m, mass_sun) {
+        Ok(secs) => format_physical_duration(secs),
+        Err(_) => "—".to_string(),
+    }
+}
 
 /// Ajustes de usuario (modo científico por defecto: Schwarzschild `a*=0`, lente y GR activos).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -20,6 +93,10 @@ pub struct Settings {
     pub disk_view: bool,
     #[serde(default)]
     pub grmhd_enabled: bool,
+    #[serde(default)]
+    pub evolution_mode: DiskEvolutionMode,
+    #[serde(default = "default_time_speed")]
+    pub time_speed_m_per_s: f64,
     pub overlays: bool,
     pub muted: bool,
 }
@@ -35,6 +112,8 @@ impl Default for Settings {
             grav: true,
             disk_view: false,
             grmhd_enabled: false,
+            evolution_mode: DiskEvolutionMode::KinematicAnalytic,
+            time_speed_m_per_s: TIME_SPEED_DEFAULT_M_PER_S,
             overlays: false,
             muted: false,
         }
@@ -63,6 +142,14 @@ impl Settings {
         }
         if self.quality_preset().is_none() {
             return Err(format!("settings.quality desconocido: '{}'", self.quality));
+        }
+        if !self.time_speed_m_per_s.is_finite()
+            || !(0.0..=TIME_SPEED_MAX_M_PER_S).contains(&self.time_speed_m_per_s)
+        {
+            return Err(format!(
+                "settings.time_speed_m_per_s fuera de [0, {TIME_SPEED_MAX_M_PER_S}]: {}",
+                self.time_speed_m_per_s
+            ));
         }
         Ok(())
     }
@@ -102,5 +189,13 @@ mod tests {
         s.spin = 0.5;
         s.quality = "ultra".into();
         assert!(s.validate().is_err());
+
+        s.quality = "media".into();
+        s.time_speed_m_per_s = -1.0;
+        assert!(s.validate().is_err());
+        s.time_speed_m_per_s = 100.0;
+        s.evolution_mode = DiskEvolutionMode::Grmhd4D;
+        s.validate().unwrap();
+        assert!(format_geom_time_physical(100.0, 4.3e6).contains("min"));
     }
 }

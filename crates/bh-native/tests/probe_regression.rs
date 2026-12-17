@@ -3,7 +3,8 @@
 //! disco `0.5380`, spin ratio `3.58`) y contra 780×580 nativo.
 
 use bh_native::probe::{
-    assert_probe_contract, probe_grmhd_volume, probe_kerr_stability, run_probe_suite,
+    assert_probe_contract, probe_beaming_parity, probe_grmhd_volume, probe_kerr_stability,
+    run_probe_suite,
 };
 use bh_physics::config::RENDER_STEPS;
 
@@ -111,4 +112,18 @@ fn grmhd_3d_torus_renders_without_nan_and_preserves_shadow() {
         rep.black_frac
     );
     assert!(rep.regime_label.contains("GRMHD ideal / no radiativo"));
+}
+
+#[test]
+fn grmhd_and_analytic_disk_share_doppler_beaming_orientation() {
+    let (cx_analytic, cx_grmhd) = probe_beaming_parity(480, 360, 0.9, false)
+        .expect("probe_beaming_parity debe renderizar ambos modos");
+    assert!(
+        cx_analytic.abs() > 0.02 && cx_grmhd.abs() > 0.02,
+        "asimetría Doppler demasiado débil: cx_analytic={cx_analytic:.4}, cx_grmhd={cx_grmhd:.4}"
+    );
+    assert!(
+        cx_analytic * cx_grmhd > 0.0,
+        "orientación de beaming Doppler invertida entre disco analítico ({cx_analytic:.4}) y GRMHD ({cx_grmhd:.4})"
+    );
 }

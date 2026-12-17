@@ -9,7 +9,10 @@ use std::time::Instant;
 
 use bh_frontend_core::input::InputState;
 use bh_frontend_core::keymap::{EdgeAction, Keymap};
-use bh_frontend_core::settings::Settings;
+use bh_frontend_core::settings::{
+    format_geom_time_physical, DiskEvolutionMode, Settings, TIME_SPEED_MAX_M_PER_S,
+    TIME_SPEED_PRESETS,
+};
 use bh_physics::config::{
     DEFAULT_SEED, DT_SIM, KERR_A_STAR_MAX, M, MAX_TICKS_PER_FRAME, ORBIT_PRESETS, QUALITY_PRESETS,
     RS, SPIN_PRESETS, STRETCH_GAIN,
@@ -227,7 +230,9 @@ impl InteractiveApp {
         u.u_lens = if self.settings.lens { 1.0 } else { 0.0 };
         u.u_grav = if self.settings.grav { 1.0 } else { 0.0 };
         u.u_disk_view = if self.settings.disk_view { 1.0 } else { 0.0 };
-        u.u_grmhd_enabled = if self.settings.grmhd_enabled { 1.0 } else { 0.0 };
+        let grmhd_active = self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D
+            || self.settings.grmhd_enabled;
+        u.u_grmhd_enabled = if grmhd_active { 1.0 } else { 0.0 };
         if let Some(gpu) = self.gpu.as_ref() {
             let hdr = gpu.renderer.grmhd_header();
             u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 1.1];
@@ -269,7 +274,7 @@ impl InteractiveApp {
         }
 
         if !self.paused {
-            self.visual_time += dt;
+            self.visual_time += dt * self.settings.time_speed_m_per_s;
             if let Ok(step) = advance_accumulator(self.acc, dt, MAX_TICKS_PER_FRAME) {
                 self.acc.carry = step.carry;
                 let ship_cmd = if self.camera.mode == CameraMode::Ship {
@@ -350,6 +355,8 @@ impl InteractiveApp {
         let mut toggle_cam_mode = false;
         let mut screenshot_req = false;
         let mut reset_keymap_req = false;
+        let mut reset_sim_time_req = false;
+        let sim_time_m = self.visual_time;
         let status_msg = self.status_msg.clone();
 
         let gpu = self.gpu.as_mut().expect("gpu inicializado");
@@ -459,15 +466,24 @@ impl InteractiveApp {
                         ui.checkbox(&mut settings.lens, "Lente gravitacional [L]");
                         ui.checkbox(&mut settings.grav, "Gravedad GR [G]");
                         ui.checkbox(&mut settings.disk_view, "Vista solo disco");
-                        ui.checkbox(
-                            &mut settings.grmhd_enabled,
-                            "Volumen GRMHD 3D (.bhvol) ↔ Disco analítico",
-                        );
-                        if settings.grmhd_enabled {
-                            ui.small(format!(
-                                "Régimen: {}",
-                                grmhd_hdr.regime_label()
-                            ));
+                        ui.checkbox(&mut paused, "Pausa [P]");
+
+                        ui.separator();
+                        ui.strong("Evolución dinámica del disco");
+                        ui.horizontal_wrapped(|ui| {
+                            for mode in DiskEvolutionMode::ALL {
+                                if ui
+                                    .selectable_label(settings.evolution_mode == mode, mode.label())
+                                    .clicked()
+                                {
+                                    settings.evolution_mode = mode;
+                                    settings.grmhd_enabled = mode == DiskEvolutionMode::Grmhd4D;
+                                }
+                            }
+                        });
+                        ui.small(format!("Régimen: {}", settings.evolution_mode.regime_label()));
+                        if settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
+                            ui.small(format!("Snapshot: {}", grmhd_hdr.regime_label()));
                             ui.small(format!(
                                 "Malla {:?} · a*={:.2} · Γ={:.2} · max|∇·B|={:.1e}",
                                 grmhd_hdr.dims,
@@ -476,7 +492,36 @@ impl InteractiveApp {
                                 grmhd_hdr.div_b_max
                             ));
                         }
-                        ui.checkbox(&mut paused, "Pausa [P]");
+                        ui.add(
+                            egui::Slider::new(
+                                &mut settings.time_speed_m_per_s,
+                                0.0..=TIME_SPEED_MAX_M_PER_S,
+                            )
+                            .logarithmic(true)
+                            .text("Velocidad [M/s]"),
+                        );
+                        ui.horizontal(|ui| {
+                            for &(spd, lbl) in TIME_SPEED_PRESETS {
+                                if ui
+                                    .selectable_label(
+                                        (settings.time_speed_m_per_s - spd).abs() < 1e-3,
+                                        lbl,
+                                    )
+                                    .clicked()
+                                {
+                                    settings.time_speed_m_per_s = spd;
+                                }
+                            }
+                            if ui.button("t=0").clicked() {
+                                reset_sim_time_req = true;
+                            }
+                        });
+                        ui.small(format!(
+                            "t_sim = {:.1} M ({}) · 1 M = {}",
+                            sim_time_m,
+                            format_geom_time_physical(sim_time_m, settings.mass_sun),
+                            format_geom_time_physical(1.0, settings.mass_sun),
+                        ));
 
                         ui.separator();
                         ui.horizontal(|ui| {
@@ -605,6 +650,9 @@ impl InteractiveApp {
         }
         if let Some(idx) = reset_req {
             self.reset_orbit(idx);
+        }
+        if reset_sim_time_req {
+            self.visual_time = 0.0;
         }
         if reset_keymap_req {
             self.keymap = Keymap::default();
