@@ -5,6 +5,7 @@ use std::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
 use std::sync::mpsc;
+use std::time::Instant;
 
 use bh_physics::config::{AA_SUPERSAMPLE_DEFAULT, B_CRIT, CAM_POS, CAM_WORLD_UP, M, RENDER_FOCAL};
 use bh_physics::kerr::horizon_r as kerr_horizon_r;
@@ -387,6 +388,84 @@ pub fn analytical_shadow_edge(width: u32, height: u32) -> (f64, f64) {
     }
     let right_edge = 0.5 * (lo + hi);
     (left, right_edge)
+}
+
+/// Resultado de benchmark headless de N frames del pipeline completo HDR de 5 pasadas.
+#[derive(Debug, Clone)]
+pub struct BenchReport {
+    pub adapter_name: String,
+    pub backend: String,
+    pub width: u32,
+    pub height: u32,
+    pub frames: u32,
+    pub total_ms: f64,
+    pub avg_ms: f64,
+    pub fps: f64,
+}
+
+/// Ejecuta `frames` frames consecutivos del pipeline HDR completo (con warmup previo) y mide FPS/ms reales.
+pub fn run_benchmark(
+    width: u32,
+    height: u32,
+    frames: u32,
+    force_software: bool,
+) -> Result<BenchReport, String> {
+    let frames = frames.max(1);
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        AA_SUPERSAMPLE_DEFAULT,
+    );
+    let (_tex, view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-bench-out",
+    );
+    let mut uniforms = SceneUniforms::default_for_resolution(width, height);
+
+    // Warmup (2 frames) para estabilizar caches y pipelines en GPU.
+    for _ in 0..2 {
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        renderer.render_to_view(&gpu.queue, &mut enc, &view, &uniforms);
+        gpu.queue.submit(Some(enc.finish()));
+    }
+    gpu.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| format!("warmup poll error: {e}"))?;
+
+    let t0 = Instant::now();
+    for i in 0..frames {
+        uniforms.u_time = (i as f32) * (1.0 / 60.0);
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        renderer.render_to_view(&gpu.queue, &mut enc, &view, &uniforms);
+        gpu.queue.submit(Some(enc.finish()));
+    }
+    gpu.device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .map_err(|e| format!("bench poll error: {e}"))?;
+    let total_ms = t0.elapsed().as_secs_f64() * 1000.0;
+    let avg_ms = total_ms / f64::from(frames);
+    let fps = if avg_ms > 0.0 { 1000.0 / avg_ms } else { 0.0 };
+
+    Ok(BenchReport {
+        adapter_name: gpu.adapter_name,
+        backend: gpu.backend,
+        width,
+        height,
+        frames,
+        total_ms,
+        avg_ms,
+        fps,
+    })
 }
 
 /// Valida el reporte contra el contrato de `tools/browser-check.sh` para cualquier resolución.

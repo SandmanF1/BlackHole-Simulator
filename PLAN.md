@@ -118,7 +118,7 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
   - Mantener serialización limpia (sin depender de DOM ni de JS) y portar tests de `tests/frontend/`.
   - **Gate:** `./verify-rust.sh` verde (incluyendo `wasm32`).
 
-- [ ] **R3.2 — Ventana nativa (`winit` + `egui-wgpu`) en `bh-native`**
+- [x] **R3.2 — Ventana nativa (`winit` + `egui-wgpu`) en `bh-native`**
   - Implementar bucle de eventos `winit 0.30`, superficie `wgpu`, renderizador `bh-render` y capa UI `egui-wgpu 0.38`:
     - Panel de parámetros físicos (masa, espín `a*`, modo Schwarzschild/Kerr, calidad, toggles de lente/gravedad/disco/redshift).
     - Panel de controles/instrucciones, keybindings editables con persistencia local (JSON en disco solo en `bh-native`), selector cámara libre / nave, telemetría en vivo (FPS, frame-time ms, `r/r_s`, velocidad, dilatación temporal), captura PNG.

@@ -1,0 +1,791 @@
+//! Aplicación nativa interactiva (`winit 0.30` + `wgpu 30` + `egui-wgpu 0.38` + `egui-winit 0.38`).
+//!
+//! Conecta `bh-physics` + `bh-render` + `bh-frontend-core` con ventana interactiva,
+//! panel científico en vivo, persistencia local de ajustes/keybindings y captura PNG.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+use bh_frontend_core::input::InputState;
+use bh_frontend_core::keymap::{EdgeAction, Keymap};
+use bh_frontend_core::settings::Settings;
+use bh_physics::config::{
+    DEFAULT_SEED, DT_SIM, KERR_A_STAR_MAX, M, MAX_TICKS_PER_FRAME, ORBIT_PRESETS, QUALITY_PRESETS,
+    RS, STRETCH_GAIN,
+};
+use bh_physics::kerr::horizon_r as kerr_horizon_r;
+use bh_physics::ship::ShipSpawnOpts;
+use bh_physics::sim::{
+    advance_accumulator, capture_flash_level, create_sim, step_sim, telemetry, Accumulator,
+    FrameInput, Sim, SimOpts,
+};
+use bh_physics::state::{Phase, PhaseCommand};
+use bh_physics::units::MASS_PRESETS;
+use bh_render::camera::{create_camera, update_camera, CameraInput, CameraMode, CameraState};
+use bh_render::pipeline::{
+    create_offscreen_target, encode_readback, strip_row_padding, Renderer,
+};
+use bh_render::uniforms::SceneUniforms;
+use winit::application::ApplicationHandler;
+use winit::dpi::PhysicalSize;
+use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
+use winit::window::{Window, WindowId};
+
+use crate::probe::write_png;
+
+fn config_dir() -> Option<PathBuf> {
+    let base = std::env::var_os("XDG_CONFIG_HOME")
+        .map(PathBuf::from)
+        .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config")))?;
+    Some(base.join("blackhole-sim"))
+}
+
+fn load_settings() -> Settings {
+    let Some(dir) = config_dir() else {
+        return Settings::default();
+    };
+    std::fs::read_to_string(dir.join("settings.json"))
+        .ok()
+        .and_then(|raw| Settings::from_json(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_settings(settings: &Settings) {
+    if let (Some(dir), Ok(json)) = (config_dir(), settings.to_json()) {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("settings.json"), json);
+    }
+}
+
+fn load_keymap() -> Keymap {
+    let Some(dir) = config_dir() else {
+        return Keymap::default();
+    };
+    std::fs::read_to_string(dir.join("keymap.json"))
+        .ok()
+        .and_then(|raw| Keymap::from_json(&raw).ok())
+        .unwrap_or_default()
+}
+
+fn save_keymap(keymap: &Keymap) {
+    if let (Some(dir), Ok(json)) = (config_dir(), keymap.to_json()) {
+        let _ = std::fs::create_dir_all(&dir);
+        let _ = std::fs::write(dir.join("keymap.json"), json);
+    }
+}
+
+fn keycode_to_dom(code: KeyCode) -> Option<&'static str> {
+    Some(match code {
+        KeyCode::KeyW => "KeyW",
+        KeyCode::KeyS => "KeyS",
+        KeyCode::KeyA => "KeyA",
+        KeyCode::KeyD => "KeyD",
+        KeyCode::KeyX => "KeyX",
+        KeyCode::Space => "Space",
+        KeyCode::ShiftLeft => "ShiftLeft",
+        KeyCode::ShiftRight => "ShiftRight",
+        KeyCode::ArrowUp => "ArrowUp",
+        KeyCode::ArrowDown => "ArrowDown",
+        KeyCode::ArrowLeft => "ArrowLeft",
+        KeyCode::ArrowRight => "ArrowRight",
+        KeyCode::KeyC => "KeyC",
+        KeyCode::KeyP => "KeyP",
+        KeyCode::Enter => "Enter",
+        KeyCode::KeyR => "KeyR",
+        KeyCode::Digit1 => "Digit1",
+        KeyCode::Digit2 => "Digit2",
+        KeyCode::Digit3 => "Digit3",
+        KeyCode::Digit4 => "Digit4",
+        KeyCode::KeyM => "KeyM",
+        KeyCode::KeyF => "KeyF",
+        KeyCode::KeyO => "KeyO",
+        KeyCode::KeyL => "KeyL",
+        KeyCode::KeyG => "KeyG",
+        KeyCode::KeyE => "KeyE",
+        KeyCode::F1 => "F1",
+        _ => return None,
+    })
+}
+
+struct GpuWindowState {
+    window: Arc<Window>,
+    surface: wgpu::Surface<'static>,
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    surface_config: wgpu::SurfaceConfiguration,
+    renderer: Renderer,
+    egui_ctx: egui::Context,
+    egui_state: egui_winit::State,
+    egui_renderer: egui_wgpu::Renderer,
+    adapter_name: String,
+}
+
+struct InteractiveApp {
+    gpu: Option<GpuWindowState>,
+    sim: Sim,
+    acc: Accumulator,
+    camera: CameraState,
+    settings: Settings,
+    keymap: Keymap,
+    input: InputState,
+    paused: bool,
+    panel_open: bool,
+    mouse_drag: bool,
+    last_cursor: Option<(f64, f64)>,
+    visual_time: f64,
+    capture_flash_frames: u32,
+    last_frame: Instant,
+    fps_smooth: f64,
+    frame_ms_smooth: f64,
+    status_msg: String,
+    request_screenshot: bool,
+}
+
+impl InteractiveApp {
+    fn new() -> Self {
+        let mut sim = create_sim(DEFAULT_SEED, SimOpts::default()).expect("sim inicial");
+        sim = step_sim(
+            &sim,
+            &FrameInput {
+                phase_command: Some(PhaseCommand::Start),
+                ..FrameInput::default()
+            },
+        )
+        .expect("transición start");
+
+        Self {
+            gpu: None,
+            sim,
+            acc: Accumulator::default(),
+            camera: CameraState::default(),
+            settings: load_settings(),
+            keymap: load_keymap(),
+            input: InputState::default(),
+            paused: false,
+            panel_open: true,
+            mouse_drag: false,
+            last_cursor: None,
+            visual_time: 0.0,
+            capture_flash_frames: 0,
+            last_frame: Instant::now(),
+            fps_smooth: 60.0,
+            frame_ms_smooth: 16.6,
+            status_msg: String::new(),
+            request_screenshot: false,
+        }
+    }
+
+    fn reset_orbit(&mut self, preset_idx: usize) {
+        let preset = &ORBIT_PRESETS[preset_idx.min(ORBIT_PRESETS.len() - 1)];
+        let opts = SimOpts {
+            spawn: ShipSpawnOpts {
+                r: preset.r,
+                e: preset.e.unwrap_or(0.0),
+                at_rest: preset.at_rest,
+                ..ShipSpawnOpts::default()
+            },
+            ..SimOpts::default()
+        };
+        if let Ok(s0) = create_sim(DEFAULT_SEED, opts) {
+            if let Ok(s1) = step_sim(
+                &s0,
+                &FrameInput {
+                    phase_command: Some(PhaseCommand::Start),
+                    ..FrameInput::default()
+                },
+            ) {
+                self.sim = s1;
+                self.acc = Accumulator::default();
+                self.capture_flash_frames = 0;
+                self.status_msg = format!("Órbita: {}", preset.name);
+            }
+        }
+    }
+
+    fn build_uniforms(&self, width: u32, height: u32) -> SceneUniforms {
+        let mut u = SceneUniforms::default_for_resolution(width, height);
+        u.u_cam_pos = [
+            self.camera.pos[0] as f32,
+            self.camera.pos[1] as f32,
+            self.camera.pos[2] as f32,
+        ];
+        u.u_cam_basis = SceneUniforms::pack_basis(&self.camera.basis);
+        let preset = self
+            .settings
+            .quality_preset()
+            .unwrap_or(&QUALITY_PRESETS[1]);
+        u.u_steps = preset.steps as i32;
+        u.u_spin = self.settings.spin as f32;
+        u.u_horizon_r = if self.settings.spin > 0.0 {
+            kerr_horizon_r(self.settings.spin, M).unwrap_or(RS) as f32
+        } else {
+            RS as f32
+        };
+        u.u_lens = if self.settings.lens { 1.0 } else { 0.0 };
+        u.u_grav = if self.settings.grav { 1.0 } else { 0.0 };
+        u.u_disk_view = if self.settings.disk_view { 1.0 } else { 0.0 };
+        u.u_time = self.visual_time as f32;
+        if self.sim.state.phase == Phase::Captured {
+            let lvl = capture_flash_level(self.capture_flash_frames);
+            u.u_redshift = lvl as f32;
+            u.u_stretch = (lvl * STRETCH_GAIN) as f32;
+        }
+        u
+    }
+
+    fn step_simulation(&mut self, dt: f64) {
+        let frame = self.input.take_frame(&self.keymap);
+
+        if frame.has_edge(EdgeAction::Pause) {
+            self.paused = !self.paused;
+        }
+        if frame.has_edge(EdgeAction::PanelToggle) {
+            self.panel_open = !self.panel_open;
+        }
+        if frame.has_edge(EdgeAction::LensToggle) {
+            self.settings.lens = !self.settings.lens;
+            save_settings(&self.settings);
+        }
+        if frame.has_edge(EdgeAction::GravToggle) {
+            self.settings.grav = !self.settings.grav;
+            save_settings(&self.settings);
+        }
+        if frame.has_edge(EdgeAction::Restart) || frame.has_edge(EdgeAction::Preset1) {
+            self.reset_orbit(0);
+        } else if frame.has_edge(EdgeAction::Preset2) {
+            self.reset_orbit(1);
+        } else if frame.has_edge(EdgeAction::Preset3) {
+            self.reset_orbit(2);
+        } else if frame.has_edge(EdgeAction::Preset4) {
+            self.reset_orbit(3);
+        }
+
+        if !self.paused {
+            self.visual_time += dt;
+            if let Ok(step) = advance_accumulator(self.acc, dt, MAX_TICKS_PER_FRAME) {
+                self.acc.carry = step.carry;
+                let ship_cmd = if self.camera.mode == CameraMode::Ship {
+                    frame.to_ship_commands()
+                } else {
+                    bh_physics::ship::ThrustCommands::default()
+                };
+                let input = FrameInput {
+                    commands: ship_cmd,
+                    dt: DT_SIM,
+                    phase_command: None,
+                    orient: None,
+                };
+                for _ in 0..step.ticks {
+                    if let Ok(next) = step_sim(&self.sim, &input) {
+                        self.sim = next;
+                    }
+                }
+            }
+            if self.sim.state.phase == Phase::Captured {
+                self.capture_flash_frames = self.capture_flash_frames.saturating_add(1);
+            }
+        }
+
+        let cam_input = CameraInput {
+            thrust_forward: frame.thrust_forward,
+            thrust_left: frame.thrust_left,
+            thrust_up: frame.thrust_up,
+            mouse_dx: frame.mouse_dx,
+            mouse_dy: frame.mouse_dy,
+            cam_yaw: frame.cam_yaw,
+            cam_pitch: frame.cam_pitch,
+            camera_toggle: frame.has_edge(EdgeAction::CameraToggle),
+        };
+        if let Ok(next_cam) = update_camera(
+            &self.camera,
+            &cam_input,
+            self.sim.ship.pos,
+            self.sim.state.phase,
+            dt,
+        ) {
+            self.camera = next_cam;
+        }
+    }
+
+    fn render_frame(&mut self) {
+        let now = Instant::now();
+        let dt = (now - self.last_frame).as_secs_f64().clamp(0.0, 0.1);
+        self.last_frame = now;
+        let ms = dt * 1000.0;
+        self.frame_ms_smooth = self.frame_ms_smooth * 0.9 + ms * 0.1;
+        if self.frame_ms_smooth > 0.0 {
+            self.fps_smooth = 1000.0 / self.frame_ms_smooth;
+        }
+
+        self.step_simulation(dt);
+
+        let Some(gpu) = self.gpu.as_ref() else {
+            return;
+        };
+        let width = gpu.surface_config.width;
+        let height = gpu.surface_config.height;
+        if width == 0 || height == 0 {
+            return;
+        }
+
+        let uniforms = self.build_uniforms(width, height);
+        let tel = telemetry(&self.sim).ok();
+        let adapter_name = gpu.adapter_name.clone();
+        let fps = self.fps_smooth;
+        let frame_ms = self.frame_ms_smooth;
+        let cam_mode = self.camera.mode;
+        let mut settings = self.settings.clone();
+        let mut paused = self.paused;
+        let mut panel_open = self.panel_open;
+        let mut reset_req: Option<usize> = None;
+        let mut toggle_cam_mode = false;
+        let mut screenshot_req = false;
+        let mut reset_keymap_req = false;
+        let status_msg = self.status_msg.clone();
+
+        let gpu = self.gpu.as_mut().expect("gpu inicializado");
+        let preset_aa = settings.quality_preset().map_or(1, |p| p.aa);
+        gpu.renderer.resize(&gpu.device, width, height, preset_aa);
+
+        let frame = match gpu.surface.get_current_texture() {
+            wgpu::CurrentSurfaceTexture::Success(f)
+            | wgpu::CurrentSurfaceTexture::Suboptimal(f) => f,
+            wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated => {
+                gpu.surface.configure(&gpu.device, &gpu.surface_config);
+                return;
+            }
+            wgpu::CurrentSurfaceTexture::Timeout
+            | wgpu::CurrentSurfaceTexture::Occluded
+            | wgpu::CurrentSurfaceTexture::Validation => return,
+        };
+        let view = frame
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+
+        let raw_input = gpu.egui_state.take_egui_input(&gpu.window);
+        let full_output = gpu.egui_ctx.run_ui(raw_input, |ui| {
+            let ctx = ui.ctx();
+            egui::Area::new(egui::Id::unique("hud-top"))
+                .fixed_pos(egui::pos2(12.0, 12.0))
+                .show(ctx, |ui| {
+                    egui::Frame::popup(ui.style()).show(ui, |ui| {
+                        ui.label(format!(
+                            "BlackHole/Alone (Rust/wgpu) · {adapter_name} · {:.1} FPS ({:.2} ms)",
+                            fps, frame_ms
+                        ));
+                        if let Some(t) = tel {
+                            ui.label(format!(
+                                "r={:.2} r_s | v={:.3}c | z={:.3} | dτ/dt={:.3} | fuel={:.1} kg | fase={}",
+                                t.r / RS,
+                                t.v,
+                                t.z_grav,
+                                t.dilation,
+                                t.fuel,
+                                t.phase.as_str()
+                            ));
+                        }
+                    });
+                });
+
+            if panel_open {
+                egui::Window::new("Parámetros científicos")
+                    .anchor(egui::Align2::RIGHT_TOP, [-12.0, 12.0])
+                    .resizable(true)
+                    .default_width(280.0)
+                    .show(ctx, |ui| {
+                        ui.heading("Parámetros científicos");
+                        ui.separator();
+
+                        ui.add(
+                            egui::Slider::new(&mut settings.spin, 0.0..=KERR_A_STAR_MAX)
+                                .text("Spin Kerr a*"),
+                        );
+                        ui.label(if settings.spin > 0.0 {
+                            "Modelo: Kerr parametrizado"
+                        } else {
+                            "Modelo: Schwarzschild exacto"
+                        });
+
+                        ui.horizontal(|ui| {
+                            ui.label("Calidad:");
+                            for p in QUALITY_PRESETS {
+                                if ui
+                                    .selectable_label(settings.quality == p.id, p.label)
+                                    .clicked()
+                                {
+                                    settings.quality = p.id.to_string();
+                                }
+                            }
+                        });
+
+                        ui.horizontal(|ui| {
+                            ui.label("Masa display:");
+                            for m in MASS_PRESETS {
+                                if ui
+                                    .selectable_label(
+                                        (settings.mass_sun - m.m_solar).abs() < 1e-3,
+                                        m.id,
+                                    )
+                                    .clicked()
+                                {
+                                    settings.mass_sun = m.m_solar;
+                                }
+                            }
+                        });
+
+                        ui.checkbox(&mut settings.lens, "Lente gravitacional [L]");
+                        ui.checkbox(&mut settings.grav, "Gravedad GR [G]");
+                        ui.checkbox(&mut settings.disk_view, "Vista solo disco");
+                        ui.checkbox(&mut paused, "Pausa [P]");
+
+                        ui.separator();
+                        ui.horizontal(|ui| {
+                            if ui
+                                .button(match cam_mode {
+                                    CameraMode::Free => "Cámara: Libre [C]",
+                                    CameraMode::Ship => "Cámara: Nave [C]",
+                                })
+                                .clicked()
+                            {
+                                toggle_cam_mode = true;
+                            }
+                            if ui.button("Captura PNG").clicked() {
+                                screenshot_req = true;
+                            }
+                        });
+
+                        ui.separator();
+                        ui.label("Presets orbitales [1–4]:");
+                        for (i, p) in ORBIT_PRESETS.iter().enumerate() {
+                            if ui.button(format!("[{}] {}", i + 1, p.name)).clicked() {
+                                reset_req = Some(i);
+                            }
+                        }
+
+                        ui.separator();
+                        ui.collapsing("Controles [F1 panel]", |ui| {
+                            ui.label("WASD / Espacio / X: mover o propulsar");
+                            ui.label("Arrastrar ratón / Flechas: rotar cámara");
+                            ui.label("C: cámara libre/nave · P: pausa · R: reiniciar");
+                            if ui.button("Restaurar keybindings").clicked() {
+                                reset_keymap_req = true;
+                            }
+                        });
+
+                        if !status_msg.is_empty() {
+                            ui.separator();
+                            ui.label(&status_msg);
+                        }
+                        if ui.button("Ocultar panel [F1]").clicked() {
+                            panel_open = false;
+                        }
+                    });
+            }
+        });
+
+        gpu.egui_state
+            .handle_platform_output(&gpu.window, full_output.platform_output);
+
+        let screen_descriptor = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: [width, height],
+            pixels_per_point: gpu.window.scale_factor() as f32,
+        };
+        let tris = gpu
+            .egui_ctx
+            .tessellate(full_output.shapes, full_output.pixels_per_point);
+
+        let mut encoder = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bh-interactive-encoder"),
+            });
+
+        // 1. Escena relativista HDR (5 pasadas → swapchain)
+        gpu.renderer
+            .render_to_view(&gpu.queue, &mut encoder, &view, &uniforms);
+
+        // 2. Capa UI egui-wgpu encima
+        for (id, deltas) in &full_output.textures_delta.set {
+            for delta in deltas {
+                gpu.egui_renderer
+                    .update_texture(&gpu.device, &gpu.queue, *id, delta);
+            }
+        }
+        let extra_cmds = gpu.egui_renderer.update_buffers(
+            &gpu.device,
+            &gpu.queue,
+            &mut encoder,
+            &tris,
+            &screen_descriptor,
+        );
+        {
+            let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("bh-egui-pass"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: &view,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Load,
+                        store: wgpu::StoreOp::Store,
+                    },
+                    depth_slice: None,
+                })],
+                depth_stencil_attachment: None,
+                timestamp_writes: None,
+                occlusion_query_set: None,
+                multiview_mask: None,
+            });
+            gpu.egui_renderer
+                .render(&mut pass.forget_lifetime(), &tris, &screen_descriptor);
+        }
+        for id in &full_output.textures_delta.free {
+            gpu.egui_renderer.free_texture(id);
+        }
+
+        let mut cmds = extra_cmds;
+        cmds.push(encoder.finish());
+        gpu.queue.submit(cmds);
+        gpu.queue.present(frame);
+
+        // Sincronizar cambios de UI al estado
+        if settings != self.settings {
+            self.settings = settings;
+            save_settings(&self.settings);
+        }
+        self.paused = paused;
+        self.panel_open = panel_open;
+        if toggle_cam_mode {
+            let next_mode = match self.camera.mode {
+                CameraMode::Free => CameraMode::Ship,
+                CameraMode::Ship => CameraMode::Free,
+            };
+            if let Ok(cam) = create_camera(next_mode, self.camera.pos) {
+                self.camera = cam;
+            }
+        }
+        if let Some(idx) = reset_req {
+            self.reset_orbit(idx);
+        }
+        if reset_keymap_req {
+            self.keymap = Keymap::default();
+            save_keymap(&self.keymap);
+            self.status_msg = "Keybindings restaurados".into();
+        }
+        if screenshot_req || self.request_screenshot {
+            self.request_screenshot = false;
+            self.save_screenshot_offscreen(width, height, &uniforms);
+        }
+    }
+
+    fn save_screenshot_offscreen(&mut self, width: u32, height: u32, uniforms: &SceneUniforms) {
+        let Some(gpu) = self.gpu.as_ref() else {
+            return;
+        };
+        let (tex, view) = create_offscreen_target(
+            &gpu.device,
+            width,
+            height,
+            wgpu::TextureFormat::Rgba8Unorm,
+            "bh-shot-tex",
+        );
+        let shot_renderer = Renderer::new(
+            &gpu.device,
+            wgpu::TextureFormat::Rgba8Unorm,
+            width,
+            height,
+            1,
+        );
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bh-shot-enc"),
+            });
+        shot_renderer.render_to_view(&gpu.queue, &mut enc, &view, uniforms);
+        let rb = encode_readback(&gpu.device, &mut enc, &tex, width, height, 4);
+        gpu.queue.submit(Some(enc.finish()));
+
+        let slice = rb.buffer.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |res| {
+            let _ = tx.send(res);
+        });
+        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
+        if let Ok(Ok(())) = rx.recv() {
+            if let Ok(data) = slice.get_mapped_range() {
+                let rgba = strip_row_padding(&data, width, height, 4, rb.bytes_per_row);
+                drop(data);
+                rb.buffer.unmap();
+                let path = PathBuf::from("blackhole-shot.png");
+                match write_png(&path, width, height, &rgba) {
+                    Ok(()) => self.status_msg = format!("Captura guardada: {}", path.display()),
+                    Err(e) => self.status_msg = format!("Error PNG: {e}"),
+                }
+            }
+        }
+    }
+}
+
+impl ApplicationHandler for InteractiveApp {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.gpu.is_some() {
+            return;
+        }
+        let attrs = Window::default_attributes()
+            .with_title("BlackHole/Alone — Simulador Relativista (Rust/wgpu)")
+            .with_inner_size(PhysicalSize::new(1280u32, 720u32));
+        let window = Arc::new(
+            event_loop
+                .create_window(attrs)
+                .expect("no se pudo crear la ventana winit"),
+        );
+        let size = window.inner_size();
+        let width = size.width.max(1);
+        let height = size.height.max(1);
+
+        let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+        let surface = instance
+            .create_surface(window.clone())
+            .expect("create_surface falló");
+        let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+            power_preference: wgpu::PowerPreference::HighPerformance,
+            compatible_surface: Some(&surface),
+            ..wgpu::RequestAdapterOptions::default()
+        }))
+        .expect("sin adaptador wgpu compatible con superficie");
+        let adapter_name = adapter.get_info().name;
+        let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+            label: Some("bh-interactive-device"),
+            required_features: wgpu::Features::empty(),
+            required_limits: wgpu::Limits::default(),
+            memory_hints: wgpu::MemoryHints::default(),
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
+            trace: wgpu::Trace::Off,
+        }))
+        .expect("request_device falló");
+
+        let caps = surface.get_capabilities(&adapter);
+        let format = caps
+            .formats
+            .iter()
+            .copied()
+            .find(|f| !f.is_srgb())
+            .unwrap_or(caps.formats[0]);
+        let surface_config = wgpu::SurfaceConfiguration {
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            format,
+            width,
+            height,
+            present_mode: wgpu::PresentMode::AutoVsync,
+            alpha_mode: caps.alpha_modes[0],
+            color_space: wgpu::SurfaceColorSpace::default(),
+            view_formats: vec![],
+            desired_maximum_frame_latency: 2,
+        };
+        surface.configure(&device, &surface_config);
+
+        let aa = self.settings.quality_preset().map_or(1, |p| p.aa);
+        let renderer = Renderer::new(&device, format, width, height, aa);
+        let egui_ctx = egui::Context::default();
+        let egui_state = egui_winit::State::new(
+            egui_ctx.clone(),
+            egui::ViewportId::ROOT,
+            &window,
+            Some(window.scale_factor() as f32),
+            None,
+            None,
+        );
+        let egui_renderer = egui_wgpu::Renderer::new(
+            &device,
+            format,
+            egui_wgpu::RendererOptions::default(),
+        );
+
+        self.gpu = Some(GpuWindowState {
+            window,
+            surface,
+            device,
+            queue,
+            surface_config,
+            renderer,
+            egui_ctx,
+            egui_state,
+            egui_renderer,
+            adapter_name,
+        });
+    }
+
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        _window_id: WindowId,
+        event: WindowEvent,
+    ) {
+        let mut consumed_by_ui = false;
+        if let Some(gpu) = self.gpu.as_mut() {
+            let resp = gpu.egui_state.on_window_event(&gpu.window, &event);
+            consumed_by_ui = resp.consumed;
+        }
+
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(new_size) => {
+                if let Some(gpu) = self.gpu.as_mut() {
+                    if new_size.width > 0 && new_size.height > 0 {
+                        gpu.surface_config.width = new_size.width;
+                        gpu.surface_config.height = new_size.height;
+                        gpu.surface.configure(&gpu.device, &gpu.surface_config);
+                    }
+                }
+            }
+            WindowEvent::KeyboardInput { event, .. } if !consumed_by_ui => {
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    if let Some(dom) = keycode_to_dom(code) {
+                        match event.state {
+                            ElementState::Pressed => self.input.key_down(dom, &self.keymap),
+                            ElementState::Released => self.input.key_up(dom),
+                        }
+                    }
+                }
+            }
+            WindowEvent::MouseInput {
+                state,
+                button: MouseButton::Left,
+                ..
+            } if !consumed_by_ui => {
+                self.mouse_drag = state == ElementState::Pressed;
+                if !self.mouse_drag {
+                    self.last_cursor = None;
+                }
+            }
+            WindowEvent::CursorMoved { position, .. } if self.mouse_drag && !consumed_by_ui => {
+                if let Some((lx, ly)) = self.last_cursor {
+                    self.input
+                        .add_mouse_delta(position.x - lx, position.y - ly);
+                }
+                self.last_cursor = Some((position.x, position.y));
+            }
+            WindowEvent::RedrawRequested => {
+                self.render_frame();
+            }
+            _ => {}
+        }
+    }
+
+    fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
+        if let Some(gpu) = self.gpu.as_ref() {
+            gpu.window.request_redraw();
+        }
+    }
+}
+
+/// Lanza la aplicación nativa interactiva (`winit` + `wgpu` + `egui-wgpu`).
+pub fn run_interactive() -> Result<(), String> {
+    let event_loop = EventLoop::new().map_err(|e| format!("EventLoop::new falló: {e}"))?;
+    let mut app = InteractiveApp::new();
+    event_loop
+        .run_app(&mut app)
+        .map_err(|e| format!("run_app falló: {e}"))
+}

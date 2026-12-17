@@ -22,6 +22,7 @@ bytemuck = { version = "1.25.2", features = ["derive"] }
 clap = { version = "4.6.10", features = ["derive"] }
 egui = "0.38.1"
 egui-wgpu = "0.38.1"
+egui-winit = "0.38.1"
 png = "0.18.1"
 pollster = "1.0.3"
 rayon = "1.12.0"

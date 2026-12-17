@@ -1,11 +1,12 @@
-//! Binario nativo (`winit` + `egui-wgpu` + CLI `--probe`/`--render`).
+//! Binario nativo (`winit` + `egui-wgpu` + CLI `--probe`/`--bench`).
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use bh_frontend_core::FrontendConfig;
-use bh_native::probe::{analytical_shadow_edge, assert_probe_contract, run_probe_suite};
-use bh_physics::MetricHeader;
+use bh_native::app::run_interactive;
+use bh_native::probe::{
+    analytical_shadow_edge, assert_probe_contract, run_benchmark, run_probe_suite,
+};
 use clap::Parser;
 
 #[derive(Debug, Parser)]
@@ -17,6 +18,14 @@ struct Cli {
     /// Ejecuta la sonda headless de paridad visual (baseline, disco, spin Kerr).
     #[arg(long)]
     probe: bool,
+
+    /// Ejecuta un benchmark headless de N frames del pipeline HDR completo.
+    #[arg(long)]
+    bench: bool,
+
+    /// Número de frames para `--bench`.
+    #[arg(long, default_value_t = 120)]
+    frames: u32,
 
     /// Ancho del render headless en píxeles.
     #[arg(long, default_value_t = 780)]
@@ -30,20 +39,13 @@ struct Cli {
     #[arg(long)]
     software: bool,
 
-    /// Ruta de salida para exportar el frame baseline como PNG.
+    /// Ruta de salida para exportar el frame baseline como PNG (con `--probe`).
     #[arg(long)]
     out: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
-
-    // Asegura el enlace de winit, egui y egui-wgpu en el binario nativo (app interactiva en R3.2).
-    let _egui_ctx = egui::Context::default();
-    let _winit_attr = winit::window::Window::default_attributes();
-    let _egui_wgpu_type = core::any::type_name::<egui_wgpu::Renderer>();
-    let _cfg = FrontendConfig::default();
-    let _metric = MetricHeader::default();
 
     if cli.probe {
         match run_probe_suite(cli.width, cli.height, cli.software, cli.out.as_deref()) {
@@ -91,10 +93,24 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         }
+    } else if cli.bench {
+        match run_benchmark(cli.width, cli.height, cli.frames, cli.software) {
+            Ok(b) => {
+                println!(
+                    "bh-native --bench [{} / {}] {}x{} ({} frames): {:.2} ms total | {:.3} ms/frame | {:.1} FPS",
+                    b.adapter_name, b.backend, b.width, b.height, b.frames, b.total_ms, b.avg_ms, b.fps
+                );
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("bh-native --bench error: {err}");
+                ExitCode::FAILURE
+            }
+        }
+    } else if let Err(err) = run_interactive() {
+        eprintln!("bh-native interactive error: {err}");
+        ExitCode::FAILURE
     } else {
-        println!(
-            "bh-native: usa --probe [--width 780 --height 580 --out frame.png] (ventana interactiva llega en R3.2)"
-        );
         ExitCode::SUCCESS
     }
 }

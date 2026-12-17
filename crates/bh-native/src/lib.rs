@@ -1,3 +1,4 @@
-//! Módulos públicos de `bh-native` (sonda headless, exportación PNG y utilidades nativas).
+//! Módulos públicos de `bh-native` (app interactiva, sonda headless, benchmark y PNG).
 
+pub mod app;
 pub mod probe;
