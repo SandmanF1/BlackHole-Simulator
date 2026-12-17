@@ -6,6 +6,7 @@
 pub mod camera;
 pub mod fluid2d;
 pub mod pipeline;
+pub mod star_catalog;
 pub mod uniforms;
 
 pub use bh_physics::MetricHeader;

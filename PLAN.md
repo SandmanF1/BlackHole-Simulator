@@ -8,7 +8,7 @@ Continuación directa tras completar el ciclo de refinamiento `R9`–`R13` (tag 
 ## R14 — Catálogo Estelar Real con Lente Gravitacional Exacta (`.bhcat`)
 **Objetivo:** Sustituir el fondo procedural limitado por un catálogo astronómico real (HYG v3 / Hipparcos / Gaia DR3) indexado espacialmente en GPU para conservar nitidez extrema incluso bajo fuerte magnificación gravitacional (anillos de Einstein e imágenes secundarias).
 
-### [ ] R14.1 — Pipeline offline y formato binario `.bhcat`
+### [x] R14.1 — Pipeline offline y formato binario `.bhcat`
 - **Archivos:** `tools/build_star_catalog.py` (nuevo), `crates/bh-render/src/star_catalog.rs` (nuevo, `wasm32`-safe).
 - **Implementación:**
   - Definir el formato binario compacto `BHCAT001` (`#[repr(C)]`, *little-endian*, alineado para `bytemuck`):

@@ -13,7 +13,8 @@ Historiales archivados: `docs/plans/archive/2026-12-17-r0-r8-{PLAN,progress}.md`
 
 ## Estado actual (2026-12-17)
 - **Plan `R14`–`R15` promovido:** `R9`–`R13` archivados en `docs/plans/archive/2026-12-17-r9-r13-{PLAN,progress}.md`; `plan_de_expansi_n_r14_r15.md` promovido a `PLAN.md`.
-- **Siguiente hito:** **R14.1** — Formato binario `BHCAT001`, conversor offline `tools/build_star_catalog.py` y módulo `crates/bh-render/src/star_catalog.rs` (`wasm32`-safe).
+- **R14.1 completado (formato binario `BHCAT001`, conversor offline y grilla espacial en cubemap):** creado [star_catalog.rs](crates/bh-render/src/star_catalog.rs) (`BhCatHeader` 32 B, `StarCell` 8 B, `StarRecord` 32 B alineado `vec4`, fórmula de Ballesteros `B-V → T_eff`, mapeo cubemap `6×64×64`, parser fail-fast `from_bytes` `wasm32`-safe y catálogo fallback embebido con 24 anclas J2000 reales + 12 000 estrellas galácticas OBAFGKM) y [build_star_catalog.py](tools/build_star_catalog.py) (HYG v3 / Gaia DR3 CSV → `.bhcat` + `--generate-demo`). `./verify-rust.sh` verde (0 warnings, 10/10 tests `bh-render`, `wasm32` OK).
+- **Siguiente hito:** **R14.2** — Búsqueda en GPU (storage buffers `star_cells`/`star_records`, vecindad 3×3 en cubemap, PSF analítica + LUT Planck + banda galáctica difusa) y **STOP** de verificación visual de anillos de Einstein.
 
 ## Próximos registros
 Al cerrar cada sub-ticket `R14+`: cambio, verificación (comando/resultado/impacto FPS 1080p) y lección nueva en 1–3 líneas.
