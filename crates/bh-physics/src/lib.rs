@@ -4,7 +4,11 @@
 
 pub mod checks;
 pub mod config;
+pub mod gravity;
+pub mod integrator;
+pub mod kerr;
 pub mod rng;
+pub mod spectrum;
 pub mod units;
 pub mod vec;
 

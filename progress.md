@@ -12,7 +12,8 @@ Bitácora activa compacta. Plan activo: `PLAN.md` (`R0`–`R8`). Rama Web comple
   - **Assets WGSL:** `assets/shaders/{scene,bright,blur,compose}.wgsl` exportados desde `src/render/wgsl.js` y embebidos vía `include_str!` en `bh-render`.
   - **Verificación:** `./verify-rust.sh` verde con 0 warnings (`cargo check --workspace`, `cargo test --workspace` — 6/6 unit tests, `cargo clippy --workspace -- -D warnings`, `cargo check -p bh-web --target wasm32-unknown-unknown`); `bh-native --probe` OK.
 - **R1.1 completado:** portados `checks`, `vec`, `rng` (paridad bit-a-bit `mulberry32` + FNV-1a UTF-16 + `splitmix32` con anclas JS), `config` y `units` a `crates/bh-physics/src/`. `./verify-rust.sh` verde (16 tests en `bh-physics`, 0 warnings, `wasm32` OK). Lección: `encode_utf16()` en `stream_state` preserva identidad bit-a-bit con JS `charCodeAt`.
-- **Siguiente hito:** **R1.2** — portar `integrator`, `spectrum`, `kerr`, `gravity` a `crates/bh-physics`.
+- **R1.2 completado:** portados `integrator` (RK4 stack-allocated + slice), `spectrum` (Planck + CIE Wyman + D65), `kerr` (BL ecuatorial + Bardeen ISCO + NT/Page–Thorne Simpson) y `gravity` (geodésicas fotones/nave Schwarzschild + Kerr ecuatorial + 4-aceleración). `./verify-rust.sh` verde (25 tests en `bh-physics`, 0 warnings, `wasm32` OK). Lección: `step_array<N>` evita alocaciones heap por paso RK4 preservando el orden aritmético exacto de JS.
+- **Siguiente hito:** **R1.3** — portar `state`, `observables`, `ship`, `sim` + suite `oracle_parity.rs` (12 casos / 212 semillas).
 
 ## Lecciones clave
 - `egui-wgpu 0.38.1` fija `wgpu ^30.0` (no `31.x`); pinear `wgpu = "30.0.2"` evita duplicación en `Cargo.lock`.

@@ -77,7 +77,7 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
   - Tests unitarios: invariantes vectoriales, unidades físicas, validación de dominios (`checks`) y secuencia determinista del PRNG.
   - **Gate:** `./verify-rust.sh` verde; tests de `rng` coinciden con JS.
 
-- [ ] **R1.2 — Métricas, integrador y espectro (`gravity`, `kerr`, `integrator`, `spectrum`)**
+- [x] **R1.2 — Métricas, integrador y espectro (`gravity`, `kerr`, `integrator`, `spectrum`)**
   - Portar `src/physics/{gravity,kerr,integrator,spectrum}.js` a `crates/bh-physics/src/`.
   - Cubrir fronteras exactas: `r = r_s`, `b = b_crit`, `a = 0` idéntico a Schwarzschild, ausencia de `NaN`/`Infinity`, dominios inválidos.
   - Tests unitarios por módulo portando las aserciones de `tests/physics/`.
