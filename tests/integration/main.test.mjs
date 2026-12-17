@@ -275,7 +275,7 @@ async function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1
     performance: { now: () => perfNow },
     navigator: withGL ? {
       gpu: {
-        requestAdapter: async () => ({ requestDevice: async () => gpu.device }),
+        requestAdapter: async () => ({ requestDevice: async () => gpu.device, info: glOpts.adapterInfo }),
         getPreferredCanvasFormat: () => gpu.format,
       },
     } : {},
@@ -443,6 +443,31 @@ export default async function () {
     raf[0](0); // primer frame del loop (timestamp explícito; elapsed 0 => 0 ticks)
     assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 5, '5 pasadas por frame (T14.8)');
     assert.equal(raf.length, 2, 'el loop reencola rAF');
+  }
+
+  // --- Regresión W4: primer frame rAF con elapsed 0 (HUD boot) y segundo frame
+  // que auto-arranca en cámara libre (simTime congelado tras el tick inicial):
+  // el HUD debe refrescar phase a flying aunque missionT no cruce HUD_INTERVAL. ---
+  {
+    const { raf, body, errors } = await runMain({ search: '' });
+    const hudText = (field) => {
+      const walk = (el) => {
+        if (el.attrs && el.attrs['data-hud-field'] === field) return el.textContent;
+        for (const c of el.children) {
+          const r = walk(c);
+          if (r !== null) return r;
+        }
+        return null;
+      };
+      return walk(body);
+    };
+    raf[0](0); // elapsed 0: ticks 0, HUD aún boot
+    assert.equal(hudText('phase'), 'phase    boot');
+    raf[0](16); // auto-arranque en cámara libre: phase cambia a flying
+    assert.equal(hudText('phase'), 'phase    flying', 'HUD refresca en transición de fase');
+    raf[0](32); // cámara libre: simTime sigue congelado; HUD conserva flying
+    assert.equal(hudText('phase'), 'phase    flying');
+    assert.deepEqual(errors, []);
   }
 
   // --- Pausa/reinicio (T4.8): P congela el sim (t_mission del HUD), el
@@ -778,6 +803,17 @@ export default async function () {
     assert.equal(attrs['data-export'], '1', 'KeyE marca el export');
     assert.match(attrs['data-shot'], /^data:image\/png/, 'captura reusa data-shot');
     assert.deepEqual(errors, [], 'sin errores de consola');
+  }
+
+  // --- W4: adaptador software (SwiftShader) en modo interactivo => fail-fast visible ---
+  {
+    const sw = await runMain({ search: '', glOpts: { adapterInfo: { architecture: 'swiftshader', isFallbackAdapter: true } } });
+    assert.equal(sw.attrs['data-ready'], '0');
+    assert.match(sw.attrs['data-error'], /software \(SwiftShader\)/);
+    assert.equal(sw.raf.length, 0, 'no arranca el loop interactivo sobre SwiftShader');
+    assert.ok(sw.errors.some((e) => /SwiftShader/.test(e)), 'error explícito en consola');
+    const swProbe = await runMain({ search: '?probe=1', glOpts: { adapterInfo: { architecture: 'swiftshader', isFallbackAdapter: true } } });
+    assert.equal(swProbe.attrs['data-ready'], '1', 'las sondas del gate sí admiten SwiftShader');
   }
 
   // --- Compilación GLSL inválida: data-ready=0, log del driver publicado ---

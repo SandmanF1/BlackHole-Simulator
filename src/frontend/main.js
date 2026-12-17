@@ -59,6 +59,7 @@ import { MASS_PRESETS } from '../physics/units.js';
   const hud = createHud(document);
   const HUD_INTERVAL = 1 / HUD_UPDATE_HZ;
   let hudT = Number.NaN; // missionTime del último update (NaN = nunca)
+  let hudPhase = null;   // fase del último update (refresco inmediato en transiciones)
   let presetLabel = null; // nombre del preset de órbita activo (T5.1b; null = ninguno)
 
   // Modo sonda: parseo de los 9 hooks en una sola llamada (src/hooks.js, B9/T6.3d); sin match => modo rAF normal.
@@ -129,10 +130,11 @@ import { MASS_PRESETS } from '../physics/units.js';
       box.id = 'fatal-error';
       box.setAttribute('data-fatal-error', String(message));
       box.textContent = 'No se pudo iniciar la simulación: ' + String(message)
-        + '\n\nWebGPU debe estar disponible en el navegador. En Brave/Chrome puedes abrir con:'
-        + '\n  brave --enable-features=Vulkan --enable-unsafe-webgpu index.html'
-        + '\nO habilita WebGPU en brave://flags/#enable-unsafe-webgpu y reinicia el navegador.'
-        + '\nTambién puedes usar el lanzador ./abrir.sh de la raíz del proyecto.';
+        + '\n\nWebGPU debe estar disponible con aceleración por hardware (Vulkan). Opciones:'
+        + '\n  ./abrir.sh'
+        + '\n  brave --enable-features=Vulkan --enable-unsafe-webgpu "$PWD/index.html"'
+        + '\nEn brave://flags activa Vulkan y reinicia Brave.'
+        + '\nNo uses solo --enable-unsafe-webgpu: elige el adaptador software SwiftShader (CPU) y se cuelga.';
       Object.assign(box.style, {
         position: 'fixed', left: '16px', top: '16px', maxWidth: 'min(720px, 92vw)',
         margin: '0', padding: '14px 16px', zIndex: '10000', whiteSpace: 'pre-wrap',
@@ -151,6 +153,20 @@ import { MASS_PRESETS } from '../physics/units.js';
     canvas.setAttribute('data-wgsl-log', String(err && err.message ? err.message : err));
     fail('contexto WebGPU no disponible');
     return;
+  }
+  // Modo interactivo: rechazar adaptador software (SwiftShader) — el raymarch
+  // a 384 pasos por píxel en CPU cuelga la pestaña; las sondas del gate sí lo admiten.
+  {
+    const info = gpu.adapter && gpu.adapter.info ? gpu.adapter.info : null;
+    const software = info !== null && (info.isFallbackAdapter === true
+      || /swiftshader/i.test(String(info.architecture || ''))
+      || /swiftshader/i.test(String(info.description || '')));
+    if (software && probe === null) {
+      const msg = 'WebGPU en modo software (SwiftShader): habilita Vulkan para usar la GPU';
+      canvas.setAttribute('data-wgsl-log', String(msg));
+      fail(msg);
+      return;
+    }
   }
 
   if (typeof gpu.device.addEventListener === 'function') {
@@ -799,9 +815,10 @@ import { MASS_PRESETS } from '../physics/units.js';
     audio.update(telemetry(sim), { paused, muted });
     // HUD throttled a HUD_UPDATE_HZ: primer frame siempre (hudT NaN) y cada HUD_INTERVAL de missionTime.
     const missionT = sim.state.simTime;
-    if (Number.isNaN(hudT) || Math.abs(missionT - hudT) >= HUD_INTERVAL) {
+    if (Number.isNaN(hudT) || sim.state.phase !== hudPhase || Math.abs(missionT - hudT) >= HUD_INTERVAL) {
       hud.update(telemetry(sim), presetLabel, physPanel, computeShipMarker(cam, snapShip, frame));
       hudT = missionT;
+      hudPhase = sim.state.phase;
     }
     // Panel al puntero (T15.6c2): rayo recto → plano del disco; solo en flying y con
     // cruce en la anilla. data-pointer expone el estado al gate.

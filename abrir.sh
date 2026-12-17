@@ -14,4 +14,10 @@ if [ -z "$BROWSER_BIN" ]; then
   echo "abrir: navegador no encontrado (brave/chromium/chrome)" >&2
   exit 2
 fi
-exec "$BROWSER_BIN" --enable-features=Vulkan --enable-unsafe-webgpu "file://$ROOT/index.html" "$@"
+PROFILE="${BLACKHOLE_PROFILE:-${XDG_DATA_HOME:-$HOME/.local/share}/blackhole-alone/browser-profile}"
+mkdir -p "$PROFILE"
+# Perfil dedicado: evita que una instancia previa de Brave ignore los flags
+# (singleton) y garantiza el adaptador Vulkan hardware en vez de SwiftShader.
+exec "$BROWSER_BIN" --enable-features=Vulkan --enable-unsafe-webgpu \
+  --user-data-dir="$PROFILE" --no-first-run --no-default-browser-check \
+  "file://$ROOT/index.html" "$@"
