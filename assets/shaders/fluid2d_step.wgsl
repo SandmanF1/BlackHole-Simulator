@@ -211,7 +211,13 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
 
   let pC = cC.r * csC * csC;
   let nu = F.alphaVisc * csC * csC / max(omegaKerr(r), 1e-4);
-  let srcVr = cC.r * ((vpC * vpC - vKC * vKC) / r) + pC / r;
+  // Aproximación suave de r_ISCO(a*) para inestabilidad de caída libre (plunging region r_+ < r < r_ISCO)
+  let aClamped = clamp(F.spin, 0.0, 0.998);
+  let rIscoApprox = mix(6.0, 1.24, pow(aClamped, 0.72));
+  let plungeFrac = clamp((rIscoApprox - r) / max(rIscoApprox - F.rMin, 0.4), 0.0, 1.0);
+  // Aceleración radial de caída libre dentro del ISCO hacia el horizonte F.rMin = 1.05 * r_+
+  let plungeForce = -0.11 * cC.r * plungeFrac * plungeFrac / max(r, 1.0);
+  let srcVr = cC.r * ((vpC * vpC - vKC * vKC) / r) + pC / r + plungeForce;
   let srcVp = -cC.r * (cC.b * vpC / r) - 1.5 * nu * cC.r * omegaKerr(r) / r;
 
   var uNew = uC - dt * (divR + divP) + dt * vec3<f32>(0.0, srcVr, srcVp);
@@ -226,11 +232,11 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let radCool = 0.018 * cC.r * pow(cC.g, 4.0);
   var sigTNew = max(cC.r * cC.g - dt * (divTR + divTP) + dt * (shockHeat + viscHeat - radCool), RHO_FLOOR * 0.10);
 
-  // Frontera interior absorbente (r ~ r_ISCO / r_+)
-  if (ir < 3) {
-    let damp = exp(-dt * 2.5 * f32(3 - ir));
+  // Frontera interior absorbente en r_min_grid = 1.05 * r_+(a*) (permite plunging region completa)
+  if (ir < 2) {
+    let damp = exp(-dt * 3.0 * f32(2 - ir));
     uNew.x = max(uNew.x * damp, RHO_FLOOR);
-    uNew.y = min(uNew.y, -0.025 * uNew.x);
+    uNew.y = min(uNew.y, -0.05 * uNew.x);
     sigTNew = max(sigTNew * damp, RHO_FLOOR * 0.12);
   }
 

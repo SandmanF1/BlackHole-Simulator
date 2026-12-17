@@ -1756,6 +1756,182 @@ pub fn probe_jet_beaming_lateral_vs_polar(
     })
 }
 
+/// Sonda headless que verifica que escalar la masa (`mass_scale`: 1.0 → 2.0) con cámara fija
+/// aumenta claramente `black_frac` (tamaño angular de la sombra) sin `NaN/Inf`.
+pub fn probe_mass_scale_shadow(
+    width: u32,
+    height: u32,
+    force_software: bool,
+) -> Result<(f64, f64, usize), String> {
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        1,
+    );
+    let (_out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-mscale-out",
+    );
+
+    let measure_bf = |scale: f64| -> Result<(f64, usize), String> {
+        let m_eff = M * scale;
+        let mut u = SceneUniforms::default_for_resolution(width, height);
+        u.u_m = m_eff as f32;
+        u.u_horizon_r = (2.0 * m_eff) as f32;
+        u.u_disk_in *= scale as f32;
+        u.u_disk_out *= scale as f32;
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+        renderer.render_to_view(&gpu.queue, &mut enc, &out_view, &u);
+        let (scene_tex, sw, sh) = renderer.scene_texture();
+        let scene_rb = encode_readback(&gpu.device, &mut enc, scene_tex, sw, sh, 8);
+        gpu.queue.submit(Some(enc.finish()));
+        let hdr = map_readback_sync(&gpu.device, &scene_rb)?;
+        let mut cap = 0usize;
+        let mut nf = 0usize;
+        let total = (sw as usize) * (sh as usize);
+        for px in hdr.as_chunks::<8>().0 {
+            let r = half_to_f32(u16::from_le_bytes([px[0], px[1]]));
+            let a = half_to_f32(u16::from_le_bytes([px[6], px[7]]));
+            if !r.is_finite() || !a.is_finite() {
+                nf += 1;
+            }
+            if a < 0.5 {
+                cap += 1;
+            }
+        }
+        Ok((cap as f64 / total.max(1) as f64, nf))
+    };
+
+    let (bf1, nf1) = measure_bf(1.0)?;
+    let (bf2, nf2) = measure_bf(2.0)?;
+    Ok((bf1, bf2, nf1 + nf2))
+}
+
+/// Sonda headless de `LiveFluid2D` con `a* = 0.90` y malla dinámica `r_min = 1.05 * r_+ ≈ 1.51 M`
+/// hasta `r_max = 28 M`: verifica 200 pasos CFL sin NaN/explosión y densidad física real
+/// dentro de la plunging region (`r_min < r < r_ISCO ≈ 2.32 M`).
+pub fn probe_live_fluid_2d_plunging_region(
+    width: u32,
+    height: u32,
+    force_software: bool,
+) -> Result<(f64, usize, usize, f64), String> {
+    use bh_render::fluid2d::{FLUID2D_DIM, FLUID2D_DT_SUB};
+
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        1,
+    );
+    let spin = 0.90_f64;
+    let r_plus = kerr_horizon_r(spin, 1.0).map_err(|e| format!("kerr_horizon_r: {e}"))?;
+    let r_min_grid = (1.05 * r_plus) as f32;
+    let r_max_grid = 28.0_f32;
+    let r_isco = bh_physics::kerr::isco_pro(spin, 1.0).map_err(|e| format!("isco_pro: {e}"))? as f32;
+    renderer
+        .fluid2d()
+        .reset_with_range(&gpu.queue, r_min_grid, r_max_grid, false);
+
+    for c in 0..10u32 {
+        let dt_chunk = 20.0 * FLUID2D_DT_SUB;
+        renderer.fluid2d().step_with_range(
+            &gpu.device,
+            &gpu.queue,
+            r_min_grid,
+            r_max_grid,
+            dt_chunk,
+            (c as f32) * dt_chunk,
+            spin as f32,
+            0.06,
+            0.35,
+            true,
+            None,
+        );
+    }
+
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    let rb = encode_readback(
+        &gpu.device,
+        &mut enc,
+        renderer.fluid2d().texture(),
+        FLUID2D_DIM,
+        FLUID2D_DIM,
+        8,
+    );
+    gpu.queue.submit(Some(enc.finish()));
+    let raw = map_readback_sync(&gpu.device, &rb)?;
+    let n = FLUID2D_DIM as usize;
+    let ln_span = (r_max_grid / r_min_grid).ln();
+    let mut plunge_mass = 0.0_f64;
+    let mut fluid_nf = 0usize;
+    for (idx, px) in raw.as_chunks::<8>().0.iter().enumerate() {
+        let sig = half_to_f32(u16::from_le_bytes([px[0], px[1]]));
+        let t = half_to_f32(u16::from_le_bytes([px[2], px[3]]));
+        let vr = half_to_f32(u16::from_le_bytes([px[4], px[5]]));
+        let dvp = half_to_f32(u16::from_le_bytes([px[6], px[7]]));
+        if !sig.is_finite() || !t.is_finite() || !vr.is_finite() || !dvp.is_finite() {
+            fluid_nf += 1;
+            continue;
+        }
+        let ir = idx % n;
+        let u = (ir as f32 + 0.5) / n as f32;
+        let r = r_min_grid * (u * ln_span).exp();
+        if r > r_min_grid * 1.05 && r < r_isco {
+            plunge_mass += f64::from(sig.max(0.0));
+        }
+    }
+
+    let (_out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-plunge-out",
+    );
+    let mut u = SceneUniforms::default_for_resolution(width, height);
+    u.u_spin = spin as f32;
+    u.u_horizon_r = r_plus as f32;
+    u.u_grmhd_enabled = 2.0;
+    u.u_grmhd_params = [r_min_grid, r_max_grid, r_min_grid, 0.45];
+    u.u_grmhd_blend = [0.0, 0.0, 0.0, 0.025];
+    let mut enc2 = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
+    renderer.render_to_view(&gpu.queue, &mut enc2, &out_view, &u);
+    let (scene_tex, sw, sh) = renderer.scene_texture();
+    let scene_rb = encode_readback(&gpu.device, &mut enc2, scene_tex, sw, sh, 8);
+    gpu.queue.submit(Some(enc2.finish()));
+    let hdr = map_readback_sync(&gpu.device, &scene_rb)?;
+    let mut scene_nf = 0usize;
+    let mut cap = 0usize;
+    let total = (sw as usize) * (sh as usize);
+    for px in hdr.as_chunks::<8>().0 {
+        let r = half_to_f32(u16::from_le_bytes([px[0], px[1]]));
+        let a = half_to_f32(u16::from_le_bytes([px[6], px[7]]));
+        if !r.is_finite() || !a.is_finite() {
+            scene_nf += 1;
+        }
+        if a < 0.5 {
+            cap += 1;
+        }
+    }
+    Ok((plunge_mass, fluid_nf, scene_nf, cap as f64 / total.max(1) as f64))
+}
+
 /// Valida el reporte contra el contrato de `tools/browser-check.sh` para cualquier resolución.
 pub fn assert_probe_contract(report: &ProbeReport) -> Result<(), String> {
     let b = &report.baseline;

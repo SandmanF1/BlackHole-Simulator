@@ -426,19 +426,29 @@ impl InteractiveApp {
             .quality_preset()
             .unwrap_or(&QUALITY_PRESETS[1]);
         u.u_steps = preset.steps as i32;
+        let adv = &self.settings.advanced;
+        let mass_scale = adv.mass_scale.clamp(0.25, 3.0);
+        let m_eff = M * mass_scale;
+        u.u_m = m_eff as f32;
         u.u_spin = self.settings.spin as f32;
         u.u_horizon_r = if self.settings.spin > 0.0 {
-            kerr_horizon_r(self.settings.spin, M).unwrap_or(RS) as f32
+            kerr_horizon_r(self.settings.spin, m_eff).unwrap_or(RS * mass_scale) as f32
         } else {
-            RS as f32
+            (RS * mass_scale) as f32
         };
         u.u_lens = if self.settings.lens { 1.0 } else { 0.0 };
         u.u_grav = if self.settings.grav { 1.0 } else { 0.0 };
         u.u_disk_view = if self.settings.disk_view { 1.0 } else { 0.0 };
-        let adv = &self.settings.advanced;
-        u.u_disk_in = adv.disk_in as f32;
-        u.u_disk_out = adv.disk_out.max(adv.disk_in + 1.0) as f32;
-        u.u_disk_temp = adv.disk_temp as f32;
+        u.u_disk_in = (adv.disk_in * m_eff) as f32;
+        u.u_disk_out = (adv.disk_out.max(adv.disk_in + 1.0) * m_eff) as f32;
+        // Escalado térmico físico opcional T_eff ∝ M^(-1/4) (Shakura–Sunyaev)
+        let temp_scale = if adv.temp_mass_coupling {
+            ((10.0 / self.settings.mass_sun.max(1.0)).powf(0.25) / mass_scale.powf(0.25))
+                .clamp(0.35, 2.5)
+        } else {
+            1.0
+        };
+        u.u_disk_temp = (adv.disk_temp * temp_scale) as f32;
         u.u_disk_gain = if adv.disk_enabled {
             adv.disk_gain as f32
         } else {
@@ -481,12 +491,36 @@ impl InteractiveApp {
         if let Some(gpu) = self.gpu.as_ref() {
             let hdr = gpu.renderer.grmhd_header();
             let op = adv.gas_opacity.clamp(0.05, 2.5) as f32;
-            let op_param = if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
-                1.1 * op
+            if self.settings.evolution_mode == DiskEvolutionMode::LiveFluid2D {
+                let r_plus_geom = kerr_horizon_r(self.settings.spin, 1.0).unwrap_or(2.0);
+                let r_min_grid = (1.05 * r_plus_geom).max(1.10);
+                let r_max_grid = adv.disk_out.clamp(12.0, 42.0);
+                // Por defecto r_inner_cut = r_min_grid (plunging region libre hasta el horizonte);
+                // si el usuario eleva r_in por encima del ISCO (> 6.2 M), actúa como corte manual.
+                let r_inner_cut = if adv.disk_in > 6.2 {
+                    adv.disk_in.min(r_max_grid - 2.0)
+                } else {
+                    r_min_grid
+                };
+                u.u_grmhd_params = [
+                    (r_min_grid * m_eff) as f32,
+                    (r_max_grid * m_eff) as f32,
+                    (r_inner_cut * m_eff) as f32,
+                    op,
+                ];
             } else {
-                op
-            };
-            u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, op_param];
+                let op_param = if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
+                    1.1 * op
+                } else {
+                    op
+                };
+                u.u_grmhd_params = [
+                    hdr.r_min * (m_eff as f32),
+                    hdr.r_max * (m_eff as f32),
+                    hdr.temp_scale_k * (temp_scale as f32),
+                    op_param,
+                ];
+            }
         }
         u.u_grmhd_blend[2] = self.settings.gas_style.as_shader_id();
         u.u_grmhd_blend[3] = if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
@@ -622,15 +656,18 @@ impl InteractiveApp {
 
         if self.settings.evolution_mode == DiskEvolutionMode::LiveFluid2D {
             if let Some(gpu) = self.gpu.as_ref() {
+                let r_plus_geom = kerr_horizon_r(self.settings.spin, 1.0).unwrap_or(2.0);
+                let r_min_grid = ((1.05 * r_plus_geom).max(1.10)) as f32;
+                let r_max_grid = self.settings.advanced.disk_out.clamp(12.0, 42.0) as f32;
                 if self.fluid_reset_pending {
-                    match self.settings.advanced.fluid_init {
-                        FluidInitialState::SupernovaFallback => {
-                            gpu.renderer.fluid2d().reset_supernova(&gpu.queue);
-                        }
-                        FluidInitialState::KeplerianDisk => {
-                            gpu.renderer.fluid2d().reset(&gpu.queue);
-                        }
-                    }
+                    let is_sn =
+                        self.settings.advanced.fluid_init == FluidInitialState::SupernovaFallback;
+                    gpu.renderer.fluid2d().reset_with_range(
+                        &gpu.queue,
+                        r_min_grid,
+                        r_max_grid,
+                        is_sn,
+                    );
                     self.fluid_reset_pending = false;
                     self.fluid_time_m = 0.0;
                     self.fluid_preevolve_remaining_m = 0.0;
@@ -663,9 +700,11 @@ impl InteractiveApp {
                 let max_frame_m = f64::from(bh_render::fluid2d::FLUID2D_MAX_SUBSTEPS)
                     * f64::from(bh_render::fluid2d::FLUID2D_DT_SUB);
                 if dt_geom > 1e-6 || inject.is_some() {
-                    gpu.renderer.fluid2d().step(
+                    gpu.renderer.fluid2d().step_with_range(
                         &gpu.device,
                         &gpu.queue,
+                        r_min_grid,
+                        r_max_grid,
                         dt_geom,
                         self.fluid_time_m as f32,
                         self.settings.spin as f32,
@@ -1064,6 +1103,14 @@ impl InteractiveApp {
                                 }
                             }
                         });
+                        ui.add(
+                            egui::Slider::new(&mut settings.advanced.mass_scale, 0.25..=3.0)
+                                .text("Masa relativa [M/M₀]"),
+                        );
+                        ui.checkbox(
+                            &mut settings.advanced.temp_mass_coupling,
+                            "Acoplar tono térmico T_eff ∝ M^(-1/4)",
+                        );
 
                         ui.checkbox(&mut settings.lens, "Lente gravitacional [L]");
                         ui.checkbox(&mut settings.grav, "Gravedad GR [G]");

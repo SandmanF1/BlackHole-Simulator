@@ -255,6 +255,10 @@ pub struct AdvancedParams {
     pub galactic_band: bool,
     /// Intensidad independiente de la banda galáctica difusa (`0.0`–`1.0`, default `0.25`, R14.2-fix2).
     pub galactic_band_intensity: f64,
+    /// Escala visible de masa relativa `M / M_0` (`0.25`–`3.0`, default `1.0`) con cámara fija.
+    pub mass_scale: f64,
+    /// Acoplamiento térmico físico `T_eff ∝ M^(-1/4)` al cambiar de régimen de masa.
+    pub temp_mass_coupling: bool,
     /// Permite apagar el disco para observar lente gravitacional pura y anillos de Einstein.
     pub disk_enabled: bool,
     /// Jet relativista bipolar Blandford–Znajek (R15.1).
@@ -299,6 +303,8 @@ impl Default for AdvancedParams {
             star_exposure: 1.25,
             galactic_band: true,
             galactic_band_intensity: 0.55,
+            mass_scale: 1.0,
+            temp_mass_coupling: false,
             disk_enabled: true,
             jet_enabled: false,
             jet_lorentz_gamma: 6.0,
@@ -391,6 +397,14 @@ impl Settings {
             return Err(format!(
                 "settings.advanced.render_scale fuera de [0.5, 1.0]: {}",
                 self.advanced.render_scale
+            ));
+        }
+        if !self.advanced.mass_scale.is_finite()
+            || !(0.25..=3.0).contains(&self.advanced.mass_scale)
+        {
+            return Err(format!(
+                "settings.advanced.mass_scale fuera de [0.25, 3.0]: {}",
+                self.advanced.mass_scale
             ));
         }
         Ok(())

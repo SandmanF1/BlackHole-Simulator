@@ -740,7 +740,9 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
       inMedium = r >= U.uGrmhdParams.x - 1.0 && r <= U.uGrmhdParams.y + 1.0 && abs(pos.z) < 0.85 * r;
     } else if (U.uGrmhdEnabled > 1.5) {
       let fluidHR = clamp(select(U.uGrmhdBlend.w, 0.025, U.uGrmhdBlend.w <= 0.001), 0.008, 0.55);
-      inMedium = abs(pos.z) < max(2.0, 3.6 * fluidHR * r) && r >= 2.5 && r <= 29.0;
+      let rMinEnv = max(U.uGrmhdParams.x, U.uHorizonR * 1.02) * 0.90;
+      let rMaxEnv = max(U.uGrmhdParams.y, 28.0 * U.uM) + 1.5 * U.uM;
+      inMedium = abs(pos.z) < max(2.0 * U.uM, 3.6 * fluidHR * r) && r >= rMinEnv && r <= rMaxEnv;
     } else {
       inMedium = abs(pos.z) < 1.6 && r >= U.uDiskIn - 1.0 && r <= U.uDiskOut + 1.5;
     }
@@ -911,15 +913,16 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
         }
       }
     } else if (U.uGrmhdEnabled > 1.5) {
-      // Modo LiveFluid2D: disco delgado físico H(r) = (H/R) * r * f_ISCO(r) (o envoltura nebular
-      // de Supernova colapsando verticalmente de H/R ~ 0.36 -> 0.025) con cruce ecuatorial seguro.
-      let rMinF = 3.0;
-      let rMaxF = 28.0;
+      // Modo LiveFluid2D: malla polar dinámica [rMinF, rMaxF] llegando hasta r_min_grid = 1.05 * r_+
+      // (plunging region) sin doble desvanecimiento en ISCO y con opacidad interna recalibrada.
+      let rMinF = max(select(U.uGrmhdParams.x, 3.0 * U.uM, U.uGrmhdParams.x <= 0.01), U.uHorizonR * 1.02);
+      let rMaxF = max(select(U.uGrmhdParams.y, 28.0 * U.uM, U.uGrmhdParams.y <= rMinF + 1.0), rMinF + 2.0 * U.uM);
+      // Corte interno opcional (u_grmhd_params.z si está en (rMinF, rMaxF); si no, rMinF)
+      let rInnerCut = select(rMinF, U.uGrmhdParams.z, U.uGrmhdParams.z > rMinF && U.uGrmhdParams.z < rMaxF);
       let aspectHR = clamp(select(U.uGrmhdBlend.w, 0.025, U.uGrmhdBlend.w <= 0.001), 0.008, 0.55);
       let nebulaBlend = clamp((aspectHR - 0.06) / 0.28, 0.0, 1.0);
       let hrMid = 0.5 * (length(pPrev.xy) + length(pos.xy));
-      let fIscoMid = sqrt(max(1.0 - sqrt(min(rMinF / max(hrMid, rMinF), 1.0)), 0.08));
-      let hMax = max(aspectHR * min(hrMid, rMaxF) * fIscoMid, 0.03);
+      let hMax = max(aspectHR * min(hrMid, rMaxF), 0.03 * U.uM);
       let crossedEq = (pz * pos.z) <= 0.0;
       let nearEq = min(abs(pz), abs(pos.z)) < 3.5 * hMax;
       if ((crossedEq || nearEq) && trans > 0.001) {
@@ -940,14 +943,15 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
         let styleId = U.uGrmhdBlend.z;
         let isTextured = styleId > 0.5 && styleId < 1.5;
         let gasOpac = clamp(select(U.uGrmhdParams.w, 0.45, U.uGrmhdParams.w <= 0.001), 0.05, 2.5);
+        let rIscoApprox = mix(6.0, 1.24, pow(clamp(abs(U.uSpin), 0.0, 0.998), 0.72)) * U.uM;
         let jit = ign(glFrag + vec2<f32>(f32(i) * 2.3, 19.1));
         for (var j: i32 = 0; j < 4; j = j + 1) {
           let frac = mix(tLo, tHi, (f32(j) + jit) * 0.25);
           let sp = mix(pPrev, pos, frac);
           let hr = length(sp.xy);
-          if (hr < rMinF || hr > rMaxF) { continue; }
-          let fIsco = sqrt(max(1.0 - sqrt(min(rMinF / hr, 1.0)), 0.08));
-          let hLocal = max(aspectHR * hr * fIsco, 0.025);
+          if (hr < rInnerCut || hr > rMaxF) { continue; }
+          // Sin caída artificial de H(r) en ISCO: espesor físico continuo hasta la plunging region
+          let hLocal = max(aspectHR * hr, 0.025 * U.uM);
           // En fase nebular (Supernova fallback), modulamos 3D las nubes por encima/debajo del plano;
           // al colapsar hacia disco delgado (nebulaBlend -> 0), el perfil converge a gaussiana pura.
           var zEff = sp.z;
@@ -962,8 +966,11 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
           if (abs(zRatio) > 3.5) { continue; }
           // Perfil vertical gaussiano físico exp(-z^2 / (2 H^2)) sin inflado de colas altas
           let densZ = exp(-0.5 * zRatio * zRatio) * neb3d;
-          // Atenuación radial suave en bordes interior y exterior (elimina pared vertical en r_max)
-          let edgeFade = smoothstep(rMinF, rMinF * 1.18, hr) * (1.0 - smoothstep(rMaxF * 0.76, rMaxF, hr));
+          // Atenuación mínima (último 3%) pegada a rInnerCut/rMinF para evitar artefactos de borde,
+          // más borde exterior suave en rMaxF (sin doble desvanecimiento en ISCO)
+          let innerEdge = smoothstep(rInnerCut, rInnerCut * 1.03, hr);
+          let outerEdge = 1.0 - smoothstep(rMaxF * 0.78, rMaxF, hr);
+          let edgeFade = innerEdge * outerEdge;
           if (edgeFade < 0.002) { continue; }
           let uF = clamp(log(hr / rMinF) * invLogF, 0.0, 1.0);
           let phiF = atan2(sp.y, sp.x);
@@ -981,22 +988,24 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
           let beta2 = min(dot(vVec, vVec), 0.72);
           let gamma = inverseSqrt(max(1.0 - beta2, 0.08));
           let nDir = vel / max(length(vel), 1e-6);
-          let gGrav = sqrt(max(1.0 - 2.0 * U.uM / max(hr, U.uHorizonR * 1.02), 0.05));
+          let gGrav = sqrt(max(1.0 - 2.0 * U.uM / max(hr, U.uHorizonR * 1.02), 0.04));
           // vel apunta desde cámara hacia emisor (-k_phys)
-          let g = clamp(gGrav / (gamma * max(1.0 + dot(nDir, vVec), 0.15)), 0.12, 3.8);
+          let g = clamp(gGrav / (gamma * max(1.0 + dot(nDir, vVec), 0.15)), 0.10, 3.8);
           // Escala térmica Planck realista: núcleo interior blanco-azulado (~10000 K), medio amarillo-naranja, borde rojo
-          let tEm = tempN * 5800.0 * mix(0.65, 1.15, edgeFade);
+          let tEm = tempN * 5800.0 * mix(0.65, 1.15, outerEdge);
           let tObs = max(tEm * g, 300.0);
           let col = planckBand(tObs);
           let g2 = g * g;
           let g4 = g2 * g2;
           let med = select(vec2<f32>(1.0, 1.0), realisticMediumFactor(sp, hr, phiF, U.uTime), isTextured);
           // Densidad volumétrica física ρ = Σ / (√(2π) H) * exp(-z^2 / (2 H^2))
-          let rhoVol = (sig * densZ) / max(2.5066 * hLocal, 0.08);
-          let intensity = g4 * rhoVol * med.y * U.uDiskGain * 0.65;
+          let rhoVol = (sig * densZ) / max(2.5066 * hLocal, 0.08 * U.uM);
+          // Recalibración de opacidad en la zona interna (r_+ < r < 2 * r_ISCO) para evitar aspecto fantasma
+          let innerZone = 1.0 - smoothstep(rMinF, max(2.0 * rIscoApprox, rMinF + 2.0 * U.uM), hr);
+          let innerOpacBoost = 1.0 + 1.55 * innerZone;
+          let intensity = g4 * rhoVol * med.y * U.uDiskGain * 0.72;
           let em = min(applyGasStyle(col, intensity, styleId), vec3<f32>(250.0));
-          // Opacidad controlada por gasOpac: colas altas nunca saturan τ > 1
-          let dTau = min(2.6 * gasOpac * rhoVol * med.x * ds, 6.0);
+          let dTau = min(2.6 * gasOpac * innerOpacBoost * rhoVol * med.x * ds, 6.0);
           diskAcc += em * dTau * trans;
           trans *= exp(-dTau);
         }

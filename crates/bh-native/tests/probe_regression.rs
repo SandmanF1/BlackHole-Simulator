@@ -345,3 +345,31 @@ fn relativistic_jet_beaming_dominates_polar_view_and_vanishes_at_zero_spin() {
         rep.zero_spin_flux
     );
 }
+
+#[test]
+fn mass_scale_increases_angular_shadow_size_without_nan() {
+    let (bf1, bf2, nf) = bh_native::probe::probe_mass_scale_shadow(400, 300, false)
+        .expect("sonda mass_scale");
+    assert_eq!(nf, 0, "NaN/Inf al variar mass_scale");
+    assert!(
+        bf2 > bf1 * 2.5,
+        "mass_scale=2.0 debe agrandar claramente la sombra angular: bf(1.0)={bf1:.4}, bf(2.0)={bf2:.4}"
+    );
+}
+
+#[test]
+fn live_fluid_2d_plunging_region_reaches_horizon_without_nan() {
+    let (plunge_mass, fluid_nf, scene_nf, black_frac) =
+        bh_native::probe::probe_live_fluid_2d_plunging_region(400, 300, false)
+            .expect("sonda plunging region LiveFluid2D");
+    assert_eq!(fluid_nf, 0, "celdas NaN/Inf en plunging region LiveFluid2D");
+    assert_eq!(scene_nf, 0, "píxeles NaN/Inf en render plunging region");
+    assert!(
+        plunge_mass > 20.0,
+        "debe existir densidad física real entre r_ISCO y r_+: plunge_mass={plunge_mass:.2}"
+    );
+    assert!(
+        (0.02..=0.12).contains(&black_frac),
+        "sombra fuera de rango en plunging region: black_frac={black_frac:.4}"
+    );
+}

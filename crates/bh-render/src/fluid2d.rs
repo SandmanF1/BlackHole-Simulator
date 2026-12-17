@@ -159,20 +159,37 @@ impl Fluid2DSolver {
     }
 
     /// Inicializa el disco 2D con perfil físico de acreción + perturbaciones no axisimétricas
-    /// (modos `m = 1, 2, 3, 5` y grumos de densidad/presión) para disparar brazos espirales nítidos.
+    /// sobre el rango radial por defecto `[FLUID2D_R_MIN, FLUID2D_R_MAX]`.
     pub fn reset(&self, queue: &wgpu::Queue) {
+        self.reset_with_range(queue, FLUID2D_R_MIN, FLUID2D_R_MAX, false);
+    }
+
+    /// Inicializa el fluido como un **remanente nebular de Supernova (fallback)** sobre `[FLUID2D_R_MIN, FLUID2D_R_MAX]`.
+    pub fn reset_supernova(&self, queue: &wgpu::Queue) {
+        self.reset_with_range(queue, FLUID2D_R_MIN, FLUID2D_R_MAX, true);
+    }
+
+    /// Inicializa la malla polar del solver 2D sobre un rango radial dinámico `[r_min, r_max]`
+    /// (p. ej. `r_min = 1.05 * r_+(a*)` para resolver la *plunging region* hasta el horizonte).
+    pub fn reset_with_range(&self, queue: &wgpu::Queue, r_min_in: f32, r_max_in: f32, supernova: bool) {
+        let r_min = r_min_in.clamp(1.05, 10.0);
+        let r_max = r_max_in.max(r_min + 4.0).clamp(8.0, 60.0);
+        if supernova {
+            self.upload_supernova_state(queue, r_min, r_max);
+            return;
+        }
         let n = FLUID2D_DIM as usize;
         let mut data = vec![[0u16; 4]; n * n];
-        let ln_span = (FLUID2D_R_MAX / FLUID2D_R_MIN).ln();
+        let ln_span = (r_max / r_min).ln();
         for ip in 0..n {
             let phi = (ip as f32 + 0.5) / n as f32 * core::f32::consts::TAU;
             for ir in 0..n {
                 let u = (ir as f32 + 0.5) / n as f32;
-                let r = FLUID2D_R_MIN * (u * ln_span).exp();
+                let r = r_min * (u * ln_span).exp();
                 let ln_r = r.ln();
-                let inner_taper = ((r - FLUID2D_R_MIN * 1.12) / 1.8).clamp(0.0, 1.0);
-                let outer_taper = ((FLUID2D_R_MAX - r) / 4.0).clamp(0.0, 1.0);
-                let base_sig = 1.35 * inner_taper * outer_taper * (FLUID2D_R_MIN / r).powf(0.45);
+                let inner_taper = ((r - r_min * 1.04) / (r_min * 0.45)).clamp(0.0, 1.0);
+                let outer_taper = ((r_max - r) / (r_max * 0.14)).clamp(0.0, 1.0);
+                let base_sig = 1.35 * inner_taper * outer_taper * (r_min.max(2.0) / r).powf(0.45);
                 // Modos espirales m=1,2,3,5 + paquetes localizados de densidad/presión
                 let modes = 1.0
                     + 0.34 * (phi - 2.4 * ln_r).sin()
@@ -184,11 +201,11 @@ impl Fluid2DSolver {
                 let sig = (base_sig * modes.max(0.18) + 1.1 * clump1 + 0.85 * clump2).clamp(0.0005, 6.0);
 
                 // Perfil térmico con pico físico cerca del ISCO (T_n ~ 1.45 -> ~11000-14000 K)
-                let r_ratio = FLUID2D_R_MIN / r;
-                let nt_shape = (r_ratio.powi(3) * (1.0 - (r_ratio * 0.92).min(0.99).sqrt())).max(0.0);
-                let t_base = (0.28 + 1.45 * (nt_shape / 0.056).powf(0.25)).clamp(0.22, 1.75);
+                let r_ratio = (r_min.max(1.5) / r).min(1.0);
+                let nt_shape = (r_ratio.powi(3) * (1.0 - (r_ratio * 0.90).min(0.99).sqrt())).max(0.0);
+                let t_base = (0.28 + 1.45 * (nt_shape / 0.056).powf(0.25)).clamp(0.22, 1.85);
                 let temp = (t_base * (0.88 + 0.26 * modes.clamp(0.2, 1.8)) + 0.45 * clump1).clamp(0.12, 3.2);
-                let vr = (-0.018 * (r_ratio) - 0.025 * clump1).clamp(-0.35, 0.35);
+                let vr = (-0.020 * r_ratio - 0.025 * clump1).clamp(-0.35, 0.35);
                 let dvp = (0.022 * (2.0 * phi - 5.2 * ln_r).sin()).clamp(-0.25, 0.25);
 
                 data[ip * n + ir] = [
@@ -202,15 +219,10 @@ impl Fluid2DSolver {
         self.upload_state(queue, &data);
     }
 
-    /// Inicializa el fluido como un **remanente nebular de Supernova (fallback)**:
-    /// - Cavidad central asimétrica barrida por el colapso/choque (`r < ~10 M`, sin disco preformado).
-    /// - Filamentos irregulares de gas y polvo en coordenadas cartesianas `(x, y)` con lóbulos y huecos vacíos.
-    /// - Cinemática de fallback real: caída radial (`v_r < 0`) y momento angular sub-kepleriano
-    ///   irregular (`v_φ < v_Kep`), de modo que el gas cae, choca y circulariza formando el disco desde cero.
-    pub fn reset_supernova(&self, queue: &wgpu::Queue) {
+    fn upload_supernova_state(&self, queue: &wgpu::Queue, r_min: f32, r_max: f32) {
         let n = FLUID2D_DIM as usize;
         let mut data = vec![[0u16; 4]; n * n];
-        let ln_span = (FLUID2D_R_MAX / FLUID2D_R_MIN).ln();
+        let ln_span = (r_max / r_min).ln();
 
         // Ruido de valor 2D determinista en coordenadas cartesianas (sin artefactos circulares)
         let hash2 = |ix: i32, iy: i32| -> f32 {
@@ -269,14 +281,14 @@ impl Fluid2DSolver {
 
             for ir in 0..n {
                 let u = (ir as f32 + 0.5) / n as f32;
-                let r = FLUID2D_R_MIN * (u * ln_span).exp();
+                let r = r_min * (u * ln_span).exp();
                 let x = r * cp;
                 let y = r * sp;
 
                 // Envolvente de cavidad central vacía + borde exterior suave
                 let cav_env = ((r - r_cav) / 2.6).clamp(0.0, 1.0);
                 let cav_smooth = cav_env * cav_env * (3.0 - 2.0 * cav_env);
-                let outer_env = ((FLUID2D_R_MAX - r) / 3.5).clamp(0.0, 1.0);
+                let outer_env = ((r_max - r) / (r_max * 0.13)).clamp(0.0, 1.0);
 
                 // Filamentos turbulentos de nebulosa (ridge noise + fbm en plano cartesiano)
                 let wx = fbm(x * 0.14 + 4.1, y * 0.14 - 2.7) - 0.5;
@@ -359,8 +371,7 @@ impl Fluid2DSolver {
         );
     }
 
-    /// Ejecuta un número par de sub-pasos CFL (`2..=64`) para avanzar el fluido `dt_geom` [M]
-    /// sin disparar TDR en Vulkan. El resultado siempre queda en `tex_a`.
+    /// Ejecuta un número par de sub-pasos CFL (`2..=64`) sobre el rango por defecto `[FLUID2D_R_MIN, FLUID2D_R_MAX]`.
     #[allow(clippy::too_many_arguments)]
     pub fn step(
         &self,
@@ -374,6 +385,40 @@ impl Fluid2DSolver {
         clumpy_inflow: bool,
         inject: Option<[f32; 3]>,
     ) {
+        self.step_with_range(
+            device,
+            queue,
+            FLUID2D_R_MIN,
+            FLUID2D_R_MAX,
+            dt_geom,
+            sim_time_m,
+            spin,
+            alpha_visc,
+            mdot,
+            clumpy_inflow,
+            inject,
+        );
+    }
+
+    /// Ejecuta un número par de sub-pasos CFL (`2..=64`) sobre un rango radial dinámico `[r_min, r_max]`
+    /// (p. ej. `r_min = 1.05 * r_+(a*)`, `r_max = disk_out`) sin disparar TDR en Vulkan.
+    #[allow(clippy::too_many_arguments)]
+    pub fn step_with_range(
+        &self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        r_min_in: f32,
+        r_max_in: f32,
+        dt_geom: f32,
+        sim_time_m: f32,
+        spin: f32,
+        alpha_visc: f32,
+        mdot: f32,
+        clumpy_inflow: bool,
+        inject: Option<[f32; 3]>,
+    ) {
+        let r_min = r_min_in.clamp(1.05, 10.0);
+        let r_max = r_max_in.max(r_min + 4.0).clamp(8.0, 60.0);
         let mut n_sub = if dt_geom <= 1e-6 && inject.is_none() {
             return;
         } else {
@@ -398,8 +443,8 @@ impl Fluid2DSolver {
             };
             let u = FluidUniforms {
                 dims: [FLUID2D_DIM, FLUID2D_DIM],
-                r_min: FLUID2D_R_MIN,
-                r_max: FLUID2D_R_MAX,
+                r_min,
+                r_max,
                 dt: dt_step,
                 spin,
                 alpha_visc: alpha_visc.clamp(0.001, 0.35),
