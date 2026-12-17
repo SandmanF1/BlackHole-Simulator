@@ -189,7 +189,7 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
 
 ### Bloque C — Pedagogía, puente Web opcional y cierre documental (`R8`)
 
-- [ ] **R8.1 — Overlays pedagógicos y puente binario `bh-web`**
+- [x] **R8.1 — Overlays pedagógicos y puente binario `bh-web`**
   - Overlays conmutables: radio de horizonte ($r_s / r_+$), esfera de fotones, ISCO, contorno analítico de sombra y telemetría exportable (CSV/JSON).
   - Exponer en `bh-web` la interfaz WASM mínima sobre `bh-physics` + `bh-render` + `bh-frontend-core` para permitir merge opcional con la rama Web (`master`).
 - [ ] **R8.2 — Sincronización documental y cierre**

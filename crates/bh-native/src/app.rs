@@ -15,18 +15,23 @@ use bh_frontend_core::settings::{
 };
 use bh_grmhd::{generate_grmhd_preset_sequence, BhVolSequence, GrmhdPreset};
 use bh_physics::config::{
-    DEFAULT_SEED, DT_SIM, KERR_A_STAR_MAX, M, MAX_TICKS_PER_FRAME, ORBIT_PRESETS, QUALITY_PRESETS,
-    RS, SPIN_PRESETS, STRETCH_GAIN,
+    B_CRIT, DEFAULT_SEED, DT_SIM, KERR_A_STAR_MAX, M, MAX_TICKS_PER_FRAME, ORBIT_PRESETS,
+    QUALITY_PRESETS, RENDER_FOCAL, RS, SPIN_PRESETS, STRETCH_GAIN,
 };
-use bh_physics::kerr::horizon_r as kerr_horizon_r;
+use bh_physics::kerr::{
+    horizon_r as kerr_horizon_r, isco_pro as kerr_isco_pro,
+    photon_sphere_r_pro as kerr_photon_sphere_r,
+};
 use bh_physics::ship::ShipSpawnOpts;
 use bh_physics::sim::{
     advance_accumulator, capture_flash_level, create_sim, step_sim, telemetry, Accumulator,
     FrameInput, Sim, SimOpts,
 };
 use bh_physics::state::{Phase, PhaseCommand};
-use bh_physics::units::MASS_PRESETS;
-use bh_render::camera::{create_camera, update_camera, CameraInput, CameraMode, CameraState};
+use bh_physics::units::{geom_to_km, MASS_PRESETS};
+use bh_render::camera::{
+    create_camera, project_to_screen, update_camera, CameraInput, CameraMode, CameraState,
+};
 use bh_render::pipeline::{
     create_offscreen_target, encode_readback, strip_row_padding, Renderer,
 };
@@ -535,7 +540,9 @@ impl InteractiveApp {
         let mut reset_req: Option<usize> = None;
         let mut toggle_cam_mode = false;
         let mut screenshot_req = false;
+        let mut export_telemetry_req = false;
         let mut reset_keymap_req = false;
+        let cam_snapshot = self.camera;
         let mut reset_sim_time_req = false;
         let mut preset_req: Option<GrmhdPreset> = None;
         let mut load_bhvol_req = false;
@@ -578,6 +585,16 @@ impl InteractiveApp {
         let raw_input = gpu.egui_state.take_egui_input(&gpu.window);
         let full_output = gpu.egui_ctx.run_ui(raw_input, |ui| {
             let ctx = ui.ctx();
+            if settings.overlays {
+                draw_pedagogical_overlays(
+                    ctx,
+                    &cam_snapshot,
+                    width as f32,
+                    height as f32,
+                    settings.spin,
+                    settings.mass_sun,
+                );
+            }
             egui::Area::new(egui::Id::unique("hud-top"))
                 .fixed_pos(egui::pos2(12.0, 12.0))
                 .show(ctx, |ui| {
@@ -762,6 +779,7 @@ impl InteractiveApp {
                         ui.checkbox(&mut settings.lens, "Lente gravitacional [L]");
                         ui.checkbox(&mut settings.grav, "Gravedad GR [G]");
                         ui.checkbox(&mut settings.disk_view, "Vista solo disco");
+                        ui.checkbox(&mut settings.overlays, "Overlays pedagógicos (r+, r_ph, ISCO, sombra)");
                         ui.checkbox(&mut paused, "Pausa [P]");
 
                         ui.separator();
@@ -935,6 +953,9 @@ impl InteractiveApp {
                             if ui.button("Captura PNG").clicked() {
                                 screenshot_req = true;
                             }
+                            if ui.button("Exportar CSV/JSON").clicked() {
+                                export_telemetry_req = true;
+                            }
                         });
 
                         ui.separator();
@@ -1101,6 +1122,79 @@ impl InteractiveApp {
         if screenshot_req || self.request_screenshot {
             self.request_screenshot = false;
             self.save_screenshot_offscreen(width, height, &uniforms);
+        }
+        if export_telemetry_req {
+            self.export_telemetry_files(tel.as_ref());
+        }
+    }
+
+    fn export_telemetry_files(&mut self, tel: Option<&bh_physics::sim::Telemetry>) {
+        let ts = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_secs());
+        let spin = self.settings.spin;
+        let r_plus = kerr_horizon_r(spin, M).unwrap_or(RS);
+        let r_ph = kerr_photon_sphere_r(spin, M).unwrap_or(3.0 * M);
+        let r_isco = kerr_isco_pro(spin, M).unwrap_or(6.0 * M);
+        let (r_rs, v_c, z_g, dil, fuel, phase) = if let Some(t) = tel {
+            (t.r / RS, t.v, t.z_grav, t.dilation, t.fuel, t.phase.as_str())
+        } else {
+            (0.0, 0.0, 0.0, 1.0, 0.0, "unknown")
+        };
+        let json = serde_json::json!({
+            "timestamp_unix_s": ts,
+            "t_sim_m": self.visual_time,
+            "t_fluid_m": self.fluid_time_m,
+            "spin_a_star": spin,
+            "mass_solar": self.settings.mass_sun,
+            "r_plus_m": r_plus,
+            "r_ph_pro_m": r_ph,
+            "r_isco_pro_m": r_isco,
+            "b_crit_m": B_CRIT * M,
+            "evolution_mode": format!("{:?}", self.settings.evolution_mode),
+            "gas_style": format!("{:?}", self.settings.gas_style),
+            "fps": self.fps_smooth,
+            "frame_ms": self.frame_ms_smooth,
+            "ship": {
+                "r_over_rs": r_rs,
+                "v_over_c": v_c,
+                "z_grav": z_g,
+                "dtau_over_dt": dil,
+                "fuel_kg": fuel,
+                "phase": phase,
+            }
+        });
+        let csv = format!(
+            "timestamp_unix_s,t_sim_m,t_fluid_m,spin_a_star,mass_solar,r_plus_m,r_ph_pro_m,r_isco_pro_m,b_crit_m,r_over_rs,v_over_c,z_grav,dtau_over_dt,fuel_kg,phase,fps,frame_ms\n\
+             {ts},{:.4},{:.4},{:.6},{:.3e},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.6},{:.3},{phase},{:.2},{:.3}\n",
+            self.visual_time,
+            self.fluid_time_m,
+            spin,
+            self.settings.mass_sun,
+            r_plus,
+            r_ph,
+            r_isco,
+            B_CRIT * M,
+            r_rs,
+            v_c,
+            z_g,
+            dil,
+            fuel,
+            self.fps_smooth,
+            self.frame_ms_smooth,
+        );
+        let json_path = format!("telemetry-{ts}.json");
+        let csv_path = format!("telemetry-{ts}.csv");
+        match (
+            std::fs::write(&json_path, serde_json::to_string_pretty(&json).unwrap_or_default()),
+            std::fs::write(&csv_path, csv),
+        ) {
+            (Ok(()), Ok(())) => {
+                self.status_msg = format!("Telemetría exportada: {json_path} y {csv_path}");
+            }
+            (Err(e), _) | (_, Err(e)) => {
+                self.status_msg = format!("Error exportando telemetría: {e}");
+            }
         }
     }
 
@@ -1302,6 +1396,111 @@ impl ApplicationHandler for InteractiveApp {
     fn about_to_wait(&mut self, _event_loop: &ActiveEventLoop) {
         if let Some(gpu) = self.gpu.as_ref() {
             gpu.window.request_redraw();
+        }
+    }
+}
+
+/// Dibuja overlays pedagógicos vectoriales (`r_+`, `r_ph`, `ISCO` y contorno analítico `b_crit`)
+/// proyectados desde el plano ecuatorial / plano del cielo sobre el viewport.
+fn draw_pedagogical_overlays(
+    ctx: &egui::Context,
+    cam: &CameraState,
+    width: f32,
+    height: f32,
+    spin: f64,
+    mass_sun: f64,
+) {
+    let painter = ctx.layer_painter(egui::LayerId::background());
+    let aspect = f64::from(width) / f64::from(height.max(1.0));
+    let r_plus = kerr_horizon_r(spin, M).unwrap_or(RS);
+    let r_ph = kerr_photon_sphere_r(spin, M).unwrap_or(3.0 * M);
+    let r_isco = kerr_isco_pro(spin, M).unwrap_or(6.0 * M);
+    let b_crit = B_CRIT * M;
+
+    let draw_eq_ring = |radius: f64, color: egui::Color32, label: String| {
+        let segs = 96usize;
+        let mut pts = Vec::with_capacity(segs + 1);
+        for k in 0..=segs {
+            let phi = (k as f64 / segs as f64) * std::f64::consts::TAU;
+            let p3 = [radius * phi.cos(), radius * phi.sin(), 0.0];
+            if let Ok(proj) = project_to_screen(p3, cam.pos, &cam.basis, RENDER_FOCAL, aspect) {
+                if proj.front {
+                    pts.push(egui::pos2(proj.u as f32 * width, proj.v as f32 * height));
+                }
+            }
+        }
+        if pts.len() >= 2 {
+            painter.add(egui::Shape::line(pts.clone(), egui::Stroke::new(1.5, color)));
+            if let Some(&anchor) = pts.first() {
+                painter.text(
+                    anchor + egui::vec2(6.0, -4.0),
+                    egui::Align2::LEFT_BOTTOM,
+                    label,
+                    egui::FontId::proportional(12.0),
+                    color,
+                );
+            }
+        }
+    };
+
+    let km_fmt = |r_m: f64| -> String {
+        match geom_to_km(r_m, mass_sun) {
+            Ok(km) if km >= 1e6 => format!("{:.2e} km", km),
+            Ok(km) => format!("{km:.1} km"),
+            Err(_) => String::new(),
+        }
+    };
+
+    draw_eq_ring(
+        r_plus,
+        egui::Color32::from_rgb(255, 95, 70),
+        format!("r+ = {r_plus:.2} M ({})", km_fmt(r_plus)),
+    );
+    draw_eq_ring(
+        r_ph,
+        egui::Color32::from_rgb(80, 220, 255),
+        format!("r_ph = {r_ph:.2} M"),
+    );
+    draw_eq_ring(
+        r_isco,
+        egui::Color32::from_rgb(90, 235, 145),
+        format!("ISCO = {r_isco:.2} M"),
+    );
+
+    // Contorno analítico de sombra en el plano perpendicular a la visual (radio aparente b_crit)
+    let right = [cam.basis[0], cam.basis[1], cam.basis[2]];
+    let up = [cam.basis[3], cam.basis[4], cam.basis[5]];
+    let segs = 96usize;
+    let mut shadow_pts = Vec::with_capacity(segs + 1);
+    for k in 0..=segs {
+        let th = (k as f64 / segs as f64) * std::f64::consts::TAU;
+        let cx = b_crit * th.cos();
+        let cy = b_crit * th.sin();
+        let p3 = [
+            right[0] * cx + up[0] * cy,
+            right[1] * cx + up[1] * cy,
+            right[2] * cx + up[2] * cy,
+        ];
+        if let Ok(proj) = project_to_screen(p3, cam.pos, &cam.basis, RENDER_FOCAL, aspect) {
+            if proj.front {
+                shadow_pts.push(egui::pos2(proj.u as f32 * width, proj.v as f32 * height));
+            }
+        }
+    }
+    let gold = egui::Color32::from_rgb(255, 210, 90);
+    if shadow_pts.len() >= 2 {
+        painter.add(egui::Shape::line(
+            shadow_pts.clone(),
+            egui::Stroke::new(1.5, gold),
+        ));
+        if let Some(&top) = shadow_pts.get(segs / 4) {
+            painter.text(
+                top + egui::vec2(6.0, -4.0),
+                egui::Align2::LEFT_BOTTOM,
+                format!("Sombra b_crit = {b_crit:.2} M"),
+                egui::FontId::proportional(12.0),
+                gold,
+            );
         }
     }
 }

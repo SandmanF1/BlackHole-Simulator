@@ -227,6 +227,7 @@ dependencies = [
  "egui-winit",
  "png",
  "pollster",
+ "serde_json",
  "wgpu",
  "winit",
 ]
@@ -264,8 +265,10 @@ name = "bh-web"
 version = "0.1.0"
 dependencies = [
  "bh-frontend-core",
+ "bh-grmhd",
  "bh-physics",
  "bh-render",
+ "bytemuck",
 ]
 
 [[package]]

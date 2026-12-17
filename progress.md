@@ -56,7 +56,10 @@ Bitácora activa compacta. Plan activo: `PLAN.md` (`R0`–`R8`). Rama Web comple
 - **R7.7-fix4 (disco delgado físico `H/R`, cruce ecuatorial seguro, borde radial suave, opacidad del gas y partículas dispersas):**
   - [scene.wgsl](assets/shaders/scene.wgsl): perfil vertical de disco delgado $H(r) = (H/R)\,r\,f_{\text{ISCO}}(r)$ (default `0.025`, rango `0.008..0.20`), cruce ecuatorial seguro (`z_prev * z_curr <= 0` con sub-ventana local centrada en `z = 0` de 6 muestras sin inflar $H$ ni saltar discos finos), perfil gaussiano $\exp(-z^2/(2H^2))$ cortado a `|z| <= 3.5 H` sin inflado de fotosfera, atenuación radial `smoothstep` en `r_min` y `r_max` (eliminando paredes verticales), color Planck realista, y modo texturizado con partículas dispersas y grumos orgánicos suaves (sin costuras de celda ni nitidez artificial).
   - [settings.rs](crates/bh-frontend-core/src/settings.rs) + [app.rs](crates/bh-native/src/app.rs): añadidos sliders `Relación aspecto H/R` (`0.008..0.20`) y `Opacidad del gas` (`0.05..2.0`, default `0.45`). `./verify-rust.sh` verde (0 warnings, `wasm32` OK).
-- **Cola `R7.4`–`R7.7` completada.** Detenido para revisión visual y de rendimiento antes de iniciar **R8** y fase estética.
+- **R8.1 completado (overlays pedagógicos, telemetría CSV/JSON y puente binario `bh-web`):**
+  - Overlays vectoriales conmutables en [app.rs](crates/bh-native/src/app.rs) proyectando $r_+$ (con escala en km), $r_{\text{ph}}$, $r_{\text{ISCO}}(a_*)$ y contorno analítico de sombra $b_{\text{crit}}$ sobre el viewport + exportación de telemetría completa en JSON y CSV (`Exportar CSV/JSON`).
+  - Puente binario WASM en [crates/bh-web/src/lib.rs](crates/bh-web/src/lib.rs): `WebMetricSummary` (`#[repr(C)]`, 32 B), `scene_uniforms_bytes` (192 B), `validate_bhvol_bytes` y ABI C mínima (`bh_web_shader_count`, `bh_web_scene_uniforms_size`, `bh_web_kerr_horizon_r`, `bh_web_kerr_isco_r`). `./verify-rust.sh` verde (0 warnings, `wasm32` OK).
+- **Siguiente paso:** **R8.2** — sincronización final de `Documentación.html` vía `opencode` y verificación integral (`bh-native --probe` 780×580 y 1080p, `bh-ref-cpu`, `git status` limpio).
 
 ## Lecciones clave
 - `egui-wgpu 0.38.1` fija `wgpu ^30.0` (no `31.x`); pinear `wgpu = "30.0.2"` evita duplicación en `Cargo.lock`.
