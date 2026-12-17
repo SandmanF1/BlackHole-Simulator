@@ -2,9 +2,12 @@
 //!
 //! Agnóstico a plataforma: sin `winit` ni `std::fs`; acepta cualquier
 //! `wgpu::Device`/`Queue`/`Surface` (Vulkan nativo o WebGPU).
-//! El pipeline completo llega en el hito R2.
+
+pub mod camera;
+pub mod uniforms;
 
 pub use bh_physics::MetricHeader;
+pub use wgpu;
 
 /// Fuentes WGSL compartidas como única fuente de verdad desde `assets/shaders/`.
 pub mod shaders {
@@ -14,7 +17,7 @@ pub mod shaders {
     pub const COMPOSE_WGSL: &str = include_str!("../../../assets/shaders/compose.wgsl");
 }
 
-/// Verifica que un módulo WGSL es aceptado por el backend de render (stub R0).
+/// Devuelve los 4 shaders WGSL embebidos en orden de pasada.
 pub fn shader_sources() -> [&'static str; 4] {
     [
         shaders::SCENE_WGSL,
@@ -23,9 +26,6 @@ pub fn shader_sources() -> [&'static str; 4] {
         shaders::COMPOSE_WGSL,
     ]
 }
-
-/// Re-exporta `wgpu` para que consumidores compartan exactamente la misma versión.
-pub use wgpu;
 
 #[cfg(test)]
 mod tests {

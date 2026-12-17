@@ -94,7 +94,7 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
 #### R2 — `bh-render`: pipeline `wgpu` 5 pasadas HDR y sonda headless
 > Regla: reutilizar `assets/shaders/{scene,bright,blur,compose}.wgsl` sin reescribir la física del shader.
 
-- [ ] **R2.1 — Uniforms `#[repr(C)]`, cámara y contratos WGSL**
+- [x] **R2.1 — Uniforms `#[repr(C)]`, cámara y contratos WGSL**
   - Definir en `crates/bh-render/src/uniforms.rs` los structs `#[repr(C)]` (`bytemuck::Pod + Zeroable`) que emparejan exactamente el layout de `assets/shaders/*.wgsl`.
   - Portar `src/render/camera.js` a `bh-render` (o `bh-physics`/`bh-frontend-core` según frontera) sin dependencias de plataforma.
   - Tests de layout (`size_of`, offsets de campos) y validación de compilación de los 4 shaders WGSL con `wgpu`/`naga`.
