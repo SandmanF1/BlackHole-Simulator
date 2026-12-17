@@ -233,6 +233,10 @@ pub struct AdvancedParams {
     pub exposure_ev: f64,
     pub auto_exposure: bool,
     pub tonemap: TonemapMode,
+    /// Contraste de post-proceso (`0.6`–`1.6`, default `1.0`).
+    pub contrast: f64,
+    /// Saturación cromática (`0.0`–`1.8`, default `1.0`).
+    pub saturation: f64,
     pub bloom_strength: f64,
     pub bloom_threshold: f64,
     pub fluid_alpha_visc: f64,
@@ -257,7 +261,7 @@ pub struct AdvancedParams {
     pub galactic_band_intensity: f64,
     /// Escala visible de masa relativa `M / M_0` (`0.25`–`3.0`, default `1.0`) con cámara fija.
     pub mass_scale: f64,
-    /// Acoplamiento térmico físico `T_eff ∝ M^(-1/4)` al cambiar de régimen de masa.
+    /// Acoplamiento térmico físico `T_eff ~ M^(-1/4)` al cambiar de régimen de masa.
     pub temp_mass_coupling: bool,
     /// Permite apagar el disco para observar lente gravitacional pura y anillos de Einstein.
     pub disk_enabled: bool,
@@ -271,6 +275,11 @@ pub struct AdvancedParams {
     pub jet_power_scale: f64,
     /// Índice espectral sincrotrón del jet `α ∈ [0.4, 1.2]`.
     pub jet_spectral_alpha: f64,
+    /// Toggles individuales de telemetría en la barra superior (HUD).
+    pub hud_show_fps: bool,
+    pub hud_show_metric: bool,
+    pub hud_show_time: bool,
+    pub hud_show_camera: bool,
 }
 
 impl Default for AdvancedParams {
@@ -288,6 +297,8 @@ impl Default for AdvancedParams {
             exposure_ev: 0.0,
             auto_exposure: false,
             tonemap: TonemapMode::AgX,
+            contrast: 1.0,
+            saturation: 1.0,
             bloom_strength: HDR_BLOOM_STRENGTH,
             bloom_threshold: HDR_BLOOM_THRESHOLD,
             fluid_alpha_visc: 0.06,
@@ -311,6 +322,10 @@ impl Default for AdvancedParams {
             jet_opening_angle: 0.16,
             jet_power_scale: 1.0,
             jet_spectral_alpha: 0.7,
+            hud_show_fps: true,
+            hud_show_metric: true,
+            hud_show_time: true,
+            hud_show_camera: true,
         }
     }
 }

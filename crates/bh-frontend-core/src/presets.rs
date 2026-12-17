@@ -118,7 +118,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         id: "schwarzschild_canonico".into(),
         name: "Schwarzschild Canónico".into(),
         category: "Laboratorio & Métrica".into(),
-        description: "a* = 0.000, 10 M☉, r_s = 2 M, ISCO = 6 M, θ₀ = 75°. Referencia analítica exacta.".into(),
+        description: "a* = 0.000, 10 M_sol, r_s = 2 M, ISCO = 6 M, θ0 = 75°. Referencia analítica exacta.".into(),
         rejected_reason: None,
         grmhd_hint: None,
         settings: Settings::default(),
@@ -231,7 +231,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         id: "binaria_x_estelar".into(),
         name: "Binaria X Estelar (Cygnus X-1)".into(),
         category: "Objetos Reales (EHT / Rayos X)".into(),
-        description: "M = 21.2 M☉, a* = +0.950, inclinación θ₀ = 27°, disco delgado caliente en evolución 2D.".into(),
+        description: "M = 21.2 M_sol, a* = +0.950, inclinación θ0 = 27°, disco delgado caliente en evolución 2D.".into(),
         rejected_reason: None,
         grmhd_hint: None,
         settings: Settings {
@@ -261,7 +261,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         id: "sgr_a_star".into(),
         name: "Sgr A* (Supermasivo inactivo · RIAF/SANE)".into(),
         category: "Objetos Reales (EHT / Rayos X)".into(),
-        description: "M = 4.3×10⁶ M☉, a* = +0.500, θ₀ = 30°, sincrotrón ópticamente delgado sin jet. Demo SANE 4D si falta .bhvol.".into(),
+        description: "M = 4.3×10^6 M_sol, a* = +0.500, θ0 = 30°, sincrotrón ópticamente delgado sin jet. Demo SANE 4D si falta .bhvol.".into(),
         rejected_reason: None,
         grmhd_hint: Some("sane_t800".into()),
         settings: Settings {
@@ -289,7 +289,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         id: "m87_star".into(),
         name: "M87* (Supermasivo EHT · MAD + Jet)".into(),
         category: "Objetos Reales (EHT / Rayos X)".into(),
-        description: "M = 6.5×10⁹ M☉, a* = +0.900, θ₀ = 17° (EHT): sincrotrón MAD + jet moderado (Γ = 3.5). Demo si falta .bhvol.".into(),
+        description: "M = 6.5×10^9 M_sol, a* = +0.900, θ0 = 17° (EHT): sincrotrón MAD + jet moderado (Γ = 3.5). Demo si falta .bhvol.".into(),
         rejected_reason: None,
         grmhd_hint: Some("mad_t1500".into()),
         settings: Settings {
@@ -320,7 +320,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         id: "anillos_fotones".into(),
         name: "Anillos de Fotones (laboratorio)".into(),
         category: "Laboratorio & Métrica".into(),
-        description: "a* = +0.940, θ₀ = 88°, disco estrecho y alta precisión enfocados en r_ph y b_crit.".into(),
+        description: "a* = +0.940, θ0 = 88°, disco estrecho y alta precisión enfocados en r_ph y b_crit.".into(),
         rejected_reason: None,
         grmhd_hint: None,
         settings: Settings {
@@ -379,7 +379,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         id: "cuasar_qso".into(),
         name: "Cuásar (QSO / AGN)".into(),
         category: "Clases Observacionales & Jets".into(),
-        description: "10⁹ M☉, a* = +0.950, θ₀ = 55°: disco interno muy caliente y jet bipolar colimado (Γ = 6.0).".into(),
+        description: "10^9 M_sol, a* = +0.950, θ0 = 55°: disco interno muy caliente y jet bipolar colimado (Γ = 6.0).".into(),
         rejected_reason: None,
         grmhd_hint: None,
         settings: Settings {
@@ -412,7 +412,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         id: "blazar_3c273".into(),
         name: "Blázar (tipo 3C 273 / OJ 287)".into(),
         category: "Clases Observacionales & Jets".into(),
-        description: "5×10⁸ M☉, a* = +0.980, θ₀ = 5°: jet relativista extremo (Γ = 12) apuntando a cámara con contrajet suprimido.".into(),
+        description: "5×10^8 M_sol, a* = +0.980, θ0 = 5°: jet relativista extremo (Γ = 12) apuntando a cámara con contrajet suprimido.".into(),
         rejected_reason: None,
         grmhd_hint: None,
         settings: Settings {
@@ -444,7 +444,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         id: "microcuasar_grs1915".into(),
         name: "Microcuásar (GRS 1915+105)".into(),
         category: "Clases Observacionales & Jets".into(),
-        description: "12 M☉, a* = +0.950, θ₀ = 65°: disco delgado de evolución rápida y jet fino colimado (Γ = 3.0).".into(),
+        description: "12 M_sol, a* = +0.950, θ0 = 65°: disco delgado de evolución rápida y jet fino colimado (Γ = 3.0).".into(),
         rejected_reason: None,
         grmhd_hint: None,
         settings: Settings {
@@ -476,7 +476,7 @@ pub fn builtin_astrophysical_presets() -> Vec<AstrophysicalProfile> {
         id: "megamaser_ngc4258".into(),
         name: "Disco Megamáser (NGC 4258)".into(),
         category: "Clases Observacionales & Jets".into(),
-        description: "3.9×10⁷ M☉, a* = +0.700, θ₀ = 86°: disco molecular delgado de canto en falso color radio/microondas (22 GHz).".into(),
+        description: "3.9×10^7 M_sol, a* = +0.700, θ0 = 86°: disco molecular delgado de canto en falso color radio/microondas (22 GHz).".into(),
         rejected_reason: None,
         grmhd_hint: None,
         settings: Settings {

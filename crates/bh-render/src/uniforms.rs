@@ -174,7 +174,10 @@ pub struct ComposeUniforms {
     pub u_aa: f32,
     /// `0.0` = ACES, `1.0` = AgX.
     pub u_tonemap: f32,
-    pub _pad: [f32; 2],
+    /// Contraste post-tonemap (`1.0` = neutro).
+    pub u_contrast: f32,
+    /// Saturación post-tonemap (`1.0` = neutro).
+    pub u_saturation: f32,
 }
 
 impl ComposeUniforms {
@@ -185,7 +188,8 @@ impl ComposeUniforms {
             u_scene_texel: [1.0 / (scene_w.max(1) as f32), 1.0 / (scene_h.max(1) as f32)],
             u_aa: aa as f32,
             u_tonemap: 0.0,
-            _pad: [0.0; 2],
+            u_contrast: 1.0,
+            u_saturation: 1.0,
         }
     }
 }
@@ -250,5 +254,7 @@ mod tests {
         assert_eq!(offset_of!(ComposeUniforms, u_scene_texel), 8);
         assert_eq!(offset_of!(ComposeUniforms, u_aa), 16);
         assert_eq!(offset_of!(ComposeUniforms, u_tonemap), 20);
+        assert_eq!(offset_of!(ComposeUniforms, u_contrast), 24);
+        assert_eq!(offset_of!(ComposeUniforms, u_saturation), 28);
     }
 }

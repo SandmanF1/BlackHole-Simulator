@@ -178,9 +178,10 @@ struct GpuWindowState {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum PanelTab {
-    Basic,
+    Simulacion,
+    Graficos,
+    Fisica,
     Presets,
-    Advanced,
 }
 
 struct InteractiveApp {
@@ -196,6 +197,7 @@ struct InteractiveApp {
     panel_tab: PanelTab,
     mouse_drag: bool,
     last_cursor: Option<(f64, f64)>,
+    cursor_px: [f64; 2],
     visual_time: f64,
     capture_flash_frames: u32,
     last_frame: Instant,
@@ -219,6 +221,9 @@ struct InteractiveApp {
     new_profile_name: String,
     active_profile_id: String,
     auto_exposure_ev_smooth: f64,
+    probe_placing: bool,
+    probe_screen_uv: Option<[f32; 2]>,
+    probe_popup_open: bool,
 }
 
 impl InteractiveApp {
@@ -233,19 +238,30 @@ impl InteractiveApp {
         )
         .expect("transición start");
 
+        // Cámara inicial a distancia prudencial (36 M), centrada con margen y a 5° sobre el ecuador
+        let mut camera = CameraState::default();
+        let elev = 5.0_f64.to_radians();
+        let dist = 36.0_f64;
+        let init_pos = [0.0, -dist * elev.cos(), dist * elev.sin()];
+        if let Ok(basis) = look_at(init_pos, [0.0, 0.0, 0.0], CAM_WORLD_UP) {
+            camera.pos = init_pos;
+            camera.basis = basis;
+        }
+
         Self {
             gpu: None,
             sim,
             acc: Accumulator::default(),
-            camera: CameraState::default(),
+            camera,
             settings: load_settings(),
             keymap: load_keymap(),
             input: InputState::default(),
             paused: false,
             panel_open: true,
-            panel_tab: PanelTab::Basic,
+            panel_tab: PanelTab::Simulacion,
             mouse_drag: false,
             last_cursor: None,
+            cursor_px: [0.0, 0.0],
             visual_time: 0.0,
             capture_flash_frames: 0,
             last_frame: Instant::now(),
@@ -269,12 +285,15 @@ impl InteractiveApp {
             new_profile_name: String::new(),
             active_profile_id: "schwarzschild_canonico".to_string(),
             auto_exposure_ev_smooth: 0.0,
+            probe_placing: false,
+            probe_screen_uv: None,
+            probe_popup_open: false,
         }
     }
 
     fn apply_astrophysical_profile(&mut self, profile: &AstrophysicalProfile) {
         if let Some(ref reason) = profile.rejected_reason {
-            self.status_msg = format!("⚠ {}: {reason}", profile.name);
+            self.status_msg = format!("[!] {}: {reason}", profile.name);
             return;
         }
         self.settings = profile.settings.clone();
@@ -302,7 +321,7 @@ impl InteractiveApp {
                         self.settings.evolution_mode = DiskEvolutionMode::KinematicAnalytic;
                         self.settings.grmhd_enabled = false;
                         self.status_msg = format!(
-                            "⚠ Preset '{}' degradado a disco analítico: snapshot '{}' no encontrado",
+                            "[!] Preset '{}' degradado a disco analítico: snapshot '{}' no encontrado",
                             profile.name, path
                         );
                         save_settings(&self.settings);
@@ -768,6 +787,9 @@ impl InteractiveApp {
             let (ia, ib, alpha, _) = s.sample_pair(sim_time_m, grmhd_loop);
             (s.label.clone(), s.len(), s.duration_m(), ia, ib, alpha)
         });
+        let mut probe_placing = self.probe_placing;
+        let mut probe_screen_uv = self.probe_screen_uv;
+        let mut probe_popup_open = self.probe_popup_open;
         let status_msg = self.status_msg.clone();
 
         let gpu = self.gpu.as_mut().expect("gpu inicializado");
@@ -799,53 +821,125 @@ impl InteractiveApp {
         let full_output = gpu.egui_ctx.run_ui(raw_input, |ui| {
             let ctx = ui.ctx();
             if settings.overlays {
-                draw_pedagogical_overlays(
+                draw_overlays(
                     ctx,
                     &cam_snapshot,
                     width as f32,
                     height as f32,
                     settings.spin,
                     settings.mass_sun,
+                    settings.advanced.mass_scale,
+                    settings.advanced.disk_in,
+                    settings.advanced.disk_out,
+                    settings.advanced.disk_temp,
+                    probe_screen_uv,
+                    &mut probe_popup_open,
                 );
             }
+            // HUD superior limpio estilo videojuego (1–2 filas sin recuadro estorboso, configurable)
             egui::Area::new(egui::Id::unique("hud-top"))
-                .fixed_pos(egui::pos2(12.0, 12.0))
+                .fixed_pos(egui::pos2(12.0, 10.0))
+                .interactable(false)
                 .show(ctx, |ui| {
-                    egui::Frame::popup(ui.style()).show(ui, |ui| {
-                        ui.label(format!(
-                            "BlackHole/Alone (Rust/wgpu) · {adapter_name} · {:.1} FPS ({:.2} ms)",
-                            fps, frame_ms
-                        ));
-                        if let Some(t) = tel {
-                            ui.label(format!(
-                                "r={:.2} r_s | v={:.3}c | z={:.3} | dτ/dt={:.3} | fuel={:.1} kg | fase={}",
-                                t.r / RS,
-                                t.v,
-                                t.z_grav,
-                                t.dilation,
-                                t.fuel,
-                                t.phase.as_str()
+                    egui::Frame::NONE.show(ui, |ui| {
+                        let hud_font = egui::FontId::monospace(12.5);
+                        let hud_color = egui::Color32::from_rgba_unmultiplied(232, 240, 250, 235);
+                        let dim_color = egui::Color32::from_rgba_unmultiplied(165, 195, 225, 220);
+
+                        let mut row1: Vec<String> = Vec::new();
+                        if settings.advanced.hud_show_fps {
+                            row1.push(format!("{fps:.0} FPS ({frame_ms:.1} ms)"));
+                        }
+                        if settings.advanced.hud_show_metric {
+                            let m_eff = M * settings.advanced.mass_scale.clamp(0.25, 3.0);
+                            let rp = kerr_horizon_r(settings.spin, m_eff).unwrap_or(RS * m_eff);
+                            let rph = kerr_photon_sphere_r(settings.spin, m_eff).unwrap_or(3.0 * m_eff);
+                            let risco = kerr_isco_pro(settings.spin, m_eff).unwrap_or(6.0 * m_eff);
+                            row1.push(format!(
+                                "a*={:.3} | r+={rp:.2}M | r_ph={rph:.2}M | ISCO={risco:.2}M",
+                                settings.spin
                             ));
+                        }
+                        if settings.advanced.hud_show_time {
+                            row1.push(format!(
+                                "t={sim_time_m:.1}M ({})",
+                                format_geom_time_physical(sim_time_m, settings.mass_sun)
+                            ));
+                        }
+                        if !row1.is_empty() {
+                            ui.label(
+                                egui::RichText::new(row1.join("   |   "))
+                                    .font(hud_font.clone())
+                                    .color(hud_color),
+                            );
+                        }
+
+                        let mut row2: Vec<String> = Vec::new();
+                        if settings.advanced.hud_show_camera {
+                            let r_cam = (cam_snapshot.pos[0].powi(2)
+                                + cam_snapshot.pos[1].powi(2)
+                                + cam_snapshot.pos[2].powi(2))
+                            .sqrt();
+                            let elev_deg =
+                                (cam_snapshot.pos[2] / r_cam.max(1e-6)).clamp(-1.0, 1.0).asin().to_degrees();
+                            row2.push(format!("Cam r={r_cam:.1}M elev={elev_deg:+.1}°"));
+                        }
+                        if cam_mode == CameraMode::Ship {
+                            if let Some(t) = tel {
+                                row2.push(format!(
+                                    "Nave r={:.2} r_s | v={:.3}c | z={:.3} | dτ/dt={:.3} | fuel={:.1} kg | {}",
+                                    t.r / RS,
+                                    t.v,
+                                    t.z_grav,
+                                    t.dilation,
+                                    t.fuel,
+                                    t.phase.as_str()
+                                ));
+                            }
+                        }
+                        if probe_placing {
+                            row2.push("[Sonda activa: clic izquierdo en el visor para colocar]".to_string());
+                        }
+                        if !row2.is_empty() {
+                            ui.label(
+                                egui::RichText::new(row2.join("   |   "))
+                                    .font(hud_font)
+                                    .color(dim_color),
+                            );
                         }
                     });
                 });
 
             if panel_open {
-                egui::Window::new("Parámetros científicos")
+                egui::Window::new("BlackHole/Alone")
                     .anchor(egui::Align2::RIGHT_TOP, [-12.0, 12.0])
                     .resizable(true)
-                    .default_width(280.0)
+                    .default_width(300.0)
                     .show(ctx, |ui| {
-                        ui.heading("Parámetros científicos");
                         ui.horizontal(|ui| {
-                            if ui.selectable_label(panel_tab == PanelTab::Basic, "Básico").clicked() {
-                                panel_tab = PanelTab::Basic;
+                            if ui
+                                .selectable_label(panel_tab == PanelTab::Simulacion, "Simulación")
+                                .clicked()
+                            {
+                                panel_tab = PanelTab::Simulacion;
                             }
-                            if ui.selectable_label(panel_tab == PanelTab::Presets, "Presets").clicked() {
+                            if ui
+                                .selectable_label(panel_tab == PanelTab::Graficos, "Gráficos")
+                                .clicked()
+                            {
+                                panel_tab = PanelTab::Graficos;
+                            }
+                            if ui
+                                .selectable_label(panel_tab == PanelTab::Fisica, "Física")
+                                .clicked()
+                            {
+                                panel_tab = PanelTab::Fisica;
+                            }
+                            if ui
+                                .selectable_label(panel_tab == PanelTab::Presets, "Presets")
+                                .clicked()
+                            {
                                 panel_tab = PanelTab::Presets;
-                            }
-                            if ui.selectable_label(panel_tab == PanelTab::Advanced, "Avanzado").clicked() {
-                                panel_tab = PanelTab::Advanced;
                             }
                         });
                         ui.separator();
@@ -878,7 +972,7 @@ impl InteractiveApp {
                                         let label = if p.is_physically_allowed() {
                                             p.name.as_str()
                                         } else {
-                                            "⛔ Super-Extremal (|a*| > 1)"
+                                            "[X] Super-Extremal (|a*| > 1)"
                                         };
                                         if ui.selectable_label(selected, label).clicked() {
                                             apply_profile_req = Some(p.clone());
@@ -908,7 +1002,7 @@ impl InteractiveApp {
                                     {
                                         apply_profile_req = Some(up.clone());
                                     }
-                                    if ui.small_button("✕").clicked() {
+                                    if ui.small_button("x").clicked() {
                                         delete_user_profile_id = Some(up.id.clone());
                                     }
                                 });
@@ -917,120 +1011,270 @@ impl InteractiveApp {
                                 ui.separator();
                                 ui.small(&status_msg);
                             }
-                        } else if panel_tab == PanelTab::Advanced {
-                            ui.strong("Agujero negro");
-                            ui.add(
-                                egui::Slider::new(&mut settings.spin, 0.0..=KERR_A_STAR_MAX)
-                                    .text("Spin Kerr a*"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.mass_sun, 1.0..=1.0e10)
-                                    .logarithmic(true)
-                                    .text("Masa [M☉]"),
-                            );
-                            ui.checkbox(&mut settings.lens, "Lente gravitacional [L]");
-                            ui.checkbox(&mut settings.grav, "Gravedad GR [G]");
-
-                            ui.separator();
-                            ui.strong("Materia y disco");
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.disk_in, 2.0..=12.0)
-                                    .text("Radio interior [M]"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.disk_out, 10.0..=40.0)
-                                    .text("Radio exterior [M]"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.disk_temp, 3000.0..=25000.0)
-                                    .text("T_pico disco [K]"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.disk_gain, 0.2..=4.0)
-                                    .text("Ganancia emisión"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.disk_aspect_h_r, 0.008..=0.20)
-                                    .text("Relación aspecto H/R"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.gas_opacity, 0.05..=2.0)
-                                    .text("Opacidad del gas"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.fluid_alpha_visc, 0.005..=0.25)
-                                    .text("Viscosidad α (Fluido 2D)"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.fluid_mdot, 0.0..=2.0)
-                                    .text("Tasa acreción Ṁ"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.fluid_inject_r, 4.5..=26.0)
-                                    .text("Radio inyección [M]"),
-                            );
-                            ui.checkbox(
-                                &mut settings.advanced.fluid_clumpy_inflow,
-                                "Flujo externo grumoso (r > 0.9 r_max)",
-                            );
-
-                            ui.separator();
-                            ui.strong("Ambiente y post-proceso HDR");
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.star_density, 0.0..=160.0)
-                                    .text("Densidad estrellas"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.star_bg_density, 0.0..=300.0)
-                                    .text("Estrellas de fondo"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.star_bg_gain, 0.0..=2.0)
-                                    .text("Brillo fondo estelar"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.nebula, 0.0..=1.5)
-                                    .text("Nebulosa"),
-                            );
-                            ui.horizontal(|ui| {
-                                ui.label("Tonemapping:");
-                                for tm in TonemapMode::ALL {
-                                    if ui
-                                        .selectable_label(settings.advanced.tonemap == tm, tm.label())
-                                        .clicked()
-                                    {
-                                        settings.advanced.tonemap = tm;
+                        } else if panel_tab == PanelTab::Graficos {
+                            egui::ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
+                                ui.strong("Renderizado y rendimiento");
+                                ui.horizontal(|ui| {
+                                    ui.label("Calidad:");
+                                    for p in QUALITY_PRESETS {
+                                        if ui
+                                            .selectable_label(settings.quality == p.id, p.label)
+                                            .clicked()
+                                        {
+                                            settings.quality = p.id.to_string();
+                                        }
                                     }
+                                });
+                                ui.horizontal(|ui| {
+                                    ui.label("Perfil:");
+                                    let is_inter = settings.quality == "media"
+                                        && (settings.advanced.render_scale - 0.75).abs() < 0.03;
+                                    let is_sci = settings.quality == "media"
+                                        && (settings.advanced.render_scale - 1.0).abs() < 0.03;
+                                    let is_cap = settings.quality == "alta"
+                                        && (settings.advanced.render_scale - 1.0).abs() < 0.03;
+                                    if ui.selectable_label(is_inter, "Interactivo 0.75×").clicked() {
+                                        settings.quality = "media".to_string();
+                                        settings.advanced.render_scale = 0.75;
+                                    }
+                                    if ui.selectable_label(is_sci, "Científico 1.0×").clicked() {
+                                        settings.quality = "media".to_string();
+                                        settings.advanced.render_scale = 1.0;
+                                    }
+                                    if ui.selectable_label(is_cap, "Captura Alta").clicked() {
+                                        settings.quality = "alta".to_string();
+                                        settings.advanced.render_scale = 1.0;
+                                    }
+                                });
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.render_scale, 0.50..=1.00)
+                                        .step_by(0.05)
+                                        .text("Escala interna"),
+                                );
+
+                                ui.separator();
+                                ui.strong("Post-proceso HDR y color");
+                                ui.horizontal(|ui| {
+                                    ui.label("Tonemapping:");
+                                    for tm in TonemapMode::ALL {
+                                        if ui
+                                            .selectable_label(settings.advanced.tonemap == tm, tm.label())
+                                            .clicked()
+                                        {
+                                            settings.advanced.tonemap = tm;
+                                        }
+                                    }
+                                });
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.exposure_ev, -3.0..=3.0)
+                                        .text("Exposición [EV]"),
+                                );
+                                ui.checkbox(
+                                    &mut settings.advanced.auto_exposure,
+                                    "Auto-exposición logarítmica",
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.exposure, 0.2..=3.0)
+                                        .text("Exposición base"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.contrast, 0.6..=1.6)
+                                        .text("Contraste"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.saturation, 0.0..=1.8)
+                                        .text("Saturación"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.bloom_strength, 0.0..=1.5)
+                                        .text("Intensidad bloom"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.bloom_threshold, 0.2..=3.0)
+                                        .text("Umbral bloom"),
+                                );
+
+                                ui.separator();
+                                ui.strong("Shaders de disco y fondo estelar");
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label("Estilo gas:");
+                                    for st in GasVisualStyle::ALL {
+                                        if ui
+                                            .selectable_label(settings.gas_style == st, st.label())
+                                            .clicked()
+                                        {
+                                            settings.gas_style = st;
+                                        }
+                                    }
+                                });
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label("Fondo:");
+                                    for sb in StarBackgroundMode::ALL {
+                                        if ui
+                                            .selectable_label(
+                                                settings.advanced.star_background == sb,
+                                                sb.label(),
+                                            )
+                                            .clicked()
+                                        {
+                                            settings.advanced.star_background = sb;
+                                        }
+                                    }
+                                });
+                                if settings.advanced.star_background == StarBackgroundMode::RealCatalog {
+                                    ui.add(
+                                        egui::Slider::new(&mut settings.advanced.star_exposure, 0.2..=4.0)
+                                            .text("Exposición estelar"),
+                                    );
+                                    ui.checkbox(
+                                        &mut settings.advanced.galactic_band,
+                                        "Banda galáctica (Vía Láctea)",
+                                    );
+                                    if settings.advanced.galactic_band {
+                                        ui.add(
+                                            egui::Slider::new(
+                                                &mut settings.advanced.galactic_band_intensity,
+                                                0.0..=1.0,
+                                            )
+                                            .text("Intensidad Vía Láctea"),
+                                        );
+                                    }
+                                } else {
+                                    ui.add(
+                                        egui::Slider::new(&mut settings.advanced.star_density, 0.0..=160.0)
+                                            .text("Densidad estrellas"),
+                                    );
+                                    ui.add(
+                                        egui::Slider::new(&mut settings.advanced.star_bg_density, 0.0..=300.0)
+                                            .text("Estrellas de fondo"),
+                                    );
+                                    ui.add(
+                                        egui::Slider::new(&mut settings.advanced.star_bg_gain, 0.0..=2.0)
+                                            .text("Brillo fondo"),
+                                    );
+                                    ui.add(
+                                        egui::Slider::new(&mut settings.advanced.nebula, 0.0..=1.5)
+                                            .text("Nebulosa"),
+                                    );
+                                }
+
+                                ui.separator();
+                                ui.strong("Telemetría superior (HUD)");
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.checkbox(&mut settings.advanced.hud_show_fps, "FPS/ms");
+                                    ui.checkbox(&mut settings.advanced.hud_show_metric, "Métrica Kerr");
+                                    ui.checkbox(&mut settings.advanced.hud_show_time, "Tiempo");
+                                    ui.checkbox(&mut settings.advanced.hud_show_camera, "Cámara");
+                                });
+                                ui.small(format!("GPU: {adapter_name}"));
+                                if ui.button("Restaurar gráficos por defecto").clicked() {
+                                    let keep_disk = (
+                                        settings.advanced.disk_in,
+                                        settings.advanced.disk_out,
+                                        settings.advanced.disk_temp,
+                                        settings.advanced.disk_gain,
+                                        settings.advanced.mass_scale,
+                                    );
+                                    settings.advanced = AdvancedParams::default();
+                                    settings.advanced.disk_in = keep_disk.0;
+                                    settings.advanced.disk_out = keep_disk.1;
+                                    settings.advanced.disk_temp = keep_disk.2;
+                                    settings.advanced.disk_gain = keep_disk.3;
+                                    settings.advanced.mass_scale = keep_disk.4;
                                 }
                             });
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.exposure_ev, -3.0..=3.0)
-                                    .text("Exposición [EV]"),
-                            );
-                            ui.checkbox(
-                                &mut settings.advanced.auto_exposure,
-                                "Auto-exposición logarítmica suave",
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.exposure, 0.2..=3.0)
-                                    .text("Exposición base"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.bloom_strength, 0.0..=1.5)
-                                    .text("Intensidad bloom"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.bloom_threshold, 0.2..=3.0)
-                                    .text("Umbral bloom"),
-                            );
-                            ui.add(
-                                egui::Slider::new(&mut settings.advanced.render_scale, 0.50..=1.00)
-                                    .step_by(0.05)
-                                    .text("Escala interna"),
-                            );
-                            if ui.button("Restaurar avanzados").clicked() {
-                                settings.advanced = AdvancedParams::default();
-                            }
+                        } else if panel_tab == PanelTab::Fisica {
+                            egui::ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
+                                ui.strong("Agujero negro (métrica Kerr / Schwarzschild)");
+                                ui.add(
+                                    egui::Slider::new(&mut settings.spin, 0.0..=KERR_A_STAR_MAX)
+                                        .text("Spin Kerr a*"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.mass_sun, 1.0..=1.0e10)
+                                        .logarithmic(true)
+                                        .text("Masa [M_sol]"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.mass_scale, 0.25..=3.0)
+                                        .text("Masa relativa [M/M0]"),
+                                );
+                                ui.checkbox(
+                                    &mut settings.advanced.temp_mass_coupling,
+                                    "Tono térmico T_eff ~ M^(-1/4)",
+                                );
+                                ui.checkbox(&mut settings.lens, "Lente gravitacional [L]");
+                                ui.checkbox(&mut settings.grav, "Gravedad GR [G]");
+
+                                ui.separator();
+                                ui.strong("Disco de acreción y materia");
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.disk_in, 2.0..=12.0)
+                                        .text("Radio interior [M]"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.disk_out, 10.0..=40.0)
+                                        .text("Radio exterior [M]"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.disk_temp, 3000.0..=25000.0)
+                                        .text("T_pico disco [K]"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.disk_gain, 0.2..=4.0)
+                                        .text("Ganancia emisión"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.disk_aspect_h_r, 0.008..=0.20)
+                                        .text("Espesor disco H/R"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.gas_opacity, 0.05..=2.0)
+                                        .text("Opacidad del gas"),
+                                );
+
+                                ui.separator();
+                                ui.strong("Fluido 2D (hidrodinámica)");
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.fluid_alpha_visc, 0.005..=0.25)
+                                        .text("Viscosidad α"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.fluid_mdot, 0.0..=2.0)
+                                        .text("Tasa acreción dM/dt"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.fluid_inject_r, 4.5..=26.0)
+                                        .text("Radio inyección [M]"),
+                                );
+                                ui.checkbox(
+                                    &mut settings.advanced.fluid_clumpy_inflow,
+                                    "Flujo externo grumoso (r > 0.9 r_max)",
+                                );
+
+                                ui.separator();
+                                ui.strong("Jets relativistas (Blandford–Znajek)");
+                                ui.checkbox(&mut settings.advanced.jet_enabled, "Activar jets BZ");
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.jet_lorentz_gamma, 1.5..=15.0)
+                                        .text("Factor Lorentz Γ"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.jet_power_scale, 0.1..=4.0)
+                                        .text("Potencia jet"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.jet_opening_angle, 0.06..=0.35)
+                                        .text("Apertura [rad]"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut settings.advanced.jet_spectral_alpha, 0.4..=1.2)
+                                        .text("Índice espectral α"),
+                                );
+                                if ui.button("Restaurar física avanzada").clicked() {
+                                    settings.advanced = AdvancedParams::default();
+                                }
+                            });
                         } else {
                         ui.add(
                             egui::Slider::new(&mut settings.spin, 0.0..=KERR_A_STAR_MAX)
@@ -1105,11 +1349,11 @@ impl InteractiveApp {
                         });
                         ui.add(
                             egui::Slider::new(&mut settings.advanced.mass_scale, 0.25..=3.0)
-                                .text("Masa relativa [M/M₀]"),
+                                .text("Masa relativa [M/M0]"),
                         );
                         ui.checkbox(
                             &mut settings.advanced.temp_mass_coupling,
-                            "Acoplar tono térmico T_eff ∝ M^(-1/4)",
+                            "Acoplar tono térmico T_eff ~ M^(-1/4)",
                         );
 
                         ui.checkbox(&mut settings.lens, "Lente gravitacional [L]");
@@ -1184,7 +1428,24 @@ impl InteractiveApp {
                                 );
                             }
                         }
-                        ui.checkbox(&mut settings.overlays, "Overlays pedagógicos (r+, r_ph, ISCO, sombra)");
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut settings.overlays, "Overlays");
+                            let probe_lbl = if probe_placing {
+                                "Clic en visor..."
+                            } else {
+                                "Colocar sonda"
+                            };
+                            if ui.selectable_label(probe_placing, probe_lbl).clicked() {
+                                probe_placing = !probe_placing;
+                                if probe_placing {
+                                    settings.overlays = true;
+                                }
+                            }
+                            if probe_screen_uv.is_some() && ui.small_button("Quitar").clicked() {
+                                probe_screen_uv = None;
+                                probe_popup_open = false;
+                            }
+                        });
                         ui.checkbox(&mut paused, "Pausa [P]");
 
                         ui.separator();
@@ -1263,7 +1524,7 @@ impl InteractiveApp {
                                 ui.small(format!("Snapshot: {}", grmhd_hdr.regime_label()));
                             }
                             ui.small(format!(
-                                "Malla {:?} · a*={:.2} · Γ={:.2} · max|∇·B|={:.1e}",
+                                "Malla {:?} · a*={:.2} · Γ={:.2} · max|div B|={:.1e}",
                                 grmhd_hdr.dims,
                                 grmhd_hdr.spin_a,
                                 grmhd_hdr.eos_gamma,
@@ -1302,7 +1563,7 @@ impl InteractiveApp {
                             );
                             ui.add(
                                 egui::Slider::new(&mut settings.advanced.fluid_mdot, 0.0..=2.0)
-                                    .text("Tasa de acreción Ṁ"),
+                                    .text("Tasa de acreción M_dot"),
                             );
                             ui.add(
                                 egui::Slider::new(&mut settings.advanced.fluid_inject_r, 4.5..=26.0)
@@ -1486,6 +1747,8 @@ impl InteractiveApp {
         compose_u.u_exposure = (settings.advanced.exposure * 2.0_f64.powf(total_ev)) as f32;
         compose_u.u_strength = settings.advanced.bloom_strength as f32;
         compose_u.u_tonemap = settings.advanced.tonemap.as_shader_id();
+        compose_u.u_contrast = settings.advanced.contrast.clamp(0.5, 1.8) as f32;
+        compose_u.u_saturation = settings.advanced.saturation.clamp(0.0, 2.0) as f32;
         gpu.renderer.render_to_view_with_post(
             &gpu.queue,
             &mut encoder,
@@ -1558,6 +1821,9 @@ impl InteractiveApp {
             self.reset_orbit(idx);
         }
         self.panel_tab = panel_tab;
+        self.probe_placing = probe_placing;
+        self.probe_screen_uv = probe_screen_uv;
+        self.probe_popup_open = probe_popup_open;
         self.new_profile_name = new_profile_name;
         if let Some(prof) = apply_profile_req {
             self.apply_astrophysical_profile(&prof);
@@ -1581,7 +1847,7 @@ impl InteractiveApp {
                 name: name.clone(),
                 category: "Personalizado".into(),
                 description: format!(
-                    "a*={:.3} · M={:.2e} M☉ · {:?}",
+                    "a*={:.3} · M={:.2e} M_sun · {:?}",
                     self.settings.spin, self.settings.mass_sun, self.settings.evolution_mode
                 ),
                 rejected_reason: None,
@@ -1835,6 +2101,13 @@ impl ApplicationHandler for InteractiveApp {
             }
         }
         let egui_ctx = egui::Context::default();
+        // Estética oscura limpia y moderna para paneles científicos
+        let mut visuals = egui::Visuals::dark();
+        visuals.window_fill = egui::Color32::from_rgba_unmultiplied(12, 15, 22, 228);
+        visuals.panel_fill = egui::Color32::from_rgba_unmultiplied(12, 15, 22, 228);
+        visuals.window_stroke = egui::Stroke::new(1.0, egui::Color32::from_rgb(46, 58, 82));
+        visuals.selection.bg_fill = egui::Color32::from_rgb(38, 108, 168);
+        egui_ctx.set_visuals(visuals);
         let egui_state = egui_winit::State::new(
             egui_ctx.clone(),
             egui::ViewportId::ROOT,
@@ -1901,17 +2174,50 @@ impl ApplicationHandler for InteractiveApp {
                 button: MouseButton::Left,
                 ..
             } if !consumed_by_ui => {
-                self.mouse_drag = state == ElementState::Pressed;
-                if !self.mouse_drag {
-                    self.last_cursor = None;
+                if state == ElementState::Pressed && self.probe_placing {
+                    if let Some(gpu) = self.gpu.as_ref() {
+                        let w = f64::from(gpu.surface_config.width.max(1));
+                        let h = f64::from(gpu.surface_config.height.max(1));
+                        self.probe_screen_uv = Some([
+                            (self.cursor_px[0] / w).clamp(0.0, 1.0) as f32,
+                            (self.cursor_px[1] / h).clamp(0.0, 1.0) as f32,
+                        ]);
+                        self.probe_popup_open = true;
+                        self.probe_placing = false;
+                        self.settings.overlays = true;
+                    }
+                } else {
+                    self.mouse_drag = state == ElementState::Pressed;
+                    if !self.mouse_drag {
+                        self.last_cursor = None;
+                    }
                 }
             }
-            WindowEvent::CursorMoved { position, .. } if self.mouse_drag && !consumed_by_ui => {
-                if let Some((lx, ly)) = self.last_cursor {
-                    self.input
-                        .add_mouse_delta(position.x - lx, position.y - ly);
+            WindowEvent::MouseInput {
+                state: ElementState::Pressed,
+                button: MouseButton::Right,
+                ..
+            } if !consumed_by_ui => {
+                if let Some(gpu) = self.gpu.as_ref() {
+                    let w = f64::from(gpu.surface_config.width.max(1));
+                    let h = f64::from(gpu.surface_config.height.max(1));
+                    self.probe_screen_uv = Some([
+                        (self.cursor_px[0] / w).clamp(0.0, 1.0) as f32,
+                        (self.cursor_px[1] / h).clamp(0.0, 1.0) as f32,
+                    ]);
+                    self.probe_popup_open = true;
+                    self.settings.overlays = true;
                 }
-                self.last_cursor = Some((position.x, position.y));
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.cursor_px = [position.x, position.y];
+                if self.mouse_drag && !consumed_by_ui {
+                    if let Some((lx, ly)) = self.last_cursor {
+                        self.input
+                            .add_mouse_delta(position.x - lx, position.y - ly);
+                    }
+                    self.last_cursor = Some((position.x, position.y));
+                }
             }
             WindowEvent::RedrawRequested => {
                 self.render_frame();
@@ -1927,22 +2233,30 @@ impl ApplicationHandler for InteractiveApp {
     }
 }
 
-/// Dibuja overlays pedagógicos vectoriales (`r_+`, `r_ph`, `ISCO` y contorno analítico `b_crit`)
-/// proyectados desde el plano ecuatorial / plano del cielo sobre el viewport.
-fn draw_pedagogical_overlays(
+/// Dibuja Overlays detallados (`r+`, `r_ph`, `ISCO`, contorno `b_crit`, eje de espín `J`
+/// y sonda interactiva con popup ocultable de parámetros locales).
+#[allow(clippy::too_many_arguments)]
+fn draw_overlays(
     ctx: &egui::Context,
     cam: &CameraState,
     width: f32,
     height: f32,
     spin: f64,
     mass_sun: f64,
+    mass_scale: f64,
+    disk_in: f64,
+    disk_out: f64,
+    disk_temp: f64,
+    probe_uv: Option<[f32; 2]>,
+    probe_popup_open: &mut bool,
 ) {
     let painter = ctx.layer_painter(egui::LayerId::background());
     let aspect = f64::from(width) / f64::from(height.max(1.0));
-    let r_plus = kerr_horizon_r(spin, M).unwrap_or(RS);
-    let r_ph = kerr_photon_sphere_r(spin, M).unwrap_or(3.0 * M);
-    let r_isco = kerr_isco_pro(spin, M).unwrap_or(6.0 * M);
-    let b_crit = B_CRIT * M;
+    let m_eff = M * mass_scale.clamp(0.25, 3.0);
+    let r_plus = kerr_horizon_r(spin, m_eff).unwrap_or(RS * m_eff);
+    let r_ph = kerr_photon_sphere_r(spin, m_eff).unwrap_or(3.0 * m_eff);
+    let r_isco = kerr_isco_pro(spin, m_eff).unwrap_or(6.0 * m_eff);
+    let b_crit = B_CRIT * m_eff;
 
     let draw_eq_ring = |radius: f64, color: egui::Color32, label: String| {
         let segs = 96usize;
@@ -1957,13 +2271,13 @@ fn draw_pedagogical_overlays(
             }
         }
         if pts.len() >= 2 {
-            painter.add(egui::Shape::line(pts.clone(), egui::Stroke::new(1.5, color)));
+            painter.add(egui::Shape::line(pts.clone(), egui::Stroke::new(1.4, color)));
             if let Some(&anchor) = pts.first() {
                 painter.text(
                     anchor + egui::vec2(6.0, -4.0),
                     egui::Align2::LEFT_BOTTOM,
                     label,
-                    egui::FontId::proportional(12.0),
+                    egui::FontId::proportional(11.5),
                     color,
                 );
             }
@@ -1971,7 +2285,7 @@ fn draw_pedagogical_overlays(
     };
 
     let km_fmt = |r_m: f64| -> String {
-        match geom_to_km(r_m, mass_sun) {
+        match geom_to_km(r_m / mass_scale.clamp(0.25, 3.0), mass_sun) {
             Ok(km) if km >= 1e6 => format!("{:.2e} km", km),
             Ok(km) => format!("{km:.1} km"),
             Err(_) => String::new(),
@@ -1981,22 +2295,46 @@ fn draw_pedagogical_overlays(
     draw_eq_ring(
         r_plus,
         egui::Color32::from_rgb(255, 95, 70),
-        format!("r+ = {r_plus:.2} M ({})", km_fmt(r_plus)),
+        format!("r+ = {:.2} M ({})", r_plus / m_eff, km_fmt(r_plus)),
     );
     draw_eq_ring(
         r_ph,
         egui::Color32::from_rgb(80, 220, 255),
-        format!("r_ph = {r_ph:.2} M"),
+        format!("r_ph = {:.2} M", r_ph / m_eff),
     );
     draw_eq_ring(
         r_isco,
         egui::Color32::from_rgb(90, 235, 145),
-        format!("ISCO = {r_isco:.2} M"),
+        format!("ISCO = {:.2} M ({})", r_isco / m_eff, km_fmt(r_isco)),
     );
+
+    // Eje de espín J cuando a* > 0
+    if spin > 1e-4 {
+        let z_tip = 9.0 * m_eff;
+        if let (Ok(p0), Ok(p1)) = (
+            project_to_screen([0.0, 0.0, -z_tip], cam.pos, &cam.basis, RENDER_FOCAL, aspect),
+            project_to_screen([0.0, 0.0, z_tip], cam.pos, &cam.basis, RENDER_FOCAL, aspect),
+        ) {
+            if p0.front && p1.front {
+                let a = egui::pos2(p0.u as f32 * width, p0.v as f32 * height);
+                let b = egui::pos2(p1.u as f32 * width, p1.v as f32 * height);
+                let axis_col = egui::Color32::from_rgba_unmultiplied(150, 200, 255, 180);
+                painter.line_segment([a, b], egui::Stroke::new(1.2, axis_col));
+                painter.text(
+                    b + egui::vec2(6.0, -4.0),
+                    egui::Align2::LEFT_BOTTOM,
+                    format!("Eje J (a*={spin:.3})"),
+                    egui::FontId::proportional(11.5),
+                    axis_col,
+                );
+            }
+        }
+    }
 
     // Contorno analítico de sombra en el plano perpendicular a la visual (radio aparente b_crit)
     let right = [cam.basis[0], cam.basis[1], cam.basis[2]];
     let up = [cam.basis[3], cam.basis[4], cam.basis[5]];
+    let fwd = [cam.basis[6], cam.basis[7], cam.basis[8]];
     let segs = 96usize;
     let mut shadow_pts = Vec::with_capacity(segs + 1);
     for k in 0..=segs {
@@ -2018,16 +2356,111 @@ fn draw_pedagogical_overlays(
     if shadow_pts.len() >= 2 {
         painter.add(egui::Shape::line(
             shadow_pts.clone(),
-            egui::Stroke::new(1.5, gold),
+            egui::Stroke::new(1.4, gold),
         ));
         if let Some(&top) = shadow_pts.get(segs / 4) {
             painter.text(
                 top + egui::vec2(6.0, -4.0),
                 egui::Align2::LEFT_BOTTOM,
-                format!("Sombra b_crit = {b_crit:.2} M"),
-                egui::FontId::proportional(12.0),
+                format!("Sombra b_crit = {:.2} M", b_crit / m_eff),
+                egui::FontId::proportional(11.5),
                 gold,
             );
+        }
+    }
+
+    // Sonda interactiva: cruz en pantalla + popup ocultable con parámetros locales
+    if let Some([u_px, v_px]) = probe_uv {
+        let sx = u_px * width;
+        let sy = v_px * height;
+        let center = egui::pos2(sx, sy);
+        let cyan = egui::Color32::from_rgb(90, 235, 255);
+        painter.circle_stroke(center, 7.0, egui::Stroke::new(1.6, cyan));
+        painter.line_segment(
+            [center - egui::vec2(12.0, 0.0), center + egui::vec2(12.0, 0.0)],
+            egui::Stroke::new(1.2, cyan),
+        );
+        painter.line_segment(
+            [center - egui::vec2(0.0, 12.0), center + egui::vec2(0.0, 12.0)],
+            egui::Stroke::new(1.2, cyan),
+        );
+
+        // Reconstruir rayo en mundo y calcular intersección con el plano ecuatorial z = 0 (o impacto mínimo b)
+        let ndc_x = (f64::from(u_px) * 2.0 - 1.0) * aspect;
+        let ndc_y = 1.0 - f64::from(v_px) * 2.0;
+        let mut rd = [
+            right[0] * ndc_x + up[0] * ndc_y + fwd[0] * RENDER_FOCAL,
+            right[1] * ndc_x + up[1] * ndc_y + fwd[1] * RENDER_FOCAL,
+            right[2] * ndc_x + up[2] * ndc_y + fwd[2] * RENDER_FOCAL,
+        ];
+        let rlen = (rd[0] * rd[0] + rd[1] * rd[1] + rd[2] * rd[2]).sqrt().max(1e-9);
+        rd[0] /= rlen;
+        rd[1] /= rlen;
+        rd[2] /= rlen;
+
+        // Parámetro de impacto b = |pos x rd| y radio ecuatorial si el rayo cruza z = 0 hacia adelante
+        let cx = cam.pos[1] * rd[2] - cam.pos[2] * rd[1];
+        let cy = cam.pos[2] * rd[0] - cam.pos[0] * rd[2];
+        let cz = cam.pos[0] * rd[1] - cam.pos[1] * rd[0];
+        let b_impact = (cx * cx + cy * cy + cz * cz).sqrt();
+
+        let (r_local, hit_eq) = if rd[2].abs() > 1e-4 {
+            let t_eq = -cam.pos[2] / rd[2];
+            if t_eq > 0.0 && t_eq < 250.0 {
+                let hx = cam.pos[0] + t_eq * rd[0];
+                let hy = cam.pos[1] + t_eq * rd[1];
+                ((hx * hx + hy * hy).sqrt(), true)
+            } else {
+                (b_impact, false)
+            }
+        } else {
+            (b_impact, false)
+        };
+
+        let r_m = r_local / m_eff;
+        let zone = if b_impact < b_crit {
+            "Sombra / Horizonte (b < b_crit)"
+        } else if r_local < r_plus {
+            "Interior del horizonte (r < r+)"
+        } else if r_local < r_isco {
+            "Plunging region (r+ < r < ISCO)"
+        } else if r_m >= disk_in && r_m <= disk_out && hit_eq {
+            "Disco de acreción"
+        } else {
+            "Espacio exterior"
+        };
+
+        let omega_kerr = 1.0 / (r_m.max(1.05).powf(1.5) + spin);
+        let v_kep = (r_m * omega_kerr).clamp(0.0, 0.999);
+        let v_esc = (2.0 / r_m.max(2.01)).sqrt().min(1.0);
+        let g_grav = (1.0 - 2.0 / r_m.max(2.001)).max(0.0).sqrt();
+        let t_nt = if r_m > disk_in {
+            let spk = (36.0_f64 / 49.0).powi(3) / 7.0;
+            let sh = (disk_in / r_m).powi(3) * (1.0 - (disk_in / r_m).min(1.0).sqrt());
+            disk_temp * (sh.max(0.0) / spk).powf(0.25)
+        } else {
+            0.0
+        };
+
+        if *probe_popup_open {
+            let px = (sx + 16.0).min((width - 250.0).max(8.0));
+            let py = (sy + 16.0).min((height - 175.0).max(8.0));
+            egui::Window::new("Sonda local")
+                .fixed_pos(egui::pos2(px, py))
+                .collapsible(false)
+                .resizable(false)
+                .open(probe_popup_open)
+                .show(ctx, |ui| {
+                    ui.strong(zone);
+                    ui.label(format!("r = {r_m:.2} M ({})", km_fmt(r_local)));
+                    ui.label(format!("Impacto b = {:.2} M", b_impact / m_eff));
+                    ui.label(format!("v_Kep = {v_kep:.3} c | v_esc = {v_esc:.3} c"));
+                    ui.label(format!("Omega_Kerr = {omega_kerr:.4} /M"));
+                    ui.label(format!("Dilatación dτ/dt = {g_grav:.4}"));
+                    if t_nt > 100.0 {
+                        ui.label(format!("T_NT(r) ~ {t_nt:.0} K"));
+                    }
+                });
         }
     }
 }

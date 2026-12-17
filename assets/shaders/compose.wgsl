@@ -4,6 +4,8 @@ struct ComposeUniforms {
   uSceneTexel: vec2<f32>,
   uAA: f32,
   uTonemap: f32, // 0.0 = ACES, 1.0 = AgX
+  uContrast: f32,
+  uSaturation: f32,
 }
 @group(0) @binding(0) var<uniform> C: ComposeUniforms;
 @group(0) @binding(1) var uScene: texture_2d<f32>;
@@ -81,7 +83,12 @@ fn agx(valIn: vec3<f32>) -> vec3<f32> {
   let blSafe = clamp(select(vec3<f32>(0.0), bloom, bloom == bloom), vec3<f32>(0.0), vec3<f32>(65000.0));
   let hdr = scSafe + C.uStrength * blSafe * sa;
   let exposed = hdr * C.uExposure;
-  let c = select(aces(exposed), agx(exposed), C.uTonemap > 0.5);
+  let mapped = select(aces(exposed), agx(exposed), C.uTonemap > 0.5);
+  let contrast = clamp(select(C.uContrast, 1.0, C.uContrast <= 0.01), 0.5, 1.8);
+  let sat = clamp(select(C.uSaturation, 1.0, C.uSaturation < 0.0), 0.0, 2.0);
+  let contrasted = clamp((mapped - vec3<f32>(0.5)) * contrast + vec3<f32>(0.5), vec3<f32>(0.0), vec3<f32>(1.0));
+  let luma = dot(contrasted, vec3<f32>(0.2126, 0.7152, 0.0722));
+  let c = clamp(mix(vec3<f32>(luma), contrasted, sat), vec3<f32>(0.0), vec3<f32>(1.0));
   let d = fract(52.9829189 * fract(0.06711056 * in.pos.x + 0.00583715 * in.pos.y));
   return vec4<f32>(c + (d - 0.5) * (0.5 / 255.0), 1.0);
 }

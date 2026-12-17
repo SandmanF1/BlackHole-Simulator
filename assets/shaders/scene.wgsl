@@ -178,28 +178,13 @@ fn diskCloudRho(p: vec3<f32>, rIn: f32, rOut: f32, time: f32) -> f32 {
   if (abs(time) < 1e-5) {
     return cloudDensity(p);
   }
-  // Advección diferencial Kerr con mapa de flujo de doble fase solapada (sin estiramiento infinito)
-  let om = omegaKerrDisk(r, U.uM, U.uSpin);
-  let tCycle = 320.0;
-  let tNorm = time / tCycle;
-  let u0 = fract(tNorm);
-  let u1 = fract(tNorm + 0.5);
-  let w0 = 1.0 - abs(2.0 * u0 - 1.0);
-  let w1 = 1.0 - w0;
-  let c0 = floor(tNorm);
-  let c1 = floor(tNorm + 0.5);
-
-  let ang0 = om * (u0 - 0.5) * tCycle;
-  let ang1 = om * (u1 - 0.5) * tCycle;
-  let ca0 = cos(ang0);
-  let sa0 = sin(ang0);
-  let ca1 = cos(ang1);
-  let sa1 = sin(ang1);
-  let q0 = vec3<f32>(p.x * ca0 + p.y * sa0, -p.x * sa0 + p.y * ca0, p.z)
-    + vec3<f32>(17.3 * sin(c0 * 1.7), 19.1 * cos(c0 * 2.3), 0.0);
-  let q1 = vec3<f32>(p.x * ca1 + p.y * sa1, -p.x * sa1 + p.y * ca1, p.z)
-    + vec3<f32>(17.3 * sin(c1 * 1.7 + 3.1), 19.1 * cos(c1 * 2.3 + 1.9), 0.0);
-  return w0 * cloudDensity(q0) + w1 * cloudDensity(q1);
+  // Advección unificada sobre diskAdvPhase(r, rIn, time) para que todas las capas del disco
+  // analítico (densidad, filamentos, estrías y materia condensada) giren solidarias como un solo disco.
+  let ang = diskAdvPhase(r, rIn, time);
+  let ca = cos(ang);
+  let sa = sin(ang);
+  let q = vec3<f32>(p.x * ca + p.y * sa, -p.x * sa + p.y * ca, p.z);
+  return cloudDensity(q);
 }
 
 fn hotspotField(p: vec3<f32>, rIn: f32, rOut: f32, time: f32) -> f32 {
@@ -550,10 +535,9 @@ fn ehtAfmhot(xIn: f32) -> vec3<f32> {
 }
 
 // Partículas dispersas, grumos orgánicos y materia condensada oscura en silueta (estilo referencia Example)
-// para el modo texturizado cinematográfico conservando 100% el color físico de cuerpo negro de Planck.
+// co-rotando con la misma fase kepleriana unificada que el resto del disco (sin capas desacopladas).
 fn realisticMediumFactor(sp: vec3<f32>, hr: f32, phi: f32, time: f32) -> vec2<f32> {
-  let om = omegaKerrDisk(hr, U.uM, U.uSpin);
-  let ang = 0.25 * om * time;
+  let ang = diskAdvPhase(hr, max(U.uDiskIn, 1.5 * U.uM), time);
   let ca = cos(ang);
   let sa = sin(ang);
   let q2 = vec2<f32>(sp.x * ca + sp.y * sa, -sp.x * sa + sp.y * ca);
@@ -602,7 +586,13 @@ fn applyGasStyle(colPlanck: vec3<f32>, intensity: f32, styleId: f32) -> vec3<f32
 }
 
 fn slabDensity(z: f32, r: f32, rIn: f32, hScale: f32) -> f32 {
-  let H = hScale * sqrt(max(r / rIn, 1.0));
+  var H = hScale * sqrt(max(r / max(rIn, 1e-3), 1.0));
+  if (U.uGrmhdBlend.z > 0.5) {
+    // Modo cinematográfico/realista: disco delgado que se aplana suavemente hacia el borde exterior
+    let rNorm = clamp((r - rIn) / max(U.uDiskOut - rIn, 1.0), 0.0, 1.0);
+    let outerThin = mix(1.0, 0.24, smoothstep(0.35, 1.0, rNorm));
+    H = max(hScale * (0.68 + 0.22 * sqrt(max(r / max(rIn, 1e-3), 1.0))) * outerThin, 0.035 * U.uM);
+  }
   let x = z / H;
   return exp(-2.0 * x * x);
 }
