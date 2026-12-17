@@ -81,6 +81,42 @@ pub fn format_geom_time_physical(t_m: f64, mass_sun: f64) -> String {
     }
 }
 
+/// Estilo de visualización espectral del gas/disco (separación explícita ciencia / arte).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum GasVisualStyle {
+    /// Modo científico por defecto: cuerpo negro de Planck exacto (`T_obs = g T_em`, `I_obs = g⁴ I_em`).
+    #[default]
+    ScientificPlanck,
+    /// Preset artístico opcional estilo Interstellar / Gargantua (núcleo dorado-blanco incandescente y filamentos fibrosos).
+    CinematicGargantua,
+    /// Mapa científico en falso color estilo EHT (`afmhot`) sobre intensidad bolométrica logarítmica.
+    EhtFalseColor,
+}
+
+impl GasVisualStyle {
+    pub const ALL: [Self; 3] = [
+        Self::ScientificPlanck,
+        Self::CinematicGargantua,
+        Self::EhtFalseColor,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::ScientificPlanck => "Planck científico",
+            Self::CinematicGargantua => "Cinematográfico (Gargantua)",
+            Self::EhtFalseColor => "Falso color EHT",
+        }
+    }
+
+    pub fn as_shader_id(self) -> f32 {
+        match self {
+            Self::ScientificPlanck => 0.0,
+            Self::CinematicGargantua => 1.0,
+            Self::EhtFalseColor => 2.0,
+        }
+    }
+}
+
 /// Ajustes de usuario (modo científico por defecto: Schwarzschild `a*=0`, lente y GR activos).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Settings {
@@ -95,6 +131,8 @@ pub struct Settings {
     pub grmhd_enabled: bool,
     #[serde(default)]
     pub evolution_mode: DiskEvolutionMode,
+    #[serde(default)]
+    pub gas_style: GasVisualStyle,
     #[serde(default = "default_time_speed")]
     pub time_speed_m_per_s: f64,
     pub overlays: bool,
@@ -113,6 +151,7 @@ impl Default for Settings {
             disk_view: false,
             grmhd_enabled: false,
             evolution_mode: DiskEvolutionMode::KinematicAnalytic,
+            gas_style: GasVisualStyle::ScientificPlanck,
             time_speed_m_per_s: TIME_SPEED_DEFAULT_M_PER_S,
             overlays: false,
             muted: false,

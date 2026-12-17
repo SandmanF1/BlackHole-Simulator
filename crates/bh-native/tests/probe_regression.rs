@@ -202,4 +202,14 @@ fn live_fluid_2d_200_steps_is_cfl_stable_and_renders_cleanly() {
         "emisión demasiado baja en LiveFluid2D: {} px",
         rep.lit_pixels
     );
+    assert!(
+        rep.azimuthal_contrast > 0.12,
+        "el disco 2D colapsó a una nube uniforme: azimuthal_contrast={:.4}",
+        rep.azimuthal_contrast
+    );
+    assert!(
+        rep.beaming_cx < -0.04,
+        "asimetría Doppler demasiado débil o invertida en a*=0.90: beaming_cx={:.4}",
+        rep.beaming_cx
+    );
 }

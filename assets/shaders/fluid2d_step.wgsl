@@ -1,9 +1,10 @@
-// Solver hidrodinámico compresible 2D conservativo (esquema HLLE en malla polar logarítmica (r, φ))
-// con potencial efectivo de Kerr, α-viscosidad Shakura–Sunyaev y borde interior absorbente en ISCO.
+// Solver hidrodinámico compresible 2D de 2.º orden espacial (MUSCL + limitador minmod + flujos HLLE)
+// en malla polar logarítmica (r, φ) con potencial efectivo de Kerr, α-viscosidad Shakura–Sunyaev,
+// calentamiento por compresión (-∇·v > 0) y borde interior absorbente en ISCO.
 //
 // Estado por celda Rgba16Float:
-//   .r = Σ (densidad superficial >= 1e-4)
-//   .g = T_n (temperatura normalizada ∈ [0.08, 4.0])
+//   .r = Σ (densidad superficial >= 5e-4)
+//   .g = T_n (temperatura normalizada ∈ [0.10, 4.0], escala ~ T_peak = 9500-14000 K)
 //   .b = v_r (velocidad radial)
 //   .a = dv_phi (perturbación azimutal respecto a v_Kerr(r))
 
@@ -23,7 +24,7 @@ struct FluidUniforms {
 @group(0) @binding(2) var stateOut: texture_storage_2d<rgba16float, write>;
 
 const TAU: f32 = 6.28318530718;
-const CS0: f32 = 0.085;
+const CS0: f32 = 0.080;
 const RHO_FLOOR: f32 = 0.0005;
 
 fn rOf(ir: i32) -> f32 {
@@ -46,17 +47,40 @@ fn loadCell(ir: i32, ip: i32) -> vec4<f32> {
   let rClamped = clamp(ir, 0, nr - 1);
   let pWrapped = ((ip % np) + np) % np;
   let v = textureLoad(stateIn, vec2<i32>(rClamped, pWrapped), 0);
-  // Sanitizar cualquier valor no finito
-  let safe = select(vec4<f32>(RHO_FLOOR, 0.25, 0.0, 0.0), v, v == v);
+  let safe = select(vec4<f32>(RHO_FLOOR, 0.35, 0.0, 0.0), v, v == v);
   return vec4<f32>(
     clamp(safe.r, RHO_FLOOR, 8.0),
-    clamp(safe.g, 0.08, 4.0),
+    clamp(safe.g, 0.10, 4.0),
     clamp(safe.b, -0.45, 0.45),
     clamp(safe.a, -0.35, 0.35),
   );
 }
 
-fn hlleFlux(qL: vec3<f32>, fL: vec3<f32>, qR: vec3<f32>, fR: vec3<f32>, vL: f32, csL: f32, vR: f32, csR: f32) -> vec3<f32> {
+fn minmod4(a: vec4<f32>, b: vec4<f32>) -> vec4<f32> {
+  let s = sign(a) + sign(b);
+  return 0.5 * s * min(abs(a), abs(b));
+}
+
+fn primToCons(c: vec4<f32>, vK: f32) -> vec3<f32> {
+  let vp = vK + c.a;
+  return vec3<f32>(c.r, c.r * c.b, c.r * vp);
+}
+
+fn fluxR(c: vec4<f32>, vK: f32) -> vec3<f32> {
+  let cs = CS0 * sqrt(max(c.g, 0.10));
+  let p = c.r * cs * cs;
+  let vp = vK + c.a;
+  return vec3<f32>(c.r * c.b, c.r * c.b * c.b + p, c.r * c.b * vp);
+}
+
+fn fluxP(c: vec4<f32>, vK: f32) -> vec3<f32> {
+  let cs = CS0 * sqrt(max(c.g, 0.10));
+  let p = c.r * cs * cs;
+  let vp = vK + c.a;
+  return vec3<f32>(c.r * vp, c.r * c.b * vp, c.r * vp * vp + p);
+}
+
+fn hlle(qL: vec3<f32>, fL: vec3<f32>, qR: vec3<f32>, fR: vec3<f32>, vL: f32, csL: f32, vR: f32, csR: f32) -> vec3<f32> {
   let sL = min(min(vL - csL, vR - csR), 0.0);
   let sR = max(max(vL + csL, vR + csR), 0.0);
   let denom = max(sR - sL, 1e-5);
@@ -79,99 +103,115 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
   let dPhi = TAU / f32(np);
   let dsPhi = max(r * dPhi, 1e-3);
 
+  // Stencil de 5 puntos en r y φ para reconstrucción MUSCL 2.º orden
   let cC = loadCell(ir, ip);
   let cL = loadCell(ir - 1, ip);
+  let cL2 = loadCell(ir - 2, ip);
   let cR = loadCell(ir + 1, ip);
+  let cR2 = loadCell(ir + 2, ip);
   let cD = loadCell(ir, ip - 1);
+  let cD2 = loadCell(ir, ip - 2);
   let cU = loadCell(ir, ip + 1);
+  let cU2 = loadCell(ir, ip + 2);
 
+  // Pendientes limitadas minmod
+  let slRC = minmod4(cC - cL, cR - cC);
+  let slRL = minmod4(cL - cL2, cC - cL);
+  let slRR = minmod4(cR - cC, cR2 - cR);
+
+  let slPC = minmod4(cC - cD, cU - cC);
+  let slPD = minmod4(cD - cD2, cC - cD);
+  let slPU = minmod4(cU - cC, cU2 - cU);
+
+  // Estados reconstruidos en caras radiales (ir - 1/2 y ir + 1/2)
+  let rFaceL = r * exp(-0.5 * dLnR);
+  let rFaceR = r * exp(0.5 * dLnR);
+  let vKFaceL = vKep(rFaceL);
+  let vKFaceR = vKep(rFaceR);
   let vKC = vKep(r);
-  let vKL = vKep(rOf(max(ir - 1, 0)));
-  let vKR = vKep(rOf(min(ir + 1, nr - 1)));
 
-  // Estado conservado U = (Σ, Σ v_r, Σ v_phi_tot)
-  let csC = CS0 * sqrt(cC.g);
-  let csL = CS0 * sqrt(cL.g);
-  let csR = CS0 * sqrt(cR.g);
-  let csD = CS0 * sqrt(cD.g);
-  let csU = CS0 * sqrt(cU.g);
+  let cRmL = max(cL + 0.5 * slRL, vec4<f32>(RHO_FLOOR, 0.10, -0.45, -0.35));
+  let cRmR = max(cC - 0.5 * slRC, vec4<f32>(RHO_FLOOR, 0.10, -0.45, -0.35));
+  let cRpL = max(cC + 0.5 * slRC, vec4<f32>(RHO_FLOOR, 0.10, -0.45, -0.35));
+  let cRpR = max(cR - 0.5 * slRR, vec4<f32>(RHO_FLOOR, 0.10, -0.45, -0.35));
 
-  let pC = cC.r * csC * csC;
-  let pL = cL.r * csL * csL;
-  let pR = cR.r * csR * csR;
-  let pD = cD.r * csD * csD;
-  let pU = cU.r * csU * csU;
+  let fluxRm = hlle(
+    primToCons(cRmL, vKFaceL), fluxR(cRmL, vKFaceL),
+    primToCons(cRmR, vKFaceL), fluxR(cRmR, vKFaceL),
+    cRmL.b, CS0 * sqrt(cRmL.g), cRmR.b, CS0 * sqrt(cRmR.g),
+  );
+  let fluxRp = hlle(
+    primToCons(cRpL, vKFaceR), fluxR(cRpL, vKFaceR),
+    primToCons(cRpR, vKFaceR), fluxR(cRpR, vKFaceR),
+    cRpL.b, CS0 * sqrt(cRpL.g), cRpR.b, CS0 * sqrt(cRpR.g),
+  );
 
-  let vpC = vKC + cC.a;
-  let vpL = vKL + cL.a;
-  let vpR = vKR + cR.a;
-  let vpD = vKC + cD.a;
-  let vpU = vKC + cU.a;
+  // Estados reconstruidos en caras azimutales (ip - 1/2 y ip + 1/2)
+  let cPmL = max(cD + 0.5 * slPD, vec4<f32>(RHO_FLOOR, 0.10, -0.45, -0.35));
+  let cPmR = max(cC - 0.5 * slPC, vec4<f32>(RHO_FLOOR, 0.10, -0.45, -0.35));
+  let cPpL = max(cC + 0.5 * slPC, vec4<f32>(RHO_FLOOR, 0.10, -0.45, -0.35));
+  let cPpR = max(cU - 0.5 * slPU, vec4<f32>(RHO_FLOOR, 0.10, -0.45, -0.35));
 
-  let uC = vec3<f32>(cC.r, cC.r * cC.b, cC.r * vpC);
-  let uL = vec3<f32>(cL.r, cL.r * cL.b, cL.r * vpL);
-  let uR = vec3<f32>(cR.r, cR.r * cR.b, cR.r * vpR);
-  let uD = vec3<f32>(cD.r, cD.r * cD.b, cD.r * vpD);
-  let uU = vec3<f32>(cU.r, cU.r * cU.b, cU.r * vpU);
-
-  // Flujos radiales F_r
-  let frC = vec3<f32>(cC.r * cC.b, cC.r * cC.b * cC.b + pC, cC.r * cC.b * vpC);
-  let frL = vec3<f32>(cL.r * cL.b, cL.r * cL.b * cL.b + pL, cL.r * cL.b * vpL);
-  let frR = vec3<f32>(cR.r * cR.b, cR.r * cR.b * cR.b + pR, cR.r * cR.b * vpR);
-
-  let fluxRm = hlleFlux(uL, frL, uC, frC, cL.b, csL, cC.b, csC);
-  let fluxRp = hlleFlux(uC, frC, uR, frR, cC.b, csC, cR.b, csR);
-
-  // Flujos azimutales F_phi
-  let fpC = vec3<f32>(cC.r * vpC, cC.r * cC.b * vpC, cC.r * vpC * vpC + pC);
-  let fpD = vec3<f32>(cD.r * vpD, cD.r * cD.b * vpD, cD.r * vpD * vpD + pD);
-  let fpU = vec3<f32>(cU.r * vpU, cU.r * cU.b * vpU, cU.r * vpU * vpU + pU);
-
-  let fluxPm = hlleFlux(uD, fpD, uC, fpC, vpD, csD, vpC, csC);
-  let fluxPp = hlleFlux(uC, fpC, uU, fpU, vpC, csC, vpU, csU);
+  let fluxPm = hlle(
+    primToCons(cPmL, vKC), fluxP(cPmL, vKC),
+    primToCons(cPmR, vKC), fluxP(cPmR, vKC),
+    vKC + cPmL.a, CS0 * sqrt(cPmL.g), vKC + cPmR.a, CS0 * sqrt(cPmR.g),
+  );
+  let fluxPp = hlle(
+    primToCons(cPpL, vKC), fluxP(cPpL, vKC),
+    primToCons(cPpR, vKC), fluxP(cPpR, vKC),
+    vKC + cPpL.a, CS0 * sqrt(cPpL.g), vKC + cPpR.a, CS0 * sqrt(cPpR.g),
+  );
 
   // Paso temporal acotado estrictamente por CFL local
+  let csC = CS0 * sqrt(cC.g);
+  let vpC = vKC + cC.a;
   let maxSpeed = max(abs(cC.b) + csC, abs(vpC) + csC);
   let dtCfl = 0.22 * min(dr, dsPhi) / max(maxSpeed, 0.05);
   let dt = min(F.dt, dtCfl);
 
-  // Actualización conservativa en volumen cilíndrico (factor geométrico r)
-  let rM = r * exp(-0.5 * dLnR);
-  let rP = r * exp(0.5 * dLnR);
-  let divR = (rP * fluxRp - rM * fluxRm) / max(r * dr, 1e-4);
+  let uC = primToCons(cC, vKC);
+  let divR = (rFaceR * fluxRp - rFaceL * fluxRm) / max(r * dr, 1e-4);
   let divP = (fluxPp - fluxPm) / dsPhi;
 
   // Términos fuente: equilibrio centrífugo-gravitacional Kerr + Coriolis + α-viscosidad Shakura–Sunyaev
+  let pC = cC.r * csC * csC;
   let nu = F.alphaVisc * csC * csC / max(omegaKerr(r), 1e-4);
-  let lapSigma = ((cR.r - cC.r) - (cC.r - cL.r)) / max(dr * dr, 1e-4)
-    + (cU.r - 2.0 * cC.r + cD.r) / max(dsPhi * dsPhi, 1e-4);
   let srcVr = cC.r * ((vpC * vpC - vKC * vKC) / r) + pC / r;
   let srcVp = -cC.r * (cC.b * vpC / r) - 1.5 * nu * cC.r * omegaKerr(r) / r;
 
-  var uNew = uC - dt * (divR + divP) + dt * vec3<f32>(nu * lapSigma * 0.15, srcVr, srcVp);
+  var uNew = uC - dt * (divR + divP) + dt * vec3<f32>(0.0, srcVr, srcVp);
 
   // Frontera interior absorbente (r ~ r_ISCO / r_+)
   if (ir < 3) {
     let damp = exp(-dt * 2.5 * f32(3 - ir));
     uNew.x = max(uNew.x * damp, RHO_FLOOR);
-    uNew.y = min(uNew.y, -0.02 * uNew.x);
+    uNew.y = min(uNew.y, -0.025 * uNew.x);
   }
-  // Frontera exterior con tasa de acreción controlada Mdot
+  // Frontera exterior con tasa de acreción controlada Mdot + leve semilla azimutal
   if (ir >= nr - 2) {
-    let targetSig = clamp(0.18 + 0.35 * F.mdot, 0.05, 1.5);
-    uNew.x = mix(uNew.x, targetSig, clamp(dt * 0.4, 0.0, 0.2));
-    uNew.y = mix(uNew.y, -0.015 * F.mdot * uNew.x, clamp(dt * 0.4, 0.0, 0.2));
+    let phi = (f32(ip) + 0.5) / f32(np) * TAU;
+    let seed = 1.0 + 0.22 * sin(2.0 * phi) + 0.14 * cos(3.0 * phi + 0.7);
+    let targetSig = clamp((0.20 + 0.35 * F.mdot) * seed, 0.05, 1.8);
+    uNew.x = mix(uNew.x, targetSig, clamp(dt * 0.35, 0.0, 0.18));
+    uNew.y = mix(uNew.y, -0.015 * F.mdot * uNew.x, clamp(dt * 0.35, 0.0, 0.18));
   }
 
   var sigNew = clamp(uNew.x, RHO_FLOOR, 8.0);
   var vrNew = clamp(uNew.y / max(sigNew, RHO_FLOOR), -0.45, 0.45);
   var dvpNew = clamp(uNew.z / max(sigNew, RHO_FLOOR) - vKC, -0.35, 0.35);
 
-  // Evolución térmica: calentamiento viscoso + relajación radiativa hacia T_eq(r)
-  let tEq = clamp(pow(F.rMin / r, 0.75), 0.12, 1.6);
-  let viscHeat = 2.2 * nu * omegaKerr(r) * omegaKerr(r) * (1.0 + 3.0 * abs(vrNew));
-  let tAdv = 0.5 * (cL.g + cR.g) * 0.05 + 0.5 * (cD.g + cU.g) * 0.05 + 0.90 * cC.g;
-  var tNew = clamp(tAdv + dt * (viscHeat - 0.35 * (tAdv - tEq)), 0.08, 4.0);
+  // Evolución térmica física: perfil de acreción con pico cerca del ISCO + calentamiento por compresión (-∇·v > 0) y viscosidad
+  let rRatio = F.rMin / r;
+  let ntShape = max(pow(rRatio, 3.0) * (1.0 - sqrt(min(rRatio * 0.92, 0.99))), 0.0);
+  let tEq = clamp(0.28 + 1.45 * pow(ntShape / 0.056, 0.25), 0.22, 1.75);
+  let divV = (cR.b - cL.b) / (2.0 * dr) + cC.b / r + (cU.a - cD.a) / (2.0 * dsPhi);
+  let shockHeat = max(-divV, 0.0) * 1.35 * cC.g;
+  let viscHeat = 3.2 * nu * omegaKerr(r) * omegaKerr(r) * (0.6 + 2.5 * abs(vrNew));
+  // Advección upwind de temperatura a lo largo de la velocidad azimutal
+  let advPhi = clamp(vpC * dt / dsPhi, 0.0, 0.45);
+  let tAdv = mix(cC.g, cD.g, advPhi);
+  var tNew = clamp(tAdv + dt * (shockHeat + viscHeat - 0.28 * (tAdv - tEq)), 0.12, 4.0);
 
   // Inyección interactiva de nube de gas
   if (F.injectParams.x > 0.5) {
@@ -180,14 +220,14 @@ fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
     let amp = F.injectParams.w;
     let phi = (f32(ip) + 0.5) / f32(np) * TAU;
     let dP = atan2(sin(phi - phiInj), cos(phi - phiInj));
-    let dRad = (r - rInj) / 1.8;
-    let dAz = (rInj * dP) / 2.6;
+    let dRad = (r - rInj) / 1.5;
+    let dAz = (rInj * dP) / 2.2;
     let blob = exp(-(dRad * dRad + dAz * dAz));
     if (blob > 0.01) {
       sigNew = clamp(sigNew + amp * blob, RHO_FLOOR, 8.0);
-      tNew = clamp(tNew + 0.85 * blob, 0.08, 4.0);
-      vrNew = clamp(vrNew - 0.06 * blob, -0.45, 0.45);
-      dvpNew = clamp(dvpNew - 0.04 * blob, -0.35, 0.35);
+      tNew = clamp(tNew + 1.15 * blob, 0.12, 4.0);
+      vrNew = clamp(vrNew - 0.08 * blob, -0.45, 0.45);
+      dvpNew = clamp(dvpNew - 0.05 * blob, -0.35, 0.35);
     }
   }
 

@@ -1014,6 +1014,8 @@ pub struct Fluid2DProbeReport {
     pub mass_initial: f64,
     pub mass_final: f64,
     pub max_sigma: f32,
+    pub azimuthal_contrast: f64,
+    pub beaming_cx: f64,
     pub fluid_non_finite_cells: usize,
     pub scene_non_finite_pixels: usize,
     pub dark_sky_frac: f64,
@@ -1042,7 +1044,7 @@ pub fn probe_live_fluid_2d(
         1,
     );
 
-    let read_fluid_stats = || -> Result<(f64, f32, usize), String> {
+    let read_fluid_stats = || -> Result<(f64, f32, f64, usize), String> {
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
@@ -1058,10 +1060,12 @@ pub fn probe_live_fluid_2d(
         );
         gpu.queue.submit(Some(enc.finish()));
         let raw = map_readback_sync(&gpu.device, &rb)?;
+        let n = FLUID2D_DIM as usize;
         let mut mass = 0.0_f64;
         let mut max_sig = 0.0_f32;
         let mut nf = 0usize;
-        for px in raw.as_chunks::<8>().0 {
+        let mut sig_grid = vec![0.0_f64; n * n];
+        for (idx, px) in raw.as_chunks::<8>().0.iter().enumerate() {
             let mut bad = false;
             let sig = half_to_f32(u16::from_le_bytes([px[0], px[1]]));
             for c in 0..4 {
@@ -1074,15 +1078,38 @@ pub fn probe_live_fluid_2d(
                 nf += 1;
             } else {
                 mass += f64::from(sig);
+                if idx < sig_grid.len() {
+                    sig_grid[idx] = f64::from(sig);
+                }
                 if sig > max_sig {
                     max_sig = sig;
                 }
             }
         }
-        Ok((mass, max_sig, nf))
+        // Contraste azimutal promedio (std / mean) en anillos activos ir ∈ [40..160]
+        let mut contrast_sum = 0.0_f64;
+        let mut rings = 0usize;
+        for ir in 40..160.min(n) {
+            let mut mean = 0.0_f64;
+            for ip in 0..n {
+                mean += sig_grid[ip * n + ir];
+            }
+            mean /= n as f64;
+            if mean > 1e-3 {
+                let mut var = 0.0_f64;
+                for ip in 0..n {
+                    let d = sig_grid[ip * n + ir] - mean;
+                    var += d * d;
+                }
+                contrast_sum += (var / n as f64).sqrt() / mean;
+                rings += 1;
+            }
+        }
+        let az_contrast = if rings > 0 { contrast_sum / rings as f64 } else { 0.0 };
+        Ok((mass, max_sig, az_contrast, nf))
     };
 
-    let (mass_initial, _, nf0) = read_fluid_stats()?;
+    let (mass_initial, _, _, nf0) = read_fluid_stats()?;
     let batches = total_steps.div_ceil(16);
     for b in 0..batches {
         let inject = if b == batches / 2 {
@@ -1094,15 +1121,15 @@ pub fn probe_live_fluid_2d(
             &gpu.device,
             &gpu.queue,
             16.0 * FLUID2D_DT_SUB,
-            0.5,
+            0.90,
             0.06,
             0.35,
             inject,
         );
     }
-    let (mass_final, max_sigma, nf1) = read_fluid_stats()?;
+    let (mass_final, max_sigma, azimuthal_contrast, nf1) = read_fluid_stats()?;
 
-    // Renderizar disco resultante con scene.wgsl en modo LiveFluid2D (u_grmhd_enabled = 2.0)
+    // Renderizar disco resultante con scene.wgsl en modo LiveFluid2D (u_grmhd_enabled = 2.0, a*=0.90)
     let (out_tex, out_view) = create_offscreen_target(
         &gpu.device,
         width,
@@ -1111,9 +1138,14 @@ pub fn probe_live_fluid_2d(
         "bh-fluid2d-scene-out",
     );
     let mut u = SceneUniforms::default_for_resolution(width, height);
-    u.u_spin = 0.5;
-    u.u_horizon_r = kerr_horizon_r(0.5, M).map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
+    u.u_spin = 0.90;
+    u.u_horizon_r = kerr_horizon_r(0.90, M).map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
     u.u_grmhd_enabled = 2.0;
+    if let Ok(style_str) = std::env::var("BH_FLUID2D_STYLE") {
+        if let Ok(sid) = style_str.parse::<f32>() {
+            u.u_grmhd_blend[2] = sid;
+        }
+    }
 
     let mut enc = gpu
         .device
@@ -1155,7 +1187,10 @@ pub fn probe_live_fluid_2d(
     let total = (width as usize) * (height as usize);
     let mut lit = 0usize;
     let mut dark = 0usize;
-    for px in img.as_chunks::<4>().0 {
+    let mut sum_w = 0.0_f64;
+    let mut sum_xw = 0.0_f64;
+    let w_f = f64::from(width);
+    for (idx, px) in img.as_chunks::<4>().0.iter().enumerate() {
         let m = px[0].max(px[1]).max(px[2]);
         if m > 20 {
             lit += 1;
@@ -1163,13 +1198,23 @@ pub fn probe_live_fluid_2d(
         if m < 25 {
             dark += 1;
         }
+        let lum = 0.2126 * f64::from(px[0])
+            + 0.7152 * f64::from(px[1])
+            + 0.0722 * f64::from(px[2]);
+        let x = (idx % width as usize) as f64;
+        let ndc_x = ((x + 0.5) / w_f) * 2.0 - 1.0;
+        sum_w += lum;
+        sum_xw += ndc_x * lum;
     }
+    let beaming_cx = if sum_w > 0.0 { sum_xw / sum_w } else { 0.0 };
 
     Ok(Fluid2DProbeReport {
         steps_executed: batches * 16,
         mass_initial,
         mass_final,
         max_sigma,
+        azimuthal_contrast,
+        beaming_cx,
         fluid_non_finite_cells: nf0 + nf1,
         scene_non_finite_pixels: scene_nf,
         dark_sky_frac: dark as f64 / total.max(1) as f64,

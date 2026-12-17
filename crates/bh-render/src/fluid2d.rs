@@ -156,7 +156,8 @@ impl Fluid2DSolver {
         solver
     }
 
-    /// Inicializa el disco 2D con perfil radial suave y perturbación espiral semilla `m=2`.
+    /// Inicializa el disco 2D con perfil físico de acreción + perturbaciones no axisimétricas
+    /// (modos `m = 1, 2, 3, 5` y grumos de densidad/presión) para disparar brazos espirales nítidos.
     pub fn reset(&self, queue: &wgpu::Queue) {
         let n = FLUID2D_DIM as usize;
         let mut data = vec![[0u16; 4]; n * n];
@@ -166,17 +167,33 @@ impl Fluid2DSolver {
             for ir in 0..n {
                 let u = (ir as f32 + 0.5) / n as f32;
                 let r = FLUID2D_R_MIN * (u * ln_span).exp();
-                let inner_taper = ((r - FLUID2D_R_MIN * 1.15) / 2.2).clamp(0.0, 1.0);
-                let outer_taper = ((FLUID2D_R_MAX - r) / 4.5).clamp(0.0, 1.0);
-                let base_sig = 0.85 * inner_taper * outer_taper * (FLUID2D_R_MIN / r).powf(0.45);
-                let spiral = 1.0 + 0.25 * (2.0 * phi - 3.0 * r.ln()).sin();
-                let sig = (base_sig * spiral).max(0.0005);
-                let temp = (FLUID2D_R_MIN / r).powf(0.75).clamp(0.12, 1.6);
+                let ln_r = r.ln();
+                let inner_taper = ((r - FLUID2D_R_MIN * 1.12) / 1.8).clamp(0.0, 1.0);
+                let outer_taper = ((FLUID2D_R_MAX - r) / 4.0).clamp(0.0, 1.0);
+                let base_sig = 1.35 * inner_taper * outer_taper * (FLUID2D_R_MIN / r).powf(0.45);
+                // Modos espirales m=1,2,3,5 + paquetes localizados de densidad/presión
+                let modes = 1.0
+                    + 0.34 * (phi - 2.4 * ln_r).sin()
+                    + 0.42 * (2.0 * phi - 5.2 * ln_r + 0.6).cos()
+                    + 0.28 * (3.0 * phi - 8.0 * ln_r - 1.1).sin()
+                    + 0.18 * (5.0 * phi - 12.5 * ln_r + 2.0).cos();
+                let clump1 = (-((r - 8.5) / 1.6).powi(2) - ((phi - 1.1).sin() * 3.2).powi(2)).exp();
+                let clump2 = (-((r - 14.0) / 2.2).powi(2) - ((phi - 3.9).sin() * 2.8).powi(2)).exp();
+                let sig = (base_sig * modes.max(0.18) + 1.1 * clump1 + 0.85 * clump2).clamp(0.0005, 6.0);
+
+                // Perfil térmico con pico físico cerca del ISCO (T_n ~ 1.45 -> ~11000-14000 K)
+                let r_ratio = FLUID2D_R_MIN / r;
+                let nt_shape = (r_ratio.powi(3) * (1.0 - (r_ratio * 0.92).min(0.99).sqrt())).max(0.0);
+                let t_base = (0.28 + 1.45 * (nt_shape / 0.056).powf(0.25)).clamp(0.22, 1.75);
+                let temp = (t_base * (0.88 + 0.26 * modes.clamp(0.2, 1.8)) + 0.45 * clump1).clamp(0.12, 3.2);
+                let vr = (-0.018 * (r_ratio) - 0.025 * clump1).clamp(-0.35, 0.35);
+                let dvp = (0.022 * (2.0 * phi - 5.2 * ln_r).sin()).clamp(-0.25, 0.25);
+
                 data[ip * n + ir] = [
                     f32_to_f16_bits(sig),
                     f32_to_f16_bits(temp),
-                    f32_to_f16_bits(0.0),
-                    f32_to_f16_bits(0.0),
+                    f32_to_f16_bits(vr),
+                    f32_to_f16_bits(dvp),
                 ];
             }
         }

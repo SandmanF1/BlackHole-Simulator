@@ -262,6 +262,34 @@ fn planckBand(T: f32) -> vec3<f32> {
   return mix(c0, c1, frac);
 }
 
+fn ehtAfmhot(xIn: f32) -> vec3<f32> {
+  let x = clamp(xIn, 0.0, 1.0);
+  let r = clamp(2.0 * x, 0.0, 1.0);
+  let g = clamp(2.0 * x - 0.5, 0.0, 1.0);
+  let b = clamp(2.0 * x - 1.0, 0.0, 1.0);
+  return vec3<f32>(r, g, b);
+}
+
+// Separación ciencia / arte: styleId == 0.0 es Planck científico exacto (default).
+fn applyGasStyle(colPlanck: vec3<f32>, tObs: f32, g: f32, intensity: f32, styleId: f32) -> vec3<f32> {
+  if (styleId < 0.5) {
+    return colPlanck * intensity;
+  }
+  if (styleId < 1.5) {
+    // Preset artístico opcional estilo Interstellar / Gargantua (núcleo dorado-blanco incandescente)
+    let heat = clamp((log(max(tObs, 300.0)) - 7.4) / 2.6, 0.0, 1.0);
+    let deepAmber = vec3<f32>(0.65, 0.18, 0.03);
+    let warmGold = vec3<f32>(1.00, 0.62, 0.22);
+    let whiteCore = vec3<f32>(1.00, 0.94, 0.82);
+    let baseCol = mix(mix(deepAmber, warmGold, smoothstep(0.0, 0.55, heat)), whiteCore, smoothstep(0.45, 1.0, heat));
+    let dopplerTint = mix(vec3<f32>(1.00, 0.85, 0.72), vec3<f32>(0.96, 0.98, 1.05), clamp((g - 0.7) / 0.8, 0.0, 1.0));
+    return baseCol * dopplerTint * intensity * 1.15;
+  }
+  // Falso color científico EHT (afmhot sobre intensidad bolométrica logarítmica)
+  let lum = log(1.0 + 4.5 * max(intensity, 0.0)) / 3.4;
+  return ehtAfmhot(lum) * (0.4 + 2.2 * lum);
+}
+
 fn slabDensity(z: f32, r: f32, rIn: f32, hScale: f32) -> f32 {
   let H = hScale * sqrt(max(r / rIn, 1.0));
   let x = z / H;
@@ -481,34 +509,38 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
           let col = planckBand(tObs);
           let g2 = g * g;
           let g4 = g2 * g2;
-          let em = min(col * g4 * rho * (0.45 + 0.85 * bMag) * U.uDiskGain, vec3<f32>(250.0));
+          let styleId = U.uGrmhdBlend.z;
+          let intensity = g4 * rho * (0.45 + 0.85 * bMag) * U.uDiskGain;
+          let em = min(applyGasStyle(col, tObs, g, intensity, styleId), vec3<f32>(250.0));
           let dTau = min(rho * U.uGrmhdParams.w * ds, 8.0);
           diskAcc += em * dTau * trans;
           trans *= exp(-dTau);
         }
       }
     } else if (U.uGrmhdEnabled > 1.5) {
-      // Modo LiveFluid2D: lee (Σ, T_n, v_r, dv_phi) desde textura 2D del Compute Shader
-      if (min(pz, pos.z) < 2.1000 && max(pz, pos.z) > -2.1000 && trans > 0.001) {
+      // Modo LiveFluid2D: lee (Σ, T_n, v_r, dv_phi) desde textura 2D del Compute Shader MUSCL
+      if (min(pz, pos.z) < 2.2000 && max(pz, pos.z) > -2.2000 && trans > 0.001) {
         let segLen = length(pos - pPrev);
-        let ds = segLen / 4.0;
+        let ds = segLen / 5.0;
         let rMinF = 3.0;
         let rMaxF = 28.0;
         let invLogF = 1.0 / log(rMaxF / rMinF);
+        let styleId = U.uGrmhdBlend.z;
         let jit = hash13(vec3<f32>(glFrag, 19.1));
-        for (var j: i32 = 0; j < 4; j = j + 1) {
-          let frac = (f32(j) + jit) / 4.0;
+        for (var j: i32 = 0; j < 5; j = j + 1) {
+          let frac = (f32(j) + jit) / 5.0;
           let sp = mix(pPrev, pos, frac);
           let hr = length(sp.xy);
           if (hr < rMinF || hr > rMaxF) { continue; }
-          let densZ = slabDensity(sp.z, hr, rMinF, 0.34);
+          let densZ = slabDensity(sp.z, hr, rMinF, 0.28);
           if (densZ < 0.02) { continue; }
           let uF = clamp(log(hr / rMinF) * invLogF, 0.0, 1.0);
-          let vF = fract(atan2(sp.y, sp.x) / 6.28318530 + 1.0);
+          let phiF = atan2(sp.y, sp.x);
+          let vF = fract(phiF / 6.28318530 + 1.0);
           let st = textureSampleLevel(uFluid2D, uFluidSamp, vec2<f32>(uF, vF), 0.0);
           let sig = max(st.r, 0.0);
           if (sig < 0.003) { continue; }
-          let tempN = clamp(st.g, 0.08, 4.0);
+          let tempN = clamp(st.g, 0.10, 4.0);
           let vr = st.b;
           let vKep = clamp(hr * omegaKerrDisk(hr, U.uM, U.uSpin), 0.05, 0.72);
           let vPhi = clamp(vKep + st.a, 0.0, 0.82);
@@ -521,12 +553,22 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
           let gGrav = sqrt(max(1.0 - 2.0 * U.uM / max(hr, U.uHorizonR * 1.02), 0.05));
           // vel apunta desde cámara hacia emisor (-k_phys)
           let g = clamp(gGrav / (gamma * max(1.0 + dot(nDir, vVec), 0.15)), 0.12, 3.8);
-          let tObs = max(tempN * U.uDiskTemp * g, 300.0);
+          // Escala térmica calibrada: T_em ~ 8500–10500 K en el ISCO enfriándose a ~2400 K en el borde
+          // -> con T_obs = g*T_em e I_obs = g^4*I_em: ala izquierda azul-blanco (g>1), derecha ámbar-rojo (g<1)
+          let tEm = tempN * 6200.0;
+          let tObs = max(tEm * g, 300.0);
           let col = planckBand(tObs);
           let g2 = g * g;
           let g4 = g2 * g2;
-          let em = min(col * g4 * sig * U.uDiskGain * 1.4, vec3<f32>(250.0));
-          let dTau = min(2.4 * densZ * sig * ds, 8.0);
+          // Filamentos finos cizallados acoplados a la densidad local del fluido 2D
+          let streak = 0.65 + 0.70 * smoothstep(0.25, 0.85,
+            0.55 * (0.5 + 0.5 * sin(6.0 * phiF - 14.0 * log(hr) + 0.5 * U.uTime * omegaKerrDisk(hr, U.uM, U.uSpin)))
+            + 0.45 * vnoise3(vec3<f32>(sp.xy * 0.45, sp.z * 0.8)));
+          let sigSharp = pow(sig, 1.25) * streak;
+          let intensity = g4 * sigSharp * U.uDiskGain * 0.55;
+          let em = min(applyGasStyle(col, tObs, g, intensity, styleId), vec3<f32>(250.0));
+          // Opacidad físicamente gruesa en regiones densas, semitransparente en bordes exteriores
+          let dTau = min(5.8 * densZ * sigSharp * ds, 12.0);
           diskAcc += em * dTau * trans;
           trans *= exp(-dTau);
         }
@@ -545,7 +587,13 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
         let rho = diskCloudRho(sp, U.uDiskIn, U.uDiskOut, U.uTime);
         let tRet = U.uTime - (sPrev + frac * segLen);
         let hs = hotspotField(sp, U.uDiskIn, U.uDiskOut, tRet);
-        let em = diskEmit(sp, vel, cv.z, U.uM, U.uDiskIn, U.uDiskOut, U.uTime, U.uDiskTemp, U.uDiskGain, ds, rho, hs);
+        let emRaw = diskEmit(sp, vel, cv.z, U.uM, U.uDiskIn, U.uDiskOut, U.uTime, U.uDiskTemp, U.uDiskGain, ds, rho, hs);
+        let styleId = U.uGrmhdBlend.z;
+        let em = select(
+          applyGasStyle(emRaw / max(length(emRaw), 1e-4), U.uDiskTemp * 0.85, 1.0, length(emRaw), styleId),
+          emRaw,
+          styleId < 0.5,
+        );
         let w = 3.0 * dens * cloudOpacity(rho) * ds;
         diskAcc += em * w * trans;
         trans *= exp(-w);

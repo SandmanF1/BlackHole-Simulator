@@ -10,8 +10,8 @@ use std::time::Instant;
 use bh_frontend_core::input::InputState;
 use bh_frontend_core::keymap::{EdgeAction, Keymap};
 use bh_frontend_core::settings::{
-    format_geom_time_physical, DiskEvolutionMode, Settings, TIME_SPEED_MAX_M_PER_S,
-    TIME_SPEED_PRESETS,
+    format_geom_time_physical, DiskEvolutionMode, GasVisualStyle, Settings,
+    TIME_SPEED_MAX_M_PER_S, TIME_SPEED_PRESETS,
 };
 use bh_grmhd::{generate_grmhd_preset_sequence, BhVolSequence, GrmhdPreset};
 use bh_physics::config::{
@@ -320,10 +320,12 @@ impl InteractiveApp {
             let hdr = gpu.renderer.grmhd_header();
             u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 1.1];
         }
+        u.u_grmhd_blend[2] = self.settings.gas_style.as_shader_id();
         if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
             if let Some(seq) = self.grmhd_seq.as_ref() {
                 let (_, _, alpha, dt_frame) = seq.sample_pair(self.visual_time, self.grmhd_loop);
-                u.u_grmhd_blend = [alpha, dt_frame, 0.0, 0.0];
+                u.u_grmhd_blend[0] = alpha;
+                u.u_grmhd_blend[1] = dt_frame;
             }
         }
         u.u_time = self.visual_time as f32;
@@ -648,6 +650,20 @@ impl InteractiveApp {
                             }
                         });
                         ui.small(format!("Régimen: {}", settings.evolution_mode.regime_label()));
+                        ui.horizontal_wrapped(|ui| {
+                            ui.label("Estilo gas:");
+                            for st in GasVisualStyle::ALL {
+                                if ui
+                                    .selectable_label(settings.gas_style == st, st.label())
+                                    .clicked()
+                                {
+                                    settings.gas_style = st;
+                                }
+                            }
+                        });
+                        if settings.gas_style == GasVisualStyle::CinematicGargantua {
+                            ui.small("Aviso: preset artístico opcional (no espectrometría Planck pura)");
+                        }
                         if settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
                             ui.horizontal_wrapped(|ui| {
                                 ui.label("Preset GRMHD:");
