@@ -411,6 +411,17 @@ pub fn run_benchmark(
     frames: u32,
     force_software: bool,
 ) -> Result<BenchReport, String> {
+    run_benchmark_mode(width, height, frames, 0, force_software)
+}
+
+/// Benchmark headless para cualquiera de los 3 modos (`0` = analítico, `1` = GRMHD 4D, `2` = Fluido 2D).
+pub fn run_benchmark_mode(
+    width: u32,
+    height: u32,
+    frames: u32,
+    mode: u32,
+    force_software: bool,
+) -> Result<BenchReport, String> {
     let frames = frames.max(1);
     let gpu = init_headless_gpu(force_software)?;
     let renderer = Renderer::new(
@@ -421,6 +432,7 @@ pub fn run_benchmark(
         height,
         AA_SUPERSAMPLE_DEFAULT,
     );
+    let hdr = renderer.grmhd_header();
     let (_tex, view) = create_offscreen_target(
         &gpu.device,
         width,
@@ -429,9 +441,19 @@ pub fn run_benchmark(
         "bh-bench-out",
     );
     let mut uniforms = SceneUniforms::default_for_resolution(width, height);
+    uniforms.u_grmhd_enabled = mode as f32;
+    uniforms.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 1.1];
+    if mode == 1 {
+        uniforms.u_spin = hdr.spin_a;
+        uniforms.u_horizon_r = kerr_horizon_r(f64::from(hdr.spin_a), M)
+            .map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
+    }
 
     // Warmup (2 frames) para estabilizar caches y pipelines en GPU.
     for _ in 0..2 {
+        if mode == 2 {
+            renderer.fluid2d().step(&gpu.device, &gpu.queue, 0.2, 0.5, 0.06, 0.35, None);
+        }
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -444,7 +466,12 @@ pub fn run_benchmark(
 
     let t0 = Instant::now();
     for i in 0..frames {
-        uniforms.u_time = (i as f32) * (1.0 / 60.0);
+        uniforms.u_time = (i as f32) * 0.2;
+        if mode == 1 {
+            uniforms.u_grmhd_blend = [((i as f32) * 0.05).fract(), 12.0, 0.0, 0.0];
+        } else if mode == 2 {
+            renderer.fluid2d().step(&gpu.device, &gpu.queue, 0.2, 0.5, 0.06, 0.35, None);
+        }
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());
@@ -977,6 +1004,177 @@ pub fn probe_grmhd_4d_sequence(
         dark_sky_frac: dark_b,
         black_frac: bf_b,
         rgb_diff_rms: rms,
+    })
+}
+
+/// Reporte de estabilidad CFL y render del solver hidrodinámico 2D en GPU (R7.7).
+#[derive(Debug, Clone)]
+pub struct Fluid2DProbeReport {
+    pub steps_executed: u32,
+    pub mass_initial: f64,
+    pub mass_final: f64,
+    pub max_sigma: f32,
+    pub fluid_non_finite_cells: usize,
+    pub scene_non_finite_pixels: usize,
+    pub dark_sky_frac: f64,
+    pub black_frac: f64,
+    pub lit_pixels: usize,
+}
+
+/// Ejecuta `total_steps` pasos del Compute Shader 2D en GPU (con inyección de nube de gas a mitad),
+/// verifica estabilidad CFL / 0 NaN / conservación acotada de masa y renderiza el disco resultante.
+pub fn probe_live_fluid_2d(
+    width: u32,
+    height: u32,
+    total_steps: u32,
+    force_software: bool,
+    out_png: Option<&Path>,
+) -> Result<Fluid2DProbeReport, String> {
+    use bh_render::fluid2d::{FLUID2D_DIM, FLUID2D_DT_SUB};
+
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        1,
+    );
+
+    let read_fluid_stats = || -> Result<(f64, f32, usize), String> {
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bh-fluid2d-rb"),
+            });
+        let rb = encode_readback(
+            &gpu.device,
+            &mut enc,
+            renderer.fluid2d().texture(),
+            FLUID2D_DIM,
+            FLUID2D_DIM,
+            8,
+        );
+        gpu.queue.submit(Some(enc.finish()));
+        let raw = map_readback_sync(&gpu.device, &rb)?;
+        let mut mass = 0.0_f64;
+        let mut max_sig = 0.0_f32;
+        let mut nf = 0usize;
+        for px in raw.as_chunks::<8>().0 {
+            let mut bad = false;
+            let sig = half_to_f32(u16::from_le_bytes([px[0], px[1]]));
+            for c in 0..4 {
+                let v = half_to_f32(u16::from_le_bytes([px[c * 2], px[c * 2 + 1]]));
+                if !v.is_finite() {
+                    bad = true;
+                }
+            }
+            if bad {
+                nf += 1;
+            } else {
+                mass += f64::from(sig);
+                if sig > max_sig {
+                    max_sig = sig;
+                }
+            }
+        }
+        Ok((mass, max_sig, nf))
+    };
+
+    let (mass_initial, _, nf0) = read_fluid_stats()?;
+    let batches = total_steps.div_ceil(16);
+    for b in 0..batches {
+        let inject = if b == batches / 2 {
+            Some([11.5_f32, 0.8_f32, 2.0_f32])
+        } else {
+            None
+        };
+        renderer.fluid2d().step(
+            &gpu.device,
+            &gpu.queue,
+            16.0 * FLUID2D_DT_SUB,
+            0.5,
+            0.06,
+            0.35,
+            inject,
+        );
+    }
+    let (mass_final, max_sigma, nf1) = read_fluid_stats()?;
+
+    // Renderizar disco resultante con scene.wgsl en modo LiveFluid2D (u_grmhd_enabled = 2.0)
+    let (out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-fluid2d-scene-out",
+    );
+    let mut u = SceneUniforms::default_for_resolution(width, height);
+    u.u_spin = 0.5;
+    u.u_horizon_r = kerr_horizon_r(0.5, M).map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
+    u.u_grmhd_enabled = 2.0;
+
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("bh-fluid2d-scene-enc"),
+        });
+    renderer.render_to_view(&gpu.queue, &mut enc, &out_view, &u);
+    let img_rb = encode_readback(&gpu.device, &mut enc, &out_tex, width, height, 4);
+    let (scene_tex, sw, sh) = renderer.scene_texture();
+    let hdr_rb = encode_readback(&gpu.device, &mut enc, scene_tex, sw, sh, 8);
+    gpu.queue.submit(Some(enc.finish()));
+
+    let img = map_readback_sync(&gpu.device, &img_rb)?;
+    let hdr_raw = map_readback_sync(&gpu.device, &hdr_rb)?;
+    if let Some(path) = out_png {
+        write_png(path, width, height, &img)?;
+    }
+
+    let mut scene_nf = 0usize;
+    let mut cap = 0usize;
+    for px in hdr_raw.as_chunks::<8>().0 {
+        let mut bad = false;
+        let mut a = 1.0_f32;
+        for c in 0..4 {
+            let v = half_to_f32(u16::from_le_bytes([px[c * 2], px[c * 2 + 1]]));
+            if !v.is_finite() {
+                bad = true;
+            } else if c == 3 {
+                a = v;
+            }
+        }
+        if bad {
+            scene_nf += 1;
+        }
+        if a < 0.5 {
+            cap += 1;
+        }
+    }
+    let total = (width as usize) * (height as usize);
+    let mut lit = 0usize;
+    let mut dark = 0usize;
+    for px in img.as_chunks::<4>().0 {
+        let m = px[0].max(px[1]).max(px[2]);
+        if m > 20 {
+            lit += 1;
+        }
+        if m < 25 {
+            dark += 1;
+        }
+    }
+
+    Ok(Fluid2DProbeReport {
+        steps_executed: batches * 16,
+        mass_initial,
+        mass_final,
+        max_sigma,
+        fluid_non_finite_cells: nf0 + nf1,
+        scene_non_finite_pixels: scene_nf,
+        dark_sky_frac: dark as f64 / total.max(1) as f64,
+        black_frac: cap as f64 / total.max(1) as f64,
+        lit_pixels: lit,
     })
 }
 

@@ -6,6 +6,7 @@ use bh_physics::config::{AA_SUPERSAMPLE_MAX, HDR_BLOOM_SCALE};
 use bh_physics::spectrum::{build_planck_lut_rgba32f, PLANCK_LUT_SIZE};
 use bytemuck::{bytes_of, cast_slice};
 
+use crate::fluid2d::Fluid2DSolver;
 use crate::shaders::{BLUR_WGSL, BRIGHT_WGSL, COMPOSE_WGSL, SCENE_WGSL};
 use crate::uniforms::{BlurUniforms, BrightUniforms, ComposeUniforms, SceneUniforms};
 
@@ -178,6 +179,7 @@ pub struct Renderer {
     _grmhd_vol_b_tex: wgpu::Texture,
     grmhd_sampler: wgpu::Sampler,
     grmhd_header: BhVolHeader,
+    fluid2d: Fluid2DSolver,
     scene_bg: wgpu::BindGroup,
     targets: Targets,
 }
@@ -330,6 +332,7 @@ impl Renderer {
             Self::create_grmhd_texture(device, queue, &default_vol, "bh-grmhd-vol-a");
         let (grmhd_vol_b_tex, grmhd_vol_b_view) =
             Self::create_grmhd_texture(device, queue, &default_vol, "bh-grmhd-vol-b");
+        let fluid2d = Fluid2DSolver::new(device, queue);
 
         let scene_bg = Self::build_scene_bind_group(
             device,
@@ -339,6 +342,8 @@ impl Renderer {
             &grmhd_vol_a_view,
             &grmhd_vol_b_view,
             &grmhd_sampler,
+            fluid2d.view(),
+            fluid2d.sampler(),
         );
 
         let targets = Self::build_targets(
@@ -373,6 +378,7 @@ impl Renderer {
             _grmhd_vol_b_tex: grmhd_vol_b_tex,
             grmhd_sampler,
             grmhd_header,
+            fluid2d,
             scene_bg,
             targets,
         }
@@ -422,6 +428,7 @@ impl Renderer {
         (tex, view)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn build_scene_bind_group(
         device: &wgpu::Device,
         scene_pipeline: &wgpu::RenderPipeline,
@@ -430,6 +437,8 @@ impl Renderer {
         grmhd_vol_a_view: &wgpu::TextureView,
         grmhd_vol_b_view: &wgpu::TextureView,
         grmhd_sampler: &wgpu::Sampler,
+        fluid2d_view: &wgpu::TextureView,
+        fluid2d_sampler: &wgpu::Sampler,
     ) -> wgpu::BindGroup {
         device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("bh-scene-bg"),
@@ -455,8 +464,21 @@ impl Renderer {
                     binding: 4,
                     resource: wgpu::BindingResource::TextureView(grmhd_vol_b_view),
                 },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::TextureView(fluid2d_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::Sampler(fluid2d_sampler),
+                },
             ],
         })
+    }
+
+    /// Acceso al solver hidrodinámico 2D en compute shaders (`LiveFluid2D`).
+    pub fn fluid2d(&self) -> &Fluid2DSolver {
+        &self.fluid2d
     }
 
     /// Sube un par de snapshots `(vol_a, vol_b)` para interpolación advectada 4D en GPU.
@@ -478,6 +500,8 @@ impl Renderer {
             &view_a,
             &view_b,
             &self.grmhd_sampler,
+            self.fluid2d.view(),
+            self.fluid2d.sampler(),
         );
         self._grmhd_vol_a_tex = tex_a;
         self._grmhd_vol_b_tex = tex_b;

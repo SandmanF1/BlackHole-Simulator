@@ -4,6 +4,7 @@
 //! `wgpu::Device`/`Queue`/`Surface` (Vulkan nativo o WebGPU).
 
 pub mod camera;
+pub mod fluid2d;
 pub mod pipeline;
 pub mod uniforms;
 
@@ -16,15 +17,17 @@ pub mod shaders {
     pub const BRIGHT_WGSL: &str = include_str!("../../../assets/shaders/bright.wgsl");
     pub const BLUR_WGSL: &str = include_str!("../../../assets/shaders/blur.wgsl");
     pub const COMPOSE_WGSL: &str = include_str!("../../../assets/shaders/compose.wgsl");
+    pub const FLUID2D_STEP_WGSL: &str = include_str!("../../../assets/shaders/fluid2d_step.wgsl");
 }
 
-/// Devuelve los 4 shaders WGSL embebidos en orden de pasada.
-pub fn shader_sources() -> [&'static str; 4] {
+/// Devuelve los 5 shaders WGSL embebidos (4 pasadas render + 1 compute shader fluido 2D).
+pub fn shader_sources() -> [&'static str; 5] {
     [
         shaders::SCENE_WGSL,
         shaders::BRIGHT_WGSL,
         shaders::BLUR_WGSL,
         shaders::COMPOSE_WGSL,
+        shaders::FLUID2D_STEP_WGSL,
     ]
 }
 

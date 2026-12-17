@@ -151,6 +151,11 @@ struct InteractiveApp {
     grmhd_loaded_pair: Option<(usize, usize)>,
     grmhd_loop: bool,
     grmhd_path_input: String,
+    fluid_alpha_visc: f32,
+    fluid_mdot: f32,
+    fluid_inject_angle: f32,
+    fluid_inject_pending: bool,
+    fluid_reset_pending: bool,
 }
 
 impl InteractiveApp {
@@ -189,6 +194,11 @@ impl InteractiveApp {
             grmhd_loaded_pair: None,
             grmhd_loop: true,
             grmhd_path_input: String::new(),
+            fluid_alpha_visc: 0.06,
+            fluid_mdot: 0.35,
+            fluid_inject_angle: 0.0,
+            fluid_inject_pending: false,
+            fluid_reset_pending: false,
         }
     }
 
@@ -297,14 +307,16 @@ impl InteractiveApp {
         u.u_lens = if self.settings.lens { 1.0 } else { 0.0 };
         u.u_grav = if self.settings.grav { 1.0 } else { 0.0 };
         u.u_disk_view = if self.settings.disk_view { 1.0 } else { 0.0 };
-        let grmhd_active = self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D
-            || self.settings.grmhd_enabled;
-        u.u_grmhd_enabled = if grmhd_active { 1.0 } else { 0.0 };
+        u.u_grmhd_enabled = match self.settings.evolution_mode {
+            DiskEvolutionMode::KinematicAnalytic => 0.0,
+            DiskEvolutionMode::Grmhd4D => 1.0,
+            DiskEvolutionMode::LiveFluid2D => 2.0,
+        };
         if let Some(gpu) = self.gpu.as_ref() {
             let hdr = gpu.renderer.grmhd_header();
             u.u_grmhd_params = [hdr.r_min, hdr.r_max, hdr.temp_scale_k, 1.1];
         }
-        if grmhd_active {
+        if self.settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
             if let Some(seq) = self.grmhd_seq.as_ref() {
                 let (_, _, alpha, dt_frame) = seq.sample_pair(self.visual_time, self.grmhd_loop);
                 u.u_grmhd_blend = [alpha, dt_frame, 0.0, 0.0];
@@ -421,6 +433,36 @@ impl InteractiveApp {
             }
         }
 
+        if self.settings.evolution_mode == DiskEvolutionMode::LiveFluid2D {
+            if let Some(gpu) = self.gpu.as_ref() {
+                if self.fluid_reset_pending {
+                    gpu.renderer.fluid2d().reset(&gpu.queue);
+                    self.fluid_reset_pending = false;
+                }
+                let dt_geom = if self.paused {
+                    0.0
+                } else {
+                    (dt * self.settings.time_speed_m_per_s) as f32
+                };
+                let inject = if self.fluid_inject_pending {
+                    self.fluid_inject_pending = false;
+                    self.fluid_inject_angle = (self.fluid_inject_angle + 1.37) % std::f32::consts::TAU;
+                    Some([11.5, self.fluid_inject_angle, 2.2])
+                } else {
+                    None
+                };
+                gpu.renderer.fluid2d().step(
+                    &gpu.device,
+                    &gpu.queue,
+                    dt_geom,
+                    self.settings.spin as f32,
+                    self.fluid_alpha_visc,
+                    self.fluid_mdot,
+                    inject,
+                );
+            }
+        }
+
         let Some(gpu) = self.gpu.as_ref() else {
             return;
         };
@@ -447,6 +489,10 @@ impl InteractiveApp {
         let mut reset_sim_time_req = false;
         let mut preset_req: Option<GrmhdPreset> = None;
         let mut load_bhvol_req = false;
+        let mut fluid_alpha_visc = self.fluid_alpha_visc;
+        let mut fluid_mdot = self.fluid_mdot;
+        let mut fluid_inject_req = false;
+        let mut fluid_reset_req = false;
         let mut sim_time_m = self.visual_time;
         let mut grmhd_loop = self.grmhd_loop;
         let mut grmhd_path_input = self.grmhd_path_input.clone();
@@ -631,6 +677,24 @@ impl InteractiveApp {
                                 }
                             });
                         }
+                        if settings.evolution_mode == DiskEvolutionMode::LiveFluid2D {
+                            ui.add(
+                                egui::Slider::new(&mut fluid_alpha_visc, 0.005..=0.25)
+                                    .text("Viscosidad α (Shakura–Sunyaev)"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut fluid_mdot, 0.0..=2.0)
+                                    .text("Tasa de acreción Ṁ"),
+                            );
+                            ui.horizontal(|ui| {
+                                if ui.button("Inyectar nube de gas").clicked() {
+                                    fluid_inject_req = true;
+                                }
+                                if ui.button("Reiniciar disco 2D").clicked() {
+                                    fluid_reset_req = true;
+                                }
+                            });
+                        }
                         ui.add(
                             egui::Slider::new(
                                 &mut settings.time_speed_m_per_s,
@@ -793,6 +857,16 @@ impl InteractiveApp {
         self.visual_time = sim_time_m;
         self.grmhd_loop = grmhd_loop;
         self.grmhd_path_input = grmhd_path_input;
+        self.fluid_alpha_visc = fluid_alpha_visc;
+        self.fluid_mdot = fluid_mdot;
+        if fluid_inject_req {
+            self.fluid_inject_pending = true;
+            self.status_msg = "Nube de gas inyectada en el disco 2D".to_string();
+        }
+        if fluid_reset_req {
+            self.fluid_reset_pending = true;
+            self.status_msg = "Disco hidrodinámico 2D reiniciado".to_string();
+        }
         if let Some(pr) = preset_req {
             self.load_grmhd_preset(pr);
         }

@@ -23,6 +23,6 @@ mod tests {
     fn wasm_bridge_smoke_links_core_crates() {
         let (metric, cfg, n_shaders) = wasm_bridge_smoke();
         assert_eq!(metric.mass, cfg.mass);
-        assert_eq!(n_shaders, 4);
+        assert_eq!(n_shaders, 5);
     }
 }

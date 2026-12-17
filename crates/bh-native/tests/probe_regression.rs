@@ -4,7 +4,7 @@
 
 use bh_native::probe::{
     assert_probe_contract, probe_beaming_parity, probe_grmhd_4d_sequence, probe_grmhd_volume,
-    probe_kerr_stability, probe_kinematic_evolution, run_probe_suite,
+    probe_kerr_stability, probe_kinematic_evolution, probe_live_fluid_2d, run_probe_suite,
 };
 use bh_physics::config::RENDER_STEPS;
 
@@ -165,5 +165,41 @@ fn grmhd_4d_sequence_interpolates_across_frame_boundary_cleanly() {
         rep.rgb_diff_rms > 0.5,
         "secuencia GRMHD 4D no evolucionó entre frames: rms={:.3}",
         rep.rgb_diff_rms
+    );
+}
+
+#[test]
+fn live_fluid_2d_200_steps_is_cfl_stable_and_renders_cleanly() {
+    let dump = std::env::var_os("BH_DUMP_FLUID2D_PNG").map(std::path::PathBuf::from);
+    let rep = probe_live_fluid_2d(640, 480, 200, false, dump.as_deref())
+        .expect("probe_live_fluid_2d debe ejecutar 200 pasos y renderizar");
+    assert!(rep.steps_executed >= 200);
+    assert_eq!(rep.fluid_non_finite_cells, 0, "NaN/Inf en malla 256x256 del solver 2D");
+    assert_eq!(rep.scene_non_finite_pixels, 0, "NaN/Inf en render de LiveFluid2D");
+    assert!(
+        rep.max_sigma <= 8.0 && rep.max_sigma > 0.05,
+        "explosión CFL o colapso de densidad en Fluid2D: max_sigma={}",
+        rep.max_sigma
+    );
+    assert!(
+        rep.mass_final > rep.mass_initial * 0.25 && rep.mass_final < rep.mass_initial * 2.5,
+        "masa fuera de banda física tras 200 pasos: M0={:.1}, M1={:.1}",
+        rep.mass_initial,
+        rep.mass_final
+    );
+    assert!(
+        rep.dark_sky_frac > 0.30,
+        "cielo oscuro perdido en LiveFluid2D: dark_sky_frac={:.4}",
+        rep.dark_sky_frac
+    );
+    assert!(
+        (0.02..=0.12).contains(&rep.black_frac),
+        "sombra fuera de rango en LiveFluid2D: black_frac={:.4}",
+        rep.black_frac
+    );
+    assert!(
+        rep.lit_pixels > 5000,
+        "emisión demasiado baja en LiveFluid2D: {} px",
+        rep.lit_pixels
     );
 }

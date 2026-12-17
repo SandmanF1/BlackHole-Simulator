@@ -5,7 +5,7 @@ use std::process::ExitCode;
 
 use bh_native::app::run_interactive;
 use bh_native::probe::{
-    analytical_shadow_edge, assert_probe_contract, run_benchmark, run_probe_suite,
+    analytical_shadow_edge, assert_probe_contract, run_benchmark_mode, run_probe_suite,
 };
 use clap::Parser;
 
@@ -26,6 +26,10 @@ struct Cli {
     /// Número de frames para `--bench`.
     #[arg(long, default_value_t = 120)]
     frames: u32,
+
+    /// Modo para `--bench`: `analytic` (0), `grmhd` (1) o `fluid2d` (2).
+    #[arg(long, default_value = "analytic")]
+    bench_mode: String,
 
     /// Ancho del render headless en píxeles.
     #[arg(long, default_value_t = 780)]
@@ -94,11 +98,16 @@ fn main() -> ExitCode {
             }
         }
     } else if cli.bench {
-        match run_benchmark(cli.width, cli.height, cli.frames, cli.software) {
+        let mode = match cli.bench_mode.as_str() {
+            "grmhd" | "1" => 1,
+            "fluid2d" | "2" => 2,
+            _ => 0,
+        };
+        match run_benchmark_mode(cli.width, cli.height, cli.frames, mode, cli.software) {
             Ok(b) => {
                 println!(
-                    "bh-native --bench [{} / {}] {}x{} ({} frames): {:.2} ms total | {:.3} ms/frame | {:.1} FPS",
-                    b.adapter_name, b.backend, b.width, b.height, b.frames, b.total_ms, b.avg_ms, b.fps
+                    "bh-native --bench({}) [{} / {}] {}x{} ({} frames): {:.2} ms total | {:.3} ms/frame | {:.1} FPS",
+                    cli.bench_mode, b.adapter_name, b.backend, b.width, b.height, b.frames, b.total_ms, b.avg_ms, b.fps
                 );
                 ExitCode::SUCCESS
             }

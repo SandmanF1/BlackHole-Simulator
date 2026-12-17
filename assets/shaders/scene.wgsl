@@ -31,6 +31,8 @@ struct SceneUniforms {
 @group(0) @binding(2) var uGrmhdVolA: texture_3d<f32>;
 @group(0) @binding(3) var uGrmhdSamp: sampler;
 @group(0) @binding(4) var uGrmhdVolB: texture_3d<f32>;
+@group(0) @binding(5) var uFluid2D: texture_2d<f32>;
+@group(0) @binding(6) var uFluidSamp: sampler;
 
 fn hash13(p_in: vec3<f32>) -> f32 {
   var p = fract(p_in * 0.1031);
@@ -480,6 +482,50 @@ fn frameDragOmega(r: f32, a: f32) -> f32 {
           let g4 = g2 * g2;
           let em = min(col * g4 * rho * (0.45 + 0.85 * bMag) * U.uDiskGain, vec3<f32>(250.0));
           let dTau = min(rho * U.uGrmhdParams.w * ds, 8.0);
+          diskAcc += em * dTau * trans;
+          trans *= exp(-dTau);
+        }
+      }
+    } else if (U.uGrmhdEnabled > 1.5) {
+      // Modo LiveFluid2D: lee (Σ, T_n, v_r, dv_phi) desde textura 2D del Compute Shader
+      if (min(pz, pos.z) < 2.1000 && max(pz, pos.z) > -2.1000 && trans > 0.001) {
+        let segLen = length(pos - pPrev);
+        let ds = segLen / 4.0;
+        let rMinF = 3.0;
+        let rMaxF = 28.0;
+        let invLogF = 1.0 / log(rMaxF / rMinF);
+        let jit = hash13(vec3<f32>(glFrag, 19.1));
+        for (var j: i32 = 0; j < 4; j = j + 1) {
+          let frac = (f32(j) + jit) / 4.0;
+          let sp = mix(pPrev, pos, frac);
+          let hr = length(sp.xy);
+          if (hr < rMinF || hr > rMaxF) { continue; }
+          let densZ = slabDensity(sp.z, hr, rMinF, 0.34);
+          if (densZ < 0.02) { continue; }
+          let uF = clamp(log(hr / rMinF) * invLogF, 0.0, 1.0);
+          let vF = fract(atan2(sp.y, sp.x) / 6.28318530 + 1.0);
+          let st = textureSampleLevel(uFluid2D, uFluidSamp, vec2<f32>(uF, vF), 0.0);
+          let sig = max(st.r, 0.0);
+          if (sig < 0.003) { continue; }
+          let tempN = clamp(st.g, 0.08, 4.0);
+          let vr = st.b;
+          let vKep = clamp(hr * omegaKerrDisk(hr, U.uM, U.uSpin), 0.05, 0.72);
+          let vPhi = clamp(vKep + st.a, 0.0, 0.82);
+          let ePhi = vec3<f32>(-sp.y / hr, sp.x / hr, 0.0);
+          let eRad = vec3<f32>(sp.x / hr, sp.y / hr, 0.0);
+          let vVec = vPhi * ePhi + vr * eRad;
+          let beta2 = min(dot(vVec, vVec), 0.72);
+          let gamma = inverseSqrt(max(1.0 - beta2, 0.08));
+          let nDir = vel / max(length(vel), 1e-6);
+          let gGrav = sqrt(max(1.0 - 2.0 * U.uM / max(hr, U.uHorizonR * 1.02), 0.05));
+          // vel apunta desde cámara hacia emisor (-k_phys)
+          let g = clamp(gGrav / (gamma * max(1.0 + dot(nDir, vVec), 0.15)), 0.12, 3.8);
+          let tObs = max(tempN * U.uDiskTemp * g, 300.0);
+          let col = planckBand(tObs);
+          let g2 = g * g;
+          let g4 = g2 * g2;
+          let em = min(col * g4 * sig * U.uDiskGain * 1.4, vec3<f32>(250.0));
+          let dTau = min(2.4 * densZ * sig * ds, 8.0);
           diskAcc += em * dTau * trans;
           trans *= exp(-dTau);
         }
