@@ -54,12 +54,12 @@
     if (!site) return;
 
     if (site.meta && Array.isArray(site.meta.pills)) {
-      if (!site.meta.pills.some(function (p) { return p.label === 'Rama rust · R0–R2 cerrados'; })) {
-        site.meta.pills.push({ label: 'Rama rust · R0–R2 cerrados', cls: 'pill-cyan' });
+      if (!site.meta.pills.some(function (p) { return p.label === 'Rama rust · Bloque A (R0–R3) cerrado'; })) {
+        site.meta.pills.push({ label: 'Rama rust · Bloque A (R0–R3) cerrado', cls: 'pill-cyan' });
       }
-      site.meta.searchPlaceholder = 'Buscar en Rust R0–R2, Núcleo Físicas, Interface o Render y visuales...';
+      site.meta.searchPlaceholder = 'Buscar en Rust R0–R3 (Bloque A), Núcleo Físicas, Interface o Render y visuales...';
       if (Array.isArray(site.meta.originalDocs)) {
-        ['PLAN.md', 'verify-rust.sh', 'tests/fixtures/oracle-v1.json', 'crates/bh-render/src/pipeline.rs', 'crates/bh-native/src/probe.rs'].forEach(function (d) {
+        ['PLAN.md', 'verify-rust.sh', 'tests/fixtures/oracle-v1.json', 'crates/bh-render/src/pipeline.rs', 'crates/bh-native/src/probe.rs', 'crates/bh-frontend-core/src/keymap.rs', 'crates/bh-frontend-core/src/settings.rs', 'crates/bh-frontend-core/src/input.rs', 'crates/bh-native/src/app.rs', 'assets/shaders/scene.wgsl'].forEach(function (d) {
           if (site.meta.originalDocs.indexOf(d) === -1) site.meta.originalDocs.push(d);
         });
       }
@@ -70,7 +70,7 @@
     }
 
     if (site.overview) {
-      var rustDesc = ' Rama rust activa (2026-12-16): hitos R0, R1 y R2 cerrados con workspace de 7 crates, wrapper tools/cargo.sh, fixture oracle-v1.json (12 casos / 212 semillas), port completo de los 13 módulos de física f64 a crates/bh-physics con paridad |Δ| ≤ 1e-12 y pipeline wgpu HDR de 5 pasadas con sonda headless Vulkan nativa RX 7600.';
+      var rustDesc = ' Rama rust activa (2026-12-17): Bloque A completo (R0–R3) con workspace de 7 crates, wrapper tools/cargo.sh, fixture oracle-v1.json (12 casos / 212 semillas), port completo de los 13 módulos de física f64 a crates/bh-physics con paridad |Δ| ≤ 1e-12, pipeline wgpu HDR de 5 pasadas con sonda headless Vulkan nativa RX 7600, además de R3 cerrado: bh-frontend-core (keymap/settings/input wasm32-safe), app nativa interactiva winit+egui-wgpu con persistencia JSON y --bench (64.1 FPS a 780×580 / 17.7 FPS a 1920×1080 en RX 7600), limpieza de legado JS, default_fonts en egui, sanitización HDR/presets de spin e integrador Kerr 3D con Carter Q y Lense-Thirring.';
       if (typeof site.overview.desc === 'string' && site.overview.desc.indexOf('Rama rust activa') === -1) {
         site.overview.desc += rustDesc;
       }
@@ -80,15 +80,27 @@
           { value: '13/13', label: 'módulos de física portados (R1)', sub: 'crates/bh-physics en f64 · paridad con src/physics/' },
           { value: '12/212', label: 'oráculo cruzado R1', sub: 'oracle-v1.json · |Δ| ≤ 1e-12 · doble replay SHA-256' },
           { value: '5 pasadas', label: 'pipeline HDR wgpu (R2)', sub: 'scene rgba16float → bright → blur H → blur V → compose ACES' },
-          { value: '0.0399', label: 'paridad visual 780×441 (R2.3)', sub: 'Vulkan nativo RX 7600 · borde [324,455] · disco 0.5376 · spin 3.54' }
+          { value: '0.0399', label: 'paridad visual 780×441 (R2.3)', sub: 'Vulkan nativo RX 7600 · borde [324,455] · disco 0.5376 · spin 3.54' },
+          { value: 'R3.1', label: 'bh-frontend-core puro (R3)', sub: 'keymap · settings · input wasm32-safe sin DOM ni wgpu' },
+          { value: 'winit+egui', label: 'app nativa interactiva (R3.2)', sub: 'panel científico · persistencia JSON · captura PNG · --bench' },
+          { value: '64.1 FPS', label: 'bench RX 7600 · 780×580 (R3.3)', sub: '15.60 ms/frame · 120 frames · calidad Media 384 pasos' },
+          { value: '17.7 FPS', label: 'bench RX 7600 · 1920×1080 (R3.3)', sub: '56.52 ms/frame · Planck 32-nodos por sub-muestra → LUT en R6' },
+          { value: 'Kerr 3D', label: 'Carter Q + Lense-Thirring (R3.3-fix3)', sub: 'nullAccelKerr + frameDragOmega · a*=0.98 ratio 3.68 · black_frac 0.0377' }
         );
       }
       if (Array.isArray(site.overview.callouts)) {
+        if (!site.overview.callouts.some(function (c) { return c.title && c.title.indexOf('cierre de R3 y Bloque A') !== -1; })) {
+          site.overview.callouts.unshift({
+            kind: 'gold',
+            title: 'Rama rust — cierre de R3 y Bloque A completo (2026-12-17)',
+            html: '<strong>R3 / Bloque A cerrado</strong> en CHECKPOINT <code>STOP-3</code>: <strong>R3.1</strong> <code>bh-frontend-core</code> consolidó <code>keymap</code> (validación, conflictos, remapeo, JSON), <code>settings</code> (spin, masa, calidad, toggles científicos) e <code>input</code> (<code>InputState</code> → <code>ControlFrame</code> → <code>ThrustCommands</code>), 100% <code>wasm32</code>-safe sin DOM ni <code>wgpu</code> (5 tests); <strong>R3.2</strong> app nativa interactiva en <code>crates/bh-native/src/app.rs</code> con <code>winit 0.30</code> + <code>wgpu 30</code> + <code>egui-wgpu/egui-winit 0.38</code>, panel científico, telemetría, cámara libre/nave, persistencia JSON (<code>~/.config/blackhole-sim/</code>), captura PNG y modo <code>--bench</code>; <strong>R3.3</strong> retirados archivos JS/WASM legacy (versión Web intacta en <code>master@48bd6d0</code>), <code>verify-rust.sh</code> con chequeo de unicidad <code>wgpu</code> (<code>cargo tree -d --depth 0</code>) y bandera <code>--bench</code>: RX 7600 / Vulkan <code>780×580</code> <strong>15.60 ms/frame (64.1 FPS)</strong> y <code>1920×1080</code> <strong>56.52 ms/frame (17.7 FPS)</strong> (cuello de botella Planck 32-nodos por sub-muestra, optimización con LUTs en R6). <strong>R3.3-fix</strong> habilitó <code>default_fonts</code> en <code>egui</code> (glifos <code>▯</code> por <code>FontDefinitions</code> vacío) + test <code>egui_default_fonts_are_embedded</code>; <strong>R3.3-fix2</strong> corrigió NaN/Inf/overflow <code>f16</code> en la rama Kerr de <code>assets/shaders/scene.wgsl</code>, añadió sanitización en <code>scene/bright/compose.wgsl</code>, presets <code>SPIN_PRESETS</code> (<code>0.0, 0.5, 0.9, 0.98, 0.998</code>) y test <code>kerr_high_spin_low_quality_has_zero_nan_or_inf_in_scene</code>; <strong>R3.3-fix3</strong> sustituyó la rama Kerr 2D cilíndrica (ignoraba Carter <code>Q</code> y gravedad en <code>z</code>) por integrador 3D <code>nullAccelKerr</code> con potencial radial de Kerr + Carter <code>Q</code> y arrastre de marcos <code>frameDragOmega</code> (Lense-Thirring), verificado en <code>1280×720 a*=0.98</code>: arco continuo, sombra en «D» real (<code>ratio=3.68</code>, <code>black_frac=0.0377</code> vs <code>0.0399</code> Schwarzschild). <code>./verify-rust.sh</code> verde con 0 warnings (<code>wasm32</code> OK). <strong>Bloque A completo; rama detenida en STOP-3</strong> antes de iniciar Bloque B (R4–R7).'
+          });
+        }
         if (!site.overview.callouts.some(function (c) { return c.title && c.title.indexOf('cierre de R0, R1 y R2') !== -1; })) {
           site.overview.callouts.unshift({
             kind: 'gold',
             title: 'Rama rust — cierre de R0, R1 y R2 (2026-12-16)',
-            html: '<strong>R2 cerrado</strong> (rama <code>rust</code>): <strong>R2.1</strong> uniforms <code>#[repr(C)]</code> (<code>SceneUniforms</code> 160 B, <code>BrightUniforms</code> 16 B, <code>BlurUniforms</code> 16 B, <code>ComposeUniforms</code> 32 B) verificados con <code>offset_of!</code> contra <code>src/render/uniforms.js</code> y cámara pura portada en <code>crates/bh-render/src/camera.rs</code>; <strong>R2.2</strong> <code>Renderer</code> HDR de 5 pasadas (<code>scene rgba16float</code> → <code>bright</code> → <code>blur H</code> → <code>blur V</code> → <code>compose ACES</code>), resize dinámico y readback offscreen (<code>create_offscreen_target</code>, <code>encode_readback</code>, <code>strip_row_padding</code>) en <code>crates/bh-render/src/pipeline.rs</code>, sin <code>winit</code> ni <code>std::fs</code>; <strong>R2.3</strong> sonda headless <code>bh-native --probe</code> sobre Vulkan nativo RX 7600 (con fallback software y exportación PNG <code>--out</code>) y regresión <code>crates/bh-native/tests/probe_regression.rs</code>. Paridad medida: <code>780×441</code> <code>frac=0.0399</code>, borde <code>[324,455]</code> (analítico <code>[323.4,455.6]</code>), disco <code>0.5376</code>, spin ratio <code>3.54</code>; <code>780×580</code> <code>frac=0.0524</code>, borde <code>[303,476]</code>, spin ratio <code>3.59</code>; <code>1920×1080</code> <code>frac=0.0397</code>, borde <code>[798,1121]</code>, spin ratio <code>3.53</code>. <code>./verify-rust.sh</code> verde con 0 warnings (<code>wasm32</code> OK). Siguiente hito: <strong>R3.1</strong> — consolidación de estado de UI en <code>bh-frontend-core</code>.'
+            html: '<strong>R2 cerrado</strong> (rama <code>rust</code>): <strong>R2.1</strong> uniforms <code>#[repr(C)]</code> (<code>SceneUniforms</code> 160 B, <code>BrightUniforms</code> 16 B, <code>BlurUniforms</code> 16 B, <code>ComposeUniforms</code> 32 B) verificados con <code>offset_of!</code> contra <code>src/render/uniforms.js</code> y cámara pura portada en <code>crates/bh-render/src/camera.rs</code>; <strong>R2.2</strong> <code>Renderer</code> HDR de 5 pasadas (<code>scene rgba16float</code> → <code>bright</code> → <code>blur H</code> → <code>blur V</code> → <code>compose ACES</code>), resize dinámico y readback offscreen (<code>create_offscreen_target</code>, <code>encode_readback</code>, <code>strip_row_padding</code>) en <code>crates/bh-render/src/pipeline.rs</code>, sin <code>winit</code> ni <code>std::fs</code>; <strong>R2.3</strong> sonda headless <code>bh-native --probe</code> sobre Vulkan nativo RX 7600 (con fallback software y exportación PNG <code>--out</code>) y regresión <code>crates/bh-native/tests/probe_regression.rs</code>. Paridad medida: <code>780×441</code> <code>frac=0.0399</code>, borde <code>[324,455]</code> (analítico <code>[323.4,455.6]</code>), disco <code>0.5376</code>, spin ratio <code>3.54</code>; <code>780×580</code> <code>frac=0.0524</code>, borde <code>[303,476]</code>, spin ratio <code>3.59</code>; <code>1920×1080</code> <code>frac=0.0397</code>, borde <code>[798,1121]</code>, spin ratio <code>3.53</code>. <code>./verify-rust.sh</code> verde con 0 warnings (<code>wasm32</code> OK).'
           });
         }
         site.overview.callouts.unshift({
@@ -100,10 +112,10 @@
       if (Array.isArray(site.overview.catalog) && !site.overview.catalog.some(function (c) { return c.viewId === 'sec-rust-r0-r2'; })) {
         site.overview.catalog.unshift({
           viewId: 'sec-rust-r0-r2',
-          title: 'Rust-First · R0–R2',
-          sub: 'Cargo workspace · tools/cargo.sh · oracle-v1.json · bh-physics f64 · wgpu HDR 5 pasadas · probe Vulkan',
-          desc: 'Rama rust activa: cierre de R0 (workspace de 7 crates, wrapper de Cargo, fixture congelado del oráculo 12/212, assets WGSL), R1 (port completo de los 13 módulos de física f64 a crates/bh-physics con paridad |Δ| ≤ 1e-12) y R2 (uniforms #[repr(C)] y cámara pura, pipeline wgpu HDR de 5 pasadas con readback offscreen, sonda headless bh-native --probe con paridad visual Vulkan nativa RX 7600).',
-          badge: 'inline · 13 ítems',
+          title: 'Rust-First · R0–R3 (Bloque A)',
+          sub: 'Cargo workspace · tools/cargo.sh · oracle-v1.json · bh-physics f64 · wgpu HDR 5 pasadas · probe Vulkan · bh-frontend-core · app nativa winit+egui · --bench · Kerr 3D Carter Q + LT',
+          desc: 'Rama rust activa: Bloque A completo con cierre de R0 (workspace de 7 crates, wrapper de Cargo, fixture congelado del oráculo 12/212, assets WGSL), R1 (port completo de los 13 módulos de física f64 a crates/bh-physics con paridad |Δ| ≤ 1e-12), R2 (uniforms #[repr(C)] y cámara pura, pipeline wgpu HDR de 5 pasadas con readback offscreen, sonda headless bh-native --probe con paridad visual Vulkan nativa RX 7600) y R3 (bh-frontend-core keymap/settings/input wasm32-safe, app nativa interactiva winit+egui-wgpu con persistencia JSON y modo --bench, retiro de legado JS, unicidad wgpu en verify-rust.sh, benchmarks RX 7600 64.1 FPS @ 780×580 / 17.7 FPS @ 1920×1080, default_fonts egui, sanitización HDR/presets de spin e integrador Kerr 3D con Carter Q y Lense-Thirring).',
+          badge: 'inline · 20 ítems',
           accent: '#fb923c'
         });
       }
@@ -116,9 +128,9 @@
         navLabel: 'Rust R0–R2',
         icon: '🦀',
         accent: '#fb923c',
-        kicker: 'RAMA rust · R0, R1 Y R2 CERRADOS · RUST-FIRST + WGPU + NÚCLEO WASM32-SAFE',
-        title: 'Rust-First · Cierre R0, R1 y R2',
-        desc: 'Workspace Cargo de 7 crates con wrapper tools/cargo.sh y fixture congelado del oráculo (oracle-v1.json, 12/212), port completo de los 13 módulos de src/physics/ a crates/bh-physics en f64 con paridad |Δ| ≤ 1e-12, y pipeline wgpu HDR de 5 pasadas con readback offscreen y sonda headless bh-native --probe sobre Vulkan nativo RX 7600 con paridad visual verificada.',
+        kicker: 'RAMA rust · BLOQUE A (R0–R3) CERRADO · RUST-FIRST + WGPU + NÚCLEO WASM32-SAFE',
+        title: 'Rust-First · Cierre R0–R3 (Bloque A)',
+        desc: 'Bloque A completo en la rama rust: workspace Cargo de 7 crates con wrapper tools/cargo.sh y fixture congelado del oráculo (oracle-v1.json, 12/212), port completo de los 13 módulos de src/physics/ a crates/bh-physics en f64 con paridad |Δ| ≤ 1e-12, pipeline wgpu HDR de 5 pasadas con readback offscreen y sonda headless bh-native --probe sobre Vulkan nativo RX 7600, además de R3: estado UI puro en bh-frontend-core (keymap/settings/input wasm32-safe), app nativa interactiva winit+egui-wgpu con persistencia JSON y --bench, retiro de legado JS y unicidad wgpu en verify-rust.sh, default_fonts en egui, sanitización HDR/presets de spin e integrador Kerr 3D con Carter Q y Lense-Thirring. Detenido en CHECKPOINT STOP-3 antes de Bloque B (R4–R7).',
         pills: [
           { label: '7 crates en workspace', cls: 'pill-cyan' },
           { label: 'oracle-v1.json · 12/212', cls: 'pill-green' },
@@ -126,21 +138,26 @@
           { label: '|Δ| ≤ 1e-12', cls: 'pill-green' },
           { label: 'HDR wgpu · 5 pasadas', cls: 'pill-cyan' },
           { label: 'Probe RX 7600 · frac 0.0399', cls: 'pill-green' },
+          { label: 'R3.1 keymap/settings/input', cls: 'pill-cyan' },
+          { label: 'R3.2 app nativa winit+egui', cls: 'pill-cyan' },
+          { label: 'R3.3 bench 64.1 / 17.7 FPS', cls: 'pill-green' },
+          { label: 'Kerr 3D · Carter Q + LT', cls: 'pill-green' },
           { label: 'verify-rust.sh 0 warnings', cls: 'pill-dim' }
         ],
         callouts: [
           {
             kind: 'gold',
-            title: 'Estado de la rama rust (2026-12-16)',
-            html: '<strong>R2 cerrado.</strong> R2.1 uniforms <code>#[repr(C)]</code> y cámara pura en <code>crates/bh-render</code>; R2.2 pipeline HDR de 5 pasadas y readback offscreen sin <code>winit</code> ni <code>std::fs</code>; R2.3 sonda headless <code>bh-native --probe</code> sobre Vulkan nativo RX 7600 (paridad <code>780×441</code>: <code>frac=0.0399</code>, borde <code>[324,455]</code>, disco <code>0.5376</code>, spin ratio <code>3.54</code>; más <code>780×580</code>, <code>1920×1080</code> y exportación PNG <code>--out</code>). Siguiente hito: <strong>R3.1</strong> — consolidación de estado de UI en <code>bh-frontend-core</code>. La rama Web completa (W0–W4) permanece congelada en <code>master@48bd6d0</code>.'
+            title: 'Estado de la rama rust: Bloque A (R0–R3) cerrado (2026-12-17)',
+            html: '<strong>R3 cerrado / Bloque A completo (CHECKPOINT STOP-3).</strong> <strong>R3.1</strong> <code>bh-frontend-core</code> consolidó <code>keymap</code>, <code>settings</code> e <code>input</code> (<code>InputState</code> → <code>ControlFrame</code> → <code>ThrustCommands</code>) 100% <code>wasm32</code>-safe; <strong>R3.2</strong> app nativa interactiva <code>winit 0.30</code> + <code>egui-wgpu/egui-winit 0.38</code> en <code>crates/bh-native/src/app.rs</code> con panel científico, telemetría, cámara libre/nave, persistencia JSON (<code>~/.config/blackhole-sim/</code>), captura PNG y modo <code>--bench</code>; <strong>R3.3</strong> retiro de legado JS/WASM (Web preservada en <code>master@48bd6d0</code>), unicidad <code>wgpu</code> en <code>verify-rust.sh</code> y benchmarks RX 7600 Vulkan: <code>780×580</code> <strong>15.60 ms/frame (64.1 FPS)</strong>, <code>1920×1080</code> <strong>56.52 ms/frame (17.7 FPS)</strong>; <strong>R3.3-fix</strong> <code>default_fonts</code> en <code>egui</code> + test de glifos; <strong>R3.3-fix2</strong> sanitización HDR/NaN en <code>scene/bright/compose.wgsl</code>, <code>SPIN_PRESETS</code> y test de alta rotación; <strong>R3.3-fix3</strong> integrador Kerr 3D <code>nullAccelKerr</code> con Carter <code>Q</code> y arrastre <code>frameDragOmega</code> (Lense-Thirring), verificado en <code>1280×720 a*=0.98</code> (<code>ratio=3.68</code>, <code>black_frac=0.0377</code> vs <code>0.0399</code> Schwarzschild). <code>./verify-rust.sh</code> verde con 0 warnings (<code>wasm32</code> OK). Hitos previos R0–R2 documentados en sus pestañas; siguiente bloque tras STOP-3: <strong>Bloque B (R4–R7)</strong>.'
           }
         ],
         tabs: [
           { id: 'r0', label: 'R0 · Workspace y oráculo' },
           { id: 'r1', label: 'R1 · bh-physics f64' },
-          { id: 'r2', label: 'R2 · bh-render y probe' }
+          { id: 'r2', label: 'R2 · bh-render y probe' },
+          { id: 'r3', label: 'R3 · Bloque A: UI nativa y cierre' }
         ],
-        itemsHeading: '⚙️ Detalle de hitos R0, R1 y R2',
+        itemsHeading: '⚙️ Detalle de hitos R0–R3 (Bloque A)',
         items: [
           {
             id: 'rust-workspace',
@@ -348,6 +365,106 @@
               'Gate: <code>./verify-rust.sh</code> verde con 0 warnings (<code>cargo check --workspace</code>, <code>cargo test --workspace</code>, <code>cargo clippy --workspace -- -D warnings</code> y <code>cargo check -p bh-web --target wasm32-unknown-unknown</code>).',
               'Lección: en <code>u_spin &gt; 0</code> debe pasarse <code>u_horizon_r = kerr::horizon_r(spin, M)</code>; <code>--window-size=780,580</code> en Brave correspondía a un canvas efectivo <code>780×441</code>.'
             ]
+          },
+          {
+            id: 'rust-frontend-r31',
+            title: 'R3.1 — bh-frontend-core: keymap, settings e input puros',
+            tag: 'bh-frontend-core',
+            status: 'verified',
+            tab: 'r3',
+            source: { file: 'crates/bh-frontend-core/src/{keymap,settings,input}.rs', lines: '3 módulos', symbols: ['keymap', 'settings', 'input', 'InputState', 'ControlFrame', 'ThrustCommands'] },
+            bullets: [
+              'Consolidados <code>keymap</code> (validación, conflictos, remapeo, JSON), <code>settings</code> (spin, masa, calidad, toggles científicos) e <code>input</code> (<code>InputState</code> → <code>ControlFrame</code> → <code>ThrustCommands</code>) en <code>crates/bh-frontend-core/src/</code>.',
+              '100% <code>wasm32-unknown-unknown</code>-safe: sin DOM ni <code>wgpu</code>; solo estado puro de UI/cámara/keymap/settings/panel/hooks.',
+              'Gate: <code>./verify-rust.sh</code> verde (5 tests en <code>bh-frontend-core</code>, 0 warnings, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-native-app-r32',
+            title: 'R3.2 — App nativa interactiva winit + egui-wgpu y modo --bench',
+            tag: 'bh-native',
+            status: 'verified',
+            tab: 'r3',
+            source: { file: 'crates/bh-native/src/app.rs', lines: 'ventana interactiva + persistencia JSON + --bench', symbols: ['app', '--bench', 'persistencia JSON', 'captura PNG'] },
+            bullets: [
+              'Implementada ventana interactiva nativa con <code>winit 0.30</code> + <code>wgpu 30</code> + <code>egui-wgpu 0.38</code> + <code>egui-winit 0.38</code> en <code>crates/bh-native/src/app.rs</code>.',
+              'Incluye panel científico, telemetría, cámara libre/nave, persistencia JSON en <code>~/.config/blackhole-sim/</code>, captura PNG y modo <code>--bench</code>.',
+              'Gate: <code>./verify-rust.sh</code> verde (0 warnings, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-r33-cleanup',
+            title: 'R3.3 — Limpieza de legado JS, unicidad wgpu y benchmarks RX 7600',
+            tag: 'cierre Bloque A',
+            status: 'verified',
+            tab: 'r3',
+            source: { file: 'verify-rust.sh + Cargo.lock', lines: 'gate actualizado', symbols: ['cargo tree -d --depth 0', '--bench'] },
+            bullets: [
+              'Retirados los archivos JS/WASM legacy de la rama <code>rust</code>; preservados <code>tests/fixtures/oracle-v1.json</code>, <code>assets/</code>, <code>docs/</code>, <code>EXPANSIONS.md</code>, <code>PLAN.md</code>, <code>progress.md</code>, <code>bugs.md</code>, <code>Example.jpg</code> y <code>tools/cargo.sh</code>. La versión Web completa permanece intacta en <code>master@48bd6d0</code>.',
+              '<code>verify-rust.sh</code> actualizado con el chequeo de unicidad <code>wgpu</code> (<code>cargo tree -d --depth 0</code>) y la bandera <code>--bench</code>.',
+              'Benchmark GPU nativo (AMD Radeon RX 7600 / Vulkan, <code>--release</code>, 120 frames, calidad Media 384 pasos, shader legacy sin LUT): <code>780×580</code> <strong>15.60 ms/frame (64.1 FPS)</strong>; <code>1920×1080</code> <strong>56.52 ms/frame (17.7 FPS)</strong>.',
+              'Cuello de botella esperado en <code>1920×1080</code>: cuadratura de Planck de 32 nodos evaluada por sub-muestra en <code>scene.wgsl</code>; optimización planificada en <strong>R6</strong> con LUTs 1D/2D.'
+            ],
+            table: {
+              title: 'Benchmark GPU nativo RX 7600 (Vulkan) — 120 frames, calidad Media 384 pasos',
+              headers: ['Resolución', 'ms/frame', 'FPS', 'Nota'],
+              rows: [
+                ['780×580', '15.60', '64.1', 'Tiempo real cómodo con shader legacy sin LUT'],
+                ['1920×1080', '56.52', '17.7', 'Cuello Planck 32-nodos por sub-muestra → LUTs en R6']
+              ]
+            }
+          },
+          {
+            id: 'rust-r33-fix1',
+            title: 'R3.3-fix — default_fonts en egui y test de glifos',
+            tag: 'egui',
+            status: 'verified',
+            tab: 'r3',
+            source: { file: 'Cargo.toml + crates/bh-native/src/app.rs', lines: 'feature default_fonts + test', symbols: ['egui/default_fonts', 'epaint_default_fonts', 'egui_default_fonts_are_embedded'] },
+            bullets: [
+              'Habilitada la feature <code>default_fonts</code> en <code>egui = "0.38.1"</code> en <code>Cargo.toml</code> raíz: <code>egui 0.38.1</code> define <code>default = []</code>, dejando <code>FontDefinitions</code> vacío y renderizando glifos como <code>▯</code>.',
+              'Añadido test unitario <code>app::tests::egui_default_fonts_are_embedded</code> y registradas restricciones científicas de LUT de Planck para <strong>R6.2</strong> en <code>PLAN.md</code>.',
+              '<code>./verify-rust.sh</code> verde (0 warnings, <code>epaint_default_fonts</code> presente en <code>Cargo.lock</code>).'
+            ]
+          },
+          {
+            id: 'rust-r33-fix2',
+            title: 'R3.3-fix2 — Sanitización HDR, presets de spin y NaN en rama Kerr',
+            tag: 'shader',
+            status: 'verified',
+            tab: 'r3',
+            source: { file: 'assets/shaders/{scene,bright,compose}.wgsl + crates/bh-native/src/app.rs', lines: 'sanitización + SPIN_PRESETS + test', symbols: ['kerrRdd', 'kerrPhid', 'SPIN_PRESETS', 'kerr_high_spin_low_quality_has_zero_nan_or_inf_in_scene'] },
+            bullets: [
+              'Corregida la causa raíz de <code>NaN</code>/<code>Inf</code> (y overflow <code>f16</code> propagado por el blur separable) en la rama Kerr de <code>assets/shaders/scene.wgsl</code>: <code>kerrRdd</code>/<code>kerrPhid</code> cerca de <code>dl→0⁺</code> con <code>kZ&gt;0</code> en el arco superior, <code>pow(negativo, 0.25)</code> en <code>diskEmit</code>, envoltura de <code>kPhi</code> y guarda en <code>normalize(vel)</code>.',
+              'Añadida sanitización en <code>scene.wgsl</code>, <code>bright.wgsl</code> y <code>compose.wgsl</code>; presets de rotación <code>SPIN_PRESETS</code> (<code>0.0, 0.5, 0.9, 0.98, 0.998</code>) en el panel de <code>bh-native</code>.',
+              'Test de regresión <code>kerr_high_spin_low_quality_has_zero_nan_or_inf_in_scene</code> (<code>780×580</code> y <code>1280×720</code>, <code>a*=0.98/0.998</code>, Calidad Baja). <code>./verify-rust.sh</code> verde (0 warnings, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-r33-fix3',
+            title: 'R3.3-fix3 — Integrador Kerr 3D con Carter Q y Lense-Thirring',
+            tag: 'bh-render',
+            status: 'verified',
+            tab: 'r3',
+            source: { file: 'assets/shaders/scene.wgsl', lines: 'nullAccelKerr + frameDragOmega', symbols: ['nullAccelKerr', 'frameDragOmega'] },
+            bullets: [
+              'Causa geométrica real de los bloques negros verticales en el arco superior para todo <code>a* &gt; 0</code> y toda calidad: la rama legacy D1 integraba Kerr en 2D cilíndrico <code>(kRi, kPhi)</code> ignorando la constante de Carter <code>Q = h² − λ²</code> y sin gravedad en <code>z</code> (<code>kZ += kZdot·dt</code>), colapsando <code>kRi → 0</code> en la banda <code>|λ| &lt; b_crit</code> incluso por encima del horizonte.',
+              'Sustituida por el integrador 3D esférico-cartesiano <code>nullAccelKerr</code> con potencial radial de Kerr + Carter <code>Q</code> y arrastre de marcos <code>frameDragOmega</code> (Lense-Thirring).',
+              'Verificado visualmente en <code>1280×720</code> (<code>a*=0.98</code>, Calidad Baja): arco superior e inferior continuos, sombra en «D» real (<code>ratio=3.68</code>, <code>black_frac=0.0377</code> vs <code>0.0399</code> Schwarzschild); <code>./verify-rust.sh</code> verde (0 warnings, <code>wasm32</code> OK).'
+            ]
+          },
+          {
+            id: 'rust-r3-verify',
+            title: 'Cierre R3 / Bloque A — CHECKPOINT STOP-3',
+            tag: 'gate',
+            status: 'verified',
+            tab: 'r3',
+            source: { file: 'verify-rust.sh + progress.md', lines: 'cierre Bloque A', symbols: ['STOP-3'] },
+            bullets: [
+              '<code>./verify-rust.sh</code> verde con 0 warnings en todo el workspace: <code>cargo check --workspace</code>, <code>cargo test --workspace</code>, <code>cargo clippy --workspace -- -D warnings</code>, <code>cargo check -p bh-web --target wasm32-unknown-unknown</code>, unicidad de <code>wgpu</code> y bandera <code>--bench</code>.',
+              '<strong>Bloque A (R0–R3) completo.</strong> Rama detenida en <strong>CHECKPOINT STOP-3</strong> para revisión conjunta antes de iniciar <strong>Bloque B (R4–R7)</strong>.',
+              'Versión Web completa (W0–W4) preservada sin cambios en <code>master@48bd6d0</code>.'
+            ]
           }
         ]
       });
@@ -392,6 +509,21 @@
           items: ['rust-workspace', 'rust-cargo-wrapper', 'rust-oracle-fixture', 'rust-r0-verify']
         }
       );
+    }
+
+    if (Array.isArray(changelog) && !changelog.some(function (e) { return e.id === 'chg-r3'; })) {
+      changelog.unshift({
+        id: 'chg-r3',
+        version: 'R3 — Bloque A completo (R3.1–R3.3-fix3)',
+        date: '2026-12-17',
+        type: 'feat',
+        category: 'Rust · Bloque A',
+        impact: 'Bloque A cerrado en STOP-3: bh-frontend-core keymap/settings/input wasm32-safe, app nativa interactiva winit+egui-wgpu con persistencia JSON y --bench (RX 7600 780×580 64.1 FPS / 1080p 17.7 FPS), retiro de legado JS, unicidad wgpu en verify-rust.sh, default_fonts egui, sanitización HDR/presets de spin e integrador Kerr 3D con Carter Q y Lense-Thirring; verify-rust.sh verde sin warnings',
+        title: 'R3 y Bloque A cerrados: UI nativa interactiva, limpieza de legado y Kerr 3D con Carter Q',
+        what: 'R3.1 consolidó keymap (validación, conflictos, remapeo, JSON), settings (spin, masa, calidad, toggles científicos) e input (InputState → ControlFrame → ThrustCommands) en crates/bh-frontend-core/src/, 100% wasm32-safe sin DOM ni wgpu (5 tests). R3.2 implementó la ventana interactiva nativa winit 0.30 + wgpu 30 + egui-wgpu 0.38 + egui-winit 0.38 en crates/bh-native/src/app.rs con panel científico, telemetría, cámara libre/nave, persistencia JSON (~/.config/blackhole-sim/), captura PNG y modo --bench. R3.3 retiró los archivos JS/WASM legacy de la rama rust (versión Web intacta en master@48bd6d0), actualizó verify-rust.sh con chequeo de unicidad wgpu (cargo tree -d --depth 0) y bandera --bench, y midió el benchmark GPU nativo en RX 7600 Vulkan (--release, 120 frames, calidad Media 384 pasos, shader legacy sin LUT): 780×580 15.60 ms/frame (64.1 FPS) y 1920×1080 56.52 ms/frame (17.7 FPS), con cuello de botella esperado en la cuadratura de Planck de 32 nodos por sub-muestra (optimización con LUTs en R6). R3.3-fix habilitó la feature default_fonts de egui 0.38.1 (que define default = [] y dejaba FontDefinitions vacío renderizando glifos ▯), añadió el test app::tests::egui_default_fonts_are_embedded y registró restricciones de LUT de Planck para R6.2 en PLAN.md. R3.3-fix2 corrigió NaN/Inf/overflow f16 en la rama Kerr de assets/shaders/scene.wgsl (kerrRdd/kerrPhid cerca de dl→0⁺ con kZ>0, pow(negativo, 0.25) en diskEmit, envoltura de kPhi, guarda en normalize(vel)), añadió sanitización en scene/bright/compose.wgsl, presets SPIN_PRESETS (0.0, 0.5, 0.9, 0.98, 0.998) y test de regresión kerr_high_spin_low_quality_has_zero_nan_or_inf_in_scene (780×580 y 1280×720, a*=0.98/0.998, Calidad Baja). R3.3-fix3 sustituyó la rama legacy D1 2D cilíndrica (que ignoraba Carter Q y la gravedad en z) por el integrador 3D nullAccelKerr con potencial radial de Kerr + Carter Q y arrastre de marcos frameDragOmega (Lense-Thirring), verificado visualmente en 1280×720 a*=0.98 (arco continuo, sombra en D real: ratio=3.68, black_frac=0.0377 vs 0.0399 Schwarzschild). Verificación: ./verify-rust.sh verde con 0 warnings y wasm32 OK.',
+        why: 'Cerrar el Bloque A (R0–R3) con la aplicación nativa interactiva y el renderer físico corregido en Kerr 3D, y detener la rama en CHECKPOINT STOP-3 para revisión conjunta antes de iniciar el Bloque B (R4–R7).',
+        items: ['rust-frontend-r31', 'rust-native-app-r32', 'rust-r33-cleanup', 'rust-r33-fix1', 'rust-r33-fix2', 'rust-r33-fix3', 'rust-r3-verify']
+      });
     }
   })();
   </script>
