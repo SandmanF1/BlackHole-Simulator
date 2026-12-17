@@ -317,9 +317,10 @@ impl StarCatalog {
             ((z >> 11) as f64) * (1.0 / ((1u64 << 53) as f64))
         };
 
-        // Polo norte galáctico aproximado para concentrar ~55% de estrellas hacia la Vía Láctea
-        let g_pole = [0.8677_f64, 0.1981, 0.4559];
-        let g_u = [-0.2225_f64, 0.9749, 0.0];
+        // Marco galáctico J2000 exacto: Polo Norte Galáctico (RA=192.85948°, Dec=+27.12825°)
+        // y Centro Galáctico Sgr A* (RA=266.405°, Dec=-28.936°), alineado con scene.wgsl y HYG/Gaia.
+        let g_pole = [-0.867_666_f64, -0.198_076, 0.455_984];
+        let g_u = [-0.054_876_f64, -0.873_437, -0.483_835];
         let g_v = [
             g_pole[1] * g_u[2] - g_pole[2] * g_u[1],
             g_pole[2] * g_u[0] - g_pole[0] * g_u[2],

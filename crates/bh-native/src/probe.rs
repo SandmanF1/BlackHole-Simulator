@@ -1523,6 +1523,129 @@ pub fn probe_star_catalog_lens(
     ))
 }
 
+/// Reporte de regresión de invarianza celeste y calibración HDR de la banda galáctica (R14.2-fix).
+#[derive(Debug, Clone)]
+pub struct GalacticBandProbeReport {
+    pub non_finite_pixels: usize,
+    /// Diferencia RMS de luminancia lineal HDR entre yaw=0° y yaw=75° con Lente=false.
+    pub yaw_shift_rms: f64,
+    /// Luminancia lineal HDR media del fondo (yaw=0°, Exposición estelar=2.0).
+    pub mean_hdr_lum: f64,
+    /// Fracción de píxeles HDR por encima del umbral de bloom (0.85) — solo estrellas puntuales.
+    pub above_bloom_frac: f64,
+    /// Píxeles de estrellas brillantes visibles en la imagen final.
+    pub lit_star_pixels: usize,
+    /// Fracción de cielo oscuro (`max(RGB) < 40`) en la imagen final.
+    pub dark_sky_frac: f64,
+}
+
+/// Verifica con `Lente = false`, `Banda galáctica = true` y `Exposición estelar = 2.0`:
+/// (1) que al rotar la cámara en yaw 75° la banda galáctica se desplaza en pantalla (anclada al mundo J2000);
+/// (2) que la radiancia HDR media permanece oscura sin disparar bloom masivo ni lavar las estrellas.
+pub fn probe_galactic_band_invariance_and_hdr(
+    width: u32,
+    height: u32,
+    force_software: bool,
+) -> Result<GalacticBandProbeReport, String> {
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        1,
+    );
+    let cat_hdr = renderer.star_catalog_header();
+    let (out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-galband-out",
+    );
+
+    let render_at_yaw = |yaw_rad: f64| -> Result<(Vec<f32>, Vec<u8>, usize), String> {
+        let r_cam = 25.0_f64;
+        let cam_pos = [r_cam * yaw_rad.sin(), -r_cam * yaw_rad.cos(), 2.5];
+        let basis = look_at(cam_pos, [0.0, 0.0, 0.0], bh_physics::config::CAM_WORLD_UP)
+            .map_err(|e| format!("look_at: {e}"))?;
+        let mut u = SceneUniforms::default_for_resolution(width, height);
+        u.u_cam_pos = [cam_pos[0] as f32, cam_pos[1] as f32, cam_pos[2] as f32];
+        u.u_cam_basis = SceneUniforms::pack_basis(&basis);
+        u.u_lens = 0.0;
+        u.u_disk_gain = 0.0;
+        u.u_star_catalog = [1.0, cat_hdr.grid_res as f32, 2.0, 1.0];
+
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bh-galband-enc"),
+            });
+        renderer.render_to_view(&gpu.queue, &mut enc, &out_view, &u);
+        let img_rb = encode_readback(&gpu.device, &mut enc, &out_tex, width, height, 4);
+        let (scene_tex, sw, sh) = renderer.scene_texture();
+        let scene_rb = encode_readback(&gpu.device, &mut enc, scene_tex, sw, sh, 8);
+        gpu.queue.submit(Some(enc.finish()));
+
+        let img = map_readback_sync(&gpu.device, &img_rb)?;
+        let hdr = map_readback_sync(&gpu.device, &scene_rb)?;
+        let mut lums = Vec::with_capacity((sw as usize) * (sh as usize));
+        let mut nf = 0usize;
+        for px in hdr.as_chunks::<8>().0 {
+            let r = half_to_f32(u16::from_le_bytes([px[0], px[1]]));
+            let g = half_to_f32(u16::from_le_bytes([px[2], px[3]]));
+            let b = half_to_f32(u16::from_le_bytes([px[4], px[5]]));
+            let a = half_to_f32(u16::from_le_bytes([px[6], px[7]]));
+            if !r.is_finite() || !g.is_finite() || !b.is_finite() || !a.is_finite() {
+                nf += 1;
+                lums.push(0.0);
+            } else {
+                lums.push(0.2126 * r + 0.7152 * g + 0.0722 * b);
+            }
+        }
+        Ok((lums, img, nf))
+    };
+
+    let (lum_a, img_a, nf_a) = render_at_yaw(0.0)?;
+    let (lum_b, _img_b, nf_b) = render_at_yaw(75.0_f64.to_radians())?;
+
+    let n = lum_a.len().max(1);
+    let mut diff_sq = 0.0_f64;
+    let mut sum_lum = 0.0_f64;
+    let mut above_bloom = 0usize;
+    for (&la, &lb) in lum_a.iter().zip(lum_b.iter()) {
+        // Recortar picos de estrellas puntuales (<= 0.06) para medir el desplazamiento de la banda difusa
+        let da = f64::from(la.min(0.06));
+        let db = f64::from(lb.min(0.06));
+        diff_sq += (da - db) * (da - db);
+        sum_lum += f64::from(la);
+        if la > 0.85 {
+            above_bloom += 1;
+        }
+    }
+    let mut lit_stars = 0usize;
+    let mut dark_sky = 0usize;
+    for px in img_a.as_chunks::<4>().0 {
+        let mx = px[0].max(px[1]).max(px[2]);
+        if mx > 55 {
+            lit_stars += 1;
+        }
+        if mx < 45 {
+            dark_sky += 1;
+        }
+    }
+
+    Ok(GalacticBandProbeReport {
+        non_finite_pixels: nf_a + nf_b,
+        yaw_shift_rms: (diff_sq / n as f64).sqrt(),
+        mean_hdr_lum: sum_lum / n as f64,
+        above_bloom_frac: above_bloom as f64 / n as f64,
+        lit_star_pixels: lit_stars,
+        dark_sky_frac: dark_sky as f64 / n as f64,
+    })
+}
+
 /// Valida el reporte contra el contrato de `tools/browser-check.sh` para cualquier resolución.
 pub fn assert_probe_contract(report: &ProbeReport) -> Result<(), String> {
     let b = &report.baseline;

@@ -283,3 +283,37 @@ fn star_catalog_lens_renders_without_nan_and_preserves_shadow() {
         "sombra fuera de rango con catálogo estelar: black_frac={black_frac:.4}"
     );
 }
+
+#[test]
+fn galactic_band_rotates_with_world_sky_and_avoids_hdr_washout() {
+    let rep = bh_native::probe::probe_galactic_band_invariance_and_hdr(400, 300, false)
+        .expect("sonda banda galáctica J2000 y calibración HDR");
+    assert_eq!(rep.non_finite_pixels, 0, "NaN/Inf en banda galáctica");
+    // Invarianza celeste: al rotar la cámara 75° en yaw con Lente=false, la banda difusa se desplaza
+    assert!(
+        rep.yaw_shift_rms > 0.002,
+        "la banda galáctica permaneció casi estática al rotar la cámara: yaw_shift_rms={:.6}",
+        rep.yaw_shift_rms
+    );
+    // Anti-lavado HDR con Exposición estelar = 2.0: cielo oscuro y sin bloom masivo
+    assert!(
+        rep.mean_hdr_lum < 0.06,
+        "luminancia media HDR demasiado alta (cielo lavado): mean_hdr_lum={:.4}",
+        rep.mean_hdr_lum
+    );
+    assert!(
+        rep.above_bloom_frac < 0.02,
+        "la banda difusa disparó bloom masivo: above_bloom_frac={:.4}",
+        rep.above_bloom_frac
+    );
+    assert!(
+        rep.dark_sky_frac > 0.70,
+        "el fondo espacial no se mantiene oscuro: dark_sky_frac={:.4}",
+        rep.dark_sky_frac
+    );
+    assert!(
+        rep.lit_star_pixels > 60,
+        "contraste de estrellas perdido sobre la banda galáctica: {} px",
+        rep.lit_star_pixels
+    );
+}
