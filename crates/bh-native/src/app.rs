@@ -460,7 +460,11 @@ impl InteractiveApp {
             },
             star_grid_res,
             adv.star_exposure.clamp(0.2, 4.0) as f32,
-            if adv.galactic_band { 1.0 } else { 0.0 },
+            if adv.galactic_band {
+                adv.galactic_band_intensity.clamp(0.0, 1.0) as f32
+            } else {
+                0.0
+            },
         ];
         u.u_grmhd_enabled = match self.settings.evolution_mode {
             DiskEvolutionMode::KinematicAnalytic => 0.0,
@@ -1064,6 +1068,15 @@ impl InteractiveApp {
                                 &mut settings.advanced.galactic_band,
                                 "Banda galáctica difusa (Vía Láctea)",
                             );
+                            if settings.advanced.galactic_band {
+                                ui.add(
+                                    egui::Slider::new(
+                                        &mut settings.advanced.galactic_band_intensity,
+                                        0.0..=1.0,
+                                    )
+                                    .text("Intensidad Vía Láctea"),
+                                );
+                            }
                         }
                         ui.checkbox(&mut settings.overlays, "Overlays pedagógicos (r+, r_ph, ISCO, sombra)");
                         ui.checkbox(&mut paused, "Pausa [P]");

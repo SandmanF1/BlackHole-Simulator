@@ -285,8 +285,9 @@ fn dirToCubemapFaceUv(d: vec3<f32>) -> vec3<f32> {
 }
 
 // Banda galáctica difusa anclada al marco celeste J2000 (alineada con .bhcat HYG/Gaia).
-// Radiancia lineal base calibrada (~0.015..0.035) estrictamente bajo el umbral de bloom (0.85)
-// para evitar niebla blanca o lavado del cielo incluso con exposición estelar alta.
+// Radiancia lineal base de cielo oscuro (~0.0015..0.0065, techo duro <= 0.008 antes de escala
+// de usuario) con estructura de alta frecuencia (nubes estelares finas y Great Rift estrecho),
+// desacoplada de la exposición estelar y ocluida estrictamente por `trans` detrás del disco.
 fn galacticBandDiffuse(dirWorld: vec3<f32>) -> vec3<f32> {
   let d = normalize(dirWorld);
   // Polo Norte Galáctico J2000 (RA=192.85948°, Dec=+27.12825°) y Centro Galáctico (Sgr A*)
@@ -294,19 +295,34 @@ fn galacticBandDiffuse(dirWorld: vec3<f32>) -> vec3<f32> {
   let gCenter = vec3<f32>(-0.054876, -0.873437, -0.483835);
   let bSin = dot(d, gPole);
   let b2 = bSin * bSin;
-  // Banda principal estrecha (~14° FWHM) + halo exterior muy tenue hacia los polos
-  let coreBand = exp(-34.0 * b2);
-  let wideBand = 0.22 * exp(-8.5 * b2);
-  let band = coreBand + wideBand;
-  if (band < 0.008) { return vec3<f32>(0.0); }
-  let bulge = 0.55 + 0.75 * pow(max(dot(d, gCenter), 0.0), 2.0);
-  let n0 = vnoise3(d * 4.5 + vec3<f32>(11.3, -4.7, 7.1));
-  let n1 = vnoise3(d * 11.0 + vec3<f32>(-6.2, 13.9, -2.4));
-  // Grieta oscura de polvo interestelar en el plano galáctico (b ~ 0)
-  let dustRift = 1.0 - 0.72 * exp(-120.0 * b2) * smoothstep(0.28, 0.75, n1);
-  let glow = band * bulge * dustRift * (0.45 + 0.65 * n0) * 0.024;
-  let tint = mix(vec3<f32>(0.55, 0.66, 0.92), vec3<f32>(0.96, 0.80, 0.60), smoothstep(0.22, 0.82, n0));
-  return min(tint * glow, vec3<f32>(0.040));
+  // Perfil estrecho en latitud galáctica (sin aspecto de humo ancho)
+  let coreBand = exp(-68.0 * b2);
+  let haloBand = 0.16 * exp(-18.0 * b2);
+  let band = coreBand + haloBand;
+  if (band < 0.005) { return vec3<f32>(0.0); }
+
+  // Bulbo galáctico discreto hacia Sagitario
+  let centerDot = max(dot(d, gCenter), 0.0);
+  let bulge = 0.45 + 0.85 * pow(centerDot, 3.0);
+
+  // Nubes estelares finas de alta frecuencia (aspecto de galaxia distante, no niebla blanda)
+  let cMid = vnoise3(d * 14.0 + vec3<f32>(7.3, -4.1, 11.7));
+  let cFine = vnoise3(d * 31.0 + vec3<f32>(-13.2, 9.5, -5.8));
+  let cMicro = vnoise3(d * 62.0 + vec3<f32>(21.4, -17.3, 6.2));
+  let starClouds = 0.45 * cMid + 0.35 * cFine + 0.20 * cMicro;
+  let clumpy = smoothstep(0.28, 0.82, starClouds);
+
+  // Grieta oscura de polvo estrecha y marcada (estilo Great Rift sobre el plano b ~ 0)
+  let riftNoise = 0.60 * vnoise3(d * 18.0 + vec3<f32>(-6.2, 13.9, -2.4))
+                + 0.40 * vnoise3(d * 38.0 + vec3<f32>(15.1, -8.4, 19.3));
+  let greatRift = 1.0 - 0.86 * exp(-260.0 * b2) * smoothstep(0.32, 0.72, riftNoise);
+
+  let glow = band * bulge * greatRift * (0.25 + 0.95 * clumpy) * 0.0055;
+  // Coloración muy contenida: azulado-pizarra tenue en brazos, dorado sutil solo en el bulbo
+  let armTint = vec3<f32>(0.44, 0.52, 0.74);
+  let bulgeTint = vec3<f32>(0.78, 0.65, 0.48);
+  let tint = mix(armTint, bulgeTint, clamp(pow(centerDot, 2.5) * 0.85, 0.0, 0.85));
+  return min(tint * glow, vec3<f32>(0.008));
 }
 
 fn starCatalogSky(dirWorld: vec3<f32>) -> vec3<f32> {
@@ -347,10 +363,10 @@ fn starCatalogSky(dirWorld: vec3<f32>) -> vec3<f32> {
       }
     }
   }
-  if (U.uStarCatalog.w > 0.5) {
-    // Compresión suave de la exposición sobre el velo difuso: nunca dispara bloom ni lava estrellas
-    let bandGain = clamp(0.60 + 0.25 * exposure, 0.40, 1.15);
-    acc += galacticBandDiffuse(skyDir) * bandGain;
+  // Control independiente de la Vía Láctea (desacoplado de Exposición estelar)
+  let bandIntensity = clamp(U.uStarCatalog.w, 0.0, 1.0);
+  if (bandIntensity > 0.001) {
+    acc += galacticBandDiffuse(skyDir) * bandIntensity;
   }
   return acc;
 }

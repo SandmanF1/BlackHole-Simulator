@@ -49,7 +49,7 @@ pub struct SceneUniforms {
     pub u_grmhd_params: [f32; 4],
     /// `[alpha ∈ [0,1], dt_frame_m, gas_style_id, aspect_hr_or_synch]`
     pub u_grmhd_blend: [f32; 4],
-    /// `[catalog_enabled > 0.5, grid_res, star_exposure, galactic_band > 0.5]` (R14.2)
+    /// `[catalog_enabled > 0.5, grid_res, star_exposure, galactic_band_intensity ∈ [0, 1]]` (R14.2)
     pub u_star_catalog: [f32; 4],
 }
 

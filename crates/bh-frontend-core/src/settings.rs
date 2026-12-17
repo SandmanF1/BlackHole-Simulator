@@ -253,6 +253,8 @@ pub struct AdvancedParams {
     pub star_exposure: f64,
     /// Banda galáctica difusa de la Vía Láctea en modo catálogo real (R14.2).
     pub galactic_band: bool,
+    /// Intensidad independiente de la banda galáctica difusa (`0.0`–`1.0`, default `0.25`, R14.2-fix2).
+    pub galactic_band_intensity: f64,
     /// Permite apagar el disco para observar lente gravitacional pura y anillos de Einstein.
     pub disk_enabled: bool,
 }
@@ -286,6 +288,7 @@ impl Default for AdvancedParams {
             star_background: StarBackgroundMode::RealCatalog,
             star_exposure: 1.25,
             galactic_band: true,
+            galactic_band_intensity: 0.25,
             disk_enabled: true,
         }
     }

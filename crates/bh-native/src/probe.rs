@@ -1537,6 +1537,8 @@ pub struct GalacticBandProbeReport {
     pub lit_star_pixels: usize,
     /// Fracción de cielo oscuro (`max(RGB) < 40`) en la imagen final.
     pub dark_sky_frac: f64,
+    /// Brillo sRGB medio del fondo (`[0, 1]`) con intensidad Vía Láctea por defecto (`0.25`).
+    pub mean_srgb_bg: f64,
 }
 
 /// Verifica con `Lente = false`, `Banda galáctica = true` y `Exposición estelar = 2.0`:
@@ -1575,7 +1577,8 @@ pub fn probe_galactic_band_invariance_and_hdr(
         u.u_cam_basis = SceneUniforms::pack_basis(&basis);
         u.u_lens = 0.0;
         u.u_disk_gain = 0.0;
-        u.u_star_catalog = [1.0, cat_hdr.grid_res as f32, 2.0, 1.0];
+        // Exposición estelar = 2.0 (estrellas), Intensidad Vía Láctea = 0.25 (por defecto independiente)
+        u.u_star_catalog = [1.0, cat_hdr.grid_res as f32, 2.0, 0.25];
 
         let mut enc = gpu
             .device
@@ -1615,9 +1618,9 @@ pub fn probe_galactic_band_invariance_and_hdr(
     let mut sum_lum = 0.0_f64;
     let mut above_bloom = 0usize;
     for (&la, &lb) in lum_a.iter().zip(lum_b.iter()) {
-        // Recortar picos de estrellas puntuales (<= 0.06) para medir el desplazamiento de la banda difusa
-        let da = f64::from(la.min(0.06));
-        let db = f64::from(lb.min(0.06));
+        // Recortar picos de estrellas puntuales (<= 0.01) para medir el desplazamiento de la banda difusa
+        let da = f64::from(la.min(0.01));
+        let db = f64::from(lb.min(0.01));
         diff_sq += (da - db) * (da - db);
         sum_lum += f64::from(la);
         if la > 0.85 {
@@ -1626,10 +1629,18 @@ pub fn probe_galactic_band_invariance_and_hdr(
     }
     let mut lit_stars = 0usize;
     let mut dark_sky = 0usize;
+    let mut sum_srgb_bg = 0.0_f64;
+    let mut bg_count = 0usize;
     for px in img_a.as_chunks::<4>().0 {
         let mx = px[0].max(px[1]).max(px[2]);
         if mx > 55 {
             lit_stars += 1;
+        } else {
+            sum_srgb_bg += (0.2126 * f64::from(px[0])
+                + 0.7152 * f64::from(px[1])
+                + 0.0722 * f64::from(px[2]))
+                / 255.0;
+            bg_count += 1;
         }
         if mx < 45 {
             dark_sky += 1;
@@ -1643,6 +1654,7 @@ pub fn probe_galactic_band_invariance_and_hdr(
         above_bloom_frac: above_bloom as f64 / n as f64,
         lit_star_pixels: lit_stars,
         dark_sky_frac: dark_sky as f64 / n as f64,
+        mean_srgb_bg: sum_srgb_bg / bg_count.max(1) as f64,
     })
 }
 

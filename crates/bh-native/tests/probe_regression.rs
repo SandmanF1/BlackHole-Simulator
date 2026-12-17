@@ -291,15 +291,20 @@ fn galactic_band_rotates_with_world_sky_and_avoids_hdr_washout() {
     assert_eq!(rep.non_finite_pixels, 0, "NaN/Inf en banda galáctica");
     // Invarianza celeste: al rotar la cámara 75° en yaw con Lente=false, la banda difusa se desplaza
     assert!(
-        rep.yaw_shift_rms > 0.002,
+        rep.yaw_shift_rms > 0.0001,
         "la banda galáctica permaneció casi estática al rotar la cámara: yaw_shift_rms={:.6}",
         rep.yaw_shift_rms
     );
-    // Anti-lavado HDR con Exposición estelar = 2.0: cielo oscuro y sin bloom masivo
+    // Anti-lavado HDR + brillo sRGB tenue con Exposición estelar = 2.0 e Intensidad Vía Láctea = 0.25
     assert!(
-        rep.mean_hdr_lum < 0.06,
+        rep.mean_hdr_lum < 0.03,
         "luminancia media HDR demasiado alta (cielo lavado): mean_hdr_lum={:.4}",
         rep.mean_hdr_lum
+    );
+    assert!(
+        rep.mean_srgb_bg < 0.12,
+        "brillo sRGB medio del fondo galáctico demasiado alto: mean_srgb_bg={:.4}",
+        rep.mean_srgb_bg
     );
     assert!(
         rep.above_bloom_frac < 0.02,
@@ -307,7 +312,7 @@ fn galactic_band_rotates_with_world_sky_and_avoids_hdr_washout() {
         rep.above_bloom_frac
     );
     assert!(
-        rep.dark_sky_frac > 0.70,
+        rep.dark_sky_frac > 0.85,
         "el fondo espacial no se mantiene oscuro: dark_sky_frac={:.4}",
         rep.dark_sky_frac
     );
