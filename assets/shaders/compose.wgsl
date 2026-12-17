@@ -79,6 +79,14 @@ fn tonemapHdr(hdrIn: vec3<f32>) -> vec3<f32> {
   return clamp(mix(vec3<f32>(luma), contrasted, sat), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+fn sampleTonemappedTap(uv: vec2<f32>) -> vec3<f32> {
+  let sc = textureSample(uScene, uSamp, uv);
+  let bl = textureSample(uBloom, uSamp, uv).rgb;
+  let scSafe = clamp(select(vec3<f32>(0.0), sc.rgb, sc.rgb == sc.rgb), vec3<f32>(0.0), vec3<f32>(65000.0));
+  let blSafe = clamp(select(vec3<f32>(0.0), bl, bl == bl), vec3<f32>(0.0), vec3<f32>(65000.0));
+  return tonemapHdr(scSafe + C.uStrength * blSafe * sc.a);
+}
+
 @fragment fn fs(in: PostVSOut) -> @location(0) vec4<f32> {
   let scene = textureSample(uScene, uSamp, in.uv);
   let bloom = textureSample(uBloom, uSamp, in.uv).rgb;
@@ -98,21 +106,21 @@ fn tonemapHdr(hdrIn: vec3<f32>) -> vec3<f32> {
   let hdr = scSafe + C.uStrength * blSafe * sa;
   var c = tonemapHdr(hdr);
 
-  // AMD FidelityFX™ RCAS (Robust Contrast-Adaptive Sharpening, 5-tap anti-ringing)
+  // AMD FidelityFX™ RCAS (5-tap consistente, denominador positivo y cota conservadora min(hitMin, hitMax))
   let rcas = clamp(C.uRcasSharpness, 0.0, 1.0);
   if (rcas > 0.001) {
     let tx = C.uSceneTexel;
-    let b = tonemapHdr(clamp(textureSample(uScene, uSamp, in.uv + vec2<f32>(0.0, -tx.y)).rgb, vec3<f32>(0.0), vec3<f32>(65000.0)));
-    let d = tonemapHdr(clamp(textureSample(uScene, uSamp, in.uv + vec2<f32>(-tx.x, 0.0)).rgb, vec3<f32>(0.0), vec3<f32>(65000.0)));
-    let f = tonemapHdr(clamp(textureSample(uScene, uSamp, in.uv + vec2<f32>(tx.x, 0.0)).rgb, vec3<f32>(0.0), vec3<f32>(65000.0)));
-    let h = tonemapHdr(clamp(textureSample(uScene, uSamp, in.uv + vec2<f32>(0.0, tx.y)).rgb, vec3<f32>(0.0), vec3<f32>(65000.0)));
+    let b = sampleTonemappedTap(in.uv + vec2<f32>(0.0, -tx.y));
+    let d = sampleTonemappedTap(in.uv + vec2<f32>(-tx.x, 0.0));
+    let f = sampleTonemappedTap(in.uv + vec2<f32>(tx.x, 0.0));
+    let h = sampleTonemappedTap(in.uv + vec2<f32>(0.0, tx.y));
     let mn = min(min(b, d), min(min(f, h), c));
     let mx = max(max(b, d), max(max(f, h), c));
     let hitMin = mn / (4.0 * mx + vec3<f32>(1e-5));
-    let hitMax = (vec3<f32>(1.0) - mx) / (4.0 * mn - vec3<f32>(4.0 + 1e-5));
-    let lobeRgb = clamp(-max(hitMin, hitMax), vec3<f32>(-0.1875), vec3<f32>(0.0));
+    let hitMax = (vec3<f32>(1.0) - mx) / (4.0 * (vec3<f32>(1.0) - mn) + vec3<f32>(1e-5));
+    let lobeRgb = clamp(-min(hitMin, hitMax), vec3<f32>(-0.1875), vec3<f32>(0.0));
     let lobe = max(lobeRgb.r, max(lobeRgb.g, lobeRgb.b)) * rcas;
-    c = clamp((c + lobe * (b + d + f + h)) / (1.0 + 4.0 * lobe), vec3<f32>(0.0), vec3<f32>(1.0));
+    c = clamp((c + lobe * (b + d + f + h)) / (1.0 + 4.0 * lobe), mn, mx);
   }
 
   let dith = fract(52.9829189 * fract(0.06711056 * in.pos.x + 0.00583715 * in.pos.y));

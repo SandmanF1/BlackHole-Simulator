@@ -1793,13 +1793,18 @@ pub fn probe_mass_scale_shadow(
         "bh-mscale-out",
     );
 
-    let measure_bf = |scale: f64| -> Result<(f64, usize), String> {
-        let m_eff = M * scale;
+    let measure_bf = |mass_ratio: f64| -> Result<(f64, usize), String> {
+        // Invariancia de escala de Kerr: u_m = 1.0 siempre; duplicar mass_sun respecto a ref_mass_sun
+        // con observador estático en distancia física divide u_cam_pos por mass_ratio.
         let mut u = SceneUniforms::default_for_resolution(width, height);
-        u.u_m = m_eff as f32;
-        u.u_horizon_r = (2.0 * m_eff) as f32;
-        u.u_disk_in *= scale as f32;
-        u.u_disk_out *= scale as f32;
+        u.u_m = M as f32;
+        u.u_horizon_r = (2.0 * M) as f32;
+        let r_inv = (1.0 / mass_ratio) as f32;
+        u.u_cam_pos = [
+            u.u_cam_pos[0] * r_inv,
+            u.u_cam_pos[1] * r_inv,
+            u.u_cam_pos[2] * r_inv,
+        ];
         let mut enc = gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor::default());

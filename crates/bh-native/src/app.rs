@@ -229,6 +229,8 @@ struct InteractiveApp {
     probe_placing: bool,
     probe_screen_uv: Option<[f32; 2]>,
     probe_popup_open: bool,
+    prev_cam_pos: [f64; 3],
+    prev_cam_basis: [f64; 9],
     // Modo 100% primeros principios (ExactOffline f64: horneo de película/snapshots y sondas exactas)
     exact_cfg: ExactMovieConfig,
     exact_seq: Option<ExactMovieSequence>,
@@ -310,6 +312,8 @@ impl InteractiveApp {
             probe_placing: false,
             probe_screen_uv: None,
             probe_popup_open: false,
+            prev_cam_pos: camera.pos,
+            prev_cam_basis: camera.basis,
             exact_cfg: ExactMovieConfig::default(),
             exact_seq: None,
             exact_tex: None,
@@ -334,6 +338,7 @@ impl InteractiveApp {
             return;
         }
         self.settings = profile.settings.clone();
+        self.settings.advanced.ref_mass_sun = self.settings.mass_sun;
         self.active_profile_id = profile.id.clone();
 
         // Posicionar cámara libre según (distance_m, inclination_deg, azimuth_deg)
@@ -446,7 +451,7 @@ impl InteractiveApp {
         if self.exact_baking {
             return;
         }
-        let p = self.camera.pos;
+        let (p, _) = self.effective_cam_pos();
         let r0 = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt().max(6.0);
         let theta0 = (p[2] / r0).clamp(-0.999, 0.999).acos().clamp(0.05, std::f64::consts::PI - 0.05);
         let phi0 = p[1].atan2(p[0]);
@@ -512,13 +517,31 @@ impl InteractiveApp {
         }
     }
 
+    /// Posición de cámara en unidades adimensionales de `M` para el shader (`u_m = 1.0` siempre),
+    /// manteniendo al observador estático en distancia física cuando cambia `mass_sun`.
+    /// Devuelve `(cam_pos_shader, horizon_reached_observer)`.
+    fn effective_cam_pos(&self) -> ([f64; 3], bool) {
+        let ratio = self.settings.mass_ratio();
+        let r_plus = kerr_horizon_r(self.settings.spin, M).unwrap_or(RS);
+        let raw = [
+            self.camera.pos[0] / ratio,
+            self.camera.pos[1] / ratio,
+            self.camera.pos[2] / ratio,
+        ];
+        let r_raw = (raw[0] * raw[0] + raw[1] * raw[1] + raw[2] * raw[2]).sqrt().max(1e-6);
+        let min_r = 1.15 * r_plus;
+        if r_raw < min_r {
+            let s = min_r / r_raw;
+            ([raw[0] * s, raw[1] * s, raw[2] * s], true)
+        } else {
+            (raw, false)
+        }
+    }
+
     fn build_uniforms(&self, width: u32, height: u32) -> SceneUniforms {
         let mut u = SceneUniforms::default_for_resolution(width, height);
-        u.u_cam_pos = [
-            self.camera.pos[0] as f32,
-            self.camera.pos[1] as f32,
-            self.camera.pos[2] as f32,
-        ];
+        let (cam_eff, _) = self.effective_cam_pos();
+        u.u_cam_pos = [cam_eff[0] as f32, cam_eff[1] as f32, cam_eff[2] as f32];
         u.u_cam_basis = SceneUniforms::pack_basis(&self.camera.basis);
         let preset = self
             .settings
@@ -526,24 +549,22 @@ impl InteractiveApp {
             .unwrap_or(&QUALITY_PRESETS[1]);
         u.u_steps = preset.steps as i32;
         let adv = &self.settings.advanced;
-        let mass_scale = adv.mass_scale.clamp(0.25, 3.0);
-        let m_eff = M * mass_scale;
-        u.u_m = m_eff as f32;
+        // Invariancia de escala de Kerr: u_m = 1.0 siempre en shader y solvers
+        u.u_m = M as f32;
         u.u_spin = self.settings.spin as f32;
         u.u_horizon_r = if self.settings.spin > 0.0 {
-            kerr_horizon_r(self.settings.spin, m_eff).unwrap_or(RS * mass_scale) as f32
+            kerr_horizon_r(self.settings.spin, M).unwrap_or(RS) as f32
         } else {
-            (RS * mass_scale) as f32
+            RS as f32
         };
         u.u_lens = if self.settings.lens { 1.0 } else { 0.0 };
         u.u_grav = if self.settings.grav { 1.0 } else { 0.0 };
         u.u_disk_view = if self.settings.disk_view { 1.0 } else { 0.0 };
-        u.u_disk_in = (adv.disk_in * m_eff) as f32;
-        u.u_disk_out = (adv.disk_out.max(adv.disk_in + 1.0) * m_eff) as f32;
+        u.u_disk_in = adv.disk_in as f32;
+        u.u_disk_out = adv.disk_out.max(adv.disk_in + 1.0) as f32;
         // Escalado térmico físico opcional T_eff ∝ M^(-1/4) (Shakura–Sunyaev)
         let temp_scale = if adv.temp_mass_coupling {
-            ((10.0 / self.settings.mass_sun.max(1.0)).powf(0.25) / mass_scale.powf(0.25))
-                .clamp(0.35, 2.5)
+            (10.0 / self.settings.mass_sun.max(1.0)).powf(0.25).clamp(0.35, 2.5)
         } else {
             1.0
         };
@@ -594,17 +615,15 @@ impl InteractiveApp {
                 let r_plus_geom = kerr_horizon_r(self.settings.spin, 1.0).unwrap_or(2.0);
                 let r_min_grid = (1.05 * r_plus_geom).max(1.10);
                 let r_max_grid = adv.disk_out.clamp(12.0, 42.0);
-                // Por defecto r_inner_cut = r_min_grid (plunging region libre hasta el horizonte);
-                // si el usuario eleva r_in por encima del ISCO (> 6.2 M), actúa como corte manual.
                 let r_inner_cut = if adv.disk_in > 6.2 {
                     adv.disk_in.min(r_max_grid - 2.0)
                 } else {
                     r_min_grid
                 };
                 u.u_grmhd_params = [
-                    (r_min_grid * m_eff) as f32,
-                    (r_max_grid * m_eff) as f32,
-                    (r_inner_cut * m_eff) as f32,
+                    r_min_grid as f32,
+                    r_max_grid as f32,
+                    r_inner_cut as f32,
                     op,
                 ];
             } else {
@@ -614,8 +633,8 @@ impl InteractiveApp {
                     op
                 };
                 u.u_grmhd_params = [
-                    hdr.r_min * (m_eff as f32),
-                    hdr.r_max * (m_eff as f32),
+                    hdr.r_min,
+                    hdr.r_max,
                     hdr.temp_scale_k * (temp_scale as f32),
                     op_param,
                 ];
@@ -872,7 +891,13 @@ impl InteractiveApp {
         let mut screenshot_req = false;
         let mut export_telemetry_req = false;
         let mut reset_keymap_req = false;
-        let cam_snapshot = self.camera;
+        let (cam_eff_pos, horizon_reached_obs) = self.effective_cam_pos();
+        let mut cam_snapshot = self.camera;
+        cam_snapshot.pos = cam_eff_pos;
+        let cam_moved = (0..3).any(|i| (self.camera.pos[i] - self.prev_cam_pos[i]).abs() > 1e-6)
+            || (0..9).any(|i| (self.camera.basis[i] - self.prev_cam_basis[i]).abs() > 1e-6);
+        self.prev_cam_pos = self.camera.pos;
+        self.prev_cam_basis = self.camera.basis;
         let mut reset_sim_time_req = false;
         let mut preset_req: Option<GrmhdPreset> = None;
         let mut load_bhvol_req = false;
@@ -1009,7 +1034,6 @@ impl InteractiveApp {
                     height as f32,
                     settings.spin,
                     settings.mass_sun,
-                    settings.advanced.mass_scale,
                     settings.advanced.disk_in,
                     settings.advanced.disk_out,
                     settings.advanced.disk_temp,
@@ -1029,19 +1053,26 @@ impl InteractiveApp {
                         let hud_font = egui::FontId::monospace(12.5);
                         let hud_color = egui::Color32::from_rgba_unmultiplied(232, 240, 250, 235);
                         let dim_color = egui::Color32::from_rgba_unmultiplied(165, 195, 225, 220);
+                        let km_str = |r_m: f64| -> String {
+                            match geom_to_km(r_m, settings.mass_sun) {
+                                Ok(km) if km >= 1e6 => format!("{km:.2e} km"),
+                                Ok(km) => format!("{km:.1} km"),
+                                Err(_) => String::new(),
+                            }
+                        };
 
                         let mut row1: Vec<String> = Vec::new();
                         if settings.advanced.hud_show_fps {
                             row1.push(format!("{fps:.0} FPS ({frame_ms:.1} ms)"));
                         }
                         if settings.advanced.hud_show_metric {
-                            let m_eff = M * settings.advanced.mass_scale.clamp(0.25, 3.0);
-                            let rp = kerr_horizon_r(settings.spin, m_eff).unwrap_or(RS * m_eff);
-                            let rph = kerr_photon_sphere_r(settings.spin, m_eff).unwrap_or(3.0 * m_eff);
-                            let risco = kerr_isco_pro(settings.spin, m_eff).unwrap_or(6.0 * m_eff);
+                            let rp = kerr_horizon_r(settings.spin, M).unwrap_or(RS);
+                            let rph = kerr_photon_sphere_r(settings.spin, M).unwrap_or(3.0 * M);
+                            let risco = kerr_isco_pro(settings.spin, M).unwrap_or(6.0 * M);
                             row1.push(format!(
-                                "a*={:.3} | r+={rp:.2}M | r_ph={rph:.2}M | ISCO={risco:.2}M",
-                                settings.spin
+                                "a*={:.3} | r+={rp:.2}M ({}) | r_ph={rph:.2}M | ISCO={risco:.2}M",
+                                settings.spin,
+                                km_str(rp),
                             ));
                         }
                         if settings.advanced.hud_show_time {
@@ -1066,7 +1097,13 @@ impl InteractiveApp {
                             .sqrt();
                             let elev_deg =
                                 (cam_snapshot.pos[2] / r_cam.max(1e-6)).clamp(-1.0, 1.0).asin().to_degrees();
-                            row2.push(format!("Cam r={r_cam:.1}M elev={elev_deg:+.1}°"));
+                            row2.push(format!(
+                                "Cam r={r_cam:.1}M ({}) elev={elev_deg:+.1}°",
+                                km_str(r_cam)
+                            ));
+                        }
+                        if horizon_reached_obs {
+                            row2.push("[!] Horizonte alcanza al observador (distancia acotada a 1.15 r+)".to_string());
                         }
                         if cam_mode == CameraMode::Ship {
                             if let Some(t) = tel {
@@ -1494,10 +1531,9 @@ impl InteractiveApp {
                                 {
                                     phys_changed = true;
                                 }
-                                ui.add(
-                                    egui::Slider::new(&mut settings.advanced.mass_scale, 0.25..=3.0)
-                                        .text("Escala visual [M/M0]"),
-                                );
+                                if ui.button("Reencuadrar observador").clicked() {
+                                    settings.advanced.ref_mass_sun = settings.mass_sun;
+                                }
                                 if ui
                                     .checkbox(
                                         &mut settings.advanced.temp_mass_coupling,
@@ -1641,6 +1677,7 @@ impl InteractiveApp {
                                     .clicked()
                                 {
                                     settings.mass_sun = m.m_solar;
+                                    settings.advanced.ref_mass_sun = m.m_solar;
                                     settings.sync_coupled_physics();
                                 }
                             }
@@ -2132,22 +2169,29 @@ impl InteractiveApp {
         compose_u.u_contrast = settings.advanced.contrast.clamp(0.5, 1.8) as f32;
         compose_u.u_saturation = settings.advanced.saturation.clamp(0.0, 2.0) as f32;
         compose_u.u_rcas_sharpness = settings.advanced.ffx_rcas_sharpness.clamp(0.0, 1.0) as f32;
+        let sim_advancing = !paused && settings.time_speed_m_per_s > 0.0;
         compose_u.u_ffx_denoise = if settings.advanced.ffx_denoise {
-            // Reducir peso temporal mientras el usuario arrastra la cámara para cero ghosting
-            if self.mouse_drag { 0.15 } else { 0.85 }
+            // Resetear uTemporalAlpha = 0.0 (valor 1.0) ante cualquier movimiento de cámara o avance de t_sim
+            if cam_moved || self.mouse_drag || sim_advancing {
+                1.0
+            } else {
+                2.0
+            }
         } else {
             0.0
         };
-        gpu.renderer.render_to_view_with_post(
-            &gpu.queue,
-            &mut encoder,
-            &view,
-            &uniforms,
-            bright_u,
-            compose_u,
-        );
+        if !show_exact_frame {
+            gpu.renderer.render_to_view_with_post(
+                &gpu.queue,
+                &mut encoder,
+                &view,
+                &uniforms,
+                bright_u,
+                compose_u,
+            );
+        }
 
-        // 2. Capa UI egui-wgpu encima
+        // 2. Capa UI egui-wgpu encima (si show_exact_frame, limpia swapchain y evita render GPU detrás)
         for (id, deltas) in &full_output.textures_delta.set {
             for delta in deltas {
                 gpu.egui_renderer
@@ -2162,13 +2206,18 @@ impl InteractiveApp {
             &screen_descriptor,
         );
         {
+            let load_op = if show_exact_frame {
+                wgpu::LoadOp::Clear(wgpu::Color::BLACK)
+            } else {
+                wgpu::LoadOp::Load
+            };
             let pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("bh-egui-pass"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     resolve_target: None,
                     ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Load,
+                        load: load_op,
                         store: wgpu::StoreOp::Store,
                     },
                     depth_slice: None,
@@ -2714,7 +2763,6 @@ fn draw_overlays(
     height: f32,
     spin: f64,
     mass_sun: f64,
-    mass_scale: f64,
     disk_in: f64,
     disk_out: f64,
     disk_temp: f64,
@@ -2726,14 +2774,14 @@ fn draw_overlays(
 ) {
     let painter = ctx.layer_painter(egui::LayerId::background());
     let aspect = f64::from(width) / f64::from(height.max(1.0));
-    let m_eff = M * mass_scale.clamp(0.25, 3.0);
-    let r_plus = kerr_horizon_r(spin, m_eff).unwrap_or(RS * m_eff);
-    let r_ph = kerr_photon_sphere_r(spin, m_eff).unwrap_or(3.0 * m_eff);
-    let r_isco = kerr_isco_pro(spin, m_eff).unwrap_or(6.0 * m_eff);
-    let b_crit = B_CRIT * m_eff;
+    let m_eff = M;
+    let r_plus = kerr_horizon_r(spin, m_eff).unwrap_or(RS);
+    let r_ph = kerr_photon_sphere_r(spin, m_eff).unwrap_or(3.0 * M);
+    let r_isco = kerr_isco_pro(spin, m_eff).unwrap_or(6.0 * M);
+    let b_crit = B_CRIT * M;
 
     let km_fmt = |r_m: f64| -> String {
-        match geom_to_km(r_m / mass_scale.clamp(0.25, 3.0), mass_sun) {
+        match geom_to_km(r_m, mass_sun) {
             Ok(km) if km >= 1e6 => format!("{:.2e} km", km),
             Ok(km) => format!("{km:.1} km"),
             Err(_) => String::new(),

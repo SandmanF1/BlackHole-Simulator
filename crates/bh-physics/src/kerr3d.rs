@@ -6,6 +6,7 @@
 
 use crate::checks::{assert_positive_m, PhysicsError, PhysicsResult};
 use crate::kerr::{a_of, horizon_r};
+use crate::tetrad::zamo_tetrad;
 
 /// Constantes de movimiento de Carter $(E, L_z, Q)$ y masa en reposo $\mu \in \{0, 1\}$.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -105,12 +106,17 @@ pub fn polar_potential_theta(theta: f64, c: &CarterConstants, a: f64) -> f64 {
 pub fn polar_accel_mino(theta: f64, c: &CarterConstants, a: f64) -> f64 {
     let sin_t = theta.sin();
     let cos_t = theta.cos();
-    let sin3 = sin_t * sin_t * sin_t;
     let a2_term = cos_t * sin_t * a * a * (c.mu * c.mu - c.e * c.e);
     let lz_term = if c.lz == 0.0 {
         0.0
     } else {
-        (cos_t * c.lz * c.lz) / sin3.max(1e-30)
+        // Preservar signo de sin(theta) y acotar cerca de polos para evitar explosiones 1/1e-30 en etapas RK45
+        let sin_safe = if sin_t.abs() < 1e-4 {
+            if sin_t < 0.0 { -1e-4 } else { 1e-4 }
+        } else {
+            sin_t
+        };
+        (cos_t * c.lz * c.lz) / (sin_safe * sin_safe * sin_safe)
     };
     a2_term + lz_term
 }
@@ -145,7 +151,7 @@ pub fn kerr3d_mino_rhs(
     let p = (r2 + a2) * c.e - a * c.lz;
 
     let dt = ((r2 + a2) * p) / delta + a * (c.lz - a * c.e * sin2);
-    let dphi = (a * p) / delta + if c.lz == 0.0 { 0.0 } else { c.lz / sin2.max(1e-30) } - a * c.e;
+    let dphi = (a * p) / delta + if c.lz == 0.0 { 0.0 } else { c.lz / sin2.max(1e-8) } - a * c.e;
     let r_ddot = 0.5 * radial_potential_dr(r, c, a, m);
     let th_ddot = polar_accel_mino(theta, c, a);
 
@@ -231,6 +237,72 @@ pub fn init_null_ray_from_screen(
         th_pot.max(0.0).sqrt()
     };
     Ok(([0.0, r0, theta0, phi0, r_dot0, th_dot0], c))
+}
+
+/// Construye un estado inicial nulo 3D exacto a distancia finita `(r0, theta0, phi0)`
+/// proyectando una dirección de píxel normalizada `(ndc_x, ndc_y, focal)` a través de la
+/// tétrada ortonormal local ZAMO (`bh_physics::tetrad::zamo_tetrad`).
+///
+/// Garantiza `g_{μν} k^μ k^ν = 0` y `R(r0) >= 0` en el 100% del viewport (sin esquinas negras
+/// aunque el FOV sea amplio o la relación de aspecto sea 16:9 / 21:9).
+/// Devuelve `(state, carter, b_eff)`.
+#[allow(clippy::too_many_arguments)]
+pub fn init_null_ray_from_tetrad(
+    r0: f64,
+    theta0: f64,
+    phi0: f64,
+    ndc_x: f64,
+    ndc_y: f64,
+    focal: f64,
+    a_star: f64,
+    m: f64,
+) -> PhysicsResult<(Kerr3DState, CarterConstants, f64)> {
+    assert_positive_m(m)?;
+    let a = a_of(a_star, m)?;
+    let tet = zamo_tetrad(r0, theta0, a_star, m)?;
+    let g = kerr_metric_bl(r0, theta0, a, m);
+
+    let norm = (ndc_x * ndc_x + ndc_y * ndc_y + focal * focal)
+        .sqrt()
+        .max(1e-12);
+    // Dirección unitaria local en el marco ZAMO:
+    // -e_r apunta al agujero negro, -e_theta apunta hacia arriba (+ndc_y),
+    // -e_phi corresponde a +ndc_x para que el lado que se acerca (+L_z, g > 1) quede a la izquierda.
+    let n_r = -focal / norm;
+    let n_th = -ndc_y / norm;
+    let n_ph = -ndc_x / norm;
+
+    // 4-vector nulo exacto k^μ = e_(t)^μ + n_r e_(r)^μ + n_θ e_(θ)^μ + n_φ e_(φ)^μ
+    let k_t = tet.e_t[0];
+    let k_r = n_r * tet.e_r[1];
+    let k_th = n_th * tet.e_theta[2];
+    let k_ph = tet.e_t[3] + n_ph * tet.e_phi[3];
+
+    // Momentos covariantes y constantes exactas de Carter normalizadas a E = 1
+    let p_t = g.g_tt * k_t + g.g_tphi * k_ph;
+    let e_raw = (-p_t).max(1e-12);
+    let p_phi = g.g_tphi * k_t + g.g_phiphi * k_ph;
+    let p_th = g.g_thth * k_th;
+
+    let lz = p_phi / e_raw;
+    let p_th_n = p_th / e_raw;
+    let sin_t = theta0.sin();
+    let cos_t = theta0.cos();
+    let q = p_th_n * p_th_n
+        + cos_t * cos_t * ((lz * lz) / (sin_t * sin_t).max(1e-12) - a * a);
+    let c = CarterConstants {
+        e: 1.0,
+        lz,
+        q,
+        mu: 0.0,
+    };
+
+    // Derivadas iniciales en tiempo de Mino (dr/dλ̃ = Σ k^r / E, dθ/dλ̃ = Σ k^θ / E)
+    let r_dot0 = g.sigma * k_r / e_raw;
+    let th_dot0 = g.sigma * k_th / e_raw;
+    let b_eff = (lz * lz + q.max(0.0)).sqrt();
+
+    Ok(([0.0, r0, theta0, phi0, r_dot0, th_dot0], c, b_eff))
 }
 
 /// Conversión de Boyer–Lindquist $(r, \theta, \phi)$ a cartesianas esferoidales oblatas $(x, y, z)$.

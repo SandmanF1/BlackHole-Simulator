@@ -952,13 +952,9 @@ impl Renderer {
                 1.0 / self.targets.scene_w as f32,
                 1.0 / self.targets.scene_h as f32,
             ],
-            u_enable: if compose_u.u_ffx_denoise > 0.05 { 1.0 } else { 0.0 },
-            // compose_u.u_ffx_denoise en (0.05..=1.0] codifica el peso temporal adaptativo (0.18 en reposo, 0.05 en movimiento)
-            u_temporal_alpha: if compose_u.u_ffx_denoise > 0.05 {
-                (compose_u.u_ffx_denoise * 0.22).clamp(0.0, 0.24)
-            } else {
-                0.0
-            },
+            // 0.0 = off, 1.0 = espacial puro (uTemporalAlpha = 0.0), 2.0 = espacio-temporal estable
+            u_enable: if compose_u.u_ffx_denoise > 0.5 { 1.0 } else { 0.0 },
+            u_temporal_alpha: if compose_u.u_ffx_denoise > 1.5 { 0.18 } else { 0.0 },
         };
         queue.write_buffer(&self.scene_buf, 0, bytes_of(&scene_u));
         queue.write_buffer(&self.ffx_denoise_buf, 0, bytes_of(&ffx_denoise_u));

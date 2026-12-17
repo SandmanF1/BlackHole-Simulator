@@ -269,8 +269,9 @@ pub struct AdvancedParams {
     pub galactic_band: bool,
     /// Intensidad independiente de la banda galáctica difusa (`0.0`–`1.0`, default `0.25`, R14.2-fix2).
     pub galactic_band_intensity: f64,
-    /// Escala visible de masa relativa `M / M_0` (`0.25`–`3.0`, default `1.0`) con cámara fija.
-    pub mass_scale: f64,
+    /// Masa de referencia del observador `[M_sol]` (se actualiza solo al cambiar preset de masa
+    /// o pulsar "Reencuadrar observador"). El shader mantiene `u_m = 1.0` y escala `cam_pos / (mass_sun / ref_mass_sun)`.
+    pub ref_mass_sun: f64,
     /// Acoplamiento térmico físico `T_eff ~ M^(-1/4)` al cambiar de régimen de masa.
     pub temp_mass_coupling: bool,
     /// Permite apagar el disco para observar lente gravitacional pura y anillos de Einstein.
@@ -331,7 +332,7 @@ impl Default for AdvancedParams {
             star_exposure: 1.25,
             galactic_band: true,
             galactic_band_intensity: 0.55,
-            mass_scale: 1.0,
+            ref_mass_sun: DISPLAY_MASS_SUN,
             temp_mass_coupling: true,
             disk_enabled: true,
             jet_enabled: false,
@@ -340,8 +341,8 @@ impl Default for AdvancedParams {
             jet_power_scale: 1.0,
             jet_spectral_alpha: 0.7,
             coupled_physics: true,
-            ffx_denoise: true,
-            ffx_rcas_sharpness: 0.30,
+            ffx_denoise: false,
+            ffx_rcas_sharpness: 0.0,
             hud_show_fps: true,
             hud_show_metric: true,
             hud_show_time: true,
@@ -434,15 +435,19 @@ impl Settings {
                 self.advanced.render_scale
             ));
         }
-        if !self.advanced.mass_scale.is_finite()
-            || !(0.25..=3.0).contains(&self.advanced.mass_scale)
-        {
+        if !self.advanced.ref_mass_sun.is_finite() || self.advanced.ref_mass_sun <= 0.0 {
             return Err(format!(
-                "settings.advanced.mass_scale fuera de [0.25, 3.0]: {}",
-                self.advanced.mass_scale
+                "settings.advanced.ref_mass_sun debe ser finito > 0: {}",
+                self.advanced.ref_mass_sun
             ));
         }
         Ok(())
+    }
+
+    /// Relación de masa física `mass_sun / ref_mass_sun` usada para escalar la cámara estática
+    /// manteniendo `u_m = 1.0` exacto en el shader (invariancia de escala de Kerr).
+    pub fn mass_ratio(&self) -> f64 {
+        (self.mass_sun / self.advanced.ref_mass_sun.max(1e-6)).clamp(0.02, 100.0)
     }
 
     pub fn quality_preset(&self) -> Option<&'static QualityPreset> {

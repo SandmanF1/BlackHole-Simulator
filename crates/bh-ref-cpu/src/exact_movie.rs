@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use bh_physics::config::RENDER_FOCAL;
 use bh_physics::kerr::{a_of, disk_g_factor_kerr, horizon_r, isco_pro};
-use bh_physics::kerr3d::{init_null_ray_from_screen, kerr3d_mino_rhs};
+use bh_physics::kerr3d::{init_null_ray_from_tetrad, kerr3d_mino_rhs};
 use bh_physics::rk45::rk45_step;
 use bh_physics::spectrum::planck_band_rgb;
 use rayon::prelude::*;
@@ -88,12 +88,12 @@ impl Default for ExactMovieConfig {
             disk_in: 2.32,
             disk_out: 24.0,
             disk_temp_peak_k: 8_500.0,
-            disk_gain: 1.4,
-            disk_aspect_h_r: 0.065,
-            gas_opacity: 1.25,
-            scatter_albedo: 0.55,
+            disk_gain: 1.35,
+            disk_aspect_h_r: 0.030,
+            gas_opacity: 0.65,
+            scatter_albedo: 0.25,
             hg_anisotropy: 0.45,
-            path_bounces: 4,
+            path_bounces: 2,
             t_start_m: 0.0,
             t_end_m: 200.0,
             num_frames: 24,
@@ -102,8 +102,8 @@ impl Default for ExactMovieConfig {
             max_steps: 2_400,
             exposure: 1.8,
             include_sky: true,
-            ffx_denoise: true,
-            ffx_rcas: 0.35,
+            ffx_denoise: false,
+            ffx_rcas: 0.0,
         }
     }
 }
@@ -441,9 +441,9 @@ fn sample_disk_medium_f64(
     let arm2 = 0.5 + 0.5 * (3.0 * phi_orb + 8.8 * ln_r.max(0.0) * lt_twist).sin();
     let arms = 0.60 + 0.65 * (0.62 * arm1 + 0.38 * arm2);
 
-    // Materia condensada / polvo frío-opaco en zona media-exterior (siluetas retroiluminadas)
-    let dust_zone = smoothstep_f64(0.10, 0.32, r_norm) * (1.0 - smoothstep_f64(0.72, 0.98, r_norm));
-    let condensed_dust = dust_zone * smoothstep_f64(0.52, 0.76, dust_n);
+    // Materia condensada / polvo frío-opaco moderado en zona media-exterior (sin tapar el anillo interno)
+    let dust_zone = smoothstep_f64(0.18, 0.38, r_norm) * (1.0 - smoothstep_f64(0.72, 0.98, r_norm));
+    let condensed_dust = dust_zone * smoothstep_f64(0.56, 0.80, dust_n);
 
     // Región de caída libre (plunging region: r_+ < r < r_in)
     let plunge_factor = if r_cyl < r_in {
@@ -453,14 +453,14 @@ fn sample_disk_medium_f64(
     };
 
     let f_nt = nt_flux_profile(r_cyl.max(r_in * 1.001), r_in) * plunge_factor;
-    let t_em_k = (cfg.disk_temp_peak_k * f_nt.powf(0.25) * (1.0 - 0.55 * condensed_dust))
+    let t_em_k = (cfg.disk_temp_peak_k * f_nt.powf(0.25) * (1.0 - 0.35 * condensed_dust))
         .clamp(800.0, 45_000.0);
 
-    // Coeficiente de extinción volumétrica (plasma + nubes densas de polvo condensado)
-    let rho_base = vert * outer_fade * plunge_factor * (0.28 + 1.15 * plasma_n) * arms;
-    let sigma_t = cfg.gas_opacity * (rho_base * 0.85 + 2.6 * vert * outer_fade * condensed_dust);
+    // Coeficiente de extinción volumétrica (plasma delgado + nubes de polvo moderadas)
+    let rho_base = vert * outer_fade * plunge_factor * (0.30 + 1.10 * plasma_n) * arms;
+    let sigma_t = cfg.gas_opacity * (rho_base * 0.72 + 0.85 * vert * outer_fade * condensed_dust);
     let sigma_s = sigma_t * cfg.scatter_albedo.clamp(0.0, 0.92);
-    let emit_scale = f_nt * vert * outer_fade * (0.30 + 1.25 * plasma_n) * arms * (1.0 - 0.88 * condensed_dust);
+    let emit_scale = f_nt * vert * outer_fade * (0.35 + 1.20 * plasma_n) * arms * (1.0 - 0.65 * condensed_dust);
 
     MediumSample {
         sigma_t,
@@ -569,7 +569,7 @@ fn eval_nee_inner_ring(
     let phase = henyey_greenstein_phase(cos_th, cfg.hg_anisotropy);
     let atten = (-tau_shadow).exp() / (1.0 + 0.06 * dist2);
     let ring_col = planck_band_rgb(cfg.disk_temp_peak_k * 0.95, 16);
-    let scale = 6.5 * cfg.disk_gain * phase * atten;
+    let scale = 1.45 * cfg.disk_gain * phase * atten;
     [ring_col[0] * scale, ring_col[1] * scale, ring_col[2] * scale]
 }
 
@@ -698,10 +698,11 @@ fn sample_exact_sky_f64(dir: [f64; 3]) -> [f64; 3] {
 }
 
 /// Traza un rayo nulo 3D exacto en Kerr Boyer–Lindquist con RK45 adaptativo en `f64`
+/// inicializado desde la tétrada ortonormal local del observador (`ndc_x`, `ndc_y`, `RENDER_FOCAL`),
 /// + path-tracing volumétrico multi-rebote (emisión Planck exacta + NEE + Henyey–Greenstein).
 pub fn trace_exact_kerr_ray(
-    alpha: f64,
-    beta: f64,
+    ndc_x: f64,
+    ndc_y: f64,
     t_sim_m: f64,
     cam_phi0: f64,
     cfg: &ExactMovieConfig,
@@ -717,13 +718,13 @@ pub fn trace_exact_kerr_ray(
     let r_cap = r_plus * 1.015;
     let r_esc = (cfg.cam_r0 * 1.45).max(52.0 * m);
 
-    let b_impact = (alpha * alpha + beta * beta).sqrt();
-    let (mut y, c) = match init_null_ray_from_screen(
+    let (mut y, c, b_impact) = match init_null_ray_from_tetrad(
         cfg.cam_r0,
         cfg.cam_theta0,
         cam_phi0,
-        alpha,
-        beta,
+        ndc_x,
+        ndc_y,
+        RENDER_FOCAL,
         a_star,
         m,
     ) {
@@ -731,7 +732,6 @@ pub fn trace_exact_kerr_ray(
         Err(_) => {
             return ExactPixelData {
                 captured: true,
-                b_impact,
                 ..ExactPixelData::default()
             };
         }
@@ -749,11 +749,18 @@ pub fn trace_exact_kerr_ray(
     };
 
     for _ in 0..cfg.max_steps {
-        // En tiempo de Mino dr/dλ̃ ~ r²: acotar h_max por r² evita saltos gigantes (Δr > 100 M)
-        // que causaban escalonamiento del cielo y cuerdas falsas cruzando el polo.
+        // En tiempo de Mino dr/dλ̃ ~ r²: acotar h_max por r² y reducir cerca de los polos
+        // evita saltos gigantes y cuerdas falsas sobre θ = 0 / π.
         let r_now = y[1].max(1.5);
-        let max_dr = if r_now <= r_out * 1.15 { 0.45 * m } else { 1.8 * m };
-        let h_max = (max_dr / (r_now * r_now)).clamp(1e-5, 0.06);
+        let near_pole = y[2] < 0.08 || y[2] > PI - 0.08;
+        let max_dr = if near_pole {
+            0.15 * m
+        } else if r_now <= r_out * 1.15 {
+            0.40 * m
+        } else {
+            1.8 * m
+        };
+        let h_max = (max_dr / (r_now * r_now)).clamp(1e-5, 0.05);
         h = h.min(h_max);
 
         let step_res = match rk45_step(y, h, rtol, atol, |st| kerr3d_mino_rhs(st, &c, a, m)) {
@@ -775,19 +782,22 @@ pub fn trace_exact_kerr_ray(
         y = step_res.state;
         h = step_res.h_next.clamp(h_min, h_max);
 
-        // Continuación esférica exacta al cruzar los polos (θ -> 0 o π): reflejar θ, invertir θ̇ y sumar π a φ
+        // Continuación esférica exacta al cruzar los polos (θ -> 0 o π)
+        let mut crossed_pole = false;
         if y[2] < 1e-4 {
             y[2] = (2e-4 - y[2]).clamp(1e-4, PI - 1e-4);
             y[5] = y[5].abs();
             y[3] += PI;
+            crossed_pole = true;
         } else if y[2] > PI - 1e-4 {
             y[2] = (2.0 * (PI - 1e-4) - y[2]).clamp(1e-4, PI - 1e-4);
             y[5] = -y[5].abs();
             y[3] += PI;
+            crossed_pole = true;
         }
 
         // Integración volumétrica 3D + path-tracing multi-rebote en la región del disco
-        if cfg.disk_enabled && trans > 1e-3 {
+        if cfg.disk_enabled && trans > 1e-3 && !crossed_pole {
             let r_mid = 0.5 * (y_prev[1] + y[1]);
             let th_mid = 0.5 * (y_prev[2] + y[2]);
             let z_prev = y_prev[1] * y_prev[2].cos();
@@ -856,14 +866,14 @@ pub fn trace_exact_kerr_ray(
                             hdr[1] += w_emit * rgb_em[1] * i_dir;
                             hdr[2] += w_emit * rgb_em[2] * i_dir;
 
-                            // 2) Path-tracing volumétrico multi-rebote (dispersión + NEE + sombras)
-                            if cfg.path_bounces >= 1 && med.sigma_s > 1e-3 {
-                                let p_scat = (1.0 - (-med.sigma_s * ds).exp()).clamp(0.0, 0.95);
+                            // 2) Path-tracing volumétrico multi-rebote atenuado (NEE + sombras)
+                            if cfg.path_bounces >= 1 && cfg.scatter_albedo > 1e-3 && med.sigma_s > 1e-3 {
+                                let p_scat = (1.0 - (-med.sigma_s * ds).exp()).clamp(0.0, 0.85);
                                 if rng.next_f64() < p_scat {
                                     let indirect = trace_indirect_bounces(
                                         sp, ray_dir, t_em, r_plus, r_in, r_out, cfg, rng,
                                     );
-                                    let w_sc = trans * (g4.min(6.0)) * 0.65;
+                                    let w_sc = trans * g4.min(3.0) * 0.22;
                                     hdr[0] += w_sc * indirect[0];
                                     hdr[1] += w_sc * indirect[1];
                                     hdr[2] += w_sc * indirect[2];
@@ -1018,17 +1028,18 @@ fn ffx_atrous_denoise_hdr(pixels: &[ExactPixelData], w: u32, h: u32) -> Vec<[f64
     }
     cur = clamped;
 
-    // 3 pasadas À-Trous Wavelet (kernel B3-spline [1/16, 1/4, 3/8, 1/4, 1/16]) guiadas por AOVs
+    // 1 pasada fina À-Trous Wavelet (paso 1) con edge-stopping estricto que preserva anillo de fotones (n>=2)
     const K5: [f64; 5] = [1.0 / 16.0, 1.0 / 4.0, 3.0 / 8.0, 1.0 / 4.0, 1.0 / 16.0];
     let mut next = vec![[0.0_f64; 3]; n];
-    for step in [1_i32, 2, 4] {
+    {
+        let step = 1_i32;
         next.par_iter_mut().enumerate().for_each(|(idx, out_c)| {
             let x = (idx as i32) % wi;
             let y = (idx as i32) / wi;
             let p0 = pixels[idx];
             let c0 = cur[idx];
-            // No difuminar cielo estelar ni sombra pura (preserva estrellas de 1 px y borde de sombra)
-            if p0.n_crossings == 0 || p0.captured {
+            // Preservar intactos cielo estelar, sombra pura y anillos de fotones (n >= 2)
+            if p0.n_crossings != 1 || p0.captured {
                 *out_c = c0;
                 return;
             }
@@ -1077,7 +1088,8 @@ fn ffx_atrous_denoise_hdr(pixels: &[ExactPixelData], w: u32, h: u32) -> Vec<[f64
 }
 
 /// AMD FidelityFX™ RCAS (Robust Contrast-Adaptive Sharpening) en `f64` sobre imagen display [0..1].
-fn ffx_rcas_srgb8(src: &[u8], w: u32, h: u32, sharpness: f64) -> Vec<u8> {
+/// Usa límites anti-ringing estrictos con denominador positivo `min(hit_min, hit_max)` (cero overshoot fuera de `[mn, mx]`).
+pub fn ffx_rcas_srgb8(src: &[u8], w: u32, h: u32, sharpness: f64) -> Vec<u8> {
     let s = sharpness.clamp(0.0, 1.0);
     if s <= 1e-3 || w < 3 || h < 3 {
         return src.to_vec();
@@ -1105,12 +1117,12 @@ fn ffx_rcas_srgb8(src: &[u8], w: u32, h: u32, sharpness: f64) -> Vec<u8> {
             for c in 0..3 {
                 let mn = b[c].min(d[c]).min(f[c]).min(hh[c]).min(e[c]);
                 let mx = b[c].max(d[c]).max(f[c]).max(hh[c]).max(e[c]);
-                // Lóbulo RCAS oficial AMD con anti-ringing estricto
+                // Lóbulo RCAS corregido: denominador positivo y cota más conservadora min(hit_min, hit_max)
                 let hit_min = mn / (4.0 * mx + 1e-5);
-                let hit_max = (1.0 - mx) / (4.0 * mn - 4.0 - 1e-5);
-                let lobe = (-hit_min.max(hit_max)).clamp(-0.1875, 0.0) * s;
+                let hit_max = (1.0 - mx) / (4.0 * (1.0 - mn) + 1e-5);
+                let lobe = (-hit_min.min(hit_max)).clamp(-0.1875, 0.0) * s;
                 let norm = 1.0 / (1.0 + 4.0 * lobe);
-                out_rgb[c] = ((e[c] + lobe * (b[c] + d[c] + f[c] + hh[c])) * norm).clamp(0.0, 1.0);
+                out_rgb[c] = ((e[c] + lobe * (b[c] + d[c] + f[c] + hh[c])) * norm).clamp(mn, mx);
             }
             let i = (y * wi + x) * 4;
             dst[i] = (out_rgb[0] * 255.0).round() as u8;
@@ -1131,9 +1143,6 @@ pub fn render_exact_frame(
     let w = cfg.width.max(16);
     let h = cfg.height.max(16);
     let aspect = f64::from(w) / f64::from(h);
-    // Encuadre idéntico al motor GPU en tiempo real (RENDER_FOCAL = 1.5)
-    let half_h = cfg.cam_r0 / RENDER_FOCAL;
-    let half_w = half_h * aspect;
     let spp = cfg.spp.clamp(1, 64);
 
     // Constantes quasi-Monte Carlo R2 (Roberts 2018) para anti-aliasing y varianza mínima
@@ -1155,7 +1164,6 @@ pub fn render_exact_frame(
             let mut acc = ExactPixelData::default();
             let mut hdr = [0.0_f64; 3];
             let mut captured_votes = 0_u32;
-            let mut hit_count = 0_u32;
 
             for s in 0..spp {
                 let (ox, oy) = if spp == 1 {
@@ -1164,10 +1172,10 @@ pub fn render_exact_frame(
                     let fs = (s + 1) as f64;
                     ((cp_x + fs * R2_A1).fract(), (cp_y + fs * R2_A2).fract())
                 };
-                let u = ((f64::from(px) + ox) / f64::from(w)) * 2.0 - 1.0;
-                let v = 1.0 - ((f64::from(py) + oy) / f64::from(h)) * 2.0;
+                let ndc_x = (((f64::from(px) + ox) / f64::from(w)) * 2.0 - 1.0) * aspect;
+                let ndc_y = 1.0 - ((f64::from(py) + oy) / f64::from(h)) * 2.0;
                 let sample =
-                    trace_exact_kerr_ray(u * half_w, v * half_h, t_sim_m, cam_phi0, cfg, &mut rng);
+                    trace_exact_kerr_ray(ndc_x, ndc_y, t_sim_m, cam_phi0, cfg, &mut rng);
                 if s == 0 {
                     acc = sample;
                 } else if acc.n_crossings == 0 && sample.n_crossings > 0 {
@@ -1178,9 +1186,6 @@ pub fn render_exact_frame(
                     acc.t_em_k = sample.t_em_k;
                     acc.t_obs_k = sample.t_obs_k;
                     acc.n_crossings = sample.n_crossings;
-                }
-                if sample.n_crossings > 0 {
-                    hit_count += 1;
                 }
                 if sample.captured {
                     captured_votes += 1;
@@ -1193,12 +1198,12 @@ pub fn render_exact_frame(
             let inv = 1.0 / f64::from(spp);
             acc.hdr_rgb = [hdr[0] * inv, hdr[1] * inv, hdr[2] * inv];
             acc.i_bol *= inv;
-            acc.captured = captured_votes * 2 >= spp && hit_count == 0;
+            acc.captured = captured_votes * 2 >= spp;
             acc
         })
         .collect();
 
-    let hdr_final: Vec<[f64; 3]> = if cfg.ffx_denoise {
+    let hdr_final: Vec<[f64; 3]> = if cfg.ffx_denoise && spp < 8 {
         ffx_atrous_denoise_hdr(&pixels, w, h)
     } else {
         pixels.iter().map(|p| p.hdr_rgb).collect()
@@ -1297,5 +1302,96 @@ mod tests {
             .map(|(a, b)| (a.hdr_rgb[0] - b.hdr_rgb[0]).abs())
             .sum();
         assert!(diff > 1e-4, "expected temporal evolution in exact movie");
+    }
+
+    #[test]
+    fn exact_kerr_16x9_has_physical_shadow_and_no_polar_white_bar() {
+        let cfg = ExactMovieConfig {
+            width: 80,
+            height: 45,
+            spin: 0.25,
+            cam_r0: 36.0,
+            cam_theta0: 81.0_f64.to_radians(),
+            spp: 1,
+            path_bounces: 2,
+            rtol: 1e-6,
+            max_steps: 2_000,
+            ..ExactMovieConfig::default()
+        };
+        let frame = render_exact_frame(0, 0.0, 0.0, &cfg);
+        let shadow = frame.shadow_fraction();
+        assert!(
+            shadow > 0.005 && shadow < 0.08,
+            "sombra 16:9 a r0=36M fuera de rango físico: {shadow:.4}"
+        );
+        // Ninguna esquina debe quedar capturada (proyección por tétrada garantiza R(r0) >= 0)
+        for (x, y) in [(0, 0), (79, 0), (0, 44), (79, 44)] {
+            let p = frame.pixels[(y * 80 + x) as usize];
+            assert!(
+                !p.captured,
+                "esquina ({x},{y}) capturada erróneamente por proyección asintótica"
+            );
+        }
+        // Columna meridional alpha = 0 (ndc_x = 0) vs vecinas (±0.03) sin barra blanca espuria
+        let mut max_ratio = 0.0_f64;
+        for iy in 4..41 {
+            let ndc_y = 1.0 - ((f64::from(iy) + 0.5) / 45.0) * 2.0;
+            let mut rng0 = McRng::new(100 + iy as u64);
+            let mut rng_l = McRng::new(200 + iy as u64);
+            let mut rng_r = McRng::new(300 + iy as u64);
+            let c0 = trace_exact_kerr_ray(0.0, ndc_y, 0.0, 0.0, &cfg, &mut rng0);
+            let cl = trace_exact_kerr_ray(-0.03, ndc_y, 0.0, 0.0, &cfg, &mut rng_l);
+            let cr = trace_exact_kerr_ray(0.03, ndc_y, 0.0, 0.0, &cfg, &mut rng_r);
+            let l0 = c0.hdr_rgb[0] + c0.hdr_rgb[1] + c0.hdr_rgb[2];
+            let l_nbr = 0.5
+                * ((cl.hdr_rgb[0] + cl.hdr_rgb[1] + cl.hdr_rgb[2])
+                    + (cr.hdr_rgb[0] + cr.hdr_rgb[1] + cr.hdr_rgb[2]));
+            if l_nbr > 0.05 {
+                max_ratio = max_ratio.max(l0 / l_nbr);
+            }
+            assert!(
+                l0.is_finite() && l0 < 200.0,
+                "radiancia explosiva en columna meridional y={iy}: {l0}"
+            );
+        }
+        assert!(
+            max_ratio < 3.5,
+            "pico blanco anómalo en columna meridional alpha=0: ratio={max_ratio:.2}"
+        );
+    }
+
+    #[test]
+    fn ffx_rcas_has_zero_overshoot_on_high_contrast_edge() {
+        let w = 8_u32;
+        let h = 8_u32;
+        let mut src = vec![0_u8; (w * h * 4) as usize];
+        for y in 0..h {
+            for x in 0..w {
+                let v = if x >= 4 { 240_u8 } else { 15_u8 };
+                let i = ((y * w + x) * 4) as usize;
+                src[i] = v;
+                src[i + 1] = v;
+                src[i + 2] = v;
+                src[i + 3] = 255;
+            }
+        }
+        let out = ffx_rcas_srgb8(&src, w, h, 0.5);
+        for y in 1..(h - 1) {
+            for x in 1..(w - 1) {
+                let mut mn = 255_u8;
+                let mut mx = 0_u8;
+                for (dx, dy) in [(0_i32, 0_i32), (0, -1), (-1, 0), (1, 0), (0, 1)] {
+                    let ni = (((y as i32 + dy) as u32 * w + (x as i32 + dx) as u32) * 4) as usize;
+                    mn = mn.min(src[ni]);
+                    mx = mx.max(src[ni]);
+                }
+                let i = ((y * w + x) * 4) as usize;
+                assert!(
+                    out[i] >= mn && out[i] <= mx,
+                    "RCAS overshoot en ({x},{y}): {} fuera de [{mn}, {mx}]",
+                    out[i]
+                );
+            }
+        }
     }
 }
