@@ -244,7 +244,9 @@ struct InteractiveApp {
     exact_show_baked: bool,
     exact_baking: bool,
     exact_progress_done: Arc<AtomicUsize>,
+    exact_progress_pixels: Arc<AtomicUsize>,
     exact_progress_total: usize,
+    exact_progress_pixels_total: usize,
     exact_cancel: Arc<AtomicBool>,
     exact_rx: Option<mpsc::Receiver<ExactMovieSequence>>,
     exact_saved_probes: Vec<(usize, f64, [f32; 2], ExactPixelData)>,
@@ -329,7 +331,9 @@ impl InteractiveApp {
             exact_show_baked: false,
             exact_baking: false,
             exact_progress_done: Arc::new(AtomicUsize::new(0)),
+            exact_progress_pixels: Arc::new(AtomicUsize::new(0)),
             exact_progress_total: 0,
+            exact_progress_pixels_total: 0,
             exact_cancel: Arc::new(AtomicBool::new(false)),
             exact_rx: None,
             exact_saved_probes: Vec::new(),
@@ -497,11 +501,16 @@ impl InteractiveApp {
         cfg.ffx_rcas = self.settings.advanced.ffx_rcas_sharpness;
 
         let total = cfg.num_frames.max(1);
+        let pixels_per_frame = (cfg.width.max(16) as usize) * (cfg.height.max(16) as usize);
+        let pixels_total = total * pixels_per_frame;
         let prog = Arc::new(AtomicUsize::new(0));
+        let prog_pixels = Arc::new(AtomicUsize::new(0));
         let cancel = Arc::new(AtomicBool::new(false));
         let (tx, rx) = mpsc::channel();
         self.exact_progress_done = Arc::clone(&prog);
+        self.exact_progress_pixels = Arc::clone(&prog_pixels);
         self.exact_progress_total = total;
+        self.exact_progress_pixels_total = pixels_total;
         self.exact_cancel = Arc::clone(&cancel);
         self.exact_rx = Some(rx);
         self.exact_baking = true;
@@ -512,7 +521,7 @@ impl InteractiveApp {
         );
 
         std::thread::spawn(move || {
-            let seq = bake_exact_sequence(&cfg, &prog, &cancel);
+            let seq = bake_exact_sequence(&cfg, &prog, &prog_pixels, &cancel);
             let _ = tx.send(seq);
         });
     }
@@ -969,7 +978,9 @@ impl InteractiveApp {
         let mut exact_show_baked = self.exact_show_baked;
         let exact_baking = self.exact_baking;
         let exact_done = self.exact_progress_done.load(Ordering::Relaxed);
+        let exact_pixels_done = self.exact_progress_pixels.load(Ordering::Relaxed);
         let exact_total = self.exact_progress_total;
+        let exact_pixels_total = self.exact_progress_pixels_total;
         let exact_frame_count = self.exact_seq.as_ref().map_or(0, |s| s.frames.len());
         let exact_frame_meta = self.exact_seq.as_ref().and_then(|s| {
             let f = s.frames.get(exact_play_frame)?;
@@ -1172,15 +1183,23 @@ impl InteractiveApp {
                     .collapsible(false)
                     .resizable(false)
                     .show(ctx, |ui| {
-                        let frac = if exact_total > 0 {
-                            exact_done as f32 / exact_total as f32
+                        let frac = if exact_pixels_total > 0 {
+                            (exact_pixels_done as f32 / exact_pixels_total as f32).clamp(0.0, 1.0)
+                        } else if exact_total > 0 {
+                            (exact_done as f32 / exact_total as f32).clamp(0.0, 1.0)
                         } else {
                             0.0
+                        };
+                        let pct = frac * 100.0;
+                        let frame_now = if exact_total > 0 {
+                            (exact_done + 1).min(exact_total)
+                        } else {
+                            0
                         };
                         ui.label("Render en tiempo real pausado durante el cálculo CPU.");
                         ui.add(
                             egui::ProgressBar::new(frac)
-                                .text(format!("Frame {exact_done} / {exact_total}")),
+                                .text(format!("Frame {frame_now} / {exact_total} · {pct:.1}%")),
                         );
                         if ui.button("Cancelar").clicked() {
                             exact_cancel_bake_req = true;
@@ -2136,7 +2155,21 @@ impl InteractiveApp {
                                     if ui.button("Cancelar").clicked() {
                                         exact_cancel_bake_req = true;
                                     }
-                                    ui.label(format!("Renderizando {exact_done}/{exact_total}..."));
+                                    let pct = if exact_pixels_total > 0 {
+                                        (exact_pixels_done as f32 / exact_pixels_total as f32)
+                                            .clamp(0.0, 1.0)
+                                            * 100.0
+                                    } else {
+                                        0.0
+                                    };
+                                    let frame_now = if exact_total > 0 {
+                                        (exact_done + 1).min(exact_total)
+                                    } else {
+                                        0
+                                    };
+                                    ui.label(format!(
+                                        "Renderizando {frame_now}/{exact_total} ({pct:.1}%)..."
+                                    ));
                                 } else if ui.button("Renderizar").clicked() {
                                     exact_start_bake_req = true;
                                 }

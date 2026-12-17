@@ -1748,6 +1748,17 @@ pub fn render_exact_frame(
     cam_phi0: f64,
     cfg: &ExactMovieConfig,
 ) -> ExactFrame {
+    render_exact_frame_tracked(index, t_sim_m, cam_phi0, cfg, None)
+}
+
+/// Igual que `render_exact_frame`, incrementando `pixels_done` por píxel completado.
+fn render_exact_frame_tracked(
+    index: usize,
+    t_sim_m: f64,
+    cam_phi0: f64,
+    cfg: &ExactMovieConfig,
+    pixels_done: Option<&AtomicUsize>,
+) -> ExactFrame {
     let w = cfg.width.max(16);
     let h = cfg.height.max(16);
     let aspect = f64::from(w) / f64::from(h);
@@ -1827,6 +1838,9 @@ pub fn render_exact_frame(
             acc.hdr_rgb = [hdr[0] * inv, hdr[1] * inv, hdr[2] * inv];
             acc.i_bol *= inv;
             acc.captured = captured_votes * 2 >= spp;
+            if let Some(counter) = pixels_done {
+                counter.fetch_add(1, Ordering::Relaxed);
+            }
             acc
         })
         .collect();
@@ -1865,6 +1879,7 @@ pub fn render_exact_frame(
 pub fn bake_exact_sequence(
     cfg: &ExactMovieConfig,
     progress_done: &AtomicUsize,
+    progress_pixels: &AtomicUsize,
     cancel_flag: &AtomicBool,
 ) -> ExactMovieSequence {
     let n = cfg.num_frames.max(1);
@@ -1880,7 +1895,7 @@ pub fn bake_exact_sequence(
         };
         let t_sim = cfg.t_start_m + frac * (cfg.t_end_m - cfg.t_start_m);
         let phi0 = cfg.cam_phi0 + frac * cfg.cam_orbit_sweep_rad;
-        let frame = render_exact_frame(i, t_sim, phi0, cfg);
+        let frame = render_exact_frame_tracked(i, t_sim, phi0, cfg, Some(progress_pixels));
         frames.push(frame);
         progress_done.store(i + 1, Ordering::Relaxed);
     }
@@ -2078,6 +2093,28 @@ mod tests {
             max_z_asym > 1e-2,
             "falta variación 3D real en z (perfil demasiado simétrico/plano): {max_z_asym:.5}"
         );
+    }
+
+    #[test]
+    fn bake_sequence_tracks_completed_pixels_and_frames() {
+        let cfg = ExactMovieConfig {
+            mode: PrerenderMode::Cinematic,
+            width: 16,
+            height: 16,
+            num_frames: 2,
+            spp: 1,
+            path_bounces: 0,
+            include_sky: false,
+            max_steps: 400,
+            ..ExactMovieConfig::default()
+        };
+        let frames_done = AtomicUsize::new(0);
+        let pixels_done = AtomicUsize::new(0);
+        let cancel = AtomicBool::new(false);
+        let seq = bake_exact_sequence(&cfg, &frames_done, &pixels_done, &cancel);
+        assert_eq!(seq.frames.len(), 2);
+        assert_eq!(frames_done.load(Ordering::Relaxed), 2);
+        assert_eq!(pixels_done.load(Ordering::Relaxed), 2 * 16 * 16);
     }
 
     #[test]
