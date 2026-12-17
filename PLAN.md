@@ -7,7 +7,7 @@
 | Campo | Valor |
 |---|---|
 | Proyecto | `BlackHole/Alone` — simulación relativista Schwarzschild/Kerr + GRMHD |
-| Rama / Estado | `rust` — **CHECKPOINT STOP-3 (Bloque A `R0–R3` cerrado; pendiente revisión para Bloque B `R4–R7`)** |
+| Rama / Estado | `rust` — **ACTIVO (Bloque B: `R4` cerrado; siguiente: `R5.1`)** |
 | Baseline congelada | `baa1cdf` / `master@48bd6d0` (32 suites JS + oráculo `12/212`) |
 | Fixture de paridad | `tests/fixtures/oracle-v1.json` (12 casos / 212 semillas, `sha256=326873a797207a0d80a1346577ac4e205438d9f6e2e101f3e31d8ecff8b1bc94`) |
 | Métricas sonda visual (780×580) | `frac ≈ 0.0401`, borde `[324, 455]`, disco `0.5380`, spin ratio `3.58` |
@@ -136,10 +136,10 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
 ### Bloque B — Rigor científico, referencia `f64` y GRMHD (`R4`–`R7`)
 
 #### R4 — `bh-ref-cpu`: motor de referencia offline `f64` y suite de validación
-- [ ] **R4.1 — Integrador CPU multihilo (`rayon`, `f64`) y exportador *golden***
+- [x] **R4.1 — Integrador CPU multihilo (`rayon`, `f64`) y exportador *golden***
   - Trazador de rayos de referencia en `bh-ref-cpu` ejecutando directamente las ecuaciones `f64` de `bh-physics` (sin aproximaciones de GPU).
   - Salida a imagen HDR/EXR (o binario f32) + PNG tonemappeado y métricas numéricas por píxel (error $L_2 / L_\infty$ contra `bh-render`).
-- [ ] **R4.2 — Suite de convergencia y conservación**
+- [x] **R4.2 — Suite de convergencia y conservación**
   - Tests de orden de convergencia al refinar paso ($\Delta\lambda \to \Delta\lambda/2 \to \Delta\lambda/4$).
   - Verificación cuantitativa de deriva en condición nula $g_{\mu\nu}k^\mu k^\nu = 0$, energía $E$, momento angular $L_z$, constante de Carter $Q$ y comportamiento en fronteras críticas ($r_+$, $r_{\text{ph}}$, $b_{\text{crit}}$).
   - **Gate:** `./verify-rust.sh` verde; suite `bh-ref-cpu` documentada con tablas de error en `progress.md`.

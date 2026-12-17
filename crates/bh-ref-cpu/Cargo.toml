@@ -5,4 +5,5 @@ edition.workspace = true
 
 [dependencies]
 bh-physics.workspace = true
+png.workspace = true
 rayon.workspace = true
