@@ -414,7 +414,13 @@ fn galacticBandDiffuse(dirWorld: vec3<f32>) -> vec3<f32> {
                   * (0.15 + 0.85 * bandEnv);
 
   // Aplicar la extinción del polvo oscuro TANTO al resplandor como a las micro-estrellas detrás del polvo
-  let total = (bulgeCol + armCol + obPatch + microStars * 0.34) * dustExt;
+  var total = (bulgeCol + armCol + obPatch + microStars * 0.34) * dustExt;
+  // Matiz opcional de la Vía Láctea (U.uJetExtra.y: 0=Neutro, 1=Verdoso, 2=Violáceo)
+  if (U.uJetExtra.y > 0.5 && U.uJetExtra.y < 1.5) {
+    total = total * vec3<f32>(0.70, 1.12, 0.90);
+  } else if (U.uJetExtra.y >= 1.5) {
+    total = total * vec3<f32>(0.88, 0.76, 1.18);
+  }
   return min(total, vec3<f32>(0.24));
 }
 

@@ -15,7 +15,7 @@ use bh_frontend_core::presets::{
     builtin_astrophysical_presets, AstrophysicalProfile, PresetCamera, UserProfileStore,
 };
 use bh_frontend_core::settings::{
-    format_geom_time_physical, DiskEvolutionMode, FluidInitialState, GasVisualStyle,
+    format_geom_time_physical, DiskEvolutionMode, FluidInitialState, GalacticTint, GasVisualStyle,
     GrmhdEmissionModel, Settings, StarBackgroundMode, TonemapMode, TIME_SPEED_MAX_M_PER_S,
     TIME_SPEED_PRESETS,
 };
@@ -471,6 +471,7 @@ impl InteractiveApp {
         cfg.disk_gain = self.settings.advanced.disk_gain;
         cfg.exposure = self.settings.advanced.exposure;
         cfg.gas_style = self.settings.gas_style.as_shader_id() as u8;
+        cfg.sky_tint = self.settings.advanced.galactic_tint.as_id();
         cfg.ffx_denoise = self.settings.advanced.ffx_denoise;
         cfg.ffx_rcas = self.settings.advanced.ffx_rcas_sharpness;
 
@@ -606,7 +607,12 @@ impl InteractiveApp {
             adv.jet_opening_angle.clamp(0.06, 0.35) as f32,
             adv.jet_power_scale.clamp(0.1, 4.0) as f32,
         ];
-        u.u_jet_extra = [adv.jet_spectral_alpha.clamp(0.4, 1.2) as f32, 0.0, 0.0, 0.0];
+        u.u_jet_extra = [
+            adv.jet_spectral_alpha.clamp(0.4, 1.2) as f32,
+            f32::from(adv.galactic_tint.as_id()),
+            0.0,
+            0.0,
+        ];
         u.u_grmhd_enabled = match self.settings.evolution_mode {
             DiskEvolutionMode::KinematicAnalytic | DiskEvolutionMode::ExactOffline => 0.0,
             DiskEvolutionMode::Grmhd4D => 1.0,
@@ -1305,6 +1311,20 @@ impl InteractiveApp {
                                                 )
                                                 .text("Intensidad Vía Láctea"),
                                             );
+                                            ui.horizontal(|ui| {
+                                                ui.label("Matiz Vía Láctea:");
+                                                for gt in GalacticTint::ALL {
+                                                    if ui
+                                                        .selectable_label(
+                                                            settings.advanced.galactic_tint == gt,
+                                                            gt.label(),
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        settings.advanced.galactic_tint = gt;
+                                                    }
+                                                }
+                                            });
                                         }
                                     } else {
                                         ui.add(
@@ -1999,7 +2019,11 @@ impl InteractiveApp {
                             });
                             ui.collapsing("Medio volumétrico (pre-horneo)", |ui| {
                                 ui.add(
-                                    egui::Slider::new(&mut exact_cfg.disk_aspect_h_r, 0.02..=0.16)
+                                    egui::Slider::new(&mut exact_cfg.bloom_strength, 0.0..=0.80)
+                                        .text("Halación / Bloom HDR"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(&mut exact_cfg.disk_aspect_h_r, 0.015..=0.16)
                                         .text("Espesor H/R"),
                                 );
                                 ui.add(

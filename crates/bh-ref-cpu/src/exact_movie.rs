@@ -53,6 +53,10 @@ pub struct ExactMovieConfig {
     pub path_bounces: u32,
     /// Estilo espectral del gas (`0` = Planck científico, `1` = Medio texturizado, `2` = Falso color EHT).
     pub gas_style: u8,
+    /// Halación / bloom óptico físico en espacio HDR lineal antes de AgX (`0.0..=1.0`, default `0.18`).
+    pub bloom_strength: f64,
+    /// Matiz opcional de la Vía Láctea (`0` = Neutro J2000, `1` = Verdoso, `2` = Violáceo).
+    pub sky_tint: u8,
     /// Tiempo geométrico inicial $t_0$ [M].
     pub t_start_m: f64,
     /// Tiempo geométrico final $t_1$ [M].
@@ -97,6 +101,8 @@ impl Default for ExactMovieConfig {
             hg_anisotropy: 0.45,
             path_bounces: 0,
             gas_style: 0,
+            bloom_strength: 0.18,
+            sky_tint: 0,
             t_start_m: 0.0,
             t_end_m: 200.0,
             num_frames: 24,
@@ -278,16 +284,39 @@ fn vnoise3_f64(x: f64, y: f64, z: f64) -> f64 {
     y0 + (y1 - y0) * uz
 }
 
+/// fBM tridimensional de 6 octavas para turbulencia multi-escala orgánica.
 fn fbm3_f64(x: f64, y: f64, z: f64) -> f64 {
+    let mut sum = 0.0;
+    let mut amp = 0.50;
+    let mut freq = 1.0;
+    let mut norm = 0.0;
+    for _ in 0..6 {
+        sum += amp * vnoise3_f64(x * freq, y * freq, z * freq);
+        norm += amp;
+        freq *= 2.05;
+        amp *= 0.50;
+    }
+    sum / norm
+}
+
+/// Multifractal *ridged* de 6 octavas (`(1 - |2n - 1|)²`) para hebras y filamentos estrechos de plasma.
+fn ridged_fbm3_f64(x: f64, y: f64, z: f64) -> f64 {
     let mut sum = 0.0;
     let mut amp = 0.52;
     let mut freq = 1.0;
-    for _ in 0..4 {
-        sum += amp * vnoise3_f64(x * freq, y * freq, z * freq);
-        freq *= 2.07;
-        amp *= 0.48;
+    let mut weight = 1.0;
+    let mut norm = 0.0;
+    for _ in 0..6 {
+        let n = vnoise3_f64(x * freq, y * freq, z * freq);
+        let mut r = 1.0 - (2.0 * n - 1.0).abs();
+        r = r * r * weight;
+        weight = (r * 1.65).clamp(0.15, 1.0);
+        sum += amp * r;
+        norm += amp;
+        freq *= 2.08;
+        amp *= 0.50;
     }
-    sum
+    (sum / norm).clamp(0.0, 1.0)
 }
 
 /// Generador rápido determinista PCG-like para path-tracing Monte Carlo reproducible por píxel/muestra.
@@ -364,7 +393,7 @@ fn sample_disk_medium_f64(
     cfg: &ExactMovieConfig,
 ) -> MediumSample {
     let r_min_plunge = r_plus * 1.06;
-    if r_cyl < r_min_plunge || r_cyl > r_out {
+    if r_cyl < r_min_plunge || r_cyl > r_out * 1.28 {
         return MediumSample {
             sigma_t: 0.0,
             sigma_s: 0.0,
@@ -373,28 +402,8 @@ fn sample_disk_medium_f64(
         };
     }
 
-    let h = disk_scale_height(r_cyl.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, cfg.mass);
-    if z.abs() > 3.8 * h {
-        return MediumSample {
-            sigma_t: 0.0,
-            sigma_s: 0.0,
-            emit_scale: 0.0,
-            t_em_k: 0.0,
-        };
-    }
-    let vert = (-0.5 * (z / h).powi(2)).exp();
-    if vert < 1e-3 {
-        return MediumSample {
-            sigma_t: 0.0,
-            sigma_s: 0.0,
-            emit_scale: 0.0,
-            t_em_k: 0.0,
-        };
-    }
-
-    let r_norm = ((r_cyl - r_in) / (r_out - r_in).max(1.0)).clamp(0.0, 1.0);
-    let outer_fade = 1.0 - smoothstep_f64(0.62, 1.0, r_norm);
-    if outer_fade <= 1e-4 {
+    let h_base = disk_scale_height(r_cyl.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, cfg.mass);
+    if z.abs() > 5.2 * h_base {
         return MediumSample {
             sigma_t: 0.0,
             sigma_s: 0.0,
@@ -406,10 +415,78 @@ fn sample_disk_medium_f64(
     // Coordenadas log-polares espirales con cizalladura diferencial Kerr y arrastre Lense–Thirring
     let om = omega_kerr_exact(r_cyl.max(r_in), cfg.spin, cfg.mass);
     let ln_r = (r_cyl / r_in.max(1.0)).max(0.65).ln();
-    let lt_twist = 1.0 + 0.70 * cfg.spin.abs() * (-2.0 * ln_r.max(0.0)).exp();
-    let spiral_twist = 4.6 * ln_r * lt_twist;
+    let lt_twist = 1.0 + 0.72 * cfg.spin.abs() * (-2.0 * ln_r.max(0.0)).exp();
+    let spiral_twist = 4.8 * ln_r * lt_twist;
 
-    // Dual-phase flow map en f64 para cizalladura continua sin estiramiento infinito
+    // Borde exterior deshilachado en lenguas de plasma (±25% de variación en r_out_local(φ))
+    let phi_edge = phi - om * t_em * 0.65;
+    let edge_turb = fbm3_f64(
+        phi_edge.cos() * 2.1 + 4.7,
+        phi_edge.sin() * 2.1 - 3.3,
+        ln_r * 1.4,
+    );
+    let edge_fine = vnoise3_f64(
+        phi_edge.cos() * 5.4 - 8.1,
+        phi_edge.sin() * 5.4 + 6.2,
+        ln_r * 3.0,
+    );
+    let r_out_local = if cfg.gas_style == 1 {
+        r_out * (0.76 + 0.48 * (0.68 * edge_turb + 0.32 * edge_fine))
+    } else {
+        r_out * (0.90 + 0.20 * edge_turb)
+    };
+    if r_cyl > r_out_local {
+        return MediumSample {
+            sigma_t: 0.0,
+            sigma_s: 0.0,
+            emit_scale: 0.0,
+            t_em_k: 0.0,
+        };
+    }
+
+    let r_norm = ((r_cyl - r_in) / (r_out_local - r_in).max(1.0)).clamp(0.0, 1.0);
+    let outer_fade = 1.0 - smoothstep_f64(0.55, 1.0, r_norm);
+    if outer_fade <= 1e-4 {
+        return MediumSample {
+            sigma_t: 0.0,
+            sigma_s: 0.0,
+            emit_scale: 0.0,
+            t_em_k: 0.0,
+        };
+    }
+
+    // Ondulación 3D de la superficie media y espesor local variable (adiós platillo liso)
+    let warp_z = if cfg.gas_style == 1 {
+        fbm3_f64(
+            phi_edge.cos() * 2.4 + 1.9,
+            phi_edge.sin() * 2.4 - 5.2,
+            ln_r * 3.2,
+        ) - 0.5
+    } else {
+        0.0
+    };
+    let turb_h = if cfg.gas_style == 1 {
+        vnoise3_f64(
+            phi_edge.cos() * 3.5 - 2.3,
+            phi_edge.sin() * 3.5 + 7.4,
+            ln_r * 4.5,
+        )
+    } else {
+        0.5
+    };
+    let h_local = h_base * (0.55 + 0.90 * turb_h);
+    let z_eff = z + h_base * 0.45 * warp_z;
+    let vert = (-0.5 * (z_eff / h_local).powi(2)).exp();
+    if vert < 1e-3 {
+        return MediumSample {
+            sigma_t: 0.0,
+            sigma_s: 0.0,
+            emit_scale: 0.0,
+            t_em_k: 0.0,
+        };
+    }
+
+    // Dual-phase flow map en f64 para cizalladura diferencial continua sin estiramiento infinito
     let t_cycle = 220.0;
     let t_n = t_em / t_cycle;
     let u0 = t_n.rem_euclid(1.0);
@@ -419,60 +496,84 @@ fn sample_disk_medium_f64(
     let c0 = t_n.floor();
     let c1 = (t_n + 0.5).floor();
 
-    let eval_turb = |u_ph: f64, cyc: f64| -> (f64, f64) {
+    // Turbulencia filamentosa fuertemente anisotrópica en coordenadas espirales (alta frec. en ln_r, baja en φ)
+    // con doble domain-warping orgánico para trenzar y bifurcar las hebras.
+    let eval_aniso = |u_ph: f64, cyc: f64| -> (f64, f64, f64) {
         let phi_adv = phi - om * (u_ph - 0.5) * t_cycle + spiral_twist;
-        let rad = 1.35 + 1.85 * ln_r.max(0.0);
-        let sx = phi_adv.cos() * rad;
-        let sy = phi_adv.sin() * rad;
-        let sz = (z / h) * 0.85 + cyc * 3.17;
-        // Domain-warped 3D fBM para turbulencia realista (filamentos + grumos)
-        let wx = fbm3_f64(sx * 1.1 + 4.3, sy * 1.1 - 7.1, sz) - 0.5;
-        let wy = fbm3_f64(sx * 1.1 - 9.2, sy * 1.1 + 5.6, sz + 2.3) - 0.5;
-        let plasma = fbm3_f64((sx + 0.65 * wx) * 1.55, (sy + 0.65 * wy) * 1.55, sz * 1.2);
-        let dust = fbm3_f64((sx - 0.55 * wy) * 1.9 + 11.4, (sy + 0.55 * wx) * 1.9 - 6.8, sz * 1.6);
-        (plasma, dust)
+        // Coordenadas sin costura en φ (cos/sin) pero fuertemente estiradas en ln_r (anisotropía ~6:1)
+        let r_aniso = ln_r.max(0.0) * 8.5;
+        let ax = phi_adv.cos() * 1.45;
+        let ay = phi_adv.sin() * 1.45;
+        let az = (z_eff / h_local) * 0.95 + cyc * 3.17;
+
+        // 1er domain-warp suave (ondulación de gran escala)
+        let w1x = fbm3_f64(ax * 1.2 + 3.7, ay * 1.2 - 6.1, r_aniso * 0.25 + az * 0.4) - 0.5;
+        let w1y = fbm3_f64(ax * 1.2 - 8.4, ay * 1.2 + 4.9, r_aniso * 0.25 - az * 0.4) - 0.5;
+        // 2º domain-warp (trenzamiento fino de filamentos)
+        let w2x = fbm3_f64((ax + 0.75 * w1x) * 2.2, (ay + 0.75 * w1y) * 2.2, r_aniso * 0.55 + az) - 0.5;
+        let w2r = fbm3_f64((ax - 0.65 * w1y) * 2.0, (ay + 0.65 * w1x) * 2.0, r_aniso * 0.45 + 5.2) - 0.5;
+
+        // Filamentos ridged multifractal con alta frecuencia radial -> decenas de hebras concéntricas trenzadas
+        let qx = ax + 0.55 * w1x + 0.35 * w2x;
+        let qy = ay + 0.55 * w1y - 0.35 * w2x;
+        let qr = r_aniso + 1.85 * w2r;
+        let ridge_main = ridged_fbm3_f64(qx * 1.15, qy * 1.15, qr * 0.85 + az * 0.35);
+        let ridge_fine = ridged_fbm3_f64(qx * 2.3 + 9.1, qy * 2.3 - 4.7, qr * 1.75 + az * 0.5);
+        let dust_cloud = fbm3_f64(qx * 1.6 - 7.3, qy * 1.6 + 11.2, qr * 0.65 + az * 0.6);
+        (ridge_main, ridge_fine, dust_cloud)
     };
 
-    let (p0, d0) = eval_turb(u0, c0);
-    let (p1, d1) = eval_turb(u1, c1);
-    let plasma_n = smoothstep_f64(0.24, 0.78, w0 * p0 + w1 * p1);
+    let (rm0, rf0, d0) = eval_aniso(u0, c0);
+    let (rm1, rf1, d1) = eval_aniso(u1, c1);
+    let ridge_main = w0 * rm0 + w1 * rm1;
+    let ridge_fine = w0 * rf0 + w1 * rf1;
     let dust_n = w0 * d0 + w1 * d1;
 
-    // Brazos espirales suaves + 3 hotspots keplerianos
+    // Brazos espirales de marea Kerr
     let phi_orb = phi - om * t_em;
-    let arm1 = 0.5 + 0.5 * (2.0 * phi_orb + 5.2 * ln_r.max(0.0) * lt_twist).sin();
-    let arm2 = 0.5 + 0.5 * (3.0 * phi_orb + 8.8 * ln_r.max(0.0) * lt_twist).sin();
-    let arms = 0.60 + 0.65 * (0.62 * arm1 + 0.38 * arm2);
+    let arm1 = 0.5 + 0.5 * (2.0 * phi_orb + 5.4 * ln_r.max(0.0) * lt_twist).sin();
+    let arm2 = 0.5 + 0.5 * (3.0 * phi_orb + 9.2 * ln_r.max(0.0) * lt_twist).sin();
+    let arms = 0.45 + 0.85 * (0.62 * arm1 + 0.38 * arm2);
 
     // Estilo de gas:
-    // - gas_style == 0 (Planck científico): disco térmico limpio y suave tipo Fluido 2D, sin polvo oscuro artificial.
-    // - gas_style == 1 (Medio texturizado): filamentos espirales luminosos + polvo condensado sutil para relieve.
+    // - gas_style == 0 (Planck científico): disco térmico limpio y suave con estructura espiral moderada.
+    // - gas_style == 1 (Medio texturizado): distribución intermitente tipo MRI sin piso cremoso,
+    //   con hebras incandescentes nítidas y brechas oscuras semitransparentes (contraste >= 15:1).
     // - gas_style == 2 (Falso color EHT): perfil limpio mapeado a paleta afmhot.
-    let (plasma_mod, condensed_dust) = if cfg.gas_style == 1 {
-        let dust_zone = smoothstep_f64(0.22, 0.45, r_norm) * (1.0 - smoothstep_f64(0.75, 0.98, r_norm));
-        let cd = dust_zone * smoothstep_f64(0.60, 0.85, dust_n) * 0.55;
-        ((0.45 + 1.15 * plasma_n) * arms, cd)
+    let (plasma_mod, filament_hot, condensed_dust) = if cfg.gas_style == 1 {
+        let strand = (0.62 * ridge_main + 0.38 * ridge_fine).clamp(0.0, 1.0);
+        // Distribución intermitente/log-normal: piso bajo (~0.04) en brechas y picos > 2.2 en hebras densas
+        let intermittent = 0.04 + 2.45 * strand.powf(2.6) + 0.55 * ridge_fine.powf(3.2);
+        let dust_zone = smoothstep_f64(0.18, 0.42, r_norm) * (1.0 - smoothstep_f64(0.75, 0.98, r_norm));
+        let cd = dust_zone * smoothstep_f64(0.58, 0.84, dust_n) * 0.45;
+        (intermittent * arms, strand, cd)
     } else {
-        // Planck científico / EHT: estructura espiral suave sin oscurecimiento marrón lodoso
-        (0.78 + 0.44 * (0.55 * plasma_n + 0.45 * arms), 0.0)
+        let gentle = 0.72 + 0.52 * (0.55 * ridge_main + 0.45 * arms);
+        (gentle, 0.55 * ridge_main + 0.45 * 0.5, 0.0)
     };
 
     // Región de caída libre (plunging region: r_+ < r < r_in)
     let plunge_factor = if r_cyl < r_in {
-        smoothstep_f64(r_min_plunge, r_in, r_cyl) * 0.40
+        smoothstep_f64(r_min_plunge, r_in, r_cyl) * 0.42
     } else {
         1.0
     };
 
     let f_nt = nt_flux_profile(r_cyl.max(r_in * 1.001), r_in) * plunge_factor;
-    let t_em_k = (cfg.disk_temp_peak_k * f_nt.powf(0.25) * (1.0 - 0.22 * condensed_dust))
-        .clamp(800.0, 45_000.0);
+    // Contraste térmico filamentoso físico: hebras densas calientes (blanco-dorado) y brechas frías (ámbar-rojo)
+    let temp_fil_mod = if cfg.gas_style == 1 {
+        0.68 + 0.55 * filament_hot
+    } else {
+        0.92 + 0.16 * filament_hot
+    };
+    let t_em_k = (cfg.disk_temp_peak_k * f_nt.powf(0.25) * temp_fil_mod * (1.0 - 0.18 * condensed_dust))
+        .clamp(800.0, 48_000.0);
 
     // Coeficiente de extinción volumétrica y emisividad calibrada
     let rho_base = vert * outer_fade * plunge_factor * plasma_mod;
-    let sigma_t = cfg.gas_opacity * (rho_base * 0.80 + 0.55 * vert * outer_fade * condensed_dust);
+    let sigma_t = cfg.gas_opacity * (rho_base * 0.82 + 0.50 * vert * outer_fade * condensed_dust);
     let sigma_s = sigma_t * cfg.scatter_albedo.clamp(0.0, 0.92);
-    let emit_scale = f_nt * vert * outer_fade * plasma_mod * (1.0 - 0.45 * condensed_dust);
+    let emit_scale = f_nt * vert * outer_fade * plasma_mod * (1.0 - 0.40 * condensed_dust);
 
     MediumSample {
         sigma_t,
@@ -649,8 +750,8 @@ fn trace_indirect_bounces(
     acc
 }
 
-/// Cielo estelar determinista en `f64` + banda galáctica J2000 con polvo oscuro para rayos que escapan.
-fn sample_exact_sky_f64(dir: [f64; 3]) -> [f64; 3] {
+/// Cielo estelar determinista en `f64` + banda galáctica J2000 con matiz seleccionable (`0=Neutro`, `1=Verdoso`, `2=Violáceo`).
+fn sample_exact_sky_f64(dir: [f64; 3], sky_tint: u8) -> [f64; 3] {
     let len = (dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]).sqrt().max(1e-12);
     let d = [dir[0] / len, dir[1] / len, dir[2] / len];
 
@@ -672,10 +773,15 @@ fn sample_exact_sky_f64(dir: [f64; 3]) -> [f64; 3] {
         let ridge = 1.0 - (2.0 * n_dust - 1.0).abs();
         let dust_tau = (ridge.powf(1.8) - 0.30).max(0.0) * 8.0 * (-80.0 * b2).exp();
         let bulge = (-16.0 * b2).exp() * gx.max(0.0).powf(2.8);
-        let lum = (0.018 * band_env + 0.055 * bulge) * (0.25 + 1.15 * n_cloud);
-        rgb[0] += lum * 0.96 * (-dust_tau * 0.70).exp();
-        rgb[1] += lum * 0.85 * (-dust_tau * 1.22).exp();
-        rgb[2] += lum * 0.74 * (-dust_tau * 1.88).exp();
+        let lum = (0.016 * band_env + 0.048 * bulge) * (0.25 + 1.15 * n_cloud);
+        let tint = match sky_tint {
+            1 => [0.68, 1.05, 0.88], // Verdoso / Esmeralda (contraste frío con disco dorado)
+            2 => [0.84, 0.72, 1.14], // Violáceo / Índigo
+            _ => [0.96, 0.86, 0.78], // Neutro J2000
+        };
+        rgb[0] += lum * tint[0] * (-dust_tau * 0.75).exp();
+        rgb[1] += lum * tint[1] * (-dust_tau * 1.18).exp();
+        rgb[2] += lum * tint[2] * (-dust_tau * 1.75).exp();
     }
 
     // Estrellas puntuales en 2 escalas (Planck OBAFGKM)
@@ -817,9 +923,9 @@ pub fn trace_exact_kerr_ray(
             let r_cyl_mid = r_mid * th_mid.sin();
             let h_env = disk_scale_height(r_cyl_mid.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, m);
             let crossed_eq = z_prev * z_curr <= 0.0;
-            let in_env = (crossed_eq || z_prev.abs().min(z_curr.abs()) < 3.8 * h_env)
+            let in_env = (crossed_eq || z_prev.abs().min(z_curr.abs()) < 5.0 * h_env)
                 && r_mid >= r_plus * 1.04
-                && r_mid <= r_out * 1.05;
+                && r_mid <= r_out * 1.28;
 
             if in_env {
                 // Posiciones cartesianas de Boyer–Lindquist en los extremos del segmento
@@ -838,7 +944,14 @@ pub fn trace_exact_kerr_ray(
 
                 if seg_len > 1e-6 {
                     let ray_dir = [seg[0] / seg_len, seg[1] / seg_len, seg[2] / seg_len];
-                    let n_sub = if seg_len > 1.2 * h_env { 3 } else { 2 };
+                    // Sub-muestreo adaptativo al espesor del disco (4..8 en núcleo para resolver filamentos finos)
+                    let n_sub = if cfg.gas_style == 1 {
+                        ((seg_len / h_env.max(0.08)).ceil() as usize).clamp(4, 8)
+                    } else if seg_len > 1.2 * h_env {
+                        4
+                    } else {
+                        2
+                    };
                     let ds = seg_len / (n_sub as f64);
 
                     for sub in 0..n_sub {
@@ -949,7 +1062,7 @@ pub fn trace_exact_kerr_ray(
                 } else {
                     [y[2].sin() * y[3].cos(), y[2].sin() * y[3].sin(), y[2].cos()]
                 };
-                let sky = sample_exact_sky_f64(sky_dir);
+                let sky = sample_exact_sky_f64(sky_dir, cfg.sky_tint);
                 hdr[0] += trans * sky[0];
                 hdr[1] += trans * sky[1];
                 hdr[2] += trans * sky[2];
@@ -1158,6 +1271,93 @@ pub fn ffx_rcas_srgb8(src: &[u8], w: u32, h: u32, sharpness: f64) -> Vec<u8> {
     dst
 }
 
+/// Halación / bloom óptico físico multi-escala en espacio lineal HDR `f64` (antes de AgX):
+/// extrae solo altas luces por encima de `threshold` y aplica 3 escalas gaussianas separables
+/// para que el núcleo incandescente y el anillo de fotones irradien sobre los filamentos oscuros.
+fn apply_hdr_optical_bloom_f64(hdr: &mut [[f64; 3]], w: u32, h: u32, strength: f64) {
+    let s = strength.clamp(0.0, 1.5);
+    if s <= 1e-3 || w < 4 || h < 4 {
+        return;
+    }
+    let wi = w as usize;
+    let hi = h as usize;
+    let n = wi * hi;
+    let threshold = 0.85_f64;
+    let knee = 0.35_f64;
+
+    // 1. Extracción suave de altas luces en espacio lineal HDR
+    let mut bright = vec![[0.0_f64; 3]; n];
+    for i in 0..n {
+        let c = hdr[i];
+        let lum = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).max(0.0);
+        let soft = ((lum - threshold + knee).clamp(0.0, 2.0 * knee)).powi(2) / (4.0 * knee + 1e-6);
+        let contrib = (lum - threshold).max(soft) / lum.max(1e-5);
+        if contrib > 0.0 {
+            bright[i] = [c[0] * contrib, c[1] * contrib, c[2] * contrib];
+        }
+    }
+
+    // 2. Tres escalas gaussianas separables (núcleo estrecho + halo medio + halación amplia)
+    let mut bloom_acc = vec![[0.0_f64; 3]; n];
+    let mut tmp = vec![[0.0_f64; 3]; n];
+    let mut pass = vec![[0.0_f64; 3]; n];
+    let scale_px = (w.max(h) as f64 / 640.0).max(0.5);
+    for &(rad_base, weight) in &[(2.5_f64, 0.50_f64), (7.0, 0.32), (16.0, 0.18)] {
+        let sigma = (rad_base * scale_px).clamp(1.0, 24.0);
+        let r = (sigma * 2.5).ceil() as isize;
+        let mut kernel = Vec::with_capacity((2 * r + 1) as usize);
+        let mut ksum = 0.0;
+        for k in -r..=r {
+            let v = (-0.5 * (k as f64 / sigma).powi(2)).exp();
+            kernel.push(v);
+            ksum += v;
+        }
+        for v in &mut kernel {
+            *v /= ksum;
+        }
+        // Pasada horizontal
+        tmp.par_chunks_mut(wi).enumerate().for_each(|(y, row_out)| {
+            let row_in = &bright[y * wi..(y + 1) * wi];
+            for (x, out) in row_out.iter_mut().enumerate() {
+                let mut acc = [0.0_f64; 3];
+                for (ki, &kw) in kernel.iter().enumerate() {
+                    let nx = (x as isize + ki as isize - r).clamp(0, wi as isize - 1) as usize;
+                    let c = row_in[nx];
+                    acc[0] += c[0] * kw;
+                    acc[1] += c[1] * kw;
+                    acc[2] += c[2] * kw;
+                }
+                *out = acc;
+            }
+        });
+        // Pasada vertical
+        pass.par_chunks_mut(wi).enumerate().for_each(|(y, row_out)| {
+            for (x, out) in row_out.iter_mut().enumerate() {
+                let mut acc = [0.0_f64; 3];
+                for (ki, &kw) in kernel.iter().enumerate() {
+                    let ny = (y as isize + ki as isize - r).clamp(0, hi as isize - 1) as usize;
+                    let c = tmp[ny * wi + x];
+                    acc[0] += c[0] * kw;
+                    acc[1] += c[1] * kw;
+                    acc[2] += c[2] * kw;
+                }
+                *out = acc;
+            }
+        });
+        for i in 0..n {
+            bloom_acc[i][0] += pass[i][0] * weight;
+            bloom_acc[i][1] += pass[i][1] * weight;
+            bloom_acc[i][2] += pass[i][2] * weight;
+        }
+    }
+
+    for i in 0..n {
+        hdr[i][0] += bloom_acc[i][0] * s;
+        hdr[i][1] += bloom_acc[i][1] * s;
+        hdr[i][2] += bloom_acc[i][2] * s;
+    }
+}
+
 /// Renderiza un único fotograma exacto `f64` en paralelo con `rayon` usando muestreo QMC R2.
 pub fn render_exact_frame(
     index: usize,
@@ -1228,11 +1428,14 @@ pub fn render_exact_frame(
         })
         .collect();
 
-    let hdr_final: Vec<[f64; 3]> = if cfg.ffx_denoise && spp < 8 {
+    let mut hdr_final: Vec<[f64; 3]> = if cfg.ffx_denoise && spp < 8 {
         ffx_atrous_denoise_hdr(&pixels, w, h)
     } else {
         pixels.iter().map(|p| p.hdr_rgb).collect()
     };
+    if cfg.bloom_strength > 1e-3 {
+        apply_hdr_optical_bloom_f64(&mut hdr_final, w, h, cfg.bloom_strength);
+    }
 
     let mut rgba8 = Vec::with_capacity((w * h * 4) as usize);
     for rgb in &hdr_final {
@@ -1397,6 +1600,8 @@ mod tests {
             spp: 1,
             path_bounces: 0,
             gas_style: 0,
+            bloom_strength: 0.18,
+            sky_tint: 0,
             rtol: 1e-6,
             max_steps: 2_400,
             ..ExactMovieConfig::default()
@@ -1475,6 +1680,53 @@ mod tests {
                 "gas_style={gas_style}: falta asimetría Doppler g^4 (left={left_flux:.3}, right={right_flux:.3})"
             );
         }
+    }
+
+    #[test]
+    fn exact_textured_disk_has_high_filament_contrast_and_hdr_bloom() {
+        let cfg = ExactMovieConfig {
+            width: 120,
+            height: 68,
+            spin: 0.90,
+            cam_r0: 36.0,
+            cam_theta0: 82.0_f64.to_radians(),
+            spp: 1,
+            path_bounces: 0,
+            gas_style: 1,
+            bloom_strength: 0.18,
+            sky_tint: 1,
+            rtol: 1e-6,
+            max_steps: 2_200,
+            ..ExactMovieConfig::default()
+        };
+        let frame = render_exact_frame(0, 0.0, 0.0, &cfg);
+        let shadow = frame.shadow_fraction();
+        assert!(
+            shadow > 0.005 && shadow < 0.08,
+            "shadow_fraction fuera de rango: {shadow:.4}"
+        );
+        assert!(frame
+            .pixels
+            .iter()
+            .all(|p| p.hdr_rgb.iter().all(|v| v.is_finite())));
+
+        // Contraste filamentoso local en el disco (no debe colapsar a gas homogéneo cremoso)
+        let mut disk_lums: Vec<f64> = frame
+            .pixels
+            .iter()
+            .filter(|p| p.n_crossings >= 1 && !p.captured)
+            .map(|p| 0.2126 * p.hdr_rgb[0] + 0.7152 * p.hdr_rgb[1] + 0.0722 * p.hdr_rgb[2])
+            .filter(|&l| l > 1e-4)
+            .collect();
+        assert!(disk_lums.len() > 80, "muy pocos píxeles de disco: {}", disk_lums.len());
+        disk_lums.sort_by(|a, b| a.total_cmp(b));
+        let p20 = disk_lums[disk_lums.len() / 5];
+        let p90 = disk_lums[(disk_lums.len() * 9) / 10];
+        let contrast_ratio = p90 / p20.max(1e-6);
+        assert!(
+            contrast_ratio > 6.0,
+            "contraste filamentoso demasiado plano en Medio texturizado: p90/p20 = {contrast_ratio:.2}"
+        );
     }
 
     #[test]

@@ -227,6 +227,35 @@ impl StarBackgroundMode {
     }
 }
 
+/// Matiz/gama opcional de la banda galáctica (Vía Láctea) para contrastarla del disco.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum GalacticTint {
+    #[default]
+    Neutral,
+    Greenish,
+    Violet,
+}
+
+impl GalacticTint {
+    pub const ALL: [Self; 3] = [Self::Neutral, Self::Greenish, Self::Violet];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Neutral => "Neutro",
+            Self::Greenish => "Verdoso",
+            Self::Violet => "Violáceo",
+        }
+    }
+
+    pub fn as_id(self) -> u8 {
+        match self {
+            Self::Neutral => 0,
+            Self::Greenish => 1,
+            Self::Violet => 2,
+        }
+    }
+}
+
 /// Parámetros avanzados editables en vivo (materia/disco, fluido 2D, cielo y post-proceso HDR).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -269,6 +298,8 @@ pub struct AdvancedParams {
     pub galactic_band: bool,
     /// Intensidad independiente de la banda galáctica difusa (`0.0`–`1.0`, default `0.25`, R14.2-fix2).
     pub galactic_band_intensity: f64,
+    /// Matiz opcional de la Vía Láctea (`Neutro` / `Verdoso` / `Violáceo`).
+    pub galactic_tint: GalacticTint,
     /// Masa de referencia del observador `[M_sol]` (se actualiza solo al cambiar preset de masa
     /// o pulsar "Reencuadrar observador"). El shader mantiene `u_m = 1.0` y escala `cam_pos / (mass_sun / ref_mass_sun)`.
     pub ref_mass_sun: f64,
@@ -332,6 +363,7 @@ impl Default for AdvancedParams {
             star_exposure: 1.25,
             galactic_band: true,
             galactic_band_intensity: 0.55,
+            galactic_tint: GalacticTint::Neutral,
             ref_mass_sun: DISPLAY_MASS_SUN,
             temp_mass_coupling: true,
             disk_enabled: true,
