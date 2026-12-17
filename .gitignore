@@ -2,3 +2,5 @@ node_modules/
 .browser-tmp/
 tmp-sabotage/
 .opencode/
+
+wasm/frontend/target/

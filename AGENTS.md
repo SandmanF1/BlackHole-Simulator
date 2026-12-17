@@ -13,7 +13,7 @@ Simulador relativista navegable de agujero negro Schwarzschild/Kerr con rigor f�
 - **Higiene al cerrar fase:** archivar evidencia extensa/obsoleta en `docs/plans/archive/` y mantener `PLAN.md`/`progress.md` compactos; no mantener referencias a tecnologías retiradas en documentos activos.
 
 ## Arquitectura y física (resumen; detalle en `PLAN.md`)
-- **Tres capas independientes:** `src/physics/` (motor de físicas JS puro, **intacto**), `src/render/` (WebGPU/WGSL), `src/frontend/` (UI/orquestación; lógica pura compilada a WASM en W3). Un agente de capa solo edita `src/<capa>/**` y `tests/<capa>/**`; archivos compartidos son contrato de integración. Tests: `npm run test:physics|render|frontend|integration`. `physics` no importa capas superiores; `render` no importa `frontend`.
+- **Tres capas independientes:** `src/physics/` (motor de físicas JS puro, **intacto**), `src/render/` (WebGPU/WGSL), `src/frontend/` (shell DOM/GPU + lógica pura compilada a `dist/frontend.wasm` desde `wasm/frontend/`). Un agente de capa solo edita `src/<capa>/**` y `tests/<capa>/**`; archivos compartidos son contrato de integración. Tests: `npm run test:physics|render|frontend|integration`. `physics` no importa capas superiores; `render` no importa `frontend`.
 - **Físicas actuales:** unidades geométricas `G=c=1`, `M` parametrizada (default 1), conversión física CODATA en presentación; sin UI, GPU, red ni I/O. Render solo consume estado (solo lectura).
 - **Determinismo:** PRNG con semilla inyectada; estado serializable canónico; doble replay idéntico; `-0`→`0`; `NaN` aborta; errores explícitos.
 - **Separación ciencia/arte:** por defecto modo científico físicamente justificado (Kerr 3D exacto con Carter, disco Page–Thorne/NT para `a*`, factor `g` exacto, `I_obs=g⁴I_em`, `T_obs=gT`, Planck por banda visible, transferencia emisión/absorción); tintes/bloom agresivo/procedural artístico solo en presets opcionales etiquetados.
@@ -26,7 +26,7 @@ Simulador relativista navegable de agujero negro Schwarzschild/Kerr con rigor f�
 - Fronteras: `ticks=0`, listas vacías, `seconds=0`, esquinas exactas (`r=r_s`, `b=b_crit`), dominios inválidos.
 - Anti reward-hacking: runners/tests/archivos de invariantes son contrato; ante fallo se corrige el código, nunca se relaja la prueba; en fallo reportar invariante + semilla/parámetros exactos + comando mínimo.
 - Render: validación WGSL sin errores, golden/paridad con referencia, presets de calidad y benchmark GPU reproducible; no considerar un render válido solo por compilar. Gate browser headless con WebGPU SwiftShader (`--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --enable-unsafe-swiftshader`).
-- `./verify.sh` (tests + oráculo) + `npm run build` + gate browser deben quedar verdes antes de cerrar cada tarea; en W3 incluir build/carga WASM.
+- `./verify.sh` (tests + oráculo) + `npm run build` (`tools/build-wasm.sh` + bundle) + gate browser deben quedar verdes antes de cerrar cada tarea.
 
 ## Referencias
 - `PLAN.md` — alcance, arquitectura objetivo, roadmap W0–W4 y contrato de verificación.

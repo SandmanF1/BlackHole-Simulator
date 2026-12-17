@@ -54,7 +54,7 @@ test('bundle: salida válida y estricta — compila sin ejecutarse (entrada real
   assert.doesNotThrow(() => new vm.Script(code, { filename: 'blackhole.js' }), 'sintaxis válida');
   assert.ok(code.includes('"use strict";'), 'factory en modo estricto');
   assert.ok(code.startsWith('// dist/blackhole.js — generado por tools/bundle.mjs'), 'cabecera de generado');
-  // W2.4: main.js cablea el grafo real — 26 módulos (WebGPU: sin gl/shaders GLSL;
+  // W3: main.js cablea el grafo real — 28 módulos (WebGPU + frontend WASM;
   // (entrada + config + sim + gl + render + hud + camera + input + shaders +
   // audio + transitivos: state, ship, gravity, integrator, observables, rng,
   // units, checks, vec, hooks + spectrum vía shaders, T16.2 + kerr vía gravity,
@@ -65,6 +65,7 @@ test('bundle: salida válida y estricta — compila sin ejecutarse (entrada real
   assert.deepEqual(ids, [
     'frontend/audio.js', 'frontend/hooks.js', 'frontend/hud.js', 'frontend/input.js',
     'frontend/keymap.js', 'frontend/main.js', 'frontend/panel.js', 'frontend/settings.js',
+    'frontend/wasm.js', 'frontend/wasm_bytes.js',
     'physics/checks.js', 'physics/config.js', 'physics/gravity.js', 'physics/integrator.js',
     'physics/kerr.js', 'physics/observables.js', 'physics/rng.js', 'physics/ship.js',
     'physics/sim.js', 'physics/spectrum.js', 'physics/state.js', 'physics/units.js',
@@ -77,7 +78,7 @@ test('bundle: CLI sin argumentos == API sobre src/main.js (contrato del gate)', 
   const out = join(REPO, 'dist', 'blackhole.js');
   const res = spawnSync(process.execPath, [join(REPO, 'tools', 'bundle.mjs')], { encoding: 'utf8' });
   assert.equal(res.status, 0, `CLI falló: ${res.stderr}`);
-  assert.match(res.stdout, /bundle: .* -> .* \(26 módulos\)/);
+  assert.match(res.stdout, /bundle: .* -> .* \(28 módulos\)/);
   const fromCli = readFileSync(out, 'utf8');
   const fromApi = buildBundle({ entry: join(REPO, 'src', 'frontend', 'main.js'), root: join(REPO, 'src') });
   assert.equal(fromCli, fromApi, 'CLI y API producen el mismo bundle');
