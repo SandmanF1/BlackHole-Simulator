@@ -1,104 +1,69 @@
-# PLAN_R9_R13.md — Ciclo de Refinamiento (BlackHole/Alone — rama `rust`)
+# PLAN_R14_R15.md — Catálogo Estelar Real y Clases Astrofísicas con Jets Relativistas (BlackHole/Alone — rama `rust`)
 
-Continuación directa tras completar el plan maestro `R0`–`R8` (tag recomendado: `v1.0-rust-core`).  
-**Regla de oro:** Ninguna tarea de este ciclo puede relajar la precisión científica de `bh-physics` (`f64`), alterar la paridad del oráculo (`tests/fixtures/oracle-v1.json`) ni romper la compilación `wasm32-unknown-unknown` de los crates núcleo (`bh-physics`, `bh-render`, `bh-frontend-core`, `bh-grmhd`, `bh-web`).
-
----
-
-## Paso 0 — Punto de control inmutable
-Antes de iniciar `R9`:
-```bash
-git tag -a v1.0-rust-core -m "Plan maestro R0-R8 completo"
-./verify-rust.sh
-```
-Verificar visualmente en `bh-native` el perfil delgado `H/R = 0.025` de `R7.7-fix4`.
+Continuación directa tras completar el ciclo de refinamiento `R9`–`R13` (tag recomendado: `v2.0-rust-refined`).  
+**Regla de oro:** Mantener intacta la física `f64` en `bh-physics`, la paridad del oráculo (`tests/fixtures/oracle-v1.json`) y la compilación `wasm32-unknown-unknown` de los crates núcleo (`bh-physics`, `bh-render`, `bh-frontend-core`, `bh-grmhd`, `bh-web`). Ningún crate núcleo puede usar `std::fs` ni `std::thread`.
 
 ---
 
-## R9 — Acabado cinematográfico Panel (c) y óptica HDR (Doppler + beaming completos)
-**Objetivo:** Alcanzar el acabado visual de `Example.jpg` (panel c) conservando intactos $T_{\text{obs}} = g T_{\text{em}}$ e $I_{\text{obs}} = g^4 I_{\text{em}}$. Todo contenido en `bh-render` y `bh-frontend-core`.
+## R14 — Catálogo Estelar Real con Lente Gravitacional Exacta (`.bhcat`)
+**Objetivo:** Sustituir el fondo procedural limitado por un catálogo astronómico real (HYG v3 / Hipparcos / Gaia DR3) indexado espacialmente en GPU para conservar nitidez extrema incluso bajo fuerte magnificación gravitacional (anillos de Einstein e imágenes secundarias).
 
-### [x] R9.1 — Tonemapping AgX + exposición HDR
-- **Archivos:** `assets/shaders/compose.wgsl`, `crates/bh-render/src/uniforms.rs`, `crates/bh-frontend-core/src/settings.rs`, `crates/bh-native/src/app.rs`.
+### [ ] R14.1 — Pipeline offline y formato binario `.bhcat`
+- **Archivos:** `tools/build_star_catalog.py` (nuevo), `crates/bh-render/src/star_catalog.rs` (nuevo, `wasm32`-safe).
 - **Implementación:**
-  - Añadir selector de *tonemapping* (`AgX` por defecto / `ACES`) en `ComposeUniforms` y en el panel.
-  - Implementar curva **AgX** (matriz *inset*, sigmoide de alto rango dinámico y matriz *outset*) para evitar el viraje a cian en el ala azul de alto *beaming* y preservar detalle en las hebras tenues del ala que se aleja.
-  - Añadir control de exposición manual (`EV`) y auto-exposición logarítmica opcional con adaptación temporal suave.
-- **Gate:** `./verify-rust.sh` verde (0 warnings, `wasm32` OK) + commit `R9.1: tonemapping AgX y control de exposición HDR`.
+  - Definir el formato binario compacto `BHCAT001` (`#[repr(C)]`, *little-endian*, alineado para `bytemuck`):
+    - **Cabecera (`BhCatHeader`, 32 B):** `magic = *b"BHCAT001"`, `star_count: u32`, `grid_res: u32` (p. ej. `64` por cara de cubemap), `min_mag: f32`, `max_mag: f32`, `flags: u32`, padding.
+    - **Registro por estrella (`StarRecord`, 24 B o `32 B` alineado `vec4`):** dirección unitaria `(dir_x, dir_y, dir_z)`, magnitud visual aparente $m_V$, temperatura efectiva $T_{\text{eff}}$ en Kelvin (calculada desde índice `B-V` con la fórmula de Ballesteros si no viene dada) y flujo lineal precalculado.
+    - **Índice espacial precomputado (grilla en cubemap `6 × grid_res × grid_res`):** tabla de celdas `(offset: u32, count: u32)` apuntando al arreglo de estrellas ya ordenadas por celda.
+  - Implementar `tools/build_star_catalog.py` para convertir un CSV de HYG v3 (o subconjunto Gaia DR3 con $G < 11$) a `assets/catalog/stars_hyg.bhcat` (~2–4 MB), más un generador determinista mínimo embebido en Rust como *fallback* si el archivo externo no está presente.
+- **Gate:** Tests unitarios en `bh-render` validando lectura de `BHCAT001`, unicidad de rangos `(offset, count)` y conservación de conteo de estrellas + `./verify-rust.sh` verde + commit `R14.1: formato binario BHCAT001, conversor offline y grilla espacial en cubemap`.
 
-### [x] R9.2 — PSF de lente multi-escala (pirámide Dual-Kawase)
-- **Archivos:** `assets/shaders/bright.wgsl`, `assets/shaders/blur.wgsl`, `crates/bh-render/src/pipeline.rs`.
+### [ ] R14.2 — Búsqueda en GPU, colorimetría Planck y PSF nítida
+- **Archivos:** `crates/bh-render/src/pipeline.rs`, `assets/shaders/scene.wgsl`, `crates/bh-frontend-core/src/settings.rs`.
 - **Implementación:**
-  - Sustituir el blur gaussiano corto por una pirámide *dual-Kawase* de 4–5 niveles (downsample + upsample en texturas `Rgba16Float` a resoluciones decrecientes).
-  - Calibrar el peso de niveles para lograr un núcleo estrecho y un halo ancho de baja energía que acompañe el pico asimétrico de $g^4$ sin lavar la sombra del horizonte ni el contraste de los filamentos.
-- **Gate:** `./verify-rust.sh` verde + verificación de que `black_frac` en `probe` no se degrada + commit `R9.2: PSF de lente multi-escala dual-Kawase en pipeline HDR`.
-
-### [x] R9.3 — Filamentos keplerianos finos y nitidez del anillo de fotones ($n \ge 1, 2$)
-- **Archivos:** `assets/shaders/scene.wgsl`, `crates/bh-render/src/pipeline.rs`.
-- **Implementación:**
-  - Refinar la estructura filamentosa del disco analítico (`KinematicAnalytic`) con múltiples estratos radiales finos en coordenadas log-polares con cizalladura diferencial ($\phi - \Omega_{\text{Kerr}}(r)t$) y semitransparencia en bordes.
-  - Añadir supermuestreo selectivo (2×–4× sub-rayos) únicamente en píxeles de alto gradiente o cercanos a $b_{\text{crit}}$ para resolver el anillo de fotones continuo de 1–2 px sin penalizar el resto del frame.
-- **Gate:** `./verify-rust.sh` verde + test de regresión GPU (`0 NaN`, paridad de sombra y asimetría de beaming) + commit `R9.3: filamentos keplerianos y AA selectivo en anillo de fotones`.
+  - Subir los buffers `star_cells` (`storage, read`) y `star_records` (`storage, read`) en `bh-render` (100% compatible con WebGPU / `wasm32`).
+  - En `assets/shaders/scene.wgsl`, cuando un rayo escapa al infinito con dirección asintótica $\hat{d}_\infty$:
+    - Mapear $\hat{d}_\infty$ a su cara y celda `(face, u, v)` en el cubemap y consultar la vecindad $3 \times 3$ (evitando cortes en bordes de celda).
+    - Evaluar la distancia angular $\Delta\theta$ a cada estrella de la celda y proyectarla con una PSF analítica nítida (núcleo gaussiano dependiente del tamaño angular del píxel + halo tenue) escalada por su flujo físico $10^{-0.4 (m_V - m_0)}$.
+    - Consultar la **LUT de Planck** existente con $T_{\text{eff}}$ (aplicando corrimiento Doppler/aberración si el observador/nave tiene velocidad relativista).
+  - Añadir selector en `settings.rs` y `bh-native`: `Fondo estelar: Catálogo real (.bhcat) | Procedural` + slider de exposición estelar y toggle de **banda galáctica difusa** opcional (mapa equirectangular ligero para polvo y estrellas no resueltas).
+- **Gate:** Test de regresión GPU en `bh-native` con disco apagado verificando estrellas visibles, ausencia de `NaN`/`Inf`, 0 errores de validación `wgpu` y conservación de `black_frac` + `./verify-rust.sh` verde + commit `R14.2: renderizado de catálogo estelar real con lente gravitacional y LUT de Planck`.
 
 ---
 
-## [x] R10 — Presets astrofísicos y perfiles de usuario
-**Objetivo:** Unificar parámetros de agujero negro, disco, emisión, cámara y calidad en perfiles reproducibles.
+## R15 — Jets Relativistas y Nuevas Clases Astrofísicas de Agujeros Negros
+**Objetivo:** Incorporar un módulo físico de jets bipolares relativistas (mecanismo Blandford–Znajek) y ampliar el catálogo de presets de `R10` con las principales clases observacionales de agujeros negros.
 
-- **Archivos:** `crates/bh-frontend-core/src/presets.rs` (nuevo, `wasm32`-safe), `crates/bh-native/src/app.rs`.
+### [ ] R15.1 — Módulo volumétrico de Jet Relativista en `scene.wgsl`
+- **Archivos:** `crates/bh-render/src/uniforms.rs`, `assets/shaders/scene.wgsl`, `crates/bh-frontend-core/src/settings.rs`, `crates/bh-native/src/app.rs`.
 - **Implementación:**
-  - Definir `SimulationPreset` (`Serialize`, `Deserialize`) con catálogo integrado:
-    1. **Schwarzschild canónico** ($a_* = 0.000$, $10\,M_\odot$, Page–Thorne, $\theta_0 = 75^\circ$).
-    2. **Límite de Thorne** ($a_* = +0.998$, $10\,M_\odot$, Page–Thorne, $\theta_0 = 82^\circ$).
-    3. **Kerr retrógrado** ($a_* = -0.900$, $10\,M_\odot$, $r_{\text{ISCO}} \approx 8.72\,M$).
-    4. **Kerr extremal** ($a_* \approx 0.9999$, nota pedagógica sobre límite NHEK).
-    5. **Super-extremal ($|a_*| > 1$):** bloqueado por censura cósmica débil con mensaje explicativo en la UI.
-    6. **Binaria X estelar (tipo Cyg X-1)** ($21\,M_\odot$, $a_* = +0.950$, $\theta_0 = 27^\circ$).
-    7. **Sgr A\* (RIAF / SANE)** ($4.3\times 10^6\,M_\odot$, $a_* = +0.500$, $\theta_0 = 30^\circ$).
-    8. **M87\* (EHT / MAD)** ($6.5\times 10^9\,M_\odot$, $a_* = +0.900$, $\theta_0 = 17^\circ$).
-    9. **Anillos de fotones (laboratorio)** ($a_* = +0.940$, $\theta_0 = 88^\circ$, disco estrecho).
-  - Contrato de honestidad: si un preset GRMHD no tiene `.bhvol` externo cargado, mostrar etiqueta explícita del sustituto activo.
-  - Persistencia de perfiles personalizados del usuario en `~/.config/blackhole-sim/presets/*.json` solo en `bh-native`.
-- **Gate:** Tests unitarios de serialización y validación en `bh-frontend-core` + `./verify-rust.sh` verde + commit `R10: catálogo de presets astrofísicos y perfiles JSON`.
+  - Añadir parámetros de jet en `SceneUniforms` (respetando alineación 16 B y `offset_of!`):
+    - `jet_enabled: u32`, `jet_lorentz_gamma: f32` ($\Gamma \in [1.5, 15.0]$), `jet_opening_angle: f32`, `jet_power_scale: f32`, `jet_spectral_alpha: f32` (índice espectral sincrotrón $\alpha \approx 0.6\text{–}0.8$).
+  - Implementar en `scene.wgsl` la emisión volumétrica de dos chorros polares alineados con el eje de espín $\pm z$:
+    - **Geometría parabólica/cónica:** embudo con radio $R_{\text{jet}}(z) = R_0 (1 + |z|/z_0)^p$ ($p \approx 0.5\text{–}0.7$) con estructura de vaina brillante (*limb-brightened*) y turbulencia advectada hacia afuera a velocidad $\beta = \sqrt{1 - 1/\Gamma^2}$ controlada por `t_sim`.
+    - **Beaming Doppler relativista exacto:** calcular el ángulo $\psi$ entre la velocidad del jet $\vec{\beta}$ y la dirección local del fotón hacia el observador, aplicando:
+      $$\delta = \frac{1}{\Gamma (1 - \beta \cos\psi)}, \qquad I_{\text{obs}} \propto \delta^{3+\alpha} I_{\text{em}}$$
+      de modo que al orientar la cámara de lado se observen ambos chorros asimétricos (Cuásar) y al apuntar casi de frente hacia el polo el chorro entrante domine dramáticamente mientras el contrajet se desvanece (Blázar).
+    - **Acoplamiento con el espín $a_*$:** escalar la potencia física base del jet con la eficiencia Blandford–Znajek ($\propto \Omega_H^2 \propto a_*^2 / r_+^2$), desactivándose de forma natural si $a_* = 0$.
+- **Gate:** Test de regresión GPU comparando brillo del jet a inclinación lateral ($\theta_0 = 60^\circ$) vs. polar ($\theta_0 = 5^\circ$) verificando el aumento de flujo por *beaming* relativista y 0 `NaN`/`Inf` + `./verify-rust.sh` verde + commit `R15.1: módulo volumétrico de jets relativistas Blandford-Znajek con beaming Doppler`.
 
----
-
-## [x] R11 — Optimización de fluidez (meta: 60 FPS en 1080p en RX 7600)
-**Objetivo:** Llevar `KinematicAnalytic` (actualmente `23.0 FPS` en 1080p Media) y `Grmhd4D` (`32.9 FPS`) a $\ge 60\text{ FPS}$ en 1080p sin sacrificar precisión de sombra.
-
-- **Archivos:** `assets/shaders/scene.wgsl`, `crates/bh-render/src/pipeline.rs`, `crates/bh-frontend-core/src/settings.rs`.
+### [ ] R15.2 — Catálogo ampliado de clases de agujeros negros
+- **Archivos:** `crates/bh-frontend-core/src/presets.rs`, `crates/bh-native/src/app.rs`.
 - **Implementación:**
-  - **Bloom a media resolución:** ejecutar `bright` y la pirámide *dual-Kawase* comenzando en `width/2 × height/2`.
-  - **Empty-space skipping y paso adaptativo:** acelerar el paso geodésico cuando el rayo está lejos de la esfera de fotones y fuera de la caja del disco/toro, conservando paso fino cerca de $b_{\text{crit}}$ y del plano ecuatorial.
-  - **Resolución dinámica opcional / TAA en cámara estática:** escala interna configurable (`0.75×`–`1.0×`) con modo `Interactivo` / `Científico` / `Captura`.
-- **Gate:** `./verify-rust.sh --bench` verde, tabla comparativa antes/después en `progress.md`, paridad de sonda intacta + commit `R11: optimización 1080p (bloom half-res, empty-space skipping y pasos adaptativos)`.
-
----
-
-## [x] R12 — GRMHD real y emisión no térmica (sincrotrón)
-**Objetivo:** Habilitar visualización de datos GRMHD reales (Athena++ / BHAC / HARM3D) con emisión físicamente acorde a flujos ópticamente delgados.
-
-- **Archivos:** `tools/hdf5_to_bhvol.py`, `crates/bh-grmhd/`, `assets/shaders/scene.wgsl`.
-- **Implementación:**
-  - Validar `tools/hdf5_to_bhvol.py` contra un snapshot real evolucionado (turbulencia MRI) a resolución `128×96×64` o superior con malla polar estirada hacia el ecuador.
-  - Añadir canal de emisión sincrotrón térmica aproximada (dependiente de densidad $n_e$, temperatura electrónica $T_e$ y campo magnético $|B|$ almacenado en `.bhvol`) seleccionable frente a Planck térmico en modo `Grmhd4D`.
-- **Gate:** Test de carga y renderizado headless sin `NaN` + `./verify-rust.sh` verde + commit `R12: soporte sincrotrón y validación con snapshots GRMHD reales`.
-
----
-
-## [x] R13 — Entrega Web (`bh-web`) y cierre v2
-**Objetivo:** Exponer el núcleo Rust/WGPU en navegador manteniendo una sola fuente de verdad.
-
-- **Archivos:** `crates/bh-web/`, documentación HTML.
-- **Implementación:**
-  - Conectar `bh-web` (`wasm32-unknown-unknown`) a un harness WebGPU mínimo para validar el renderizador en navegador.
-  - Actualizar `Documentación.html` y `progress.md` con benchmarks finales y guía de presets/modos.
-- **Gate:** Build `wasm32` funcional + `./verify-rust.sh` verde + tag `v2.0-rust-refined`.
+  - Ampliar `SimulationPreset` (de `R10`) con soporte para `disk_enabled: bool`, `jet_params` y `star_catalog_mode`, añadiendo las siguientes clases astrofísicas listas para un clic:
+    1. **Sin disco (lente gravitacional pura / errante):** disco apagado, catálogo estelar real activo, ideal para observar sombra pura, constelaciones deformadas y anillos de Einstein.
+    2. **Supermasivo inactivo (Sgr A\* / M87\*):** $M \sim 4.3\times 10^6\text{–}6.5\times 10^9\,M_\odot$, flujo ópticamente delgado (RIAF/GRMHD sincrotrón), jet apagado (Sgr A\*) o moderado (M87\*).
+    3. **Cuásar (QSO / AGN):** $M = 10^9\,M_\odot$, $a_* = 0.95$, disco interno muy caliente y luminoso, jet bipolar colimado ($\Gamma = 6.0$), inclinación $\theta_0 = 55^\circ$.
+    4. **Blázar (tipo 3C 273 / OJ 287):** $M = 5\times 10^8\,M_\odot$, $a_* = 0.98$, jet relativista intenso ($\Gamma = 12.0$) apuntando casi directo a cámara ($\theta_0 = 5^\circ$), mostrando *beaming* extremo y contrajet suprimido.
+    5. **Microcuásar (tipo GRS 1915+105):** $M = 12\,M_\odot$, $a_* = 0.95$, disco delgado de evolución rápida, jet fino ($\Gamma = 3.0$), inclinación $\theta_0 = 65^\circ$.
+    6. *(Opcional)* **Disco Megamáser (tipo NGC 4258):** $M = 3.9\times 10^7\,M_\odot$, disco molecular delgado casi de canto ($\theta_0 = 86^\circ$) en modo falso color de microondas/radio etiquetado explícitamente.
+  - Exponer selector agrupado por categoría en el panel `egui` con una breve nota física de 1 línea explicando qué caracteriza al objeto activo.
+- **Gate:** Tests unitarios en `bh-frontend-core` validando todos los nuevos presets y su serialización JSON + `./verify-rust.sh --bench` verde + actualización de `progress.md` y `Documentación.html` + commit `R15.2: presets de Cuásar, Blázar, Microcuásar, Supermasivo y Sin disco`.
 
 ---
 
 ## Reglas de ejecución para el agente
-1. Ejecutar los hitos de forma estrictamente secuencial (`R9.1 → R9.2 → R9.3 → R10 → ...`).
-2. Usar siempre `./tools/cargo.sh` y verificar `./verify-rust.sh` (0 warnings, `wasm32` OK) antes de cada commit.
-3. Registrar cambios, métricas/benchmarks y lecciones en `progress.md` al cerrar cada sub-ticket.
-4. Detenerse (**STOP**) y reportar tras cerrar **R9** completo para revisión visual antes de continuar con `R10`.
+1. Ejecutar en orden estricto: `R14.1 → R14.2 → R15.1 → R15.2`.
+2. Usar siempre `./tools/cargo.sh` y validar `./verify-rust.sh` (0 warnings, `wasm32` OK) en cada commit.
+3. Mantener el rendimiento en 1080p dentro del presupuesto de `R11` (registrar impacto en FPS del catálogo estelar y de los jets en `progress.md`).
+4. Detenerse (**STOP**) tras `R14.2` para verificar visualmente los anillos de Einstein sobre el catálogo real antes de pasar a `R15`.
