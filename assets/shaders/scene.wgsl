@@ -341,25 +341,35 @@ fn nullAccel(p: vec3<f32>, h2: f32) -> vec3<f32> {
   return acc;
 }
 
-fn kerrRdd(ri: f32, lam: f32, a: f32) -> f32 {
-  if (ri <= 0.1) { return 0.0; }
-  let ri2 = ri * ri;
-  let dl = ri2 - 2.0 * U.uM * ri + a * a;
+fn kerrRdd3D(r: f32, h2: f32, lam: f32, a: f32) -> f32 {
+  if (r <= 0.1) { return 0.0; }
+  let r2 = r * r;
+  let dl = r2 - 2.0 * U.uM * r + a * a;
   if (dl <= 1e-4) { return 0.0; }
+  let Q = max(h2 - lam * lam, 0.0);
   let la = lam - a;
-  let P = ri2 + a * a - a * lam;
-  let R3 = P * P - dl * la * la;
-  let Rp = 4.0 * ri * P - 2.0 * (ri - U.uM) * la * la;
-  let ri4 = ri2 * ri2;
-  return clamp(Rp / (2.0 * ri4) - 2.0 * R3 / (ri4 * ri), -1e3, 1e3);
+  let K = la * la + Q;
+  let P = r2 + a * a - a * lam;
+  let R3 = P * P - dl * K;
+  let Rp = 4.0 * r * P - 2.0 * (r - U.uM) * K;
+  let r4 = r2 * r2;
+  let rddKerr = Rp / (2.0 * r4) - 2.0 * R3 / (r4 * r);
+  let rddSchw = h2 / (r2 * r) - 3.0 * U.uM * h2 / r4;
+  return clamp(rddKerr - rddSchw, -1e3, 1e3);
 }
 
-fn kerrPhid(ri: f32, lam: f32, a: f32) -> f32 {
-  if (ri <= 0.1) { return 0.0; }
-  let ri2 = ri * ri;
-  let dl = ri2 - 2.0 * U.uM * ri + a * a;
-  if (dl <= 1e-4) { return 0.0; }
-  return clamp((lam - 2.0 * U.uM * (lam - a) / ri) / dl, -1e3, 1e3);
+fn nullAccelKerr(p: vec3<f32>, h2: f32, lam: f32, a: f32) -> vec3<f32> {
+  let r2 = dot(p, p);
+  let r = sqrt(max(r2, 1e-8));
+  let base = nullAccel(p, h2);
+  let dRad = kerrRdd3D(r, h2, lam, a);
+  return base + (dRad / r) * p;
+}
+
+fn frameDragOmega(r: f32, a: f32) -> f32 {
+  let r3 = r * r * r;
+  let a2 = a * a;
+  return (2.0 * U.uM * a) / max(r3 + a2 * r + 2.0 * U.uM * a2, 1e-4);
 }
 
 
@@ -380,26 +390,6 @@ fn kerrPhid(ri: f32, lam: f32, a: f32) -> f32 {
   let cv = cross(pos, vel);
   let h2 = dot(cv, cv);
   let lam = cv.z;
-  var kRi = 0.0;
-  var kPhi = 0.0;
-  var kRdot = 0.0;
-  var kZ = 0.0;
-  var kZdot = 0.0;
-  if (U.uSpin > 0.0) {
-    kRi = length(pos.xy);
-    kPhi = atan2(pos.y, pos.x);
-    kZ = pos.z;
-    kZdot = vel.z;
-    if (kRi > 0.0) {
-      let aK = U.uSpin * U.uM;
-      let dl0 = kRi * kRi - 2.0 * U.uM * kRi + aK * aK;
-      let la0 = lam - aK;
-      let P0 = kRi * kRi + aK * aK - aK * lam;
-      let R30 = P0 * P0 - dl0 * la0 * la0;
-      let rad0 = dot(pos.xy, vel.xy);
-      kRdot = select(1.0, -1.0, rad0 < 0.0) * sqrt(max(R30, 0.0)) / (kRi * kRi);
-    }
-  }
   var captured = 0.0;
   var diskAcc = vec3<f32>(0.0);
   var trans = 1.0;
@@ -415,30 +405,21 @@ fn kerrPhid(ri: f32, lam: f32, a: f32) -> f32 {
     let pz = pos.z;
     if (U.uSpin > 0.0) {
       let aK = U.uSpin * U.uM;
-      let ri0 = kRi;
-      let w = kRdot;
-      let f1 = kerrRdd(ri0, lam, aK);
-      let r2 = ri0 + 0.5 * dt * w;
-      let f2 = kerrRdd(r2, lam, aK);
-      let w2 = w + 0.5 * dt * f1;
-      let r3 = ri0 + 0.5 * dt * w2;
-      let f3 = kerrRdd(r3, lam, aK);
-      let w3 = w + 0.5 * dt * f2;
-      let r4 = ri0 + dt * w3;
-      let f4 = kerrRdd(r4, lam, aK);
-      let w4 = w + dt * f3;
-      kPhi += (dt / 6.0) * (kerrPhid(ri0, lam, aK) + 2.0 * kerrPhid(r2, lam, aK)
-        + 2.0 * kerrPhid(r3, lam, aK) + kerrPhid(r4, lam, aK));
-      kPhi = kPhi - 6.2831853 * floor(kPhi / 6.2831853);
-      kRi = max(ri0 + (dt / 6.0) * (w + 2.0 * w2 + 2.0 * w3 + w4), 0.0);
-      kRdot = clamp(w + (dt / 6.0) * (f1 + 2.0 * f2 + 2.0 * f3 + f4), -1e3, 1e3);
-      kZ += kZdot * dt;
-      let pf = kerrPhid(kRi, lam, aK);
-      pos = vec3<f32>(kRi * cos(kPhi), kRi * sin(kPhi), kZ);
-      vel = vec3<f32>(
-        kRdot * cos(kPhi) - kRi * pf * sin(kPhi),
-        kRdot * sin(kPhi) + kRi * pf * cos(kPhi),
-        kZdot);
+      let a1 = nullAccelKerr(pos, h2, lam, aK);
+      let v2 = vel + 0.5 * dt * a1;
+      let a2 = nullAccelKerr(pos + 0.5 * dt * vel, h2, lam, aK);
+      let v3 = vel + 0.5 * dt * a2;
+      let a3 = nullAccelKerr(pos + 0.5 * dt * v2, h2, lam, aK);
+      let v4 = vel + dt * a3;
+      let a4 = nullAccelKerr(pos + dt * v3, h2, lam, aK);
+      pos = pos + (dt / 6.0) * (vel + 2.0 * v2 + 2.0 * v3 + v4);
+      vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
+      // Arrastre de marcos azimutal (Lense-Thirring) alrededor del eje z.
+      let dphi = frameDragOmega(length(pos), aK) * dt;
+      let cd = cos(dphi);
+      let sd = sin(dphi);
+      pos = vec3<f32>(pos.x * cd - pos.y * sd, pos.x * sd + pos.y * cd, pos.z);
+      vel = vec3<f32>(vel.x * cd - vel.y * sd, vel.x * sd + vel.y * cd, vel.z);
     } else {
       let a1 = nullAccel(pos, h2);
       let v2 = vel + 0.5 * dt * a1;

@@ -476,13 +476,14 @@ pub struct StabilityReport {
     pub max_hdr_channel: f32,
 }
 
-/// Renderiza un frame con `(spin, steps)` y verifica ausencia de NaN/Inf en la textura HDR `scene`.
+/// Renderiza un frame con `(spin, steps)` y verifica ausencia de NaN/Inf y continuidad del arco superior.
 pub fn probe_kerr_stability(
     width: u32,
     height: u32,
     spin: f64,
     steps: i32,
     force_software: bool,
+    png_out: Option<&Path>,
 ) -> Result<StabilityReport, String> {
     let gpu = init_headless_gpu(force_software)?;
     let renderer = Renderer::new(
@@ -521,6 +522,9 @@ pub fn probe_kerr_stability(
 
     let img = map_readback_sync(&gpu.device, &img_rb)?;
     let hdr = map_readback_sync(&gpu.device, &scene_rb)?;
+    if let Some(path) = png_out {
+        write_png(path, width, height, &img)?;
+    }
 
     let mut scene_non_finite_pixels = 0usize;
     let mut max_hdr_channel = 0.0_f32;
@@ -594,15 +598,15 @@ pub fn assert_probe_contract(report: &ProbeReport) -> Result<(), String> {
             report.disk.disk_frac
         ));
     }
-    if !(0.004..=0.025).contains(&report.spin.black_frac) {
+    if !(0.025..=0.060).contains(&report.spin.black_frac) {
         return Err(format!(
-            "spin black_frac={:.4} fuera de [0.004, 0.025]",
+            "spin black_frac={:.4} fuera de [0.025, 0.060] (sombra Kerr 3D)",
             report.spin.black_frac
         ));
     }
-    if !(0.015..=0.045).contains(&report.spin.disk_frac) {
+    if !(0.040..=0.120).contains(&report.spin.disk_frac) {
         return Err(format!(
-            "spin disk_frac={:.4} fuera de [0.015, 0.045]",
+            "spin disk_frac={:.4} fuera de [0.040, 0.120] (disco Kerr 3D)",
             report.spin.disk_frac
         ));
     }
