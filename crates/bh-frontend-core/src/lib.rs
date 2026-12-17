@@ -1,12 +1,16 @@
-//! Estado puro de UI, cámara, keymap y presets (evolución de `wasm/frontend`).
+//! Estado puro de UI, cámara, keymap, settings y entrada (evolución de `wasm/frontend`).
 //!
-//! Agnóstico a plataforma: sin DOM, `std::fs`, `std::thread` ni relojes de OS.
+//! Agnóstico a plataforma: sin DOM, `winit`, `std::fs`, `std::thread` ni relojes de OS.
 //! Compila a nativo y `wasm32-unknown-unknown`.
+
+pub mod input;
+pub mod keymap;
+pub mod settings;
 
 use bh_physics::MetricHeader;
 use serde::{Deserialize, Serialize};
 
-/// Estado mínimo de configuración de vista (stub R0).
+/// Compatibilidad mínima de cabecera (mantenida para `bh-web`).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FrontendConfig {
     pub spin: f32,

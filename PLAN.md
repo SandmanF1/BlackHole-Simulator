@@ -113,7 +113,7 @@ Si ocurre cualquiera de estos casos, **detener la ejecución**, no aplicar worka
   - **Gate:** `./verify-rust.sh` verde + `bh-native --probe` dentro de tolerancia sin errores de validación `wgpu` (si falla, activar **STOP-2**).
 
 #### R3 — Aplicación nativa interactiva y cierre del Bloque A
-- [ ] **R3.1 — `bh-frontend-core`: consolidación de estado de UI**
+- [x] **R3.1 — `bh-frontend-core`: consolidación de estado de UI**
   - Absorber y refinar en `crates/bh-frontend-core` la lógica Rust ya existente en `wasm/frontend/src/lib.rs` (`hooks`, `keymap`, `settings`, `panel`, `input`) + estado de cámara/presets/nave vs cámara libre.
   - Mantener serialización limpia (sin depender de DOM ni de JS) y portar tests de `tests/frontend/`.
   - **Gate:** `./verify-rust.sh` verde (incluyendo `wasm32`).
