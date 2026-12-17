@@ -26,6 +26,8 @@ struct SceneUniforms {
   uGrmhdParams: vec4<f32>,
   uGrmhdBlend: vec4<f32>,
   uStarCatalog: vec4<f32>,
+  uJetParams: vec4<f32>,
+  uJetExtra: vec4<f32>,
 }
 struct StarRecord {
   dirMag: vec4<f32>,
@@ -452,6 +454,83 @@ fn starCatalogSky(dirWorld: vec3<f32>) -> vec3<f32> {
   return acc;
 }
 
+fn jetRadiusAtZ(absZ: f32, openAngle: f32) -> f32 {
+  let r0 = 0.85 * U.uM;
+  let z0 = 3.2 * U.uM;
+  let scale = clamp(openAngle / 0.16, 0.35, 2.5);
+  return r0 * scale * pow(1.0 + absZ / z0, 0.62);
+}
+
+// Emisión volumétrica de jets bipolares relativistas (mecanismo Blandford–Znajek, R15.1):
+// - Potencia base ~ Omega_H^2 ~ (a* / r_+)^2 (se apaga naturalmente si a* = 0).
+// - Colimación parabólica R_jet(z) con vaina brillante (limb-brightened) y turbulencia advectada.
+// - Beaming Doppler relativista exacto: delta = 1 / (Gamma * (1 - beta * cos(psi))), I_obs ~ delta^(3+alpha).
+fn evalRelativisticJet(sp: vec3<f32>, rayVel: vec3<f32>, ds: f32) -> vec4<f32> {
+  let absZ = abs(sp.z);
+  let zMin = max(U.uHorizonR * 1.12, 1.35 * U.uM);
+  let zMax = 44.0 * U.uM;
+  if (absZ < zMin || absZ > zMax) { return vec4<f32>(0.0); }
+  let rJet = jetRadiusAtZ(absZ, U.uJetParams.z);
+  let rCyl = length(sp.xy);
+  if (rCyl > rJet * 1.35) { return vec4<f32>(0.0); }
+
+  // Eficiencia Blandford–Znajek: P_BZ ∝ (a* / r_+)^2, normalizada a 1.0 en a* = 0.90
+  let aAbs = abs(U.uSpin);
+  let rPlus = max(U.uHorizonR / max(U.uM, 1e-4), 1.02);
+  let omegaH = aAbs / (2.0 * rPlus);
+  let bzPower = clamp((omegaH * omegaH) / 0.098, 0.0, 2.8);
+  if (bzPower < 1e-4) { return vec4<f32>(0.0); }
+
+  let gamma = clamp(U.uJetParams.y, 1.5, 15.0);
+  let beta = sqrt(max(1.0 - 1.0 / (gamma * gamma), 0.0));
+  let alphaSpec = clamp(U.uJetExtra.x, 0.4, 1.2);
+  let powerScale = max(U.uJetParams.w, 0.0);
+
+  // Estructura de vaina brillante (limb-brightened) + núcleo colimado
+  let uRad = rCyl / max(rJet, 1e-3);
+  let sheath = exp(-pow((uRad - 0.72) / 0.24, 2.0));
+  let coreCol = 0.32 * exp(-2.8 * uRad * uRad);
+  let radProfile = (sheath + coreCol) * (1.0 - smoothstep(1.0, 1.35, uRad));
+
+  // Envolvente axial: lanzamiento suave desde la ergosfera + decaimiento con distancia
+  let zLaunch = smoothstep(zMin, zMin + 1.8 * U.uM, absZ);
+  let zFade = (1.0 - smoothstep(zMax * 0.65, zMax, absZ)) / (1.0 + 0.065 * absZ);
+
+  // Turbulencia helicoidal advectada hacia afuera a velocidad beta con t_sim
+  let phi = atan2(sp.y, sp.x);
+  let zAdv = absZ - beta * U.uTime * 1.25;
+  let twist = phi - 0.35 * absZ * sign(U.uSpin + 1e-4);
+  let pTurb = vec3<f32>(cos(twist) * uRad * 2.2, sin(twist) * uRad * 2.2, zAdv * 0.42);
+  let n0 = vnoise3(pTurb + vec3<f32>(4.1, -7.3, 2.9));
+  let n1 = vnoise3(pTurb * 2.3 + vec3<f32>(-11.7, 5.2, 13.1));
+  let knots = 0.38 + 0.95 * smoothstep(0.22, 0.85, 0.62 * n0 + 0.38 * n1);
+
+  // Beaming Doppler relativista exacto con estructura física espina-vaina (spine–sheath):
+  // - Espina central rápida (Gamma = uJetParams.y): beaming extremo tipo Blázar en ángulos polares.
+  // - Vaina exterior cizallada (Gamma_sheath ~ min(2.0, Gamma)): mantiene el jet visible de lado (Cuásar/M87*).
+  // rayVel apunta de cámara -> emisor (-k_obs), luego n_obs = -normalize(rayVel)
+  let nObs = -rayVel / max(length(rayVel), 1e-6);
+  let jetSign = select(-1.0, 1.0, sp.z >= 0.0);
+  let cosPsi = clamp(jetSign * nObs.z, -1.0, 1.0);
+  let deltaSpine = clamp(1.0 / (gamma * max(1.0 - beta * cosPsi, 0.015)), 0.03, 26.0);
+  let gammaSheath = min(gamma, 2.0);
+  let betaSheath = sqrt(max(1.0 - 1.0 / (gammaSheath * gammaSheath), 0.0));
+  let deltaSheath = clamp(1.0 / (gammaSheath * max(1.0 - betaSheath * cosPsi, 0.05)), 0.08, 8.0);
+  // I_obs ∝ delta^(3 + alpha)
+  let boostSpine = min(pow(deltaSpine, 3.0 + alphaSpec), 8000.0);
+  let boostSheath = min(pow(deltaSheath, 3.0 + alphaSpec), 600.0);
+  let boost = (coreCol * boostSpine + sheath * 0.65 * boostSheath) / max(radProfile, 1e-3);
+
+  // Color sincrotrón desplazado por delta: blanco-azulado en jet entrante, violeta/ámbar en contrajet
+  let deltaEff = mix(deltaSheath, deltaSpine, 0.5);
+  let blueShift = clamp((deltaEff - 0.35) / 2.8, 0.0, 1.0);
+  let jetTint = mix(vec3<f32>(0.78, 0.42, 0.95), vec3<f32>(0.68, 0.86, 1.00), blueShift);
+  let emLin = jetTint * (0.16 * bzPower * powerScale * radProfile * zLaunch * zFade * knots * boost);
+  let emSafe = min(emLin, vec3<f32>(420.0));
+  let dTau = min(0.032 * bzPower * radProfile * zLaunch * zFade * ds, 0.6);
+  return vec4<f32>(emSafe * ds, dTau);
+}
+
 fn ign(p: vec2<f32>) -> f32 {
   return fract(52.9829189 * fract(dot(p, vec2<f32>(0.06711056, 0.00583715))));
 }
@@ -665,6 +744,12 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
     } else {
       inMedium = abs(pos.z) < 1.6 && r >= U.uDiskIn - 1.0 && r <= U.uDiskOut + 1.5;
     }
+    if (U.uJetParams.x > 0.5 && abs(U.uSpin) > 1e-4 && abs(pos.z) > U.uHorizonR && abs(pos.z) < 44.0 * U.uM) {
+      let rJetEnv = jetRadiusAtZ(abs(pos.z), U.uJetParams.z) * 1.45;
+      if (length(pos.xy) < rJetEnv) {
+        inMedium = true;
+      }
+    }
     var dtBase = clamp(0.040000000 * r, 0.010000000, 0.500000000);
     if (U.uGrmhdEnabled > 0.5 && U.uGrmhdEnabled < 1.5 && r > 8.0 * U.uM) {
       dtBase = clamp(0.08 * r, 0.02, 1.15);
@@ -731,6 +816,22 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
       vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
     }
     sPrev += length(pos - pPrev);
+    // Módulo volumétrico de Jets Relativistas (Blandford–Znajek, R15.1): 0 costo si jet desactivado o a* = 0
+    if (U.uJetParams.x > 0.5 && abs(U.uSpin) > 1e-4 && trans > 0.005) {
+      let midP = 0.5 * (pPrev + pos);
+      let absZm = abs(midP.z);
+      if (absZm > U.uHorizonR && absZm < 44.0 * U.uM) {
+        let rJetM = jetRadiusAtZ(absZm, U.uJetParams.z) * 1.45;
+        if (length(midP.xy) < rJetM) {
+          let segLenJ = length(pos - pPrev);
+          let jitJ = ign(glFrag + vec2<f32>(f32(i) * 3.1, 29.7));
+          let spJ = mix(pPrev, pos, jitJ);
+          let jSample = evalRelativisticJet(spJ, vel, segLenJ);
+          diskAcc += jSample.rgb * trans;
+          trans *= exp(-jSample.a);
+        }
+      }
+    }
     if (U.uDiskGain <= 0.0001) {
       // Disco apagado (lente gravitacional pura / anillos de Einstein): saltar evaluación del medio
     } else if (U.uGrmhdEnabled > 0.5 && U.uGrmhdEnabled < 1.5) {

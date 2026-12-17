@@ -1658,6 +1658,104 @@ pub fn probe_galactic_band_invariance_and_hdr(
     })
 }
 
+/// Reporte de regresión GPU para jets relativistas Blandford–Znajek (R15.1).
+#[derive(Debug, Clone)]
+pub struct JetProbeReport {
+    pub non_finite_pixels: usize,
+    /// Flujo lineal HDR integrado del jet en vista lateral (θ₀ = 60°).
+    pub lateral_flux: f64,
+    /// Flujo lineal HDR integrado del jet en vista casi polar (θ₀ = 5°, efecto Blázar).
+    pub polar_flux: f64,
+    /// Flujo lineal HDR del jet cuando a* = 0 (debe ser 0 por Blandford–Znajek).
+    pub zero_spin_flux: f64,
+}
+
+/// Compara el brillo del jet relativista en vista lateral (θ₀ = 60°) vs polar (θ₀ = 5°),
+/// verificando el aumento de flujo por beaming Doppler δ^(3+α), 0 NaN/Inf y apagado natural en a* = 0.
+pub fn probe_jet_beaming_lateral_vs_polar(
+    width: u32,
+    height: u32,
+    force_software: bool,
+) -> Result<JetProbeReport, String> {
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        1,
+    );
+    let (_out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-jet-out",
+    );
+
+    let render_jet = |incl_deg: f64, spin: f64| -> Result<(f64, usize), String> {
+        let theta = incl_deg.to_radians();
+        let r_cam = 26.0_f64;
+        let cam_pos = [0.0, -r_cam * theta.sin(), r_cam * theta.cos()];
+        let up_vec = if incl_deg < 10.0 {
+            [0.0, 1.0, 0.0]
+        } else {
+            bh_physics::config::CAM_WORLD_UP
+        };
+        let basis = look_at(cam_pos, [0.0, 0.0, 0.0], up_vec)
+            .map_err(|e| format!("look_at jet: {e}"))?;
+        let mut u = SceneUniforms::default_for_resolution(width, height);
+        u.u_cam_pos = [cam_pos[0] as f32, cam_pos[1] as f32, cam_pos[2] as f32];
+        u.u_cam_basis = SceneUniforms::pack_basis(&basis);
+        u.u_spin = spin as f32;
+        u.u_horizon_r = kerr_horizon_r(spin, M).map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
+        u.u_disk_gain = 0.0;
+        u.u_star_density = 0.0;
+        u.u_star_bg_gain = 0.0;
+        u.u_nebula = 0.0;
+        u.u_jet_params = [1.0, 6.0, 0.16, 1.2];
+        u.u_jet_extra = [0.7, 0.0, 0.0, 0.0];
+
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bh-jet-enc"),
+            });
+        renderer.render_to_view(&gpu.queue, &mut enc, &out_view, &u);
+        let (scene_tex, sw, sh) = renderer.scene_texture();
+        let scene_rb = encode_readback(&gpu.device, &mut enc, scene_tex, sw, sh, 8);
+        gpu.queue.submit(Some(enc.finish()));
+        let hdr = map_readback_sync(&gpu.device, &scene_rb)?;
+
+        let mut nf = 0usize;
+        let mut flux = 0.0_f64;
+        for px in hdr.as_chunks::<8>().0 {
+            let r = half_to_f32(u16::from_le_bytes([px[0], px[1]]));
+            let g = half_to_f32(u16::from_le_bytes([px[2], px[3]]));
+            let b = half_to_f32(u16::from_le_bytes([px[4], px[5]]));
+            let a = half_to_f32(u16::from_le_bytes([px[6], px[7]]));
+            if !r.is_finite() || !g.is_finite() || !b.is_finite() || !a.is_finite() {
+                nf += 1;
+            } else {
+                flux += f64::from(0.2126 * r + 0.7152 * g + 0.0722 * b);
+            }
+        }
+        Ok((flux, nf))
+    };
+
+    let (lateral_flux, nf_lat) = render_jet(60.0, 0.95)?;
+    let (polar_flux, nf_pol) = render_jet(5.0, 0.95)?;
+    let (zero_spin_flux, nf_z) = render_jet(60.0, 0.0)?;
+
+    Ok(JetProbeReport {
+        non_finite_pixels: nf_lat + nf_pol + nf_z,
+        lateral_flux,
+        polar_flux,
+        zero_spin_flux,
+    })
+}
+
 /// Valida el reporte contra el contrato de `tools/browser-check.sh` para cualquier resolución.
 pub fn assert_probe_contract(report: &ProbeReport) -> Result<(), String> {
     let b = &report.baseline;

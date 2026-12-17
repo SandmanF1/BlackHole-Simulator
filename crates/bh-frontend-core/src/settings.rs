@@ -257,6 +257,16 @@ pub struct AdvancedParams {
     pub galactic_band_intensity: f64,
     /// Permite apagar el disco para observar lente gravitacional pura y anillos de Einstein.
     pub disk_enabled: bool,
+    /// Jet relativista bipolar Blandford–Znajek (R15.1).
+    pub jet_enabled: bool,
+    /// Factor de Lorentz del jet `Γ ∈ [1.5, 15.0]`.
+    pub jet_lorentz_gamma: f64,
+    /// Ángulo de apertura del jet en radianes (`0.06..0.35`).
+    pub jet_opening_angle: f64,
+    /// Escala de potencia del jet (`0.1..4.0`).
+    pub jet_power_scale: f64,
+    /// Índice espectral sincrotrón del jet `α ∈ [0.4, 1.2]`.
+    pub jet_spectral_alpha: f64,
 }
 
 impl Default for AdvancedParams {
@@ -290,6 +300,11 @@ impl Default for AdvancedParams {
             galactic_band: true,
             galactic_band_intensity: 0.55,
             disk_enabled: true,
+            jet_enabled: false,
+            jet_lorentz_gamma: 6.0,
+            jet_opening_angle: 0.16,
+            jet_power_scale: 1.0,
+            jet_spectral_alpha: 0.7,
         }
     }
 }

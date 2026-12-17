@@ -322,3 +322,26 @@ fn galactic_band_rotates_with_world_sky_and_avoids_hdr_washout() {
         rep.lit_star_pixels
     );
 }
+
+#[test]
+fn relativistic_jet_beaming_dominates_polar_view_and_vanishes_at_zero_spin() {
+    let rep = bh_native::probe::probe_jet_beaming_lateral_vs_polar(400, 300, false)
+        .expect("sonda jet relativista Blandford-Znajek");
+    assert_eq!(rep.non_finite_pixels, 0, "NaN/Inf detectados en módulo de jets");
+    assert!(
+        rep.lateral_flux > 10.0,
+        "el jet lateral (θ₀=60°, a*=0.95) debe ser visible: lateral_flux={:.3}",
+        rep.lateral_flux
+    );
+    assert!(
+        rep.polar_flux > rep.lateral_flux * 2.5,
+        "el beaming Doppler polar (θ₀=5°, Blázar) debe superar ampliamente al lateral: polar={:.2}, lateral={:.2}",
+        rep.polar_flux,
+        rep.lateral_flux
+    );
+    assert!(
+        rep.zero_spin_flux < 1e-2,
+        "en Schwarzschild (a*=0) la potencia Blandford-Znajek debe ser 0: zero_spin_flux={:.4}",
+        rep.zero_spin_flux
+    );
+}

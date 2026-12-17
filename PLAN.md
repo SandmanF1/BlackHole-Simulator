@@ -34,7 +34,7 @@ Continuación directa tras completar el ciclo de refinamiento `R9`–`R13` (tag 
 ## R15 — Jets Relativistas y Nuevas Clases Astrofísicas de Agujeros Negros
 **Objetivo:** Incorporar un módulo físico de jets bipolares relativistas (mecanismo Blandford–Znajek) y ampliar el catálogo de presets de `R10` con las principales clases observacionales de agujeros negros.
 
-### [ ] R15.1 — Módulo volumétrico de Jet Relativista en `scene.wgsl`
+### [x] R15.1 — Módulo volumétrico de Jet Relativista en `scene.wgsl`
 - **Archivos:** `crates/bh-render/src/uniforms.rs`, `assets/shaders/scene.wgsl`, `crates/bh-frontend-core/src/settings.rs`, `crates/bh-native/src/app.rs`.
 - **Implementación:**
   - Añadir parámetros de jet en `SceneUniforms` (respetando alineación 16 B y `offset_of!`):

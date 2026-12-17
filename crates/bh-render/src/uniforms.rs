@@ -13,7 +13,7 @@ use bytemuck::{Pod, Zeroable};
 
 use crate::camera::look_at;
 
-/// Uniforms de la pasada principal (`assets/shaders/scene.wgsl`, 208 bytes).
+/// Uniforms de la pasada principal (`assets/shaders/scene.wgsl`, 240 bytes).
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Pod, Zeroable)]
 pub struct SceneUniforms {
@@ -51,6 +51,10 @@ pub struct SceneUniforms {
     pub u_grmhd_blend: [f32; 4],
     /// `[catalog_enabled > 0.5, grid_res, star_exposure, galactic_band_intensity ∈ [0, 1]]` (R14.2)
     pub u_star_catalog: [f32; 4],
+    /// `[jet_enabled > 0.5, lorentz_gamma, opening_angle_rad, power_scale]` (R15.1)
+    pub u_jet_params: [f32; 4],
+    /// `[spectral_alpha, 0.0, 0.0, 0.0]` (R15.1)
+    pub u_jet_extra: [f32; 4],
 }
 
 impl SceneUniforms {
@@ -98,6 +102,8 @@ impl SceneUniforms {
             u_grmhd_params: [1.5, 36.0, 9_500.0, 1.1],
             u_grmhd_blend: [0.0, 12.0, 0.0, 0.0],
             u_star_catalog: [0.0, 64.0, 1.0, 0.0],
+            u_jet_params: [0.0, 6.0, 0.16, 1.0],
+            u_jet_extra: [0.7, 0.0, 0.0, 0.0],
         }
     }
 }
@@ -197,7 +203,7 @@ mod tests {
 
     #[test]
     fn scene_uniforms_match_wgsl_layout_exactly() {
-        assert_eq!(size_of::<SceneUniforms>(), 208);
+        assert_eq!(size_of::<SceneUniforms>(), 240);
         assert_eq!(offset_of!(SceneUniforms, u_cam_pos), 0);
         assert_eq!(offset_of!(SceneUniforms, u_cam_basis), 16);
         assert_eq!(offset_of!(SceneUniforms, u_m), 64);
@@ -225,6 +231,8 @@ mod tests {
         assert_eq!(offset_of!(SceneUniforms, u_grmhd_params), 160);
         assert_eq!(offset_of!(SceneUniforms, u_grmhd_blend), 176);
         assert_eq!(offset_of!(SceneUniforms, u_star_catalog), 192);
+        assert_eq!(offset_of!(SceneUniforms, u_jet_params), 208);
+        assert_eq!(offset_of!(SceneUniforms, u_jet_extra), 224);
     }
 
     #[test]

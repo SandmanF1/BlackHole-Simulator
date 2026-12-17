@@ -466,6 +466,13 @@ impl InteractiveApp {
                 0.0
             },
         ];
+        u.u_jet_params = [
+            if adv.jet_enabled { 1.0 } else { 0.0 },
+            adv.jet_lorentz_gamma.clamp(1.5, 15.0) as f32,
+            adv.jet_opening_angle.clamp(0.06, 0.35) as f32,
+            adv.jet_power_scale.clamp(0.1, 4.0) as f32,
+        ];
+        u.u_jet_extra = [adv.jet_spectral_alpha.clamp(0.4, 1.2) as f32, 0.0, 0.0, 0.0];
         u.u_grmhd_enabled = match self.settings.evolution_mode {
             DiskEvolutionMode::KinematicAnalytic => 0.0,
             DiskEvolutionMode::Grmhd4D => 1.0,
@@ -1043,6 +1050,37 @@ impl InteractiveApp {
                             ui.checkbox(&mut settings.advanced.disk_enabled, "Mostrar disco");
                             ui.checkbox(&mut settings.disk_view, "Vista solo disco");
                         });
+                        ui.checkbox(
+                            &mut settings.advanced.jet_enabled,
+                            "Jets relativistas (Blandford–Znajek)",
+                        );
+                        if settings.advanced.jet_enabled {
+                            if settings.spin.abs() < 1e-4 {
+                                ui.small("Potencia BZ = 0 (requiere spin Kerr a* > 0)");
+                            } else {
+                                ui.add(
+                                    egui::Slider::new(
+                                        &mut settings.advanced.jet_lorentz_gamma,
+                                        1.5..=15.0,
+                                    )
+                                    .text("Factor de Lorentz Γ"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(
+                                        &mut settings.advanced.jet_power_scale,
+                                        0.1..=4.0,
+                                    )
+                                    .text("Potencia jet"),
+                                );
+                                ui.add(
+                                    egui::Slider::new(
+                                        &mut settings.advanced.jet_opening_angle,
+                                        0.06..=0.35,
+                                    )
+                                    .text("Apertura jet [rad]"),
+                                );
+                            }
+                        }
                         ui.horizontal_wrapped(|ui| {
                             ui.label("Fondo estelar:");
                             for sb in StarBackgroundMode::ALL {
