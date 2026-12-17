@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Gate headless (T3.2/T3.3a/T3.3b/T3.4/T4.2): Brave/Chrome headless sobre file:// +
+# Gate headless WebGPU (W2.4): Brave/Chrome headless sobre file:// vía CDP +
 # ?probe=N. Exit 0 solo si: sin errores de consola + data-ready="1" + log de
 # compilación GLSL vacío + data-probe="N" (ticks simulados) + data-phase="flying"
 # + máscara de sombra presente
@@ -9,8 +9,8 @@
 # [0.30, 0.85] (run &disk=1) + evidencia visual .browser-tmp/shot.png y
 # shot-disk.png (runs &shot=1; opt-out con arg3=0).
 # Artefactos en .browser-tmp/ (gitignored): profile, DOM volcado, stderr.
-# El exit code propio del browser NO es la señal (SwiftShader puede advertir);
-# la señal son el DOM y el stderr capturados.
+# WebGPU corre sobre SwiftShader/Vulkan en software; el probe async espera
+# data-ready a través de tools/cdp-probe.mjs (no --dump-dom virtual-time).
 # Uso: bash tools/browser-check.sh [probe=30] [budgetMs=4000] [shot=1] [windowSize=780,580]
 set -euo pipefail
 
@@ -27,46 +27,17 @@ WS="${4:-780,580}"
 # post-Hito 17). Un disco difuminado sin nubes no llega al piso; override por env.
 CONTRAST_MIN="${CONTRAST_MIN:-0.40}"
 TMP="$ROOT/.browser-tmp"
-PROFILE="$TMP/profile"
-DOM="$TMP/dom.html"
 STDERR_LOG="$TMP/stderr.log"
-mkdir -p "$PROFILE"
-
-BROWSER=""
-for cand in brave brave-browser chromium chromium-browser google-chrome google-chrome-stable; do
-  if command -v "$cand" >/dev/null 2>&1; then
-    BROWSER="$(command -v "$cand")"
-    break
-  fi
-done
-if [ -z "$BROWSER" ]; then
-  echo "browser-check: navegador no encontrado (brave/chromium/google-chrome)" >&2
-  exit 2
-fi
-
-# Bundle fresco desde src (el gate prueba lo que se envía).
-node "$ROOT/tools/bundle.mjs" >/dev/null
+DOM="$TMP/dom.html"
+mkdir -p "$TMP"
 
 BASE="file://$ROOT/index.html"
-# Timeout duro del browser: un page con WebGL fallido puede colgar el dump-dom
-# (stall de SwiftShader ReadPixels observado en Brave 159). Browser colgado =
-# DOM vacío = FAIL (exit ≠ 0), nunca un cuelgue indefinido del gate.
-BROWSER_TIMEOUT=$(( BUDGET / 1000 + 20 ))
 
-run_probe() { # $1 = query con '?' inicial, $2 = archivo DOM destino; eco: exit del browser
+# Vuelca DOM + consola de una URL file:// esperando data-ready vía CDP.
+# $1 = query con '?' inicial, $2 = archivo DOM destino; eco: exit del probe.
+run_probe() {
   set +e
-  timeout -k 5 "$BROWSER_TIMEOUT" "$BROWSER" \
-    --headless=new --disable-gpu --no-sandbox --disable-extensions \
-    --enable-unsafe-swiftshader \
-    --enable-logging=stderr --virtual-time-budget="$BUDGET" \
-    --user-data-dir="$PROFILE" \
-    --window-size="$WS" \
-    --dump-dom "$BASE$1" >"$2" 2>"$STDERR_LOG"
-    # --window-size fijo: headless=new persiste el tamaño de ventana en el
-    # perfil entre corridas; sin flag explícito el framebuffer (y las métricas
-    # de sombra) dependen del estado residual del perfil => gate no determinista.
-    # 580 => inner 780x443 (baseline documentada): este build de Brave resta
-    # 137 px de chrome vertical en headless (medido: 600->463, 443->306).
+  node "$ROOT/tools/cdp-probe.mjs" "$BASE$1" "$2" "$STDERR_LOG" "$((BUDGET + 20000))" "$WS" >/dev/null
   local rc=$?
   set -e
   echo "$rc"
@@ -100,7 +71,7 @@ RC=$(run_probe "?probe=$PROBE" "$DOM")
 [ -s "$DOM" ] || fail "DOM vacío (browser exit=$RC)"
 grep -q 'data-ready="1"' "$DOM" || fail 'canvas sin data-ready="1"'
 grep -q "data-probe=\"$PROBE\"" "$DOM" || fail "canvas sin data-probe=\"$PROBE\""
-grep -q 'data-glsl-log=""' "$DOM" || fail "log de compilación GLSL no vacío"
+grep -q 'data-wgsl-log=""' "$DOM" || fail "log de compilación WGSL no vacío"
 grep -q 'data-phase="flying"' "$DOM" || fail "run 1 sin fase flying (la sonda arranca la simulación; T4.2)"
 check_console
 # Sombra presente y centrada. RECALIBRACIÓN T14.6 (2026-12-15, aprobada por el
@@ -147,7 +118,7 @@ awk -v m="$SR" -v e="$EXP_R" -v t="$TOL" 'BEGIN { d = m - e; if (d < 0) d = -d; 
 RC=$(run_probe "?probe=$PROBE&steps=1" "$DOM")
 [ -s "$DOM" ] || fail "DOM vacío run steps=1 (browser exit=$RC)"
 grep -q 'data-ready="1"' "$DOM" || fail 'run steps=1 sin data-ready="1"'
-grep -q 'data-glsl-log=""' "$DOM" || fail "run steps=1 con log GLSL no vacío"
+grep -q 'data-wgsl-log=""' "$DOM" || fail "run steps=1 con log GLSL no vacío"
 check_console
 FRAC1=$(attr "$DOM" black-frac)
 [ -n "$FRAC1" ] || fail "run steps=1 sin data-black-frac"
@@ -163,7 +134,7 @@ DISK_DOM="$TMP/dom-disk.html"
 RC=$(run_probe "?probe=$PROBE&disk=1&shot=1" "$DISK_DOM")
 [ -s "$DISK_DOM" ] || fail "DOM vacío run disk (browser exit=$RC)"
 grep -q 'data-ready="1"' "$DISK_DOM" || fail 'run disk sin data-ready="1"'
-grep -q 'data-glsl-log=""' "$DISK_DOM" || fail "run disk con log GLSL no vacío"
+grep -q 'data-wgsl-log=""' "$DISK_DOM" || fail "run disk con log GLSL no vacío"
 check_console
 DISK_FRAC=$(attr "$DISK_DOM" disk-frac)
 [ -n "$DISK_FRAC" ] || fail "run disk sin data-disk-frac"
@@ -212,7 +183,7 @@ SPIN_DOM="$TMP/dom-spin.html"
 RC=$(run_probe "?probe=$PROBE&spin=999&disk=1&cam=free&campos=26,0,0" "$SPIN_DOM")
 [ -s "$SPIN_DOM" ] || fail "DOM vacío run spin (browser exit=$RC)"
 grep -q 'data-ready="1"' "$SPIN_DOM" || fail 'run spin sin data-ready="1"'
-grep -q 'data-glsl-log=""' "$SPIN_DOM" || fail "run spin con log GLSL no vacío"
+grep -q 'data-wgsl-log=""' "$SPIN_DOM" || fail "run spin con log GLSL no vacío"
 grep -q 'data-spin="0.999"' "$SPIN_DOM" || fail 'run spin sin data-spin="0.999"'
 check_console
 SFRC=$(attr "$SPIN_DOM" black-frac)

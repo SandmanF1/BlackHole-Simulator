@@ -3,13 +3,15 @@
 // dominios y layouts de uniform buffer compatibles con uniform address space WGSL.
 
 const GPU_USAGE = {
-  COPY_SRC: 0x01,
-  COPY_DST: 0x02,
+  // GPUTextureUsage / GPUBufferUsage (valores WebGPU; difieren para COPY/MAP).
+  TEXTURE_COPY_SRC: 0x01,
+  TEXTURE_COPY_DST: 0x02,
   TEXTURE_BINDING: 0x04,
   RENDER_ATTACHMENT: 0x10,
+  BUFFER_COPY_SRC: 0x04,
+  BUFFER_COPY_DST: 0x08,
   UNIFORM: 0x40,
   MAP_READ: 0x01,
-  MAP_WRITE: 0x02,
 };
 const MAP_READ = 0x01;
 
@@ -19,7 +21,6 @@ function assertObject(value, name) {
   }
 }
 
-export { UNIFORM_TYPES, uniformLayout } from './uniforms.js';
 import { uniformLayout } from './uniforms.js';
 
 // Contexto WebGPU desde un canvas: adapter -> device -> configure del swapchain.
@@ -49,7 +50,8 @@ export async function createGPUContext(canvas) {
   if (typeof format !== 'string' || format.length === 0) {
     throw new Error(`createGPUContext: formato de canvas inválido: ${String(format)}`);
   }
-  context.configure({ device, format, alphaMode: 'opaque' });
+  // COPY_SRC permite readback de sonda/captura desde la textura del canvas.
+  context.configure({ device, format, alphaMode: 'opaque', usage: GPU_USAGE.RENDER_ATTACHMENT | GPU_USAGE.TEXTURE_COPY_SRC });
   return Object.freeze({ canvas, adapter, device, context, format });
 }
 
@@ -131,7 +133,7 @@ export function uniformPipeline(gpu, program, spec) {
   const buffer = gpu.device.createBuffer({
     label: 'uniforms',
     size: layout.size,
-    usage: GPU_USAGE.UNIFORM | GPU_USAGE.COPY_DST,
+    usage: GPU_USAGE.UNIFORM | GPU_USAGE.BUFFER_COPY_DST,
   });
   if (buffer === null || typeof buffer !== 'object') {
     throw new Error('uniformPipeline: buffer de uniforms inválido');
@@ -253,7 +255,7 @@ function assertTargetSize(width, height) {
 }
 
 // Render target offscreen (textura + vista); HDR rgba16float por defecto.
-export function createRenderTarget(gpu, width, height, format = 'rgba16float') {
+export function createRenderTarget(gpu, width, height, format = 'rgba16float', label = 'render-target') {
   assertObject(gpu, 'createRenderTarget: gpu');
   assertObject(gpu.device, 'createRenderTarget: gpu.device');
   if (typeof gpu.device.createTexture !== 'function') {
@@ -264,10 +266,10 @@ export function createRenderTarget(gpu, width, height, format = 'rgba16float') {
     throw new Error(`createRenderTarget: format inválido: ${String(format)}`);
   }
   const texture = gpu.device.createTexture({
-    label: 'render-target',
+    label,
     size: { width, height, depthOrArrayLayers: 1 },
     format,
-    usage: GPU_USAGE.TEXTURE_BINDING | GPU_USAGE.RENDER_ATTACHMENT | GPU_USAGE.COPY_SRC,
+    usage: GPU_USAGE.TEXTURE_BINDING | GPU_USAGE.RENDER_ATTACHMENT | GPU_USAGE.TEXTURE_COPY_SRC,
   });
   const view = texture.createView();
   return { texture, view, width, height, format };
@@ -335,7 +337,7 @@ export async function readTexture(gpu, texture, width, height, format) {
   const buffer = gpu.device.createBuffer({
     label: 'readback',
     size,
-    usage: GPU_USAGE.COPY_DST | GPU_USAGE.MAP_READ,
+    usage: GPU_USAGE.BUFFER_COPY_DST | GPU_USAGE.MAP_READ,
   });
   const encoder = gpu.device.createCommandEncoder({ label: 'readback' });
   encoder.copyTextureToBuffer(

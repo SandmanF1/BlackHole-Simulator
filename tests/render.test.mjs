@@ -3,14 +3,14 @@
 // (camPos = posición de la nave en modo 'ship'), el orden es exacto
 // (use → 20 uniforms), el budget de steps se clampea al bound compile-time,
 // y el render NO muta el sim (el snapshot sale idéntico byte a byte).
-// Pipeline real de gl.js sobre stub grabador de llamadas (homólogo a
-// tests/gl.test.mjs).
+// Pipeline real de gpu.js sobre stub de device (uniform buffer WGSL).
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
 import * as render from '../src/render/render.js';
-import * as gl from '../src/render/gl.js';
+import * as gpu from '../src/render/gpu.js';
+import { uniformLayout } from '../src/render/uniforms.js';
 import { createSim } from '../src/physics/sim.js';
 import { simSnapshot } from '../src/physics/sim.js';
 import {
@@ -214,21 +214,38 @@ test('render: frameSize — escala CSS por DPR con tope, mínimos 1 px', () => {
   }
 });
 
-test('render: integración con el pipeline real de gl.js — uniforms wire-level', () => {
-  const { stub, calls } = makeRecordingGL();
-  const pipeline = gl.uniformPipeline(stub, {}, render.SCENE_UNIFORMS);
+test('render: integración con uniformPipeline WebGPU — uniforms wire-level', () => {
+  let written = null;
+  const stubGpu = {
+    device: {
+      createBuffer: (desc) => ({ desc }),
+      queue: { writeBuffer: (_buf, _off, data, _doff, _size) => { written = data.slice(0); } },
+    },
+  };
+  const program = { pipeline: { getBindGroupLayout: () => ({}) } };
+  const pipeline = gpu.uniformPipeline(stubGpu, program, render.SCENE_UNIFORMS);
   render.drawFrame(pipeline, { camPos: CAM_POS, width: 780, height: 443, diskView: 1 });
-  assert.deepEqual(calls[0], ['useProgram']);
-  const get = (fn, name) => calls.find(([f, n]) => f === fn && n === name);
-  assert.deepEqual(get('uniform3fv', 'uCamPos'), ['uniform3fv', 'uCamPos', [26, 0, 5]]);
-  assert.deepEqual(get('uniformMatrix3fv', 'uCamBasis'), ['uniformMatrix3fv', 'uCamBasis', BASIS_EXPECTED]);
-  assert.deepEqual(get('uniform1f', 'uM'), ['uniform1f', 'uM', M]);
-  assert.deepEqual(get('uniform1i', 'uSteps'), ['uniform1i', 'uSteps', RENDER_STEPS]);
-  assert.deepEqual(get('uniform2fv', 'uResolution'), ['uniform2fv', 'uResolution', [780, 443]]);
-  assert.deepEqual(get('uniform1f', 'uDiskView'), ['uniform1f', 'uDiskView', 1]);
-  assert.deepEqual(get('uniform1f', 'uLens'), ['uniform1f', 'uLens', 1]);
-  assert.deepEqual(get('uniform1f', 'uGrav'), ['uniform1f', 'uGrav', 1]);
-  assert.equal(calls.length, 24, '1 useProgram + 23 uniforms (T20.3: +uSpin), sin llamadas extra');
+  assert.equal(written, null, 'set() no sube hasta flush()');
+  pipeline.flush();
+  assert.ok(written instanceof ArrayBuffer);
+  const layout = uniformLayout(render.SCENE_UNIFORMS);
+  const f32 = new Float32Array(written);
+  const i32 = new Int32Array(written);
+  const off = (name) => layout.fields[name].offset / 4;
+  assert.deepEqual(Array.from(f32.slice(off('uCamPos'), off('uCamPos') + 3)), [26, 0, 5]);
+  // mat3x3 en uniform: 3 columnas vec3 con stride 4 floats (16 B).
+  const basisRaw = [];
+  for (let c = 0; c < 3; c += 1) {
+    const o = off('uCamBasis') + c * 4;
+    basisRaw.push(f32[o], f32[o + 1], f32[o + 2]);
+  }
+  basisRaw.forEach((v, i) => assert.ok(Math.abs(v - BASIS_EXPECTED[i]) < 1e-6, `basis[${i}]`));
+  assert.equal(f32[off('uM')], M);
+  assert.equal(i32[off('uSteps')], RENDER_STEPS);
+  assert.deepEqual(Array.from(f32.slice(off('uResolution'), off('uResolution') + 2)), [780, 443]);
+  assert.equal(f32[off('uDiskView')], 1);
+  assert.equal(f32[off('uLens')], 1);
+  assert.equal(f32[off('uGrav')], 1);
 });
 
 test('render: cero mutación del sim — snapshot idéntico byte a byte tras drawFrame', () => {

@@ -6,6 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as gpu from '../src/render/gpu.js';
+import { uniformLayout } from '../src/render/uniforms.js';
 import { SCENE_UNIFORMS } from '../src/render/render.js';
 
 function makeStubGPU({ compileErrors = [], adapter = true } = {}) {
@@ -55,7 +56,7 @@ function makeStubGPU({ compileErrors = [], adapter = true } = {}) {
 }
 
 test('gpu: uniformLayout — orden, offsets WGSL y tamaño del struct de escena', () => {
-  const layout = gpu.uniformLayout(SCENE_UNIFORMS);
+  const layout = uniformLayout(SCENE_UNIFORMS);
   // uCamPos @0, uCamBasis @16 (3 columnas×16=48), uM @64, ... total 160.
   assert.equal(layout.fields.uCamPos.offset, 0);
   assert.equal(layout.fields.uCamBasis.offset, 16);
@@ -68,8 +69,8 @@ test('gpu: uniformLayout — orden, offsets WGSL y tamaño del struct de escena'
   assert.match(decl, /struct SceneUniforms \{/);
   assert.match(decl, /uCamBasis: mat3x3<f32>,/);
   assert.match(decl, /uSteps: i32,/);
-  assert.throws(() => gpu.uniformLayout({ x: 'wat' }), /tipo desconocido/);
-  assert.throws(() => gpu.uniformLayout(null), /spec/);
+  assert.throws(() => uniformLayout({ x: 'wat' }), /tipo desconocido/);
+  assert.throws(() => uniformLayout(null), /spec/);
 });
 
 test('gpu: uniformPipeline — pack mat3/vec3/vec2/i32/f32 y flush writeBuffer', () => {

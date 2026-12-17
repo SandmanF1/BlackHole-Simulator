@@ -21,94 +21,221 @@ import { CAM_POS, RENDER_FOCAL } from '../src/physics/config.js';
 
 const srcDir = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
 
-// Stub GL grabador (mismo patrón que tests/gl.test.mjs, mínimo para main.js +
-// gl.js: pipeline de uniforms despacha uniform2fv/3fv/Matrix3fv, createQuad y
-// drawQuad usan buffer/attrib; deleteProgram en la ruta de link fallido).
-// fill: valor de relleno que devuelve readPixels (sondeo de la máscara).
-// pattern: (buf, w, h) => void — relleno personalizado (fila de referencia).
-function makeStubGL({ compileOk = true, linkOk = true, fill = 255, pattern = null, extOk = true, fbComplete = true } = {}) {
+// Stub WebGPU grabador (mismo contrato que gpu.js: adapter/device/context,
+// shaders WGSL, render targets, readback). Decodifica cada writeBuffer de
+// uniforms a eventos uniform1f/2fv/3fv/Matrix3fv (orden y valores verificables)
+// y cada pass.draw a drawArrays, preservando los contratos de UI/render.
+import { SCENE_UNIFORMS } from '../src/render/render.js';
+import { BRIGHT_SPEC, BLUR_SPEC, COMPOSE_SPEC } from '../src/render/wgsl.js';
+import { uniformLayout } from '../src/render/uniforms.js';
+
+function makeStubGPU({ compileOk = true, linkOk = true, fill = 255, pattern = null } = {}) {
   const calls = [];
   let nextId = 1;
-  const obj = (kind) => ({ id: nextId++, kind });
-  const stub = {
-    COMPILE_STATUS: 1, LINK_STATUS: 2, VERTEX_SHADER: 3, FRAGMENT_SHADER: 4,
-    ARRAY_BUFFER: 5, STATIC_DRAW: 6, FLOAT: 7, TRIANGLES: 8,
-    RGBA: 6408, UNSIGNED_BYTE: 5121,
-    TEXTURE_2D: 9, FRAMEBUFFER: 10, COLOR_ATTACHMENT0: 11, FRAMEBUFFER_COMPLETE: 12,
-    TEXTURE_MIN_FILTER: 13, TEXTURE_MAG_FILTER: 14, LINEAR: 15,
-    TEXTURE_WRAP_S: 16, TEXTURE_WRAP_T: 17, CLAMP_TO_EDGE: 18,
-    RGBA16F: 19, HALF_FLOAT: 20, RGBA8: 21, TEXTURE0: 22, TEXTURE1: 23,
-    getExtension: (name) => { calls.push(['getExtension', name]); return extOk ? {} : null; },
-    createTexture: () => { calls.push(['createTexture']); return obj('texture'); },
-    bindTexture: (t, tex) => { calls.push(['bindTexture', t, tex === null ? null : tex.id]); },
-    texImage2D: (t, lvl, ifmt, w, h, b, fmt, type) => { calls.push(['texImage2D', ifmt, w, h, type]); },
-    texParameteri: (t, p, v) => { calls.push(['texParameteri', p, v]); },
-    createFramebuffer: () => { calls.push(['createFramebuffer']); return obj('fb'); },
-    bindFramebuffer: (t, fb) => { calls.push(['bindFramebuffer', t, fb === null ? null : fb.id]); },
-    framebufferTexture2D: (t, a, tt, tex, l) => { calls.push(['framebufferTexture2D', a, tex.id]); },
-    checkFramebufferStatus: () => { calls.push(['checkFramebufferStatus']); return fbComplete ? stub.FRAMEBUFFER_COMPLETE : 0x8CD6; },
-    deleteTexture: (tex) => { calls.push(['deleteTexture', tex.id]); },
-    deleteFramebuffer: (fb) => { calls.push(['deleteFramebuffer', fb.id]); },
-    activeTexture: (u) => { calls.push(['activeTexture', u]); },
-    createShader: (t) => { calls.push(['createShader', t]); return obj('shader'); },
-    shaderSource: (sh, src) => { calls.push(['shaderSource', sh.id, src]); },
-    compileShader: (sh) => { calls.push(['compileShader', sh.id]); },
-    getShaderParameter: (sh, p) => { calls.push(['getShaderParameter', sh.id]); return compileOk; },
-    getShaderInfoLog: () => { calls.push(['getShaderInfoLog']); return 'ERROR: 0:5 bogus'; },
-    deleteShader: (sh) => { calls.push(['deleteShader', sh.id]); },
-    createProgram: () => { calls.push(['createProgram']); return obj('program'); },
-    attachShader: (p, sh) => { calls.push(['attachShader', p.id, sh.id]); },
-    linkProgram: (p) => { calls.push(['linkProgram', p.id]); },
-    getProgramParameter: (p) => { calls.push(['getProgramParameter', p.id]); return linkOk; },
-    getProgramInfoLog: () => { calls.push(['getProgramInfoLog']); return 'ERROR: link'; },
-    deleteProgram: (p) => { calls.push(['deleteProgram', p.id]); },
-    createBuffer: () => { calls.push(['createBuffer']); return obj('buffer'); },
-    bindBuffer: (t, b) => { calls.push(['bindBuffer', t, b.id]); },
-    bufferData: (t, data, usage) => { calls.push(['bufferData', t, Array.from(data), usage]); },
-    getAttribLocation: (p, name) => { calls.push(['getAttribLocation', name]); return 0; },
-    enableVertexAttribArray: (loc) => { calls.push(['enableVertexAttribArray', loc]); },
-    vertexAttribPointer: (loc, size, type) => { calls.push(['vertexAttribPointer', loc, size, type]); },
-    useProgram: (p) => { calls.push(['useProgram', p.id]); },
-    getUniformLocation: (p, name) => { calls.push(['getUniformLocation', name]); return { ...obj('uloc'), name }; },
-    viewport: (x, y, w, h) => { calls.push(['viewport', x, y, w, h]); },
-    uniform1f: (loc, v) => { calls.push(['uniform1f', loc.name, v]); },
-    uniform1i: (loc, v) => { calls.push(['uniform1i', loc.name, v]); },
-    uniform2fv: (loc, v) => { calls.push(['uniform2fv', loc.name, Array.from(v)]); },
-    uniform3fv: (loc, v) => { calls.push(['uniform3fv', loc.name, Array.from(v)]); },
-    uniformMatrix3fv: (loc, t, v) => { calls.push(['uniformMatrix3fv', loc.name, t, Array.from(v)]); },
-    readPixels: (x, y, w, h, fmt, type, buf) => {
-      calls.push(['readPixels', x, y, w, h, fmt, type]);
-      if (pattern !== null) pattern(buf, w, h);
-      else buf.fill(fill);
-    },
-    drawArrays: (mode, first, count) => { calls.push(['drawArrays', mode, first, count]); },
+  const uniformSpecs = [SCENE_UNIFORMS, BRIGHT_SPEC, BLUR_SPEC, BLUR_SPEC, COMPOSE_SPEC];
+  const uniformLayouts = uniformSpecs.map((spec) => uniformLayout(spec));
+  let uniformIndex = 0;
+  const format = 'rgba8unorm';
+  const buffers = [];
+  const texInfo = new WeakMap();
+
+  const decodeWrite = (buf, data) => {
+    const layout = buf.layout;
+    const f32 = new Float32Array(data);
+    const i32 = new Int32Array(data);
+    for (const [name, meta] of Object.entries(layout.fields)) {
+      const o = meta.offset / 4;
+      if (meta.type === 'f1') calls.push(['uniform1f', name, f32[o]]);
+      else if (meta.type === 'i1') calls.push(['uniform1i', name, i32[o]]);
+      else if (meta.type === 'v2') calls.push(['uniform2fv', name, [f32[o], f32[o + 1]]]);
+      else if (meta.type === 'v3') calls.push(['uniform3fv', name, [f32[o], f32[o + 1], f32[o + 2]]]);
+      else if (meta.type === 'm3') {
+        const arr = [];
+        for (let c = 0; c < 3; c += 1) arr.push(f32[o + c * 4], f32[o + c * 4 + 1], f32[o + c * 4 + 2]);
+        calls.push(['uniformMatrix3fv', name, false, arr]);
+      }
+    }
   };
-  return { stub, calls };
+
+  const makeBuffer = (desc) => {
+    const buf = {
+      id: nextId++, label: desc.label, size: desc.size, writes: [], target: null, mapped: null,
+      layout: desc.label === 'uniforms' ? uniformLayouts[uniformIndex++] : null,
+      async mapAsync() {
+        const t = buf.target;
+        const w = t.width; const h = t.height; const bpr = t.bytesPerRow;
+        const oldBuf = new Uint8Array(w * h * 4);
+        if (pattern !== null) pattern(oldBuf, w, h);
+        else oldBuf.fill(fill);
+        const bytes = new Uint8Array(bpr * h);
+        if (t.format === 'rgba16float') {
+          const u16 = new Uint16Array(bytes.buffer);
+          const stride = bpr >> 1;
+          for (let y = 0; y < h; y += 1) {
+            const sy = h - 1 - y;
+            for (let x = 0; x < w; x += 1) {
+              const o = (y * w + x) * 4;
+              u16[sy * stride + x * 4 + 3] = oldBuf[o + 3] < 128 ? 0 : 0x3c00;
+            }
+          }
+        } else {
+          for (let y = 0; y < h; y += 1) {
+            const sy = h - 1 - y;
+            for (let x = 0; x < w; x += 1) {
+              const src = (y * w + x) * 4;
+              const dst = sy * bpr + x * 4;
+              bytes[dst] = oldBuf[src];
+              bytes[dst + 1] = oldBuf[src + 1];
+              bytes[dst + 2] = oldBuf[src + 2];
+              bytes[dst + 3] = oldBuf[src + 3];
+            }
+          }
+        }
+        buf.mapped = bytes.buffer;
+      },
+      getMappedRange() { return buf.mapped; },
+      unmap() {},
+      destroy() {},
+    };
+    return buf;
+  };
+
+  const makeTexture = (desc) => {
+    const info = { label: desc.label, format: desc.format, width: desc.size.width, height: desc.size.height };
+    const tex = {
+      id: nextId++, ...info,
+      createView() { return { _info: info }; },
+      destroy() {},
+    };
+    texInfo.set(tex, info);
+    return tex;
+  };
+
+  const makeEncoder = () => ({
+    copyTextureToBuffer(source, dst, extent) {
+      const info = texInfo.get(source.texture);
+      const buf = dst.buffer;
+      buf.target = {
+        width: extent.width, height: extent.height,
+        bytesPerRow: dst.bytesPerRow, format: info.format,
+      };
+      calls.push(['copyTextureToBuffer', info.label, extent.width, extent.height, info.format]);
+    },
+    beginRenderPass(desc) {
+      let pipelineLabel = null;
+      calls.push(['beginRenderPass']);
+      return {
+        setPipeline(p) { pipelineLabel = p.label; },
+        setBindGroup() {},
+        draw() { calls.push(['drawArrays', 8, 0, 6]); },
+        end() {},
+      };
+    },
+    finish() { return { id: nextId++ }; },
+  });
+
+  const device = {
+    addEventListener() {},
+    lost: new Promise(() => {}),
+    createShaderModule: (desc) => {
+      calls.push(['createShaderModule', desc.label]);
+      return {
+        getCompilationInfo: async () => ({
+          messages: compileOk ? [] : [{ type: 'error', lineNum: 5, linePos: 1, message: 'ERROR: 0:5 bogus' }],
+        }),
+      };
+    },
+    createRenderPipeline: (desc) => {
+      calls.push(['createRenderPipeline', desc.label, desc.fragment.targets[0].format]);
+      if (!linkOk) throw new Error('ERROR: link');
+      return {
+        label: desc.label,
+        getBindGroupLayout: () => ({ id: nextId++ }),
+      };
+    },
+    createBuffer: (desc) => {
+      calls.push(['createBuffer', desc.label, desc.size]);
+      const buf = makeBuffer(desc);
+      buffers.push(buf);
+      return buf;
+    },
+    createBindGroup: (desc) => {
+      calls.push(['createBindGroup', desc.entries.length]);
+      return { id: nextId++ };
+    },
+    createTexture: (desc) => {
+      calls.push(['createTexture', desc.label, desc.size.width, desc.size.height, desc.format]);
+      return makeTexture(desc);
+    },
+    createSampler: () => ({ id: nextId++ }),
+    createCommandEncoder: () => makeEncoder(),
+    queue: {
+      writeBuffer: (buf, offset, data, dataOffset, size) => {
+        buf.writes.push(data.slice(dataOffset ?? 0, (dataOffset ?? 0) + (size ?? buf.size)));
+        if (buf.layout !== null) decodeWrite(buf, data);
+        calls.push(['writeBuffer', buf.label]);
+      },
+      submit: () => { calls.push(['submit']); },
+    },
+  };
+
+  const context = {
+    configure: (desc) => { calls.push(['configure', desc.format]); },
+    getCurrentTexture: () => {
+      const tex = {
+        label: 'canvas-texture', format, width: 0, height: 0,
+        createView: () => ({}),
+        destroy: () => {},
+      };
+      texInfo.set(tex, { label: 'canvas-texture', format, width: 0, height: 0 });
+      return tex;
+    },
+  };
+  const gpu = {
+    format,
+    adapter: null,
+    device,
+    context,
+    canvas: null,
+  };
+  return { gpu, calls, device };
 }
 
-// Ejecuta el bundle de src/main.js en un vm con stubs. Devuelve attrs del
-// canvas, llamadas GL grabadas, errores de consola, callbacks rAF pendientes
-// y los listener registrados (window/canvas) para eventos sintéticos (T4.3).
-function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h = 720, perfNow = 0, store = new Map() } = {}) {
-  const { stub, calls } = makeStubGL(glOpts);
+// Ejecuta el bundle de main.js async en un vm con DOM + WebGPU stub. Espera
+// data-ready (0 o 1) antes de devolver attrs/llamadas/errores/listeners.
+async function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h = 720, perfNow = 0, store = new Map() } = {}) {
+  const { gpu, calls } = makeStubGPU(glOpts);
   const attrs = {};
   const errors = [];
   const raf = [];
   const winListeners = {};
   const canvasListeners = {};
   const docListeners = {};
+  let currentGpu = gpu;
   const canvas = {
     width: 0,
     height: 0,
-    getContext: (type, ctxAttrs) => { calls.push(['getContext', type]); return withGL ? stub : null; },
+    getContext: (type) => { calls.push(['getContext', type]); return type === 'webgpu' && withGL ? gpu.context : null; },
     setAttribute: (name, value) => { attrs[name] = String(value); calls.push(['setAttribute', name, String(value)]); },
     addEventListener: (type, fn) => { (canvasListeners[type] ??= []).push(fn); },
-    // T11.1: pointer lock (stub de captura; el test dispara click y verifica).
     requestPointerLock: () => { calls.push(['requestPointerLock']); },
     toDataURL: () => 'data:image/png;base64,STUBSHOT',
   };
-  // Stub DOM mínimo para createHud (T4.4): elementos con style/setAttribute/
-  // appendChild/textContent y un body donde montar el root del HUD.
+  canvas.getContext = (type) => {
+    calls.push(['getContext', type]);
+    if (type !== 'webgpu' || !withGL) return null;
+    // Metadata de canvas actualizada en cada getCurrentTexture (dims resize).
+    const orig = gpu.context.getCurrentTexture;
+    return {
+      configure: gpu.context.configure,
+      getCurrentTexture: () => {
+        const tex = orig();
+        tex.width = canvas.width;
+        tex.height = canvas.height;
+        return tex;
+      },
+    };
+  };
   const makeStubEl = () => ({
     style: {},
     children: [],
@@ -124,7 +251,6 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
   const document = {
     getElementById: (id) => (id === 'screen' ? canvas : null),
     createElement: () => makeStubEl(),
-    // T11.1: pointerlockchange + pointerLockElement (stub).
     addEventListener: (type, fn) => { (docListeners[type] ??= []).push(fn); },
     pointerLockElement: null,
     body,
@@ -136,7 +262,6 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
     location: { search },
     requestAnimationFrame: (fn) => { raf.push(fn); return raf.length; },
     addEventListener: (type, fn) => { (winListeners[type] ??= []).push(fn); },
-    // Persistencia inyectable (T22.6b/T22.3): keymap + settings best-effort.
     localStorage: {
       getItem: (k) => (store.has(k) ? store.get(k) : null),
       setItem: (k, v) => { store.set(k, String(v)); },
@@ -147,23 +272,32 @@ function runMain({ search = '', glOpts = {}, withGL = true, dpr = 1, w = 1280, h
     document,
     window: windowStub,
     console: consoleStub,
-    performance: { now: () => perfNow }, // referencia temporal del loop rAF (T4.2)
+    performance: { now: () => perfNow },
+    navigator: withGL ? {
+      gpu: {
+        requestAdapter: async () => ({ requestDevice: async () => gpu.device }),
+        getPreferredCanvasFormat: () => gpu.format,
+      },
+    } : {},
   });
-  // Grafo real cableado vía bundler (T4.2): el mismo IIFE que carga index.html.
   const code = buildBundle({ entry: join(srcDir, 'frontend', 'main.js'), root: srcDir });
   vm.runInContext(code, context, { filename: 'blackhole.bundle.js' });
-  return { attrs, calls, errors, raf, canvas, document, windowStub, winListeners, canvasListeners, docListeners, body, store, gl: stub };
+  for (let i = 0; i < 200; i += 1) {
+    if (attrs['data-ready'] !== undefined || errors.length > 0) break;
+    await new Promise((resolve) => setTimeout(resolve, 1));
+  }
+  return { attrs, calls, errors, raf, canvas, document, windowStub, winListeners, canvasListeners, docListeners, body, store, gl: gpu };
 }
 
-export default function () {
+export default async function () {
   // --- Modo sonda ?probe=3: simula 3 ticks y renderiza UN frame, atributos publicados ---
   {
-    const { attrs, calls, errors, raf, canvas } = runMain({ search: '?probe=3' });
+    const { attrs, calls, errors, raf, canvas } = await runMain({ search: '?probe=3' });
     assert.deepEqual(errors, [], 'sin errores de consola');
     assert.equal(attrs['data-ready'], '1');
     assert.equal(attrs['data-probe'], '3');
     assert.equal(attrs['data-phase'], 'flying', 'boot -> flying vía phaseCommand start');
-    assert.equal(attrs['data-glsl-log'], '', 'log de compilación GLSL vacío');
+    assert.equal(attrs['data-wgsl-log'], '', 'log de compilación WGSL vacío');
     assert.equal(raf.length, 0, 'modo sonda no usa rAF');
     assert.equal(canvas.width, 1280);
     assert.equal(canvas.height, 720);
@@ -173,26 +307,28 @@ export default function () {
     // del compose para el downsample SS 2×2 => 4 uniform2fv en total.
     const uni = calls.filter((c) => c[0] === 'uniform2fv');
     assert.equal(uni.length, 4, 'uSceneTexel (init) + uResolution + 2 uStep (blur H/V)');
-    assert.deepEqual(uni[0], ['uniform2fv', 'uSceneTexel', [1 / 1280, 1 / 720]]);
+    const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) <= tol, `${a} ≈ ${b}`);
+    assert.deepEqual(uni[0].slice(0, 2), ['uniform2fv', 'uSceneTexel']);
+    near(uni[0][2][0], 1 / 1280); near(uni[0][2][1], 1 / 720);
     assert.deepEqual(uni[1], ['uniform2fv', 'uResolution', [1280, 720]]);
-    assert.deepEqual(uni[2], ['uniform2fv', 'uStep', [1 / 640, 0]]);
-    assert.deepEqual(uni[3], ['uniform2fv', 'uStep', [0, 1 / 360]]);
+    assert.equal(uni[2][1], 'uStep'); near(uni[2][2][0], 1 / 640); assert.equal(uni[2][2][1], 0);
+    assert.equal(uni[3][1], 'uStep'); assert.equal(uni[3][2][0], 0); near(uni[3][2][1], 1 / 360);
     const draws = calls.filter((c) => c[0] === 'drawArrays');
     assert.equal(draws.length, 5, '5 pasadas por frame: escena + bright + blurH + blurV + compose (T14.8)');
     assert.deepEqual(draws[0], ['drawArrays', 8, 0, 6], 'TRIANGLES 0..6');
-    assert.equal(attrs['data-hdr'], '1', 'EXT_color_buffer_float => framebuffer RGBA16F');
+    assert.equal(attrs['data-hdr'], '1', 'WebGPU rgba16float nativo');
     // Order: context -> compile/link -> pipeline -> buffer -> uniforms -> draws.
     const names = calls.map((c) => c[0]);
-    assert.ok(names.indexOf('getContext') < names.indexOf('createShader'));
-    assert.ok(names.indexOf('linkProgram') < names.indexOf('getUniformLocation'));
-    assert.ok(names.indexOf('getUniformLocation') < names.indexOf('uniform2fv'));
+    assert.ok(names.indexOf('getContext') < names.indexOf('createShaderModule'));
+    assert.ok(names.indexOf('createRenderPipeline') < names.indexOf('writeBuffer'));
+    assert.ok(names.indexOf('writeBuffer') <= names.indexOf('uniform2fv'));
     assert.ok(names.indexOf('uniform2fv') < names.indexOf('drawArrays'));
-    assert.deepEqual(calls.find((c) => c[0] === 'viewport').slice(1), [0, 0, 1280, 720]);
+    assert.ok(calls.some((c) => c[0] === 'createTexture' && c[1] === 'scene-target' && c[2] === 1280 && c[3] === 720), 'target de escena 1280×720');
   }
 
   // --- T3.3a: uniforms de raymarching (cámara estática inclinada, T3.5) ---
   {
-    const { calls } = runMain({ search: '?probe=1' });
+    const { calls } = await runMain({ search: '?probe=1' });
     const find = (kind, name) => calls.find((c) => c[0] === kind && c[1] === name);
     assert.deepEqual(find('uniform3fv', 'uCamPos')[2], [26, 0, 5], 'cámara en (26M, 0, 5M), r_obs = √701 M (T14.6)');
     // Base column-major right|up|forward, r = √701 (base irracional): tolerancia
@@ -200,7 +336,7 @@ export default function () {
     const norm0 = (a) => a.map((x) => (x === 0 ? 0 : x));
     const basis = norm0(find('uniformMatrix3fv', 'uCamBasis')[3]);
     const basisExp = [0, 1, 0, -0.1888473937, 0, 0.982006447, -0.982006447, 0, -0.1888473937];
-    basis.forEach((v, i) => assert.ok(Math.abs(v - basisExp[i]) < 1e-9, `base[${i}]=${v} vs ${basisExp[i]}`));
+    basis.forEach((v, i) => assert.ok(Math.abs(v - basisExp[i]) < 1e-6, `base[${i}]=${v} vs ${basisExp[i]} (f32 uniform)`));
     assert.equal(find('uniform1f', 'uM')[2], 1);
     assert.equal(find('uniform1f', 'uHorizonR')[2], 2);
     assert.equal(find('uniform1f', 'uFocal')[2], 1.5);
@@ -210,15 +346,15 @@ export default function () {
     assert.equal(find('uniform1f', 'uDiskIn')[2], 6, 'disco interior = DISK_INNER_R');
     assert.equal(find('uniform1f', 'uDiskOut')[2], 24, 'disco exterior = DISK_OUTER_R');
     assert.equal(find('uniform1f', 'uDiskTemp')[2], 6500, 'T pico perfil NT = DISK_T_PEAK (T14.4)');
-    assert.equal(find('uniform1f', 'uDiskGain')[2], 0.85, 'gain del disco = DISK_GAIN (T14.4)');
+    assert.ok(Math.abs(find('uniform1f', 'uDiskGain')[2] - 0.85) < 1e-6, 'gain del disco = DISK_GAIN (T14.4, f32)');
     assert.equal(find('uniform1f', 'uDiskView')[2], 0, 'vista disco apagada por defecto');
   }
 
   // --- T3.3a: override &steps=N (solo sonda) con clamp al cap ---
   {
-    const { calls } = runMain({ search: '?probe=1&steps=1' });
+    const { calls } = await runMain({ search: '?probe=1&steps=1' });
     assert.equal(calls.find((c) => c[0] === 'uniform1i' && c[1] === 'uSteps')[2], 1);
-    const capped = runMain({ search: '?probe=1&steps=99999' });
+    const capped = await runMain({ search: '?probe=1&steps=99999' });
     assert.equal(capped.calls.find((c) => c[0] === 'uniform1i' && c[1] === 'uSteps')[2], 512, 'clamp a RENDER_STEPS_CAP');
   }
 
@@ -227,18 +363,17 @@ export default function () {
   // no por color del canvas — el fondo es negro puro (fidelity a Example.webp).
   {
     // Fill 255 (sin sombra ni píxel oscuro): fracción 0, centroide 0, bg-max 1.
-    const bright = runMain({ search: '?probe=1' });
-    assert.deepEqual(bright.calls.find((c) => c[0] === 'readPixels'), ['readPixels', 0, 0, 1280, 720, 6408, 5121]);
-    // Segunda lectura: máscara de sombra en el FBO de escena (FLOAT si RGBA16F; stub FLOAT=7).
-    const reads = bright.calls.filter((c) => c[0] === 'readPixels');
-    assert.equal(reads.length, 2, 'canvas (RGB) + FBO de escena (alpha de máscara)');
-    assert.deepEqual(reads[1], ['readPixels', 0, 0, 1280, 720, 6408, 7], 'máscara: FLOAT sobre el FBO de escena');
+    const bright = await runMain({ search: '?probe=1' });
+    const reads = bright.calls.filter((c) => c[0] === 'copyTextureToBuffer');
+    assert.equal(reads.length, 2, 'canvas (RGBA8) + target de escena (alpha half-float)');
+    assert.deepEqual(reads[0], ['copyTextureToBuffer', 'canvas-texture', 1280, 720, 'rgba8unorm']);
+    assert.deepEqual(reads[1], ['copyTextureToBuffer', 'scene-target', 1280, 720, 'rgba16float']);
     assert.equal(bright.attrs['data-black-frac'], '0.0000');
     assert.equal(bright.attrs['data-black-cx'], '0');
     assert.equal(bright.attrs['data-black-cy'], '0');
     assert.equal(bright.attrs['data-bg-max'], '1.0000');
     // Fill 0 (todo negro): fracción 1, centroide ≈ (0,0), bg-max 0.
-    const dark = runMain({ search: '?probe=1', glOpts: { fill: 0 } });
+    const dark = await runMain({ search: '?probe=1', glOpts: { fill: 0 } });
     assert.equal(dark.attrs['data-black-frac'], '1.0000');
     assert.ok(Math.abs(Number(dark.attrs['data-black-cx'])) < 0.01, 'centroide x ≈ 0');
     assert.ok(Math.abs(Number(dark.attrs['data-black-cy'])) < 0.01, 'centroide y ≈ 0');
@@ -248,7 +383,7 @@ export default function () {
   // --- T3.3b: data-shadow-left/right (fila central h>>1, índice de píxel) ---
   {
     // Intervalo negro [100, 200) en la fila central; resto 255.
-    const { attrs } = runMain({
+    const { attrs } = await runMain({
       search: '?probe=1',
       glOpts: {
         pattern: (buf, w, h) => {
@@ -263,33 +398,33 @@ export default function () {
     assert.equal(attrs['data-shadow-left'], '100');
     assert.equal(attrs['data-shadow-right'], '199');
     // Sin píxeles negros en la fila central → centinelas -1.
-    const none = runMain({ search: '?probe=1' }); // fill 255 por defecto
+    const none = await runMain({ search: '?probe=1' }); // fill 255 por defecto
     assert.equal(none.attrs['data-shadow-left'], '-1');
     assert.equal(none.attrs['data-shadow-right'], '-1');
   }
 
   // --- T3.4: &shot=1 (solo sonda) publica el framebuffer como PNG ---
   {
-    const shot = runMain({ search: '?probe=1&shot=1' });
+    const shot = await runMain({ search: '?probe=1&shot=1' });
     assert.equal(shot.attrs['data-shot'], 'data:image/png;base64,STUBSHOT');
-    const noShot = runMain({ search: '?probe=1' });
+    const noShot = await runMain({ search: '?probe=1' });
     assert.equal(noShot.attrs['data-shot'], undefined, 'sin &shot no se publica data-shot');
   }
 
   // --- T3.5: &disk=1 => vista de solo-emisión + data-disk-frac ---
   {
-    const on = runMain({ search: '?probe=1&disk=1' });
+    const on = await runMain({ search: '?probe=1&disk=1' });
     assert.equal(on.calls.find((c) => c[0] === 'uniform1f' && c[1] === 'uDiskView')[2], 1);
     assert.equal(on.attrs['data-disk-frac'], '1.0000', 'fill 255: todo el framebuffer encendido');
-    const dark = runMain({ search: '?probe=1&disk=1', glOpts: { fill: 0 } });
+    const dark = await runMain({ search: '?probe=1&disk=1', glOpts: { fill: 0 } });
     assert.equal(dark.attrs['data-disk-frac'], '0.0000');
-    const off = runMain({ search: '?probe=1' });
+    const off = await runMain({ search: '?probe=1' });
     assert.equal(off.attrs['data-disk-frac'], undefined, 'sin &disk no se publica data-disk-frac');
   }
 
   // --- Frontera probe=0: cero ticks simulados, UN render, atributos publicados ---
   {
-    const { attrs, calls, errors } = runMain({ search: '?probe=0' });
+    const { attrs, calls, errors } = await runMain({ search: '?probe=0' });
     assert.deepEqual(errors, []);
     assert.equal(attrs['data-ready'], '1');
     assert.equal(attrs['data-probe'], '0');
@@ -299,7 +434,7 @@ export default function () {
 
   // --- Sin sonda: loop rAF (1 callback pendiente) y ready inmediato ---
   {
-    const { attrs, calls, errors, raf } = runMain({ search: '' });
+    const { attrs, calls, errors, raf } = await runMain({ search: '' });
     assert.deepEqual(errors, []);
     assert.equal(attrs['data-ready'], '1');
     assert.equal(attrs['data-probe'], undefined, 'sin sonda no se publica data-probe');
@@ -313,7 +448,7 @@ export default function () {
   // --- Pausa/reinicio (T4.8): P congela el sim (t_mission del HUD), el
   // render sigue; data-seed publicado; reanudar retoma el avance ---
   {
-    const { raf, winListeners, calls, body, attrs } = runMain({ search: '' });
+    const { raf, winListeners, calls, body, attrs } = await runMain({ search: '' });
     assert.equal(attrs['data-seed'], String(0x414C4F4E), 'semilla por defecto publicada');
     // Busca el campo del HUD por data-hud-field (el stub no tiene layout).
     const hudText = (field) => {
@@ -350,7 +485,7 @@ export default function () {
   // con la MISMA semilla, arranque inmediato (phase flying en el frame del
   // flanco) y nombre al HUD; r salta a 20 rs (40M) ---
   {
-    const { raf, winListeners, body, attrs } = runMain({ search: '' });
+    const { raf, winListeners, body, attrs } = await runMain({ search: '' });
     const hudText = (field) => {
       const walk = (el) => {
         if (el.attrs && el.attrs['data-hud-field'] === field) return el.textContent;
@@ -377,16 +512,16 @@ export default function () {
     assert.equal(attrs['data-seed'], String(0x414C4F4E), 'misma semilla tras el preset');
     // Hook de sonda &preset=N: mismo cableado verificable sin interacción.
     {
-      const hook = runMain({ search: '?probe=1&preset=4' });
+      const hook = await runMain({ search: '?probe=1&preset=4' });
       assert.equal(hook.attrs['data-preset'], 'CAÍDA RADIAL 20rs');
       assert.equal(hook.attrs['data-phase'], 'flying', 'probe=1 arranca la órbita del preset');
     }
     // Hook de sonda &flash=K (T5.3b): nivel de flash publicado sin captura en
     // vivo (120 de CAPTURE_FLASH_TICKS=240 => 0.5; vuelo normal => 0).
     {
-      const half = runMain({ search: '?probe=1&flash=120' });
+      const half = await runMain({ search: '?probe=1&flash=120' });
       assert.equal(half.attrs['data-flash'], '0.500', 'flash 120/240 = 0.5');
-      const zero = runMain({ search: '?probe=1' });
+      const zero = await runMain({ search: '?probe=1' });
       assert.equal(zero.attrs['data-flash'], '0.000', 'sin flash en vuelo normal');
     }
     // No-op en fases no flying no alcanzable E2E (boot es transitorio; la
@@ -398,7 +533,7 @@ export default function () {
   // y el marcador se oculta; C limpia el input al cambiar de modo; al volver a ship
   // la nave responde de nuevo ---
   {
-    const { raf, winListeners, body, attrs, calls, errors } = runMain({ search: '' });
+    const { raf, winListeners, body, attrs, calls, errors } = await runMain({ search: '' });
     const hudText = (field) => {
       const walk = (el) => {
         if (el.attrs && el.attrs['data-hud-field'] === field) return el.textContent;
@@ -478,7 +613,7 @@ export default function () {
   // flanco (keydown -> buildFrame.muteToggle -> conmutación) y la publicación
   // del estado al canvas.
   {
-    const { raf, winListeners, attrs, errors } = runMain({ search: '' });
+    const { raf, winListeners, attrs, errors } = await runMain({ search: '' });
     assert.equal(attrs['data-muted'], '0', 'mute inicial publicado');
     for (let t = 0; t <= 16; t += 16) raf[0](t);
     winListeners.keydown[0]({ code: 'KeyM' });
@@ -493,7 +628,7 @@ export default function () {
   // --- Panel de física (T5.5): flanco F conmuta; data-physics publicado; el
   // panel se monta en el DOM con las guías de config.js; hook &phys=1 ---
   {
-    const { raf, winListeners, attrs, body, errors } = runMain({ search: '' });
+    const { raf, winListeners, attrs, body, errors } = await runMain({ search: '' });
     assert.equal(attrs['data-physics'], '0', 'panel cerrado al inicio');
     for (let t = 0; t <= 16; t += 16) raf[0](t);
     winListeners.keydown[0]({ code: 'KeyF' });
@@ -519,7 +654,7 @@ export default function () {
     assert.equal(phys.style.display, 'none', 'panel oculto tras el segundo flanco');
     assert.deepEqual(errors, [], 'sin errores de consola');
     // Hook de sonda &phys=1: panel abierto en el update único del probe.
-    const hook = runMain({ search: '?probe=5&phys=1' });
+    const hook = await runMain({ search: '?probe=5&phys=1' });
     const hookPhys = findPhys(hook.body);
     assert.equal(hookPhys.style.display, 'block', '&phys=1 abre el panel en sonda');
     assert.match(hookPhys.textContent, /r actual/, 'contenido del panel en sonda');
@@ -528,7 +663,7 @@ export default function () {
   // --- Overlays geométricos (T15.6a): flanco O conmuta; data-overlay publicado;
   // la capa SVG del HUD se muestra en flying y se oculta al segundo flanco ---
   {
-    const { raf, winListeners, attrs, body, errors } = runMain({ search: '' });
+    const { raf, winListeners, attrs, body, errors } = await runMain({ search: '' });
     assert.equal(attrs['data-overlay'], '0', 'overlays apagados al inicio');
     for (let t = 0; t <= 16; t += 16) raf[0](t);
     winListeners.keydown[0]({ code: 'KeyO' });
@@ -556,7 +691,7 @@ export default function () {
   // --- Modos de comparación (T15.6b): L conmuta data-lens, G conmuta data-grav;
   // defaults 1 (canónico) publicados al inicio ---
   {
-    const { raf, winListeners, attrs, errors } = runMain({ search: '' });
+    const { raf, winListeners, attrs, errors } = await runMain({ search: '' });
     assert.equal(attrs['data-lens'], '1', 'cielo lensado por defecto');
     assert.equal(attrs['data-grav'], '1', 'gravedad GR por defecto');
     for (let t = 0; t <= 16; t += 16) raf[0](t);
@@ -577,7 +712,7 @@ export default function () {
   // --- Hooks de sonda (T15.6c1): &overlay/&lens/&grav inicializan estado y la
   // capa se refresca en el render único de la sonda (sin rAF) ---
   {
-    const hook = runMain({ search: '?probe=1&overlay=1&lens=0&grav=0' });
+    const hook = await runMain({ search: '?probe=1&overlay=1&lens=0&grav=0' });
     assert.equal(hook.attrs['data-overlay'], '1', '&overlay=1 enciende la capa');
     assert.equal(hook.attrs['data-lens'], '0', '&lens=0 cielo rectilíneo');
     assert.equal(hook.attrs['data-grav'], '0', '&grav=0 newtoniana');
@@ -591,13 +726,13 @@ export default function () {
     };
     const svg = findOverlay(hook.body, 'svg');
     assert.ok(svg !== null && svg.style.display === 'block', 'capa visible tras el render de sonda');
-    const plain = runMain({ search: '?probe=1' });
+    const plain = await runMain({ search: '?probe=1' });
     assert.equal(plain.attrs['data-overlay'], '0', 'default: capa apagada');
     assert.equal(plain.attrs['data-lens'], '1', 'default: cielo lensado');
     assert.equal(plain.attrs['data-grav'], '1', 'default: GR');
     assert.equal(plain.attrs['data-spin'], '0', 'default: Schwarzschild (a* = 0)');
     // T20.3: &spin=NNN publica data-spin con a* = NNN/1000.
-    const spinRun = runMain({ search: '?probe=1&spin=500' });
+    const spinRun = await runMain({ search: '?probe=1&spin=500' });
     assert.equal(spinRun.attrs['data-spin'], '0.5', '&spin=500 ⇒ a* = 0.5');
     assert.deepEqual(spinRun.errors, [], 'sin errores de consola con spin');
     assert.deepEqual(hook.errors, [], 'sin errores de consola en sonda');
@@ -606,7 +741,7 @@ export default function () {
   // --- Panel al puntero (T15.6c2): pointermove en vuelo mide el rayo recto contra
   // el plano del disco; data-pointer refleja el estado del panel ---
   {
-    const { attrs, raf, canvasListeners, errors } = runMain({ search: '' });
+    const { attrs, raf, canvasListeners, errors } = await runMain({ search: '' });
     for (let t = 0; t <= 16; t += 16) raf[0](t); // auto-arranque => flying
     assert.equal(attrs['data-pointer'], '0', 'sin puntero: panel oculto');
     // Píxel del rayo recto CAM_POS → (12, 0, 0) (r = 12M, dentro de la anilla).
@@ -634,7 +769,7 @@ export default function () {
   // --- Export (T15.6c3): KeyE publica data-export y la captura reusa data-shot;
   // sin URL en el contexto vm la descarga blob se salta (guard) ---
   {
-    const { attrs, raf, winListeners, errors } = runMain({ search: '' });
+    const { attrs, raf, winListeners, errors } = await runMain({ search: '' });
     for (let t = 0; t <= 16; t += 16) raf[0](t);
     assert.equal(attrs['data-export'], '0', 'sin export previo a KeyE');
     assert.equal(attrs['data-shot'], undefined, 'sin shot previo al export');
@@ -647,72 +782,69 @@ export default function () {
 
   // --- Compilación GLSL inválida: data-ready=0, log del driver publicado ---
   {
-    const { attrs, errors, calls } = runMain({ search: '?probe=5', glOpts: { compileOk: false } });
+    const { attrs, errors, calls } = await runMain({ search: '?probe=5', glOpts: { compileOk: false } });
     assert.equal(attrs['data-ready'], '0');
     // gl.js envuelve el log del driver: "compileShader: compilación fallida — <log>".
-    assert.ok(attrs['data-glsl-log'].includes('ERROR: 0:5 bogus'), 'el log del driver viaja en data-glsl-log');
-    assert.ok(errors.length >= 1 && /compilación GLSL fallida/.test(errors[0]), 'console.error explícito');
+    assert.ok(attrs['data-wgsl-log'].includes('ERROR: 0:5 bogus'), 'el log del driver viaja en data-glsl-log');
+    assert.ok(errors.length >= 1 && /compilación WGSL fallida/.test(errors[0]), 'console.error explícito');
     assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 0, 'no dibuja nada');
   }
 
   // --- Link fallido: misma ruta de fallo ---
   {
-    const { attrs, errors } = runMain({ search: '?probe=5', glOpts: { linkOk: false } });
+    const { attrs, errors } = await runMain({ search: '?probe=5', glOpts: { linkOk: false } });
     assert.equal(attrs['data-ready'], '0');
-    assert.ok(attrs['data-glsl-log'].includes('ERROR: link'));
+    assert.ok(attrs['data-wgsl-log'].includes('ERROR: link'));
     assert.ok(errors.length >= 1);
   }
 
-  // --- Sin WebGL2: fail explícito, sin lanzar ---
+  // --- Sin WebGPU: fail explícito, sin lanzar ---
   {
-    const { attrs, errors } = runMain({ search: '?probe=5', withGL: false });
+    const { attrs, errors } = await runMain({ search: '?probe=5', withGL: false });
     assert.equal(attrs['data-ready'], '0');
-    assert.ok(errors.length >= 1 && /WebGL2 no disponible/.test(errors[0]));
+    assert.ok(errors.length >= 1 && /WebGPU no disponible/.test(errors[0]));
   }
 
   // --- T4.3: canvas escalable — DPR cap + mínimos 1 px (frameSize cableado) ---
   {
-    const hidpi = runMain({ search: '?probe=1', dpr: 3 });
+    const hidpi = await runMain({ search: '?probe=1', dpr: 3 });
     assert.equal(hidpi.canvas.width, 2560, 'DPR 3 clampeado a RENDER_DPR_CAP=2');
     assert.equal(hidpi.canvas.height, 1440);
-    assert.deepEqual(hidpi.calls.find((c) => c[0] === 'viewport').slice(1), [0, 0, 2560, 1440]);
+    assert.ok(hidpi.calls.some((c) => c[0] === 'createTexture' && c[1] === 'scene-target' && c[2] === 2560 && c[3] === 1440), 'target de escena 2560×1440');
     assert.deepEqual(hidpi.calls.find((c) => c[0] === 'uniform2fv' && c[1] === 'uResolution')[2], [2560, 1440]);
-    const tiny = runMain({ search: '?probe=1', w: 1, h: 1, dpr: 0.5 });
+    const tiny = await runMain({ search: '?probe=1', w: 1, h: 1, dpr: 0.5 });
     assert.equal(tiny.canvas.width, 1, 'mínimo 1 px');
     assert.equal(tiny.canvas.height, 1, 'mínimo 1 px');
   }
 
-  // --- T4.3: listener resize recalcula canvas + viewport ---
+  // --- T4.3: listener resize recalcula canvas + targets HDR ---
   {
-    const { canvas, windowStub, winListeners, calls, gl } = runMain({ search: '' });
+    const { canvas, windowStub, winListeners, calls } = await runMain({ search: '' });
     assert.ok(Array.isArray(winListeners.resize) && winListeners.resize.length === 1, 'listener resize registrado');
-    const viewports = () => calls.filter((c) => c[0] === 'viewport');
-    assert.equal(viewports().length, 1, 'viewport inicial');
+    assert.ok(calls.some((c) => c[0] === 'createTexture' && c[1] === 'scene-target' && c[2] === 1280 && c[3] === 720), 'target inicial');
     windowStub.innerWidth = 800;
     windowStub.innerHeight = 600;
     windowStub.devicePixelRatio = 2;
     winListeners.resize[0]();
     assert.equal(canvas.width, 1600);
     assert.equal(canvas.height, 1200);
-    assert.deepEqual(viewports().at(-1).slice(1), [0, 0, 1600, 1200], 'viewport actualizado al resize');
-    // T14.8: FBOs reasignados — escena completa + bright/blur a la mitad (800×600).
-    const texi = calls.filter((c) => c[0] === 'texImage2D').slice(-3);
-    assert.deepEqual(texi.map((c) => c.slice(1)), [
-      [gl.RGBA16F, 1600, 1200, gl.HALF_FLOAT],
-      [gl.RGBA16F, 800, 600, gl.HALF_FLOAT],
-      [gl.RGBA16F, 800, 600, gl.HALF_FLOAT],
-    ], 'resize reasigna los 3 FBOs (T14.8)');
+    const texs = calls.filter((c) => c[0] === 'createTexture').slice(-3).map((c) => c.slice(1));
+    assert.deepEqual(texs, [
+      ['scene-target', 1600, 1200, 'rgba16float'],
+      ['bright-target', 800, 600, 'rgba16float'],
+      ['blur-target', 800, 600, 'rgba16float'],
+    ], 'resize recrea los 3 targets HDR (escena completa + bloom media)');
   }
 
-  // --- T14.8: fallback sin EXT_color_buffer_float — RGBA8 operativo, data-hdr=0 ---
+  // --- W2: HDR nativo WebGPU — sin fallback RGBA8, rgba16float siempre ---
   {
-    const { attrs, errors, calls, gl } = runMain({ search: '?probe=1', glOpts: { extOk: false } });
-    assert.deepEqual(errors, [], 'fallback sin errores de consola');
-    assert.equal(attrs['data-hdr'], '0', 'fallback RGBA8 publicado');
+    const { attrs, errors, calls } = await runMain({ search: '?probe=1' });
+    assert.deepEqual(errors, [], 'HDR sin errores de consola');
+    assert.equal(attrs['data-hdr'], '1', 'HDR rgba16float nativo');
     assert.equal(attrs['data-ready'], '1');
-    assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 5, 'las 5 pasadas operan en RGBA8');
-    const t = calls.find((c) => c[0] === 'texImage2D');
-    assert.equal(t[1], gl.RGBA8, 'primer texImage2D en RGBA8');
+    assert.equal(calls.filter((c) => c[0] === 'drawArrays').length, 5, 'las 5 pasadas operan en HDR');
+    const t = calls.find((c) => c[0] === 'createTexture');
+    assert.equal(t[4], 'rgba16float', 'primer render target en rgba16float');
   }
 
   // --- T4.3: cableado de input DOM — listeners registrados + eventos sintéticos ---
@@ -721,7 +853,7 @@ export default function () {
   // rompen el loop y este sigue dibujando (flancos/deltas son no-op hasta
   // T4.4/T4.7/T4.8 pero buildFrame los consume sin error).
   {
-    const { winListeners, canvasListeners, errors, raf, calls } = runMain({ search: '' });
+    const { winListeners, canvasListeners, errors, raf, calls } = await runMain({ search: '' });
     for (const t of ['keydown', 'keyup', 'blur', 'resize', 'pointerdown']) {
       assert.ok(Array.isArray(winListeners[t]) && winListeners[t].length >= 1, `listener window '${t}'`);
     }
@@ -744,7 +876,7 @@ export default function () {
 
   // --- T11.1: pointer lock — click captura, pointerlockchange publica data-mouse-lock ---
   {
-    const { attrs, calls, errors, canvas, document, canvasListeners, docListeners } = runMain({ search: '' });
+    const { attrs, calls, errors, canvas, document, canvasListeners, docListeners } = await runMain({ search: '' });
     assert.deepEqual(errors, []);
     assert.equal(attrs['data-mouse-lock'], '0', 'estado inicial sin lock');
     // Click en canvas => requestPointerLock (gesto de usuario).
@@ -775,7 +907,7 @@ export default function () {
   // congela abierto (sin ticks ni render), el input residual se limpia; Esc
   // cierra; data-panel publicado al canvas (gate lo consume) ---
   {
-    const { raf, winListeners, calls, body, attrs } = runMain({ search: '' });
+    const { raf, winListeners, calls, body, attrs } = await runMain({ search: '' });
     const hudText = (field) => {
       const walk = (el) => {
         if (el.attrs && el.attrs['data-hud-field'] === field) return el.textContent;
@@ -824,7 +956,7 @@ export default function () {
   // --- T22.5: editor en vivo — reasignar panelToggle de F1 a KeyJ desde el
   // panel (fila reflejada); F1 deja de conmutar y KeyJ abre el panel ---
   {
-    const { raf, winListeners, body, attrs } = runMain({ search: '' });
+    const { raf, winListeners, body, attrs } = await runMain({ search: '' });
     const findRow = (id) => {
       const walk = (el) => {
         if (el.attrs && el.attrs['data-panel-row'] === id) return el;
@@ -863,7 +995,7 @@ export default function () {
   // --- T22.6b: parámetros en vivo — &panel=1 abre al arranque; el panel aplica
   // spin/modelo/masa/calidad (data-* + persistencia best-effort + FBO 2×) ---
   {
-    const { raf, attrs, calls, store, body } = runMain({ search: '&panel=1' });
+    const { raf, attrs, calls, store, body } = await runMain({ search: '&panel=1' });
     assert.equal(attrs['data-panel'], '1', '&panel=1 abre el overlay al arranque');
     assert.equal(attrs['data-spin'], '0');
     assert.equal(attrs['data-bh-model'], 'schwarzschild', 'a*=0 => Schwarzschild');
@@ -904,18 +1036,18 @@ export default function () {
     findBtn('data-panel-mass', 'sgra').listeners.click[0]();
     assert.match(findBtn('data-hud-mass', 'selector').textContent, /Sgr A\*/);
     assert.equal(JSON.parse(store.get('alone.settings.v1')).massSun, 4.3e6);
-    // Calidad alta: FBO de escena a 2× (canvas 1280×720 => texImage2D 2560×1440).
+    // Calidad alta: target de escena a 2× (canvas 1280×720 => target 2560×1440).
     findBtn('data-panel-quality', 'alta').listeners.click[0]();
     assert.ok(
-      calls.some((c) => c[0] === 'texImage2D' && c[2] === 2560 && c[3] === 1440),
-      'FBO de escena re-dimensionado a SSAA 2',
+      calls.some((c) => c[0] === 'createTexture' && c[1] === 'scene-target' && c[2] === 2560 && c[3] === 1440),
+      'target de escena re-dimensionado a SSAA 2',
     );
     assert.equal(JSON.parse(store.get('alone.settings.v1')).quality, 'alta');
   }
 
   // --- T22.6b: run default (sin &panel) — panel cerrado, sin persistencia ---
   {
-    const { raf, attrs, store } = runMain({ search: '' });
+    const { raf, attrs, store } = await runMain({ search: '' });
     assert.equal(attrs['data-panel'], '0', 'panel cerrado por defecto');
     assert.equal(attrs['data-bh-model'], 'schwarzschild');
     for (let t = 0; t <= 16; t += 16) raf[0](t);
@@ -930,7 +1062,7 @@ export default function () {
       version: 1, bhModel: 'kerr', spin: 0.5, massSun: 4.3e6, quality: 'media',
       toggles: { lens: false, grav: false, overlays: true },
     }));
-    const { attrs, raf, winListeners, body } = runMain({ search: '', store });
+    const { attrs, raf, winListeners, body } = await runMain({ search: '', store });
     assert.equal(attrs['data-spin'], '0.5', 'spin persistido aplicado al arrancar');
     assert.equal(attrs['data-bh-model'], 'kerr', 'modelo persistido derivado de a*');
     assert.equal(attrs['data-lens'], '0', 'toggle lens persistido aplicado');
@@ -957,40 +1089,40 @@ export default function () {
   // uTime avanza con reloj de pared acotado (el disco rota al arrancar); pausa
   // lo congela. Regresión: simTime congelado en free NO debe congelar uTime.
   {
-    const { calls, raf, winListeners } = runMain({ search: '' });
+    const { calls, raf, winListeners } = await runMain({ search: '' });
     const uTimes = () => calls.filter((c) => c[0] === 'uniform1f' && c[1] === 'uTime').map((c) => c[2]);
     raf[0](16); // frame 1: wall 16 ms => reloj = 0.016 s (además tick de arranque)
     let t = uTimes();
-    assert.ok(Math.abs(t[t.length - 1] - 0.016) < 1e-9, 'frame 1: uTime = wall del frame');
+    assert.ok(Math.abs(t[t.length - 1] - 0.016) < 1e-6, 'frame 1: uTime = wall del frame');
     raf[0](1016); // +1 s de pared => clampeado a MAX_TICKS_PER_FRAME·DT_SIM = 8/120
     const t2 = uTimes().pop();
     assert.ok(t2 > 0.016, 'free camera: uTime progresa sin simTime (U1)');
-    assert.ok(Math.abs(t2 - (0.016 + 8 / 120)) < 1e-9, 'tope por frame MAX_TICKS_PER_FRAME·DT_SIM');
+    assert.ok(Math.abs(t2 - (0.016 + 8 / 120)) < 1e-6, 'tope por frame MAX_TICKS_PER_FRAME·DT_SIM');
     // Pausa (KeyP; fase flying ya alcanzada en el frame 1): reloj congelado.
     winListeners.keydown[0]({ code: 'KeyP' });
     raf[0](1032);
     const t3 = uTimes().pop();
     raf[0](1048);
     assert.equal(uTimes().pop(), t3, 'pausa congela el reloj visual');
-    assert.ok(Math.abs(t3 - t2) < 1e-9, 'el frame pausado conserva el reloj');
+    assert.ok(Math.abs(t3 - t2) < 1e-6, 'el frame pausado conserva el reloj');
   }
 
   // --- T22.1b: sonda &probe=30 — uTime = simTime = 30/120 (gate bit-idéntico:
   // el path de sonda fija el reloj a simTime, determinismo por ticks).
   {
-    const { calls } = runMain({ search: '&probe=30' });
+    const { calls } = await runMain({ search: '&probe=30' });
     const t = calls.filter((c) => c[0] === 'uniform1f' && c[1] === 'uTime').map((c) => c[2]);
-    assert.ok(Math.abs(t[t.length - 1] - 30 / 120) < 1e-9, 'sonda: uTime = simTime');
+    assert.ok(Math.abs(t[t.length - 1] - 30 / 120) < 1e-6, 'sonda: uTime = simTime');
   }
 
   // --- T22.1b: regresión real (Brave headless) — el primer timestamp rAF puede
   // ser ANTERIOR al performance.now() de evaluación (vsync de Chromium) => elapsed
   // negativo; sin clampeo, visualTime < 0 revienta la validación de drawFrame.
   {
-    const { raf, calls, errors } = runMain({ search: '', perfNow: 100 });
+    const { raf, calls, errors } = await runMain({ search: '', perfNow: 100 });
     raf[0](16); // now=16 < perfNow=100 => elapsed negativo => clampeado a 0
     assert.deepEqual(errors, [], 'sin errores de consola');
     const t = calls.filter((c) => c[0] === 'uniform1f' && c[1] === 'uTime').map((c) => c[2]);
-    assert.equal(t[t.length - 1], 0, 'elapsed negativo => reloj 0 (nunca negativo)');
+    assert.ok(Math.abs(t[t.length - 1]) < 1e-9, 'elapsed negativo => reloj 0 (nunca negativo)');
   }
 }

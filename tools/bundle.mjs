@@ -8,7 +8,7 @@
 // Transformaciones por módulo:
 //   - `import { a, b } from './x.js';`  →  `const { a, b } = __req('<id>');`
 //   - `import { a as c } from './x.js';`  →  `const { a: c } = __req('<id>');`
-//   - `export const|let|var|function|class N`  →  se quita `export` y se
+//   - `export const|let|var|function|class|async function N`  →  se quita `export` y se
 //     añade `__exports.N = N;` al final de la factory.
 // Formas no soportadas abortan con mensaje explícito (export default/*/{ },
 // import con namespace/default/efecto lateral, spec bare).
@@ -28,7 +28,7 @@ const REPO = dirname(dirname(fileURLToPath(import.meta.url)));
 
 // Imports nombrados (una o varias líneas) y declaraciones export simples.
 const IMPORT_RE = /import\s*\{([\s\S]*?)\}\s*from\s*['"]([^'"]+)['"]\s*;?/g;
-const EXPORT_DECL_RE = /^([ \t]*)export\s+(const|let|var|function|class)\s+([A-Za-z_$][\w$]*)/gm;
+const EXPORT_DECL_RE = /^([ \t]*)export\s+(async\s+function|const|let|var|function|class)\s+([A-Za-z_$][\w$]*)/gm;
 
 const toId = (rootDir, absPath) => relative(rootDir, absPath).split(sep).join('/');
 

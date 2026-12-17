@@ -5,7 +5,8 @@ Bitácora activa compacta. Plan activo: `PLAN.md` (W0–W4). Plantilla prelimina
 ## Estado actual (2026-12-16)
 - **Baseline W0:** commit `baa1cdf`; `tests/oracle.mjs` → 12 casos (212 semillados), 0 fallos. Hash de los 25 archivos de `src/` guardado en la conversación de W0; `physics/*` debe quedar byte-idéntico tras W1.
 - **W1 completado:** `src/` reorganizado en `src/physics/` (13 archivos byte-idénticos al baseline), `src/render/` (4) y `src/frontend/` (8); bundle root `src` con ids por capa; auditoría con frontera `physics↛render↛frontend`; `./verify.sh` 30 suites + oráculo 12/212 verdes; gate browser 780×580 verde (misma baseline `frac=0.0401`).
-- **Fase activa:** W2 — migración de Render a WebGPU/WGSL.
+- **W2 completado:** Render migrado a WebGPU/WGSL (`src/render/gpu.js`, `uniforms.js`, `wgsl.js`; `main.js` WebGPU async, 5 pasadas HDR, readback de sonda/captura); retirados `gl.js` y GLSL de runtime; `tests/gpu.test.mjs` + `wgsl.test.mjs` + `main.test.mjs` WebGPU. Gate headless vía CDP (`tools/cdp-probe.mjs`) con flags SwiftShader/Vulkan; 780×580 métricas idénticas a baseline (`frac=0.0401`, borde `[324,455]`, disco `0.5380`, spin ratio `3.58`, `data-shot` PNG real). 31 suites + oráculo 12/212 verdes; física 13/13 hash intacto.
+- **Fase activa:** independencia de capas (tests por capa) y luego W3 — Frontend a WASM.
 - **Sin bloqueos.** Gate browser WebGPU headless verificado con Brave: flags `--enable-unsafe-webgpu --use-webgpu-adapter=swiftshader --enable-unsafe-swiftshader` (adapter swiftshader, device OK). El perfil debe existir (copiar `.browser-tmp/profile`); un perfil nuevo cuelga `--dump-dom` en headless.
 
 ## Lecciones clave

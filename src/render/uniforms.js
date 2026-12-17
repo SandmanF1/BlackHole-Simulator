@@ -1,4 +1,4 @@
-// Layout de uniform buffers WGSL (W2.2): módulo puro sin WebGPU/DOM.
+// Layout de uniform buffers WGSL (W2.2): módulo puro sin DOM/GPU.
 // Tipos con tamaño/alineación del uniform address space WGSL y struct canónico.
 
 function assertObject(value, name) {

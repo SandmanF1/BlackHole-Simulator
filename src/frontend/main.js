@@ -10,7 +10,15 @@ import {
   AA_SUPERSAMPLE_MAX,
 } from '../physics/config.js';
 import { createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel } from '../physics/sim.js';
-import { createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer } from '../render/gl.js';
+import {
+  createGPUContext, createRenderProgram, uniformPipeline, createBindGroup,
+  createRenderTarget, destroyRenderTarget, createLinearSampler, beginFullscreenPass,
+  readTexture, halfToFloat,
+} from '../render/gpu.js';
+import {
+  buildSceneWGSL, buildBrightWGSL, buildBlurWGSL, buildComposeWGSL,
+  BRIGHT_SPEC, BLUR_SPEC, COMPOSE_SPEC,
+} from '../render/wgsl.js';
 import { SCENE_UNIFORMS, frameSize, drawFrame } from '../render/render.js';
 import { createHud, createPanel, OVERLAY_CIRCLES, projectCircle, scaleBarData, pointerProbe } from './hud.js';
 import { createAudio } from './audio.js';
@@ -21,229 +29,13 @@ import {
   createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands,
 } from './input.js';
 import { loadKeymap, saveKeymap, DEFAULT_KEYMAP } from './keymap.js';
-import { HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL } from '../render/shaders.js';
 import { parseProbeQuery } from './hooks.js';
 import { loadSettings, saveSettings, qualityPresetById } from './settings.js';
 import { applyParam } from './panel.js';
 import { MASS_PRESETS } from '../physics/units.js';
 
-(function main() {
+(async function main() {
   'use strict';
-
-  // --- Fuente GLSL del fragment shader (composición de fuentes canónicas) ---
-  const GLSL_TYPE = Object.freeze({ f1: 'float', i1: 'int', v2: 'vec2', v3: 'vec3', v4: 'vec4', m3: 'mat3', m4: 'mat4' });
-  const uniformDecls = Object.entries(SCENE_UNIFORMS)
-    .map(([name, type]) => `uniform ${GLSL_TYPE[type]} ${name};`)
-    .join('\n');
-
-  // Raymarching null con RK4 + paso adaptativo (T14.2): bound compile-time del loop; budget por uSteps.
-  // Aceleración null en helper puro (h² congelado al inicio del rayo, contrato gravity.js).
-  // T15.6b: rama de comparación — uGrav=1 (default) GR exacta; uGrav=0 newtoniana
-  // (Soldner: desviación a la mitad de la GR). Ramas explícitas: el default queda
-  // bit-idéntico (mix IEEE podría voltear el signo de componentes ±0).
-  // T20.4a: la rama Kerr ecuatorial exacta vive FUERA de nullAccel (integración
-  // propia en (ri, φ, ṙ) dentro del loop, ver kerrRdd/kerrPhid); nullAccel queda
-  // como ley cartesiana Schwarzschild/newtoniana para uSpin = 0 (bit-idéntico).
-  const NULL_ACCEL_GLSL = `
-vec3 nullAccel(vec3 p, float h2) {
-  float r2 = dot(p, p);
-  float r5 = r2 * r2 * sqrt(r2);
-  vec3 acc;
-  if (uGrav > 0.5) acc = -3.0 * uM * h2 * p / r5;
-  else acc = -uM * p / (r2 * sqrt(r2));
-  return acc;
-}
-
-// T20.4a: aceleración radial Kerr ecuatorial exacta (espejo de photonStateKerr,
-// T20.2): r̈ = R̃′/(2r⁴) − 2R̃/r⁵, R̃ = P² − Δ(λ−a)², P = r²+a²−aλ, Δ = r²−2Mr+a².
-// λ congelado por rayo. ri ≤ 0 o Δ ≤ 0: campo acotado 0 (captura/eje decididos por
-// el loop; mismo guard que el deriv de tracePhotonRayKerr).
-float kerrRdd(float ri, float lam, float a) {
-  if (ri <= 0.0) return 0.0;
-  float ri2 = ri * ri;
-  float dl = ri2 - 2.0 * uM * ri + a * a;
-  if (dl <= 0.0) return 0.0;
-  float la = lam - a;
-  float P = ri2 + a * a - a * lam;
-  float R3 = P * P - dl * la * la;
-  float Rp = 4.0 * ri * P - 2.0 * (ri - uM) * la * la;
-  float ri4 = ri2 * ri2;
-  return Rp / (2.0 * ri4) - 2.0 * R3 / (ri4 * ri);
-}
-
-// T20.4a: φ̇ Kerr ecuatorial exacto (espejo de photonStateKerr): [λ − 2M(λ−a)/r]/Δ.
-// ri ≤ 0 o Δ ≤ 0: 0 (mismo guard).
-float kerrPhid(float ri, float lam, float a) {
-  if (ri <= 0.0) return 0.0;
-  float ri2 = ri * ri;
-  float dl = ri2 - 2.0 * uM * ri + a * a;
-  if (dl <= 0.0) return 0.0;
-  return (lam - 2.0 * uM * (lam - a) / ri) / dl;
-}
-`;
-
-  // T20.4a: λ = (p×v)·ẑ congelado al inicio del rayo (como h²); la rama Kerr lo
-  // consume (geodésica ecuatorial exacta, E=1).
-  const fsMain = [
-    'void main() {',
-    '  vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;',
-    '  ndc.x *= uResolution.x / uResolution.y;',
-    '  ndc = stretchNdc(ndc, uStretch);', // espaguetización (T5.3b; 0 en vuelo normal)
-    '  vec3 vel = normalize(uCamBasis * vec3(ndc, uFocal));',
-    '  vec3 vel0 = vel;', // dirección rectilínea inicial (T15.6b: cielo sin lensar)
-    '  vec3 pos = uCamPos;',
-    '  vec3 cv = cross(pos, vel);',
-    '  float h2 = dot(cv, cv);', // b² congelado al inicio (contrato gravity.js)
-    '  float lam = cv.z;', // λ = (p×v)·ẑ congelado (rama Kerr ecuatorial, T20.4a)
-    // T20.4a: estado de la rama Kerr (uSpin>0) — geodésica ecuatorial exacta en
-    // (ri, φ, ṙ) con la receta de tracePhotonRayKerr (T20.2): λ congelado +
-    // condición nula exacta en el inicio (ṙ0 = ±√R̃(r0)/r0², signo radial).
-    // Transporte axial congelado (D1): z y ż lineales en el parámetro afín.
-    // a=0: sin uso (rama explícita en el loop). Eje (ri=0): estado plano congelado.
-    '  float kRi = 0.0;',
-    '  float kPhi = 0.0;',
-    '  float kRdot = 0.0;',
-    '  float kZ = 0.0;',
-    '  float kZdot = 0.0;',
-    '  if (uSpin > 0.0) {',
-    '    kRi = length(pos.xy);',
-    '    kPhi = atan(pos.y, pos.x);',
-    '    kZ = pos.z;',
-    '    kZdot = vel.z;',
-    '    if (kRi > 0.0) {',
-    '      float aK = uSpin * uM;',
-    '      float dl0 = kRi * kRi - 2.0 * uM * kRi + aK * aK;',
-    '      float la0 = lam - aK;',
-    '      float P0 = kRi * kRi + aK * aK - aK * lam;',
-    '      float R30 = P0 * P0 - dl0 * la0 * la0;',
-    '      float rad0 = dot(pos.xy, vel.xy);',
-    '      kRdot = (rad0 < 0.0 ? -1.0 : 1.0) * sqrt(max(R30, 0.0)) / (kRi * kRi);',
-    '    }',
-    '  }',
-    '  float captured = 0.0;',
-    '  vec3 diskAcc = vec3(0.0);',
-    '  float trans = 1.0;', // transmitancia del slab (T15.2b): compositing frontal-trasero
-    '  float sPrev = 0.0;', // longitud de trayectoria acumulada desde la cámara (T19.2)
-    '  for (int i = 0; i < 512; i++) {',
-    '    if (i >= uSteps) break;',
-    '    float r = length(pos);',
-    '    if (r < uHorizonR) { captured = 1.0; break; }',
-    '    if (r > uEscapeR && dot(pos, vel) > 0.0) break;',
-    '    float dt = clamp(' + RENDER_DT_COEFF + ' * r, ' + RENDER_DT_MIN + ', ' + RENDER_DT_MAX + ');',
-    '    vec3 pPrev = pos;',
-    '    float pz = pos.z;',
-    // T20.4a: rama Kerr ecuatorial exacta (uSpin>0) — RK4 de (ri, ṙ) con la derivada
-    // photonStateKerr (kerrRdd/kerrPhid), φ y z acumulados, y reconstrucción del
-    // estado cartesiano (pos, vel) para captura/escape, disco y cielo. uSpin=0:
-    // rama cartesiana Schwarzschild/newtoniana original (bit-idéntico).
-    '    if (uSpin > 0.0) {',
-    '      float aK = uSpin * uM;',
-    '      float ri0 = kRi;',
-    '      float w = kRdot;',
-    '      float f1 = kerrRdd(ri0, lam, aK);',
-    '      float r2 = ri0 + 0.5 * dt * w;',
-    '      float f2 = kerrRdd(r2, lam, aK);',
-    '      float w2 = w + 0.5 * dt * f1;',
-    '      float r3 = ri0 + 0.5 * dt * w2;',
-    '      float f3 = kerrRdd(r3, lam, aK);',
-    '      float w3 = w + 0.5 * dt * f2;',
-    '      float r4 = ri0 + dt * w3;',
-    '      float f4 = kerrRdd(r4, lam, aK);',
-    '      float w4 = w + dt * f3;',
-    '      kPhi += (dt / 6.0) * (kerrPhid(ri0, lam, aK) + 2.0 * kerrPhid(r2, lam, aK)',
-    '        + 2.0 * kerrPhid(r3, lam, aK) + kerrPhid(r4, lam, aK));',
-    '      kRi = max(ri0 + (dt / 6.0) * (w + 2.0 * w2 + 2.0 * w3 + w4), 0.0);',
-    '      kRdot = w + (dt / 6.0) * (f1 + 2.0 * f2 + 2.0 * f3 + f4);',
-    '      kZ += kZdot * dt;', // D1: transporte axial congelado (z̈ = 0)
-    '      float pf = kerrPhid(kRi, lam, aK);',
-    '      pos = vec3(kRi * cos(kPhi), kRi * sin(kPhi), kZ);',
-    '      vel = vec3(kRdot * cos(kPhi) - kRi * pf * sin(kPhi),',
-    '        kRdot * sin(kPhi) + kRi * pf * cos(kPhi), kZdot);',
-    '    } else {',
-    '      vec3 a1 = nullAccel(pos, h2);',
-    '      vec3 v2 = vel + 0.5 * dt * a1;',
-    '      vec3 a2 = nullAccel(pos + 0.5 * dt * vel, h2);',
-    '      vec3 v3 = vel + 0.5 * dt * a2;',
-    '      vec3 a3 = nullAccel(pos + 0.5 * dt * v2, h2);',
-    '      vec3 v4 = vel + dt * a3;',
-    '      vec3 a4 = nullAccel(pos + dt * v3, h2);',
-    '      pos = pos + (dt / 6.0) * (vel + 2.0 * v2 + 2.0 * v3 + v4);',
-    '      vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);',
-    '    }',
-    '    sPrev += length(pos - pPrev);', // T19.2: longitud del segmento RK4 (siempre, cruce o no del slab)
-    // T15.2a: integración volumétrica del slab — sub-muestras solo cuando el segmento
-    // cruza la cota |z| ≤ ZMAX (fuera del slab la densidad vertical es despreciable).
-    '    if (min(pz, pos.z) < ' + DISK_ZMAX.toFixed(4) + ' && max(pz, pos.z) > -' + DISK_ZMAX.toFixed(4) + ' && trans > 0.001) {',
-    '      float segLen = length(pos - pPrev);',
-    '      float ds = segLen / ' + DISK_VOL_SAMPLES + '.0;',
-    // T17.4: jitter estratificado determinista por píxel (hash13, A3): desplaza la
-    // fase de muestreo del segmento para romper banding entre píxeles vecinos.
-    '      float jit = hash13(vec3(gl_FragCoord.xy, 7.7));',
-    '      for (int j = 0; j < ' + DISK_VOL_SAMPLES + '; j++) {',
-    '        float frac = (float(j) + jit) / ' + DISK_VOL_SAMPLES + '.0;',
-    '        vec3 sp = mix(pPrev, pos, frac);',
-    '        float hr = length(sp.xy);',
-    '        if (hr < uDiskIn || hr > uDiskOut) continue;', // el anillo acota la emisión (diskEmit lo reitera)
-    '        float dens = slabDensity(sp.z, hr, uDiskIn, ' + DISK_H_SCALE.toFixed(2) + ');',
-    '        if (dens < 0.02) continue;', // densidad despreciable: salto de coste
-    // T17.2: ρ de nube del sub-paso — la misma densidad modula emisión y absorción.
-    '        float rho = diskCloudRho(sp, uDiskIn, uDiskOut, uTime);',
-    // T19.2: tiempo retardado de la variabilidad (hotspots) — longitud de trayectoria
-    // hasta el sub-paso con c=1 (unidades geométricas); aprox. euclidiana etiquetada.
-    '        float tRet = uTime - (sPrev + frac * segLen);',
-    '        float hs = hotspotField(sp, uDiskIn, uDiskOut, tRet);',
-    '        vec3 em = diskEmit(sp, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain, ds, rho, hs);',
-    '        float w = ' + DISK_KAPPA.toFixed(1) + ' * dens * cloudOpacity(rho) * ds;', // profundidad óptica del sub-paso
-    '        diskAcc += em * w * trans;', // transferencia: I += S·dτ·e^-τ (T15.2b)
-    '        trans *= exp(-w);',          // absorbancia del sub-paso: el disco frontal oculta el trasero
-    '      }',
-    '    }',
-    '  }',
-    // T15.2c: fuera el tope min(diskAcc, 0.96) — ACES (compose) comprime el HDR
-    // suavemente; el recorte duro aplanaba el núcleo Doppler-boosteado.
-    '  vec3 color;',
-    '  if (uDiskView > 0.5) {', // sonda: solo emision del disco (fondo negro)
-    '    color = captured > 0.5 ? vec3(0.0) : diskAcc;',
-    '  } else if (captured > 0.5) {',
-    '    color = diskAcc;', // T15.2b: la emisión del slab frontal sobrevive a la captura (rayo absorbido en el horizonte)
-    '  } else {',
-    // Fondo negro puro (T15.1) + dos capas estelares solo-directionales (T14.5 lensado;
-    // sin parallax). El cielo atraviesa la transmitancia del slab (T15.2b): el disco
-    // frontal ocluye el fondo. La nebula entra con fuerza 0 por config.
-    // T15.6b: uLens=1 (default) cielo lensado (dirección final del rayo); uLens=0
-    // cielo rectilíneo (dirección inicial) — la sombra y el disco siguen la geodésica.
-    '    vec3 skyDir = uLens > 0.5 ? normalize(vel) : normalize(vel0);',
-    '    vec3 sky = starLayer(skyDir, uStarDensity)',
-    '      + starLayer(skyDir, uStarBgDensity) * uStarBgGain',
-    '      + nebula(skyDir) * uNebula;',
-    '    color = sky * trans + redshiftDisk(diskAcc, uRedshift);',
-    '  }',
-    '  outColor = vec4(color, captured > 0.5 ? 0.0 : 1.0);', // alpha = máscara de sombra (T14.8): el compose suprime bloom dentro de la sombra
-    '}',
-  ].join('\n');
-
-  const VS_SOURCE = [
-    '#version 300 es',
-    'in vec2 aPos;',
-    'void main() {',
-    '  gl_Position = vec4(aPos, 0.0, 1.0);',
-    '}',
-  ].join('\n');
-
-  const FS_SOURCE = [
-    // WebGL2 / GLSL ES 3.00 (T13.1): #version debe ser la primera línea exacta del fuente.
-    '#version 300 es',
-    'precision highp float;',
-    'out vec4 outColor;',
-    uniformDecls,
-    HASH_GLSL,
-    STAR_GLSL,
-    NEBULA_GLSL,
-    CAPTURE_GLSL,
-    DISK_GLSL,
-    NULL_ACCEL_GLSL,
-    fsMain,
-  ].join('\n');
 
   // --- Canvas + modo sonda ---
   const canvas = document.getElementById('screen');
@@ -332,198 +124,125 @@ float kerrPhid(float ri, float lam, float a) {
     canvas.setAttribute('data-ready', '0');
   };
 
-  // --- Pipeline GL (gl.js) ---
-  const contextAttrs = { alpha: false, antialias: false, depth: false, stencil: false };
-  let gl;
+  // --- Pipeline WebGPU (gpu.js + WGSL) ---
+  let gpu;
   try {
-    gl = createGLContext(canvas, contextAttrs);
-  } catch {
-    fail('contexto WebGL2 no disponible');
-    return;
-  }
-
-  let program;
-  try {
-    program = createProgram(gl, VS_SOURCE, FS_SOURCE);
+    gpu = await createGPUContext(canvas);
   } catch (err) {
-    canvas.setAttribute('data-glsl-log', String(err.message || err));
-    fail(`compilación GLSL fallida — ${String(err.message || err)}`);
+    canvas.setAttribute('data-wgsl-log', String(err && err.message ? err.message : err));
+    fail('contexto WebGPU no disponible');
     return;
   }
-  canvas.setAttribute('data-glsl-log', ''); // log de compilación limpio
 
-  const pipeline = uniformPipeline(gl, program, SCENE_UNIFORMS);
-  const quad = createQuad(gl);
-  gl.viewport(0, 0, canvas.width, canvas.height);
+  if (typeof gpu.device.addEventListener === 'function') {
+    gpu.device.addEventListener('uncapturederror', (ev) => {
+      console.error(`main: WebGPU error — ${String(ev && ev.error && ev.error.message ? ev.error.message : ev)}`);
+    });
+  }
+  if (gpu.device.lost && typeof gpu.device.lost.then === 'function') {
+    gpu.device.lost.then((info) => {
+      console.error(`main: dispositivo WebGPU perdido — ${String(info && info.message ? info.message : info)}`);
+    });
+  }
 
-  // --- Post-proceso HDR (T14.8): escena -> RGBA16F -> bright -> blur H/V -> compose ACES ---
-  // Vertex compartido (passthrough con UV); los tres fragment shaders son full-screen quad.
-  const POST_VS = [
-    '#version 300 es',
-    'in vec2 aPos;',
-    'out vec2 vUv;',
-    'void main() {',
-    '  vUv = aPos * 0.5 + 0.5;',
-    '  gl_Position = vec4(aPos, 0.0, 1.0);',
-    '}',
-  ].join('\n');
+  let sceneProgram;
+  let brightProgram;
+  let blurProgram;
+  let composeProgram;
+  let pipeline;
+  let brightPipe;
+  let blurHPipe;
+  let blurVPipe;
+  let composePipe;
+  let sampler;
+  try {
+    sceneProgram = await createRenderProgram(gpu, buildSceneWGSL(), { label: 'escena', format: 'rgba16float' });
+    brightProgram = await createRenderProgram(gpu, buildBrightWGSL(), { label: 'bright', format: 'rgba16float' });
+    blurProgram = await createRenderProgram(gpu, buildBlurWGSL(), { label: 'blur', format: 'rgba16float' });
+    composeProgram = await createRenderProgram(gpu, buildComposeWGSL(), { label: 'compose', format: gpu.format });
+    pipeline = uniformPipeline(gpu, sceneProgram, SCENE_UNIFORMS);
+    brightPipe = uniformPipeline(gpu, brightProgram, BRIGHT_SPEC);
+    blurHPipe = uniformPipeline(gpu, blurProgram, BLUR_SPEC);
+    blurVPipe = uniformPipeline(gpu, blurProgram, BLUR_SPEC);
+    composePipe = uniformPipeline(gpu, composeProgram, COMPOSE_SPEC);
+    sampler = createLinearSampler(gpu.device);
+  } catch (err) {
+    const msg = String(err && err.message ? err.message : err);
+    canvas.setAttribute('data-wgsl-log', msg);
+    fail(`compilación WGSL fallida — ${msg}`);
+    return;
+  }
+  canvas.setAttribute('data-wgsl-log', '');
+  const sceneBG = pipeline.bindGroup();
 
-  // Bright pass: extracción suave por umbral de luminancia (pico de canal).
-  const BRIGHT_FS = [
-    '#version 300 es',
-    'precision highp float;',
-    'in vec2 vUv;',
-    'uniform sampler2D uScene;',
-    'uniform float uThreshold;',
-    'uniform float uKnee;',
-    'out vec4 outColor;',
-    'void main() {',
-    '  vec3 c = texture(uScene, vUv).rgb;',
-    '  float br = max(c.r, max(c.g, c.b));',
-    '  float w = smoothstep(uThreshold, uThreshold + uKnee, br);',
-    '  outColor = vec4(c * w, 1.0);',
-    '}',
-  ].join('\n');
-
-  // Pesos gaussiana emparejados (centro + 4 pares simétricos, suma 1) horneados en el fuente.
-  const gaussPairWeights = (() => {
-    const s2 = 2 * HDR_BLOOM_SIGMA * HDR_BLOOM_SIGMA;
-    const w = [];
-    let sum = 0;
-    for (let k = 0; k <= 4; k += 1) {
-      const v = Math.exp(-(k * k) / s2);
-      w.push(v);
-      sum += k === 0 ? v : 2 * v;
-    }
-    return w.map((v) => v / sum);
-  })();
-
-  // Blur separable de 9 taps: uStep = dirección del texel (H o V); se pasa dos veces por frame.
-  const BLUR_FS = [
-    '#version 300 es',
-    'precision highp float;',
-    'in vec2 vUv;',
-    'uniform sampler2D uScene;',
-    'uniform vec2 uStep;',
-    'out vec4 outColor;',
-    'void main() {',
-    '  vec3 c = texture(uScene, vUv).rgb * ' + gaussPairWeights[0].toFixed(7) + ';',
-    '  c += (texture(uScene, vUv + uStep).rgb + texture(uScene, vUv - uStep).rgb) * ' + gaussPairWeights[1].toFixed(7) + ';',
-    '  c += (texture(uScene, vUv + 2.0 * uStep).rgb + texture(uScene, vUv - 2.0 * uStep).rgb) * ' + gaussPairWeights[2].toFixed(7) + ';',
-    '  c += (texture(uScene, vUv + 3.0 * uStep).rgb + texture(uScene, vUv - 3.0 * uStep).rgb) * ' + gaussPairWeights[3].toFixed(7) + ';',
-    '  c += (texture(uScene, vUv + 4.0 * uStep).rgb + texture(uScene, vUv - 4.0 * uStep).rgb) * ' + gaussPairWeights[4].toFixed(7) + ';',
-    '  outColor = vec4(c, 1.0);',
-    '}',
-  ].join('\n');
-
-  // Compose: escena + bloom (suprimido por la alpha de sombra) -> exposición -> ACES (Narkowicz).
-  const COMPOSITE_FS = [
-    '#version 300 es',
-    'precision highp float;',
-    'in vec2 vUv;',
-    'uniform sampler2D uScene;',
-    'uniform sampler2D uBloom;',
-    'uniform float uStrength;',
-    'uniform float uExposure;',
-    'uniform vec2 uSceneTexel;',
-    'uniform float uAA;',
-    'out vec4 outColor;',
-    'vec3 aces(vec3 x) {',
-    '  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);',
-    '}',
-    'void main() {',
-    '  vec4 scene = texture(uScene, vUv);',
-    '  vec3 bloom = texture(uBloom, vUv).rgb;',
-    // SS 2×2 (T15.5b): promedia el bloque de 4 texels de escena que cubren el píxel
-    // del canvas (offsets ±0.5 texel); la alpha de sombra sale fraccionaria en bordes.
-    '  vec3 sc = scene.rgb;',
-    '  float sa = scene.a;',
-    '  if (uAA > 1.5) {',
-    '    sc = 0.25 * (texture(uScene, vUv + vec2(-0.5, -0.5) * uSceneTexel).rgb',
-    '      + texture(uScene, vUv + vec2(0.5, -0.5) * uSceneTexel).rgb',
-    '      + texture(uScene, vUv + vec2(-0.5, 0.5) * uSceneTexel).rgb',
-    '      + texture(uScene, vUv + vec2(0.5, 0.5) * uSceneTexel).rgb);',
-    '    sa = 0.25 * (texture(uScene, vUv + vec2(-0.5, -0.5) * uSceneTexel).a',
-    '      + texture(uScene, vUv + vec2(0.5, -0.5) * uSceneTexel).a',
-    '      + texture(uScene, vUv + vec2(-0.5, 0.5) * uSceneTexel).a',
-    '      + texture(uScene, vUv + vec2(0.5, 0.5) * uSceneTexel).a);',
-    '  }',
-    '  vec3 hdr = sc + uStrength * bloom * sa;', // alpha = máscara de sombra: sin bloom dentro
-    '  vec3 c = aces(hdr * uExposure);',
-    // Dither determinista (T15.5a): ruido interleaved-gradient ±0.5/255 tras ACES,
-    // antes de la cuantización 8 bits; sin tiempo → capturas reproducibles.
-    '  float d = fract(52.9829189 * fract(0.06711056 * gl_FragCoord.x + 0.00583715 * gl_FragCoord.y));',
-    '  outColor = vec4(c + (d - 0.5) * (0.5 / 255.0), 1.0);',
-    '}',
-  ].join('\n');
-
-  // FBOs: escena a resolución completa (HDR), bright/blur a resolución media (ping-pong).
+  // Render targets offscreen (escena HDR rgba16float + bright/blur a resolución media).
   const halfSize = (w, h) => ({
     width: Math.max(1, Math.round(w / HDR_BLOOM_SCALE)),
     height: Math.max(1, Math.round(h / HDR_BLOOM_SCALE)),
   });
-  let fboScene;
-  let fboBright;
-  let fboBlur;
-  let brightProgram;
-  let blurProgram;
-  let composeProgram;
-  try {
-    fboScene = createFramebuffer(gl, canvas.width * aaScale, canvas.height * aaScale);
+  let targets = null;
+  let groups = null;
+  const attachTargets = () => {
+    if (targets !== null) {
+      destroyRenderTarget(targets.scene);
+      destroyRenderTarget(targets.bright);
+      destroyRenderTarget(targets.blur);
+    }
     const hs = halfSize(canvas.width, canvas.height);
-    fboBright = createFramebuffer(gl, hs.width, hs.height);
-    fboBlur = createFramebuffer(gl, hs.width, hs.height);
-    canvas.setAttribute('data-hdr', fboScene.hdr ? '1' : '0'); // 1 = RGBA16F; 0 = fallback RGBA8
-    brightProgram = createProgram(gl, POST_VS, BRIGHT_FS);
-    blurProgram = createProgram(gl, POST_VS, BLUR_FS);
-    composeProgram = createProgram(gl, POST_VS, COMPOSITE_FS);
-  } catch (err) {
-    canvas.setAttribute('data-glsl-log', String(err.message || err));
-    fail(`post-proceso HDR fallido — ${String(err.message || err)}`);
-    return;
-  }
+    const scene = createRenderTarget(gpu, canvas.width * aaScale, canvas.height * aaScale, 'rgba16float', 'scene-target');
+    const bright = createRenderTarget(gpu, hs.width, hs.height, 'rgba16float', 'bright-target');
+    const blur = createRenderTarget(gpu, hs.width, hs.height, 'rgba16float', 'blur-target');
+    targets = { scene, bright, blur };
+    groups = {
+      bright: createBindGroup(gpu, brightProgram, [
+        { binding: 0, resource: { buffer: brightPipe.buffer } },
+        { binding: 1, resource: scene.view },
+        { binding: 2, resource: sampler },
+      ]),
+      blurH: createBindGroup(gpu, blurProgram, [
+        { binding: 0, resource: { buffer: blurHPipe.buffer } },
+        { binding: 1, resource: bright.view },
+        { binding: 2, resource: sampler },
+      ]),
+      blurV: createBindGroup(gpu, blurProgram, [
+        { binding: 0, resource: { buffer: blurVPipe.buffer } },
+        { binding: 1, resource: blur.view },
+        { binding: 2, resource: sampler },
+      ]),
+      compose: createBindGroup(gpu, composeProgram, [
+        { binding: 0, resource: { buffer: composePipe.buffer } },
+        { binding: 1, resource: scene.view },
+        { binding: 2, resource: bright.view },
+        { binding: 3, resource: sampler },
+      ]),
+    };
+    brightPipe.set('uThreshold', HDR_BLOOM_THRESHOLD);
+    brightPipe.set('uKnee', HDR_BLOOM_KNEE);
+    brightPipe.flush();
+    composePipe.set('uStrength', HDR_BLOOM_STRENGTH);
+    composePipe.set('uExposure', HDR_EXPOSURE);
+    composePipe.set('uSceneTexel', [1 / scene.width, 1 / scene.height]);
+    composePipe.set('uAA', aaScale);
+    composePipe.flush();
+  };
+  attachTargets();
+  canvas.setAttribute('data-hdr', '1'); // RGBA16F nativo WebGPU
 
-  const brightPipeline = uniformPipeline(gl, brightProgram, Object.freeze({ uScene: 'i1', uThreshold: 'f1', uKnee: 'f1' }));
-  const blurPipeline = uniformPipeline(gl, blurProgram, Object.freeze({ uScene: 'i1', uStep: 'v2' }));
-  const composePipeline = uniformPipeline(gl, composeProgram, Object.freeze({ uScene: 'i1', uBloom: 'i1', uStrength: 'f1', uExposure: 'f1', uSceneTexel: 'v2', uAA: 'f1' }));
-  // Constantes una sola vez (unidades de sampler + tuning); uStep varía por pasada y frame.
-  brightPipeline.use();
-  brightPipeline.set('uScene', 0);
-  brightPipeline.set('uThreshold', HDR_BLOOM_THRESHOLD);
-  brightPipeline.set('uKnee', HDR_BLOOM_KNEE);
-  blurPipeline.use();
-  blurPipeline.set('uScene', 0);
-  composePipeline.use();
-  composePipeline.set('uScene', 0);
-  composePipeline.set('uBloom', 1);
-  composePipeline.set('uStrength', HDR_BLOOM_STRENGTH);
-  composePipeline.set('uExposure', HDR_EXPOSURE);
-  composePipeline.set('uSceneTexel', [1 / fboScene.width, 1 / fboScene.height]);
-  composePipeline.set('uAA', aaScale);
-
-  // Cambio de escala de escena en vivo (T22.6b): re-dimensiona el FBO HDR al
-  // nuevo SSAA in situ y refresca los uniforms de compose (uSceneTexel/uAA se
-  // fijan una sola vez; el compose por frame sólo enlaza texturas).
+  // Cambio de escala de escena en vivo (T22.6b): recrea targets HDR + bind groups.
   const applySceneScale = (nextScale) => {
     if (nextScale === aaScale) return;
     aaScale = nextScale;
-    resizeFramebuffer(gl, fboScene, canvas.width * aaScale, canvas.height * aaScale);
-    composePipeline.use();
-    composePipeline.set('uSceneTexel', [1 / fboScene.width, 1 / fboScene.height]);
-    composePipeline.set('uAA', aaScale);
+    attachTargets();
   };
 
-  // Un frame completo (T14.8): escena -> HDR FBO -> bright -> blur H -> blur V -> compose ACES -> canvas.
-  // flash = nivel de captura [0,1] (T5.3b); la alpha de la escena es la máscara de sombra del bloom.
-  const renderFrame = (cam, flash = 0) => {
+  // Un frame completo (T14.8): escena -> HDR -> bright -> blur H -> blur V -> compose ACES -> canvas.
+  const renderFrame = (cam, flash = 0, wantReadback = false) => {
     const t0 = typeof performance !== 'undefined' ? performance.now() : 0; // coste de frame (T15.5b)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene.fb);
-    gl.viewport(0, 0, fboScene.width, fboScene.height);
     drawFrame(pipeline, {
       camPos: cam.pos,
       basis: cam.basis,
-      width: fboScene.width,
-      height: fboScene.height,
+      width: targets.scene.width,
+      height: targets.scene.height,
       steps: stepsValue,
       diskView: diskViewValue,
       redshift: flash,
@@ -533,39 +252,32 @@ float kerrPhid(float ri, float lam, float a) {
       grav: gravMode, // GR/newtoniana (T15.6b)
       spin: spinMode, // a* de Kerr (T20.3; 0 = Schwarzschild)
     });
-    drawQuad(gl, program, quad);
-    // Bright pass -> A (resolución media).
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, fboScene.tex);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fboBright.fb);
-    gl.viewport(0, 0, fboBright.width, fboBright.height);
-    brightPipeline.use();
-    drawQuad(gl, brightProgram, quad);
-    // Blur H: A -> B.
-    gl.bindTexture(gl.TEXTURE_2D, fboBright.tex);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fboBlur.fb);
-    gl.viewport(0, 0, fboBlur.width, fboBlur.height);
-    blurPipeline.use();
-    blurPipeline.set('uStep', [1 / fboBright.width, 0]);
-    drawQuad(gl, blurProgram, quad);
-    // Blur V: B -> A (ping-pong; el resultado queda en A).
-    gl.bindTexture(gl.TEXTURE_2D, fboBlur.tex);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fboBright.fb);
-    gl.viewport(0, 0, fboBright.width, fboBright.height);
-    blurPipeline.set('uStep', [0, 1 / fboBright.height]);
-    drawQuad(gl, blurProgram, quad);
-    // Compose -> canvas: escena (unit 0) + bloom (unit 1).
-    gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, fboScene.tex);
-    gl.activeTexture(gl.TEXTURE1);
-    gl.bindTexture(gl.TEXTURE_2D, fboBright.tex);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    gl.viewport(0, 0, canvas.width, canvas.height);
-    composePipeline.use();
-    drawQuad(gl, composeProgram, quad);
+    pipeline.flush();
+    // Un command encoder por pasada: WebGPU no permite la misma textura como
+    // attachment y binding en el mismo scope de sincronización (ping-pong HDR).
+    const runPass = (view, program, bindGroup) => {
+      const encoder = gpu.device.createCommandEncoder({ label: program.label });
+      const pass = beginFullscreenPass(encoder, view);
+      pass.setPipeline(program.pipeline);
+      pass.setBindGroup(0, bindGroup);
+      pass.draw(3);
+      pass.end();
+      gpu.device.queue.submit([encoder.finish()]);
+    };
+    runPass(targets.scene.view, sceneProgram, sceneBG);
+    runPass(targets.bright.view, brightProgram, groups.bright);
+    blurHPipe.set('uStep', [1 / targets.bright.width, 0]);
+    blurHPipe.flush();
+    runPass(targets.blur.view, blurProgram, groups.blurH);
+    blurVPipe.set('uStep', [0, 1 / targets.blur.height]);
+    blurVPipe.flush();
+    runPass(targets.bright.view, blurProgram, groups.blurV);
+    const canvasTexture = gpu.context.getCurrentTexture();
+    runPass(canvasTexture.createView(), composeProgram, groups.compose);
     if (typeof performance !== 'undefined') {
       canvas.setAttribute('data-frame-ms', (performance.now() - t0).toFixed(2));
     }
+    return wantReadback ? { canvasTexture } : null;
   };
 
   // Marcador de nave (T12.2b): proyección pura ship.pos → pantalla; ángulo por la
@@ -605,36 +317,38 @@ float kerrPhid(float ri, float lam, float a) {
     return Object.freeze({ w, h, circles, bar: barPx });
   };
 
-  // Sonda de máscara (T3.3a/T3.3b; T15.1): la sombra se mide por la ALPHA del FBO
-  // de escena (máscara exacta captured?0:1) — el fondo es negro puro y el color del
-  // canvas ya no la distingue. bg-max/disk-lit salen del canvas post-compose.
-  const publishMask = () => {
-    const w = canvas.width;
-    const h = canvas.height;
+  // Sonda de máscara (T3.3a/T3.3b; T15.1): readback WebGPU del canvas final
+  // (bg-max/disk) y de la alpha del target de escena (máscara de sombra exacta).
+  const publishMask = (imgRb, maskRb) => {
+    const w = imgRb.width;
+    const h = imgRb.height;
     const n = w * h;
-    const buf = new Uint8Array(n * 4);
-    gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+    const img = imgRb.data;
+    const rowBytes = imgRb.bytesPerRow;
+    const bgra = imgRb.format === 'bgra8unorm';
     let lit = 0; // píxeles con emisión (solo modo vista-disco)
     let bgMax = 0; // luminancia máxima (canal RGB máx / 255): proxy de "hay estrellas"
-    // T17.6: histograma de luminancia de píxeles encendidos (vista-disco) — ancla de
-    // nitidez de nubes en el gate. Entero y determinista (A3).
     const hist = diskViewValue !== 0 ? new Uint32Array(256) : null;
-    for (let i = 0; i < n; i += 1) {
-      const o = i * 4;
-      const m = Math.max(buf[o], buf[o + 1], buf[o + 2]);
-      if (m > bgMax) bgMax = m;
-      if (diskViewValue !== 0 && m > 8) {
-        lit += 1;
-        hist[m] += 1;
+    for (let y = 0; y < h; y += 1) {
+      const row = (h - 1 - y) * rowBytes; // convención bottom-up (GL readPixels)
+      for (let x = 0; x < w; x += 1) {
+        const o = row + x * 4;
+        const r = bgra ? img[o + 2] : img[o];
+        const g = img[o + 1];
+        const b = bgra ? img[o] : img[o + 2];
+        const m = Math.max(r, g, b);
+        if (m > bgMax) bgMax = m;
+        if (diskViewValue !== 0 && m > 8) {
+          lit += 1;
+          hist[m] += 1;
+        }
       }
     }
     canvas.setAttribute('data-bg-max', (bgMax / 255).toFixed(4));
     if (diskViewValue !== 0) {
       canvas.setAttribute('data-disk-frac', (lit / n).toFixed(4));
-      // Contraste de disco (T17.6): p99−p50 de la luminancia de píxeles encendidos,
-      // normalizado a [0,1]. Percentiles por acumulación del histograma (sin sort).
       const half = lit >> 1;
-      const top = lit - Math.max(1, (lit / 100) | 0); // índice del p99 (cola ~1%)
+      const top = lit - Math.max(1, (lit / 100) | 0);
       let acc = 0;
       let p50 = 0;
       let p99 = 0;
@@ -645,23 +359,19 @@ float kerrPhid(float ri, float lam, float a) {
       }
       canvas.setAttribute('data-disk-contrast', ((p99 - p50) / 255).toFixed(4));
     }
-    // Máscara de sombra: alpha del FBO de escena (FLOAT si RGBA16F; UNSIGNED_BYTE en
-    // fallback). En SS 2× (T15.5b) el FBO es 2× el canvas: la sonda lee su resolución.
-    const hdr = fboScene.hdr;
-    const mw = fboScene.width;
-    const mh = fboScene.height;
+    // Máscara de sombra: alpha half-float del target de escena.
+    const mw = maskRb.width;
+    const mh = maskRb.height;
     const mn = mw * mh;
-    gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene.fb);
-    const mask = hdr ? new Float32Array(mn * 4) : new Uint8Array(mn * 4);
-    gl.readPixels(0, 0, mw, mh, gl.RGBA, hdr ? gl.FLOAT : gl.UNSIGNED_BYTE, mask);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-    const isShadow = (o) => (hdr ? mask[o + 3] < 0.5 : mask[o + 3] < 128);
+    const u16 = new Uint16Array(maskRb.data.buffer, maskRb.data.byteOffset, maskRb.data.byteLength >> 1);
+    const stride16 = maskRb.bytesPerRow >> 1;
+    const isShadow = (x, y) => halfToFloat(u16[(mh - 1 - y) * stride16 + x * 4 + 3]) < 0.5;
     let shadow = 0;
     let cx = 0;
     let cy = 0;
     for (let y = 0; y < mh; y += 1) {
       for (let x = 0; x < mw; x += 1) {
-        if (isShadow((y * mw + x) * 4)) {
+        if (isShadow(x, y)) {
           shadow += 1;
           cx += x;
           cy += y;
@@ -671,17 +381,15 @@ float kerrPhid(float ri, float lam, float a) {
     canvas.setAttribute('data-black-frac', (shadow / mn).toFixed(4));
     canvas.setAttribute('data-black-cx', shadow === 0 ? '0' : ((cx / shadow / mw) * 2 - 1).toFixed(4));
     canvas.setAttribute('data-black-cy', shadow === 0 ? '0' : ((cy / shadow / mh) * 2 - 1).toFixed(4));
-    // Fila de referencia (T3.3b): fila central, primer/último píxel de sombra; convención de índice [k, k+1).
     const py = mh >> 1;
     let shadowLeft = -1;
     let shadowRight = -1;
     for (let x = 0; x < mw; x += 1) {
-      if (isShadow((py * mw + x) * 4)) {
+      if (isShadow(x, py)) {
         if (shadowLeft === -1) shadowLeft = x;
         shadowRight = x;
       }
     }
-    // Bordes en píxeles de canvas (la máscara vive en el FBO 2× cuando aa=2).
     const toCanvas = (k) => (k === -1 ? '-1' : String(Math.floor(k / aaScale)));
     canvas.setAttribute('data-shadow-left', toCanvas(shadowLeft));
     canvas.setAttribute('data-shadow-right', toCanvas(shadowRight));
@@ -754,14 +462,18 @@ float kerrPhid(float ri, float lam, float a) {
     // Sonda (T22.1b): reloj visual del disco = simTime — determinismo por ticks
     // del gate (bit-idéntico al baseline a*=0).
     visualTime = sim.state.simTime;
-    renderFrame(cam, probeFlash);
+    const rbFrame = renderFrame(cam, probeFlash, true);
     canvas.setAttribute('data-flash', probeFlash.toFixed(3));
     // Overlays (T15.6c1): el path de sonda no corre el loop; refresco único de la capa.
     hud.updateOverlays(computeOverlays(cam, sim.state.phase));
     // Panel de física (T5.5): en sonda lo abre &phys=1 (evidencia visual).
     hud.update(telemetry(sim), presetLabel, physValue !== null && physValue !== 0,
       computeShipMarker(cam, simSnapshot(sim), CAMERA_NEUTRAL_FRAME));
-    publishMask();
+    const [imgRb, maskRb] = await Promise.all([
+      readTexture(gpu, rbFrame.canvasTexture, canvas.width, canvas.height, gpu.format),
+      readTexture(gpu, targets.scene.texture, targets.scene.width, targets.scene.height, 'rgba16float'),
+    ]);
+    publishMask(imgRb, maskRb);
     canvas.setAttribute('data-probe', String(simulated));
     canvas.setAttribute('data-phase', sim.state.phase);
     canvas.setAttribute('data-preset', presetLabel === null ? '' : presetLabel);
@@ -892,13 +604,8 @@ float kerrPhid(float ri, float lam, float a) {
     const size = frameSize(window.innerWidth, window.innerHeight, window.devicePixelRatio);
     canvas.width = size.width;
     canvas.height = size.height;
-    const hs = halfSize(size.width, size.height);
-    // Escena a resolución SSAA (T22.6b: el resize conservaba el aaScale inicial;
-    // antes perdía el supersampling al redimensionar la ventana).
-    resizeFramebuffer(gl, fboScene, size.width * aaScale, size.height * aaScale);
-    resizeFramebuffer(gl, fboBright, hs.width, hs.height);
-    resizeFramebuffer(gl, fboBlur, hs.width, hs.height);
-    gl.viewport(0, 0, canvas.width, canvas.height);
+    // Target HDR a resolución SSAA + bright/blur a resolución media (bind groups recreados).
+    attachTargets();
   });
 
   // --- Loop de timestep fijo (A2/T4.2/T4.3) ---
@@ -1089,4 +796,6 @@ float kerrPhid(float ri, float lam, float a) {
   };
   window.requestAnimationFrame(loop);
   canvas.setAttribute('data-ready', '1');
-})();
+})().catch((err) => {
+  console.error(`main: error no capturado — ${String(err && err.stack ? err.stack : err)}`);
+});

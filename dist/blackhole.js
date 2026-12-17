@@ -1,5 +1,5 @@
 // dist/blackhole.js — generado por tools/bundle.mjs (T4.5). NO editar.
-// Entrada: frontend/main.js — 25 módulo(s), orden topológico (dependientes primero).
+// Entrada: frontend/main.js — 26 módulo(s), orden topológico (dependientes primero).
 (function () {
   var __modules = Object.create(null);
   var __cache = Object.create(null);
@@ -1935,254 +1935,532 @@
     __exports["createAccumulator"] = createAccumulator;
     __exports["advanceAccumulator"] = advanceAccumulator;
   };
-  __modules["render/gl.js"] = function (__req, __exports) {
+  __modules["render/uniforms.js"] = function (__req, __exports) {
     "use strict";
-    // Primitivas WebGL2 (T13.1): único módulo de src/ que toca la GPU; sin lógica de juego (cero imports).
-    // GLSL ES 3.00; sin fallback a WebGL1 (fail-fast explícito: la migración es requisito del Hito 13).
-    // Framebuffers de post-proceso (T14.8): RGBA16F con fallback degradado a RGBA8.
+    // Layout de uniform buffers WGSL (W2.2): módulo puro sin DOM/GPU.
+    // Tipos con tamaño/alineación del uniform address space WGSL y struct canónico.
 
-    // Contexto WebGL2 desde un canvas. attrs se reenvía tal cual a getContext.
-    function createGLContext(canvas, attrs = {}) {
-      if (canvas === null || typeof canvas !== 'object') {
-        throw new Error(`createGLContext: canvas debe ser un objeto, recibido: ${String(canvas)}`);
+    function assertObject(value, name) {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        throw new Error(`${name}: se esperaba objeto, recibido: ${String(value)}`);
       }
-      if (typeof canvas.getContext !== 'function') {
-        throw new Error('createGLContext: canvas sin método getContext');
-      }
-      if (attrs === null || typeof attrs !== 'object' || Array.isArray(attrs)) {
-        throw new Error(`createGLContext: attrs debe ser un objeto, recibido: ${String(attrs)}`);
-      }
-      const gl = canvas.getContext('webgl2', attrs);
-      if (gl === null || typeof gl !== 'object') {
-        throw new Error('createGLContext: WebGL2 no disponible (navegador/GPU sin soporte webgl2)');
-      }
-      return gl;
     }
 
-    // Compila un shader. Aborta con el info log del driver y libera el objeto.
-    function compileShader(gl, type, source) {
-      if (gl === null || typeof gl !== 'object') {
-        throw new Error(`compileShader: gl debe ser un objeto, recibido: ${String(gl)}`);
-      }
-      if (typeof source !== 'string' || source.length === 0) {
-        throw new Error(`compileShader: source debe ser un string no vacío, recibido: ${String(source)}`);
-      }
-      const shader = gl.createShader(type);
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-        const log = gl.getShaderInfoLog(shader) || '';
-        gl.deleteShader(shader);
-        throw new Error(`compileShader: compilación fallida — ${log}`);
-      }
-      return shader;
-    }
-
-    // Programa linkado desde fuentes GLSL ES; los shaders se liberan tras el link.
-    function createProgram(gl, vertSource, fragSource) {
-      const vert = compileShader(gl, gl.VERTEX_SHADER, vertSource);
-      const frag = compileShader(gl, gl.FRAGMENT_SHADER, fragSource);
-      const program = gl.createProgram();
-      gl.attachShader(program, vert);
-      gl.attachShader(program, frag);
-      gl.linkProgram(program);
-      const ok = gl.getProgramParameter(program, gl.LINK_STATUS);
-      const log = ok ? '' : gl.getProgramInfoLog(program) || '';
-      gl.deleteShader(vert);
-      gl.deleteShader(frag);
-      if (!ok) {
-        gl.deleteProgram(program);
-        throw new Error(`createProgram: link fallido — ${log}`);
-      }
-      return program;
-    }
-
-    // Quad a pantalla completa: 2 triángulos en el clip space [-1,1]²; datos subidos una sola vez (STATIC_DRAW).
-    const QUAD_CORNERS = new Float32Array([-1, -1, 1, -1, -1, 1, -1, 1, 1, -1, 1, 1]);
-
-    function createQuad(gl) {
-      if (gl === null || typeof gl !== 'object') {
-        throw new Error(`createQuad: gl debe ser un objeto, recibido: ${String(gl)}`);
-      }
-      const buffer = gl.createBuffer();
-      gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      gl.bufferData(gl.ARRAY_BUFFER, QUAD_CORNERS, gl.STATIC_DRAW);
-      return Object.freeze({ buffer, corners: QUAD_CORNERS });
-    }
-
-    // Dibuja el quad con el atributo `attribName` del programa (default 'aPos').
-    function drawQuad(gl, program, quad, attribName = 'aPos') {
-      if (quad === null || typeof quad !== 'object' || quad.buffer === undefined) {
-        throw new Error(`drawQuad: quad inválido (use createQuad), recibido: ${String(quad)}`);
-      }
-      const loc = gl.getAttribLocation(program, attribName);
-      if (!(loc >= 0)) {
-        throw new Error(`drawQuad: atributo '${attribName}' no encontrado en el programa`);
-      }
-      gl.bindBuffer(gl.ARRAY_BUFFER, quad.buffer);
-      gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, 2, gl.FLOAT, false, 0, 0);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
-    }
-
-    // Pipeline de uniforms: localizaciones resueltas una vez; set() tipado fail-fast; NaN/Infinity rechazados.
+    // Tipos de uniform con tamaño/alineación del uniform address space WGSL.
     const UNIFORM_TYPES = Object.freeze({
-      f1: { glsl: 'float', size: null },
-      i1: { glsl: 'int', size: null },
-      v2: { glsl: 'vec2', size: 2 },
-      v3: { glsl: 'vec3', size: 3 },
-      v4: { glsl: 'vec4', size: 4 },
-      m3: { glsl: 'mat3', size: 9 },
-      m4: { glsl: 'mat4', size: 16 },
-      arr: { glsl: 'float[]', size: null }, // array flotante de longitud libre (uniform1fv; T21.1c-ii-a)
+      f1: Object.freeze({ wgsl: 'f32', size: 4, align: 4 }),
+      i1: Object.freeze({ wgsl: 'i32', size: 4, align: 4 }),
+      v2: Object.freeze({ wgsl: 'vec2<f32>', size: 8, align: 8 }),
+      v3: Object.freeze({ wgsl: 'vec3<f32>', size: 12, align: 16 }),
+      v4: Object.freeze({ wgsl: 'vec4<f32>', size: 16, align: 16 }),
+      m3: Object.freeze({ wgsl: 'mat3x3<f32>', size: 48, align: 16 }),
+      m4: Object.freeze({ wgsl: 'mat4x4<f32>', size: 64, align: 16 }),
     });
 
-    function assertFiniteArray(name, value, size, type) {
-      if (!Array.isArray(value) && !(value instanceof Float32Array)) {
-        throw new Error(`uniform '${name}' (${type}): se esperaba array, recibido: ${String(value)}`);
-      }
-      if (size !== null && value.length !== size) {
-        throw new Error(`uniform '${name}' (${type}): se esperaban ${size} componentes, recibidos ${value.length}`);
-      }
-      for (let i = 0; i < value.length; i += 1) {
-        const x = value[i];
-        if (!(typeof x === 'number' && Number.isFinite(x))) {
-          throw new Error(`uniform '${name}' (${type}): componente ${i} no finito: ${String(x)}`);
-        }
-      }
-    }
+    const alignUp = (value, align) => Math.ceil(value / align) * align;
 
-    function uniformPipeline(gl, program, spec) {
-      if (gl === null || typeof gl !== 'object') {
-        throw new Error(`uniformPipeline: gl debe ser un objeto, recibido: ${String(gl)}`);
-      }
-      if (program === null || typeof program !== 'object') {
-        throw new Error(`uniformPipeline: programa inválido, recibido: ${String(program)}`);
-      }
-      if (spec === null || typeof spec !== 'object' || Array.isArray(spec)) {
-        throw new Error(`uniformPipeline: spec debe ser un objeto {nombre: tipo}, recibido: ${String(spec)}`);
-      }
-      const locations = Object.create(null);
-      const types = Object.create(null);
+    // Layout determinista de un struct uniform WGSL: offsets, tamaño total (múltiplo
+    // de la máxima alineación, mínimo 16 por el struct) y declaración WGSL.
+    function uniformLayout(spec) {
+      assertObject(spec, 'uniformLayout: spec');
+      const fields = Object.create(null);
+      let offset = 0;
+      let maxAlign = 16;
       for (const [name, type] of Object.entries(spec)) {
         if (!Object.hasOwn(UNIFORM_TYPES, type)) {
-          throw new Error(`uniformPipeline: tipo desconocido '${type}' para '${name}' (esperados: ${Object.keys(UNIFORM_TYPES).join('|')})`);
-        }
-        types[name] = type;
-        locations[name] = gl.getUniformLocation(program, name);
-      }
-      const names = Object.freeze(Object.keys(spec));
-
-      function set(name, value) {
-        if (!Object.hasOwn(types, name)) {
-          throw new Error(`uniformPipeline: uniform '${name}' no declarado en la spec`);
-        }
-        const type = types[name];
-        const loc = locations[name];
-        if (loc === null || loc === undefined) {
-          throw new Error(`uniformPipeline: '${name}' optimizado fuera del programa (localización null)`);
+          throw new Error(`uniformLayout: tipo desconocido '${type}' para '${name}' (esperados: ${Object.keys(UNIFORM_TYPES).join('|')})`);
         }
         const meta = UNIFORM_TYPES[type];
-        switch (type) {
-          case 'f1': {
-            if (!(typeof value === 'number' && Number.isFinite(value))) {
+        offset = alignUp(offset, meta.align);
+        fields[name] = Object.freeze({ type, offset, size: meta.size, align: meta.align });
+        offset += meta.size;
+        if (meta.align > maxAlign) maxAlign = meta.align;
+      }
+      const size = Math.max(16, alignUp(offset, maxAlign));
+      return Object.freeze({
+        size,
+        fields: Object.freeze(fields),
+        struct(name) {
+          const body = Object.entries(fields)
+            .map(([field, meta]) => `  ${field}: ${UNIFORM_TYPES[meta.type].wgsl},`)
+            .join('\n');
+          return `struct ${name} {\n${body}\n}`;
+        },
+      });
+    }
+
+
+    __exports["UNIFORM_TYPES"] = UNIFORM_TYPES;
+    __exports["alignUp"] = alignUp;
+    __exports["uniformLayout"] = uniformLayout;
+  };
+  __modules["render/gpu.js"] = function (__req, __exports) {
+    "use strict";
+    // Primitivas WebGPU (W2.1): única capa que toca navigator.gpu/canvas context.
+    // Sin lógica de juego; shaders WGSL llegan como texto. Validación fail-fast de
+    // dominios y layouts de uniform buffer compatibles con uniform address space WGSL.
+
+    const GPU_USAGE = {
+      // GPUTextureUsage / GPUBufferUsage (valores WebGPU; difieren para COPY/MAP).
+      TEXTURE_COPY_SRC: 0x01,
+      TEXTURE_COPY_DST: 0x02,
+      TEXTURE_BINDING: 0x04,
+      RENDER_ATTACHMENT: 0x10,
+      BUFFER_COPY_SRC: 0x04,
+      BUFFER_COPY_DST: 0x08,
+      UNIFORM: 0x40,
+      MAP_READ: 0x01,
+    };
+    const MAP_READ = 0x01;
+
+    function assertObject(value, name) {
+      if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+        throw new Error(`${name}: se esperaba objeto, recibido: ${String(value)}`);
+      }
+    }
+
+    const {uniformLayout} = __req('render/uniforms.js');
+
+    // Contexto WebGPU desde un canvas: adapter -> device -> configure del swapchain.
+    async function createGPUContext(canvas) {
+      if (canvas === null || typeof canvas !== 'object') {
+        throw new Error(`createGPUContext: canvas debe ser un objeto, recibido: ${String(canvas)}`);
+      }
+      if (typeof canvas.getContext !== 'function') {
+        throw new Error('createGPUContext: canvas sin método getContext');
+      }
+      if (typeof navigator === 'undefined' || navigator.gpu === undefined || navigator.gpu === null) {
+        throw new Error('createGPUContext: WebGPU no disponible (navigator.gpu ausente)');
+      }
+      const adapter = await navigator.gpu.requestAdapter();
+      if (adapter === null || adapter === undefined) {
+        throw new Error('createGPUContext: adaptador WebGPU no disponible');
+      }
+      const device = await adapter.requestDevice();
+      if (device === null || typeof device !== 'object') {
+        throw new Error('createGPUContext: device WebGPU no disponible');
+      }
+      const context = canvas.getContext('webgpu');
+      if (context === null || typeof context !== 'object') {
+        throw new Error('createGPUContext: contexto WebGPU no disponible');
+      }
+      const format = navigator.gpu.getPreferredCanvasFormat();
+      if (typeof format !== 'string' || format.length === 0) {
+        throw new Error(`createGPUContext: formato de canvas inválido: ${String(format)}`);
+      }
+      // COPY_SRC permite readback de sonda/captura desde la textura del canvas.
+      context.configure({ device, format, alphaMode: 'opaque', usage: GPU_USAGE.RENDER_ATTACHMENT | GPU_USAGE.TEXTURE_COPY_SRC });
+      return Object.freeze({ canvas, adapter, device, context, format });
+    }
+
+    // Compila un shader module y falla con el diagnóstico WGSL si hay errores.
+    async function createShaderModule(device, code, label = 'shader') {
+      assertObject(device, 'createShaderModule: device');
+      if (typeof device.createShaderModule !== 'function') {
+        throw new Error('createShaderModule: device sin createShaderModule');
+      }
+      if (typeof code !== 'string' || code.length === 0) {
+        throw new Error(`createShaderModule: código WGSL vacío para '${label}'`);
+      }
+      const module = device.createShaderModule({ label, code });
+      if (module === null || typeof module !== 'object') {
+        throw new Error(`createShaderModule: módulo WGSL inválido para '${label}'`);
+      }
+      if (typeof module.getCompilationInfo === 'function') {
+        const info = await module.getCompilationInfo();
+        const messages = info && Array.isArray(info.messages) ? info.messages : [];
+        const errors = messages.filter((m) => m.type === 'error');
+        if (errors.length > 0) {
+          const log = errors.map((m) => `${m.lineNum}:${m.linePos} ${m.message}`).join(' | ');
+          throw new Error(`createShaderModule: compilación WGSL fallida en '${label}' — ${log}`);
+        }
+      }
+      return module;
+    }
+
+    // Pipeline de render full-screen (triangle-list, sin vertex buffer).
+    async function createRenderProgram(gpu, code, opts = {}) {
+      assertObject(gpu, 'createRenderProgram: gpu');
+      assertObject(gpu.device, 'createRenderProgram: gpu.device');
+      if (typeof gpu.device.createRenderPipeline !== 'function') {
+        throw new Error('createRenderProgram: device sin createRenderPipeline');
+      }
+      if (opts === null || typeof opts !== 'object' || Array.isArray(opts)) {
+        throw new Error('createRenderProgram: opts debe ser un objeto');
+      }
+      const label = opts.label === undefined ? 'render' : String(opts.label);
+      const vertexEntry = opts.vertexEntry === undefined ? 'vs' : opts.vertexEntry;
+      const fragmentEntry = opts.fragmentEntry === undefined ? 'fs' : opts.fragmentEntry;
+      const format = opts.format === undefined ? 'rgba16float' : opts.format;
+      if (typeof vertexEntry !== 'string' || vertexEntry.length === 0) {
+        throw new Error(`createRenderProgram: vertexEntry inválido en '${label}'`);
+      }
+      if (typeof fragmentEntry !== 'string' || fragmentEntry.length === 0) {
+        throw new Error(`createRenderProgram: fragmentEntry inválido en '${label}'`);
+      }
+      if (typeof format !== 'string' || format.length === 0) {
+        throw new Error(`createRenderProgram: format inválido en '${label}'`);
+      }
+      const module = await createShaderModule(gpu.device, code, label);
+      const descriptor = {
+        label,
+        layout: 'auto',
+        vertex: { module, entryPoint: vertexEntry },
+        fragment: { module, entryPoint: fragmentEntry, targets: [{ format }] },
+        primitive: { topology: 'triangle-list' },
+      };
+      const pipeline = gpu.device.createRenderPipeline(descriptor);
+      if (pipeline === null || typeof pipeline !== 'object') {
+        throw new Error(`createRenderProgram: pipeline inválido en '${label}'`);
+      }
+      return Object.freeze({ label, module, pipeline });
+    }
+
+    // Pipeline de uniforms: buffer único con layout WGSL, set() tipado fail-fast
+    // (NaN/Infinity rechazados) y flush() que sube los datos con queue.writeBuffer.
+    function uniformPipeline(gpu, program, spec) {
+      assertObject(gpu, 'uniformPipeline: gpu');
+      assertObject(gpu.device, 'uniformPipeline: gpu.device');
+      if (typeof gpu.device.createBuffer !== 'function') {
+        throw new Error('uniformPipeline: device sin createBuffer');
+      }
+      if (program === null || typeof program !== 'object' || program.pipeline === undefined) {
+        throw new Error(`uniformPipeline: programa inválido, recibido: ${String(program)}`);
+      }
+      const layout = uniformLayout(spec);
+      const buffer = gpu.device.createBuffer({
+        label: 'uniforms',
+        size: layout.size,
+        usage: GPU_USAGE.UNIFORM | GPU_USAGE.BUFFER_COPY_DST,
+      });
+      if (buffer === null || typeof buffer !== 'object') {
+        throw new Error('uniformPipeline: buffer de uniforms inválido');
+      }
+      const data = new ArrayBuffer(layout.size);
+      const f32 = new Float32Array(data);
+      const i32 = new Int32Array(data);
+      const names = Object.freeze(Object.keys(layout.fields));
+      let dirty = true;
+
+      function writeField(name, value) {
+        const meta = layout.fields[name];
+        const byteOffset = meta.offset;
+        const index = byteOffset / 4;
+        switch (meta.type) {
+          case 'f1':
+            if (typeof value !== 'number' || !Number.isFinite(value)) {
               throw new Error(`uniform '${name}' (f1): se esperaba número finito, recibido: ${String(value)}`);
             }
-            gl.uniform1f(loc, value);
+            f32[index] = value;
             break;
-          }
-          case 'i1': {
-            if (!(typeof value === 'number' && Number.isInteger(value))) {
+          case 'i1':
+            if (typeof value !== 'number' || !Number.isInteger(value)) {
               throw new Error(`uniform '${name}' (i1): se esperaba entero, recibido: ${String(value)}`);
             }
-            gl.uniform1i(loc, value);
+            i32[index] = value;
+            break;
+          case 'v2':
+          case 'v3':
+          case 'v4':
+          case 'm3':
+          case 'm4': {
+            const expected = meta.type === 'v2' ? 2 : meta.type === 'v3' ? 3 : meta.type === 'v4' ? 4 : meta.type === 'm3' ? 9 : 16;
+            if (!Array.isArray(value) && !(value instanceof Float32Array)) {
+              throw new Error(`uniform '${name}' (${meta.type}): se esperaba array, recibido: ${String(value)}`);
+            }
+            if (value.length !== expected) {
+              throw new Error(`uniform '${name}' (${meta.type}): se esperaban ${expected} componentes, recibidos ${value.length}`);
+            }
+            for (let i = 0; i < value.length; i += 1) {
+              if (!(typeof value[i] === 'number' && Number.isFinite(value[i]))) {
+                throw new Error(`uniform '${name}' (${meta.type}): componente ${i} no finito: ${String(value[i])}`);
+              }
+            }
+            if (meta.type === 'm3') {
+              // mat3x3<f32>: 3 columnas vec3 con stride 16 bytes (4 floats) en uniform.
+              for (let c = 0; c < 3; c += 1) {
+                f32[index + c * 4] = value[c * 3];
+                f32[index + c * 4 + 1] = value[c * 3 + 1];
+                f32[index + c * 4 + 2] = value[c * 3 + 2];
+                f32[index + c * 4 + 3] = 0;
+              }
+            } else {
+              for (let i = 0; i < value.length; i += 1) f32[index + i] = value[i];
+            }
             break;
           }
-          default: {
-            assertFiniteArray(name, value, meta.size, type);
-            if (type === 'v2') gl.uniform2fv(loc, value);
-            else if (type === 'v3') gl.uniform3fv(loc, value);
-            else if (type === 'v4') gl.uniform4fv(loc, value);
-            else if (type === 'm3') gl.uniformMatrix3fv(loc, false, value);
-            else if (type === 'arr') gl.uniform1fv(loc, value); // array flotante de longitud libre (T21.1c-ii-a)
-            else gl.uniformMatrix4fv(loc, false, value);
-          }
+          default:
+            throw new Error(`uniformPipeline: tipo no soportado '${meta.type}'`);
         }
       }
 
-      function use() {
-        gl.useProgram(program);
+      function set(name, value) {
+        if (!Object.hasOwn(layout.fields, name)) {
+          throw new Error(`uniformPipeline: uniform '${name}' no declarado en la spec`);
+        }
+        writeField(name, value);
+        dirty = true;
       }
 
-      return Object.freeze({ names, set, use });
+      function use() { /* WebGPU: el pipeline se liga en el render pass */ }
+
+      function flush() {
+        if (!dirty) return;
+        if (typeof gpu.device.queue?.writeBuffer !== 'function') {
+          throw new Error('uniformPipeline: device.queue sin writeBuffer');
+        }
+        gpu.device.queue.writeBuffer(buffer, 0, data, 0, layout.size);
+        dirty = false;
+      }
+
+      function bindGroup(groupIndex = 0, entries = null) {
+        const layoutGroup = program.pipeline.getBindGroupLayout(groupIndex);
+        const bindings = entries === null
+          ? [{ binding: 0, resource: { buffer } }]
+          : entries;
+        return gpu.device.createBindGroup({
+          label: 'uniform-bind-group',
+          layout: layoutGroup,
+          entries: bindings,
+        });
+      }
+
+      return Object.freeze({
+        names, set, use, flush, bindGroup, buffer, layout,
+        get raw() { return f32.slice(); },
+        rawBytes() { return data.slice(0); },
+      });
     }
 
-    // --- Framebuffers de post-proceso (T14.8) ---
-    // RGBA16F renderable con EXT_color_buffer_float (o EXT_color_buffer_half_float);
-    // el filtrado LINEAR de 16F es núcleo de WebGL2. Sin extensión: fallback RGBA8
-    // (HDR se recorta a [0,1]; el bloom y la máscara de sombra siguen operativos).
+    // Crea un bind group para un pipeline auto-layout.
+    function createBindGroup(gpu, program, entries) {
+      assertObject(gpu, 'createBindGroup: gpu');
+      assertObject(gpu.device, 'createBindGroup: gpu.device');
+      if (program === null || typeof program !== 'object' || program.pipeline === undefined) {
+        throw new Error('createBindGroup: programa inválido');
+      }
+      if (!Array.isArray(entries) || entries.length === 0) {
+        throw new Error('createBindGroup: entries debe ser un array no vacío');
+      }
+      const layout = program.pipeline.getBindGroupLayout(0);
+      return gpu.device.createBindGroup({ label: 'bind-group', layout, entries });
+    }
 
-    function assertFramebufferSize(width, height) {
+    function assertTargetSize(width, height) {
       if (!Number.isInteger(width) || width <= 0 || !Number.isInteger(height) || height <= 0) {
-        throw new Error(`framebuffer: dimensiones inválidas (${String(width)}×${String(height)})`);
+        throw new Error(`target: dimensiones inválidas (${String(width)}×${String(height)})`);
       }
     }
 
-    // Crea { fb, tex, width, height, hdr }: textura RGBA + FBO completo. Fail-fast si el FBO no queda COMPLETE.
-    function createFramebuffer(gl, width, height) {
-      if (gl === null || typeof gl !== 'object') {
-        throw new Error(`createFramebuffer: gl debe ser un objeto, recibido: ${String(gl)}`);
+    // Render target offscreen (textura + vista); HDR rgba16float por defecto.
+    function createRenderTarget(gpu, width, height, format = 'rgba16float', label = 'render-target') {
+      assertObject(gpu, 'createRenderTarget: gpu');
+      assertObject(gpu.device, 'createRenderTarget: gpu.device');
+      if (typeof gpu.device.createTexture !== 'function') {
+        throw new Error('createRenderTarget: device sin createTexture');
       }
-      assertFramebufferSize(width, height);
-      const ext = gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float');
-      const hdr = ext !== null;
-      const tex = gl.createTexture();
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      if (hdr) {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
-      } else {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+      assertTargetSize(width, height);
+      if (typeof format !== 'string' || format.length === 0) {
+        throw new Error(`createRenderTarget: format inválido: ${String(format)}`);
       }
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-      const fb = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
-      const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      if (status !== gl.FRAMEBUFFER_COMPLETE) {
-        gl.deleteTexture(tex);
-        gl.deleteFramebuffer(fb);
-        throw new Error(`createFramebuffer: framebuffer incompleto (status 0x${status.toString(16)})`);
-      }
-      return { fb, tex, width, height, hdr };
+      const texture = gpu.device.createTexture({
+        label,
+        size: { width, height, depthOrArrayLayers: 1 },
+        format,
+        usage: GPU_USAGE.TEXTURE_BINDING | GPU_USAGE.RENDER_ATTACHMENT | GPU_USAGE.TEXTURE_COPY_SRC,
+      });
+      const view = texture.createView();
+      return { texture, view, width, height, format };
     }
 
-    // Reasigna la textura del FBO a nuevas dimensiones (mismo objeto { fb, tex }).
-    function resizeFramebuffer(gl, fbo, width, height) {
-      if (fbo === null || typeof fbo !== 'object' || fbo.tex === undefined || fbo.fb === undefined) {
-        throw new Error(`resizeFramebuffer: fbo inválido (use createFramebuffer), recibido: ${String(fbo)}`);
+    function destroyRenderTarget(target) {
+      if (target && target.texture && typeof target.texture.destroy === 'function') {
+        target.texture.destroy();
       }
-      assertFramebufferSize(width, height);
-      gl.bindTexture(gl.TEXTURE_2D, fbo.tex);
-      if (fbo.hdr) {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, width, height, 0, gl.RGBA, gl.HALF_FLOAT, null);
-      } else {
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
-      }
-      fbo.width = width;
-      fbo.height = height;
     }
-    __exports["createGLContext"] = createGLContext;
-    __exports["compileShader"] = compileShader;
-    __exports["createProgram"] = createProgram;
-    __exports["createQuad"] = createQuad;
-    __exports["drawQuad"] = drawQuad;
+
+    function createLinearSampler(device) {
+      assertObject(device, 'createLinearSampler: device');
+      if (typeof device.createSampler !== 'function') {
+        throw new Error('createLinearSampler: device sin createSampler');
+      }
+      return device.createSampler({
+        magFilter: 'linear',
+        minFilter: 'linear',
+        addressModeU: 'clamp-to-edge',
+        addressModeV: 'clamp-to-edge',
+      });
+    }
+
+    // Render pass full-screen con clear a negro; devuelve el GPURenderPassEncoder.
+    function beginFullscreenPass(encoder, view) {
+      assertObject(encoder, 'beginFullscreenPass: encoder');
+      if (view === null || typeof view !== 'object') {
+        throw new Error('beginFullscreenPass: view de render target inválida');
+      }
+      return encoder.beginRenderPass({
+        colorAttachments: [{
+          view,
+          clearValue: { r: 0, g: 0, b: 0, a: 0 },
+          loadOp: 'clear',
+          storeOp: 'store',
+        }],
+      });
+    }
+
+    // Decodifica half-float IEEE 754 (16 bits) a número JS.
+    function halfToFloat(h) {
+      const sign = (h & 0x8000) === 0 ? 1 : -1;
+      const exp = (h >> 10) & 0x1f;
+      const frac = h & 0x03ff;
+      if (exp === 0) return sign * (frac / 1024) * 2 ** (-14);
+      if (exp === 31) return frac === 0 ? sign * Infinity : Number.NaN;
+      return sign * (1 + frac / 1024) * 2 ** (exp - 15);
+    }
+
+    // Readback de una textura a memoria CPU (bytesPerRow alineado a 256).
+    async function readTexture(gpu, texture, width, height, format) {
+      assertObject(gpu, 'readTexture: gpu');
+      assertObject(gpu.device, 'readTexture: gpu.device');
+      if (texture === null || typeof texture !== 'object') {
+        throw new Error('readTexture: textura inválida');
+      }
+      assertTargetSize(width, height);
+      if (format !== 'rgba16float' && format !== 'rgba8unorm' && format !== 'bgra8unorm') {
+        throw new Error(`readTexture: format no soportado '${String(format)}'`);
+      }
+      const bytesPerTexel = format === 'rgba16float' ? 8 : 4;
+      const bytesPerRow = Math.ceil((width * bytesPerTexel) / 256) * 256;
+      const size = bytesPerRow * height;
+      const buffer = gpu.device.createBuffer({
+        label: 'readback',
+        size,
+        usage: GPU_USAGE.BUFFER_COPY_DST | GPU_USAGE.MAP_READ,
+      });
+      const encoder = gpu.device.createCommandEncoder({ label: 'readback' });
+      encoder.copyTextureToBuffer(
+        { texture },
+        { buffer, bytesPerRow, rowsPerImage: height },
+        { width, height, depthOrArrayLayers: 1 },
+      );
+      if (typeof gpu.device.queue?.submit !== 'function') {
+        throw new Error('readTexture: device.queue sin submit');
+      }
+      gpu.device.queue.submit([encoder.finish()]);
+      if (typeof buffer.mapAsync !== 'function') {
+        throw new Error('readTexture: buffer sin mapAsync');
+      }
+      await buffer.mapAsync(MAP_READ);
+      const mapped = new Uint8Array(buffer.getMappedRange());
+      const data = mapped.slice();
+      buffer.unmap();
+      if (typeof buffer.destroy === 'function') buffer.destroy();
+      return Object.freeze({ data, bytesPerRow, width, height, format });
+    }
+
+    __exports["createGPUContext"] = createGPUContext;
+    __exports["createShaderModule"] = createShaderModule;
+    __exports["createRenderProgram"] = createRenderProgram;
     __exports["uniformPipeline"] = uniformPipeline;
-    __exports["createFramebuffer"] = createFramebuffer;
-    __exports["resizeFramebuffer"] = resizeFramebuffer;
+    __exports["createBindGroup"] = createBindGroup;
+    __exports["createRenderTarget"] = createRenderTarget;
+    __exports["destroyRenderTarget"] = destroyRenderTarget;
+    __exports["createLinearSampler"] = createLinearSampler;
+    __exports["beginFullscreenPass"] = beginFullscreenPass;
+    __exports["halfToFloat"] = halfToFloat;
+    __exports["readTexture"] = readTexture;
+  };
+  __modules["physics/spectrum.js"] = function (__req, __exports) {
+    "use strict";
+    // Referencia física de color de cuerpo negro por banda visible (T16.1): integra B_λ(T)
+    // contra las funciones de matching CIE (aprox. Wyman et al. 2013) → XYZ → sRGB lineal.
+    // Módulo puro (A1/A3); ancla numérica de la versión GLSL barata (shaders.js, T16.2).
+    const {H_PLANCK, C_LIGHT, K_BOLTZ, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM} = __req('physics/config.js');
+
+    // B_λ(T) [W·sr⁻¹·m⁻³]; λ entrada en nm (práctica), exp clampeado contra desborda.
+    function planckSpectralRadiance(lambdaNm, T) {
+      const l = lambdaNm * 1e-9;
+      const x = (H_PLANCK * C_LIGHT) / (l * K_BOLTZ * Math.max(T, 1));
+      return (2 * H_PLANCK * C_LIGHT * C_LIGHT) / (l * l * l * l * l) / (Math.exp(Math.min(x, 700)) - 1);
+    }
+
+    // Gaussiana troceada de Wyman et al. (2013): σ distinto a izquierda/derecha de μ.
+    function wg(x, mu, s1, s2) {
+      const s = x < mu ? s1 : s2;
+      const t = (x - mu) / s;
+      return Math.exp(-0.5 * t * t);
+    }
+
+    // Funciones de matching CIE 1931 (aprox. Wyman), λ en nm.
+    function cieX(lambdaNm) {
+      return 1.056 * wg(lambdaNm, 599.8, 37.9, 31.0)
+        + 0.362 * wg(lambdaNm, 442.0, 16.0, 26.7)
+        - 0.065 * wg(lambdaNm, 501.1, 20.4, 26.2);
+    }
+    function cieY(lambdaNm) {
+      return 0.821 * wg(lambdaNm, 568.8, 46.9, 40.5)
+        + 0.286 * wg(lambdaNm, 530.9, 16.3, 31.1);
+    }
+    function cieZ(lambdaNm) {
+      return 1.217 * wg(lambdaNm, 437.0, 11.8, 36.0)
+        + 0.681 * wg(lambdaNm, 459.0, 26.0, 13.8);
+    }
+
+    // XYZ = ∫ B_λ(T)·cmf(λ) dλ sobre la banda visible (Simpson, N intervalo par). Ancla de T16.1.
+    function planckBandXYZ(T, N = 400) {
+      const a = VIS_BAND_MIN_NM;
+      const b = VIS_BAND_MAX_NM;
+      const step = (b - a) / N;
+      let X = 0;
+      let Y = 0;
+      let Z = 0;
+      for (let i = 0; i <= N; i += 1) {
+        const l = a + i * step;
+        const w = i === 0 || i === N ? 1 : (i % 2 ? 4 : 2);
+        const B = planckSpectralRadiance(l, T);
+        X += w * B * cieX(l);
+        Y += w * B * cieY(l);
+        Z += w * B * cieZ(l);
+      }
+      const s = step / 3;
+      return [X * s, Y * s, Z * s];
+    }
+
+    // Matriz XYZ → sRGB lineal (D65 estándar); fuente única consumida también por
+    // la generación GLSL de shaders.js (T16.2).
+    const SRGB_MATRIX_D65 = Object.freeze([
+      Object.freeze([3.2404542, -1.5371385, -0.4985314]),
+      Object.freeze([-0.9692660, 1.8760108, 0.0415560]),
+      Object.freeze([0.0556434, -0.2040259, 1.0572252]),
+    ]);
+
+    // XYZ → sRGB lineal.
+    function xyzToLinearSRGB(xyz) {
+      const X = xyz[0];
+      const Y = xyz[1];
+      const Z = xyz[2];
+      const m = SRGB_MATRIX_D65;
+      return [
+        m[0][0] * X + m[0][1] * Y + m[0][2] * Z,
+        m[1][0] * X + m[1][1] * Y + m[1][2] * Z,
+        m[2][0] * X + m[2][1] * Y + m[2][2] * Z,
+      ];
+    }
+
+    // sRGB lineal normalizado por el máximo (contrato de hue; la intensidad se escala fuera).
+    function planckBandRGB(T, N = 400) {
+      const rgb = xyzToLinearSRGB(planckBandXYZ(T, N));
+      const m = Math.max(rgb[0], rgb[1], rgb[2], 1e-12);
+      return [rgb[0] / m, rgb[1] / m, rgb[2] / m];
+    }
+    __exports["planckSpectralRadiance"] = planckSpectralRadiance;
+    __exports["cieX"] = cieX;
+    __exports["cieY"] = cieY;
+    __exports["cieZ"] = cieZ;
+    __exports["planckBandXYZ"] = planckBandXYZ;
+    __exports["SRGB_MATRIX_D65"] = SRGB_MATRIX_D65;
+    __exports["xyzToLinearSRGB"] = xyzToLinearSRGB;
+    __exports["planckBandRGB"] = planckBandRGB;
   };
   __modules["render/render.js"] = function (__req, __exports) {
     "use strict";
@@ -2378,6 +2656,611 @@
     __exports["cameraFromSnapshot"] = cameraFromSnapshot;
     __exports["frameSize"] = frameSize;
     __exports["drawFrame"] = drawFrame;
+  };
+  __modules["render/wgsl.js"] = function (__req, __exports) {
+    "use strict";
+    // Fuentes WGSL canónicas de la escena y post-proceso (W2.2) + constructores de
+    // struct uniform desde el layout de gpu.js. Módulo puro: WGSL como texto.
+    const {STAR_VIS_MIN: STAR_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, CLOUD_FREQ, CLOUD_WARP, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, HOTSPOT_N, HOTSPOT_AMP, HOTSPOT_SIGMA, HOTSPOT_SEED, DOPPLER_SIGMA, H_PLANCK, C_LIGHT, K_BOLTZ, RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX, DISK_ZMAX, DISK_VOL_SAMPLES, DISK_H_SCALE, DISK_KAPPA, HDR_BLOOM_SIGMA} = __req('physics/config.js');
+    const {cieX, cieY, cieZ, SRGB_MATRIX_D65} = __req('physics/spectrum.js');
+    const {uniformLayout} = __req('render/uniforms.js');
+    const {SCENE_UNIFORMS} = __req('render/render.js');
+
+    const HASH_WGSL = `
+    fn hash13(p_in: vec3<f32>) -> f32 {
+      var p = fract(p_in * 0.1031);
+      p += dot(p, p.zyx + vec3<f32>(31.32));
+      return fract((p.x + p.y) * p.z);
+    }
+    `;
+
+    const STAR_WGSL = `
+    fn starLayer(dir: vec3<f32>, density: f32) -> vec3<f32> {
+      let p = dir * density;
+      let cell = floor(p);
+      let f = p - cell;
+      let sp = vec3<f32>(hash13(cell + vec3<f32>(11.0)), hash13(cell + vec3<f32>(27.0)), hash13(cell + vec3<f32>(43.0)));
+      let d = length(f - sp);
+      let vis = hash13(cell + vec3<f32>(3.0));
+      let on = step(${STAR_MIN.toFixed(3)}, vis);
+      let u = (vis - ${STAR_MIN.toFixed(3)}) / ${(1 - STAR_MIN).toFixed(3)};
+      let rad = ${STAR_SIZE_MAX.toFixed(4)} - (${STAR_SIZE_MAX.toFixed(4)} - ${STAR_SIZE_MIN.toFixed(4)}) * u;
+      let core = 1.0 - smoothstep(0.0, rad, d);
+      var tint = mix(vec3<f32>(1.00, 0.55, 0.35), vec3<f32>(1.00, 0.78, 0.55), smoothstep(0.00, 0.25, u));
+      tint = mix(tint, vec3<f32>(1.00, 0.95, 0.85), smoothstep(0.25, 0.50, u));
+      tint = mix(tint, vec3<f32>(0.88, 0.93, 1.00), smoothstep(0.50, 0.75, u));
+      tint = mix(tint, vec3<f32>(0.72, 0.82, 1.00), smoothstep(0.75, 1.00, u));
+      let amp = ${STAR_AMP_MIN.toFixed(3)} + ${(1 - STAR_AMP_MIN).toFixed(3)} * u;
+      return on * core * core * tint * amp;
+    }
+    `;
+
+    const NEBULA_WGSL = `
+    fn nebula(dir: vec3<f32>) -> vec3<f32> {
+      var amp = 1.0;
+      var freq = 2.0;
+      var norm = 0.0;
+      var acc = vec3<f32>(0.0);
+      for (var i: i32 = 0; i < 3; i = i + 1) {
+        let p = dir * freq;
+        let c = floor(p);
+        let f0 = p - c;
+        let f = f0 * f0 * (3.0 - 2.0 * f0);
+        let n000 = hash13(c + vec3<f32>(0.0, 0.0, 0.0) + vec3<f32>(71.0));
+        let n100 = hash13(c + vec3<f32>(1.0, 0.0, 0.0) + vec3<f32>(71.0));
+        let n010 = hash13(c + vec3<f32>(0.0, 1.0, 0.0) + vec3<f32>(71.0));
+        let n110 = hash13(c + vec3<f32>(1.0, 1.0, 0.0) + vec3<f32>(71.0));
+        let n001 = hash13(c + vec3<f32>(0.0, 0.0, 1.0) + vec3<f32>(71.0));
+        let n101 = hash13(c + vec3<f32>(1.0, 0.0, 1.0) + vec3<f32>(71.0));
+        let n011 = hash13(c + vec3<f32>(0.0, 1.0, 1.0) + vec3<f32>(71.0));
+        let n111 = hash13(c + vec3<f32>(1.0, 1.0, 1.0) + vec3<f32>(71.0));
+        let n = mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
+                    mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
+        let tint = mix(vec3<f32>(0.30, 0.40, 0.85), vec3<f32>(0.75, 0.35, 0.70), n);
+        acc += amp * n * tint;
+        norm += amp;
+        amp *= 0.5;
+        freq *= 2.0;
+      }
+      return acc / norm;
+    }
+    `;
+
+    const CAPTURE_WGSL = `
+    fn stretchNdc(ndc_in: vec2<f32>, stretch: f32) -> vec2<f32> {
+      let m = length(ndc_in);
+      return ndc_in * (1.0 + stretch * 0.8 * (1.0 - min(m, 1.0)));
+    }
+
+    fn redshiftDisk(em: vec3<f32>, redshift: f32) -> vec3<f32> {
+      return em * mix(vec3<f32>(1.0), vec3<f32>(1.0, 0.15, 0.08), redshift);
+    }
+    `;
+
+    const PLANCK_C1_PER_NM = 2 * H_PLANCK * C_LIGHT * C_LIGHT * 1e36;
+    const PLANCK_C2_NM_K = (H_PLANCK * C_LIGHT) / K_BOLTZ * 1e9;
+
+    const PLANCK_QUAD = (() => {
+      const N = PLANCK_QUAD_N;
+      const step = (VIS_BAND_MAX_NM - VIS_BAND_MIN_NM) / N;
+      const c2l = [];
+      const K = [[], [], []];
+      const cmfs = [cieX, cieY, cieZ];
+      for (let i = 0; i <= N; i += 1) {
+        const l = VIS_BAND_MIN_NM + i * step;
+        const w = (i === 0 || i === N ? 1 : (i % 2 ? 4 : 2)) * step / 3;
+        c2l.push(PLANCK_C2_NM_K / l);
+        for (let c = 0; c < 3; c += 1) K[c].push(w * cmfs[c](l) * PLANCK_C1_PER_NM / l ** 5);
+      }
+      return Object.freeze({
+        c2l: Object.freeze(c2l),
+        K: Object.freeze(K.map((row) => Object.freeze(row))),
+      });
+    })();
+
+    const wgslNum = (v) => v.toExponential(9);
+    const DOPPLER_EM = Math.exp(-DOPPLER_SIGMA).toFixed(6);
+    const DOPPLER_EP = Math.exp(DOPPLER_SIGMA).toFixed(6);
+
+    const PLANCK_BAND_WGSL = (() => {
+      const N = PLANCK_QUAD_N;
+      const c2lRows = [];
+      for (let i = 0; i <= N; i += 4) c2lRows.push('  ' + PLANCK_QUAD.c2l.slice(i, i + 4).map(wgslNum).join(', '));
+      const klRows = [];
+      for (let i = 0; i <= N; i += 1) {
+        klRows.push(`  ${wgslNum(PLANCK_QUAD.K[0][i])}, ${wgslNum(PLANCK_QUAD.K[1][i])}, ${wgslNum(PLANCK_QUAD.K[2][i])},`);
+      }
+      const m = SRGB_MATRIX_D65;
+      return `var<private> C2L: array<f32, ${N + 1}> = array<f32, ${N + 1}>(
+    ${c2lRows.join(',\n')}
+    );
+    var<private> KL: array<f32, ${3 * (N + 1)}> = array<f32, ${3 * (N + 1)}>(
+    ${klRows.join('\n')}
+    );
+    fn planckBand(T: f32) -> vec3<f32> {
+      let t = max(T, ${PLANCK_T_FLOOR.toFixed(1)});
+      let invT = 1.0 / t;
+      var xyz = vec3<f32>(0.0);
+      for (var i: i32 = 0; i <= ${N}; i = i + 1) {
+        let x = min(C2L[i] * invT, ${PLANCK_X_CLAMP.toFixed(1)});
+        let b = 1.0 / (exp(x) - 1.0);
+        xyz += vec3<f32>(KL[i * 3], KL[i * 3 + 1], KL[i * 3 + 2]) * b;
+      }
+      let srgb = vec3<f32>(
+        ${wgslNum(m[0][0])} * xyz.x + ${wgslNum(m[0][1])} * xyz.y + ${wgslNum(m[0][2])} * xyz.z,
+        ${wgslNum(m[1][0])} * xyz.x + ${wgslNum(m[1][1])} * xyz.y + ${wgslNum(m[1][2])} * xyz.z,
+        ${wgslNum(m[2][0])} * xyz.x + ${wgslNum(m[2][1])} * xyz.y + ${wgslNum(m[2][2])} * xyz.z);
+      return srgb / max(max(srgb.r, max(srgb.g, srgb.b)), ${wgslNum(PLANCK_NORM_FLOOR)});
+    }
+    `;
+    })();
+
+    const DISK_WGSL = `
+    fn vnoise2(p_in: vec2<f32>) -> f32 {
+      let c = floor(p_in);
+      let f0 = p_in - c;
+      let f = f0 * f0 * (3.0 - 2.0 * f0);
+      let a = hash13(vec3<f32>(c, 3.0));
+      let b = hash13(vec3<f32>(c + vec2<f32>(1.0, 0.0), 3.0));
+      let d = hash13(vec3<f32>(c + vec2<f32>(0.0, 1.0), 3.0));
+      let e = hash13(vec3<f32>(c + vec2<f32>(1.0, 1.0), 3.0));
+      return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
+    }
+
+    fn fbm2(p_in: vec2<f32>) -> f32 {
+      var amp = 0.5;
+      var sum = 0.0;
+      var norm = 0.0;
+      var p = p_in;
+      for (var i: i32 = 0; i < 3; i = i + 1) {
+        sum += amp * vnoise2(p);
+        norm += amp;
+        p = p * 2.03 + vec2<f32>(17.1);
+        amp *= 0.5;
+      }
+      return sum / norm;
+    }
+
+    fn vnoise3(p_in: vec3<f32>) -> f32 {
+      let c = floor(p_in);
+      let f0 = p_in - c;
+      let f = f0 * f0 * (3.0 - 2.0 * f0);
+      let n0 = mix(mix(hash13(c), hash13(c + vec3<f32>(1.0, 0.0, 0.0)), f.x),
+                   mix(hash13(c + vec3<f32>(0.0, 1.0, 0.0)), hash13(c + vec3<f32>(1.0, 1.0, 0.0)), f.x), f.y);
+      let n1 = mix(mix(hash13(c + vec3<f32>(0.0, 0.0, 1.0)), hash13(c + vec3<f32>(1.0, 0.0, 1.0)), f.x),
+                   mix(hash13(c + vec3<f32>(0.0, 1.0, 1.0)), hash13(c + vec3<f32>(1.0, 1.0, 1.0)), f.x), f.y);
+      return mix(n0, n1, f.z);
+    }
+
+    fn swirl3(p: vec3<f32>) -> f32 {
+      return (vnoise3(p) + 0.5 * vnoise3(p * 2.03 + vec3<f32>(17.1))) / 1.5;
+    }
+
+    fn cloudDensity(qz: vec3<f32>) -> f32 {
+      let wq = qz * ${CLOUD_FREQ.toFixed(2)};
+      let warp = vec3<f32>(
+        vnoise3(wq + vec3<f32>(31.7)) - 0.5,
+        vnoise3(wq + vec3<f32>(57.3)) - 0.5,
+        vnoise3(wq.zyx * 1.31 + vec3<f32>(91.1)) - 0.5);
+      var pw = wq + ${CLOUD_WARP.toFixed(2)} * warp;
+      var sum = 0.0;
+      var amp = 1.0;
+      var norm = 0.0;
+      for (var o: i32 = 0; o < 3; o = o + 1) {
+        let n = vnoise3(pw);
+        let ridge = 1.0 - abs(2.0 * n - 1.0);
+        sum += amp * ridge * ridge;
+        norm += amp;
+        pw = pw * 2.07 + vec3<f32>(13.5);
+        amp *= 0.5;
+      }
+      return smoothstep(${CLOUD_LO.toFixed(2)}, ${CLOUD_HI.toFixed(2)}, sum / norm);
+    }
+
+    fn cloudOpacity(rho: f32) -> f32 {
+      return ${CLOUD_RHO_FLOOR.toFixed(2)} + (1.0 - ${CLOUD_RHO_FLOOR.toFixed(2)}) * rho;
+    }
+
+    fn diskAdvPhase(r: f32, rIn: f32, time: f32) -> f32 {
+      let rc = ${DISK_ADV_RC.toFixed(6)} * rIn;
+      let rigid = 6.0 * pow(rc, -1.5) * time;
+      let diff = 6.0 * (pow(r, -1.5) - pow(rc, -1.5)) * time;
+      return rigid + ${DISK_ADV_WCAP.toFixed(6)} * tanh(diff / ${DISK_ADV_WCAP.toFixed(6)});
+    }
+
+    fn diskCloudRho(p: vec3<f32>, rIn: f32, rOut: f32, time: f32) -> f32 {
+      let r = length(p.xy);
+      if (r < rIn || r > rOut) { return 0.0; }
+      let ang = diskAdvPhase(r, rIn, time);
+      let ca = cos(ang);
+      let sa = sin(ang);
+      let q = vec2<f32>(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
+      return cloudDensity(vec3<f32>(q, p.z));
+    }
+
+    fn hotspotField(p: vec3<f32>, rIn: f32, rOut: f32, time: f32) -> f32 {
+      let r = length(p.xy);
+      if (r < rIn || r > rOut) { return 0.0; }
+      let width = rOut - rIn;
+      var sum = 0.0;
+      for (var i: i32 = 0; i < ${HOTSPOT_N}; i = i + 1) {
+        let fi = f32(i);
+        let h0 = hash13(vec3<f32>(fi, ${HOTSPOT_SEED.toFixed(2)}, 1.7));
+        let h1 = hash13(vec3<f32>(fi, ${HOTSPOT_SEED.toFixed(2)}, 5.3));
+        let h2 = hash13(vec3<f32>(fi, ${HOTSPOT_SEED.toFixed(2)}, 9.1));
+        let h3 = hash13(vec3<f32>(fi, ${HOTSPOT_SEED.toFixed(2)}, 3.9));
+        let ri = mix(rIn + 0.10 * width, rOut - 0.10 * width, h0);
+        let ph = 6.2831853 * h1;
+        let amp = ${HOTSPOT_AMP.toFixed(2)} * (0.45 + 0.55 * h2);
+        let sig = ${HOTSPOT_SIGMA.toFixed(2)} * (0.7 + 0.6 * h3);
+        let ang = ph + diskAdvPhase(ri, rIn, time);
+        let c = ri * vec2<f32>(cos(ang), sin(ang));
+        let d = p.xy - c;
+        sum += amp * exp(-dot(d, d) / (sig * sig));
+      }
+      return min(sum, ${HOTSPOT_AMP.toFixed(2)});
+    }
+
+    ${PLANCK_BAND_WGSL}
+    fn slabDensity(z: f32, r: f32, rIn: f32, hScale: f32) -> f32 {
+      let H = hScale * sqrt(max(r / rIn, 1.0));
+      let x = z / H;
+      return exp(-2.0 * x * x);
+    }
+
+    var<private> GN3: array<f32, 3> = array<f32, 3>(${(-DISK_TEMP_NODE).toFixed(9)}, 0.0, ${DISK_TEMP_NODE.toFixed(9)});
+    var<private> GW3: array<f32, 3> = array<f32, 3>(${DISK_TEMP_W_EDGE.toFixed(9)}, ${DISK_TEMP_W_MID.toFixed(9)}, ${DISK_TEMP_W_EDGE.toFixed(9)});
+
+    fn diskEmit(p: vec3<f32>, vel: vec3<f32>, hz: f32, m: f32, rIn: f32, rOut: f32, time: f32, tPeak: f32, gain: f32, ds: f32, rho: f32, hs: f32) -> vec3<f32> {
+      let r = length(p.xy);
+      if (r < rIn || r > rOut) { return vec3<f32>(0.0); }
+      var g = 0.0;
+      if (U.uSpin == 0.0) {
+        let f = 1.0 - 2.0 * m / r;
+        let rhat = p / max(length(p), 1e-6);
+        let vr = dot(vel, rhat);
+        let vt = hz / r;
+        let E2 = max(vr * vr + f * vt * vt, 1e-12);
+        let b = -hz / sqrt(E2);
+        let Om = sqrt(m / (r * r * r));
+        g = sqrt(max(1.0 - 3.0 * m / r, 0.0)) / max(1.0 - Om * b, 0.2);
+      }
+      if (U.uSpin != 0.0) {
+        let aK = U.uSpin;
+        let x = r / m;
+        let xh = sqrt(x);
+        let D = x * xh - 3.0 * xh + 2.0 * aK;
+        let b = -hz;
+        g = xh * sqrt(xh) * sqrt(max(D, 0.0)) / max(x * xh + aK - b / m, 0.2);
+      }
+      let shapePeak = pow(36.0 / 49.0, 3.0) * (1.0 / 7.0);
+      let ea = max(r - 0.5 * ds, rIn);
+      let eb = min(r + 0.5 * ds, rOut);
+      let emid = 0.5 * (ea + eb);
+      let ehalf = 0.5 * (eb - ea);
+      var emT = vec3<f32>(0.0);
+      for (var q: i32 = 0; q < 3; q = q + 1) {
+        let rq = emid + GN3[q] * ehalf;
+        let shapeQ = pow(rIn / rq, 3.0) * (1.0 - sqrt(rIn / rq));
+        let tempQ = tPeak * pow(shapeQ / shapePeak, 0.25);
+        let Tb = g * tempQ;
+        emT += GW3[q] * (shapeQ / shapePeak) *
+          0.5 * (planckBand(Tb * ${DOPPLER_EM}) + planckBand(Tb * ${DOPPLER_EP}));
+      }
+      let ang = diskAdvPhase(r, rIn, time);
+      let ca = cos(ang);
+      let sa = sin(ang);
+      let q = vec2<f32>(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
+      let pq = q * ${PARTICLE_SCALE.toFixed(2)};
+      let cell = floor(pq);
+      var pk = 0.0;
+      for (var k: i32 = 0; k < 9; k = k + 1) {
+        let c = cell + vec2<f32>(f32(k % 3) - 1.0, f32(k / 3) - 1.0);
+        let occ = step(hash13(vec3<f32>(c, 11.3)), ${PARTICLE_OCC.toFixed(3)});
+        let off = vec2<f32>(hash13(vec3<f32>(c, 47.13)), hash13(vec3<f32>(c, 83.77)));
+        pk += occ * (1.0 - smoothstep(0.0, ${PARTICLE_RADIUS.toFixed(2)}, length(pq - (c + off))));
+      }
+      let swirl = swirl3(vec3<f32>(q * 0.35, p.z * 0.45));
+      let fine = fbm2(q * 1.6 + vec2<f32>(4.7) + vec2<f32>(p.z * 0.9, -p.z * 0.6));
+      let fil = smoothstep(0.25, 0.75, 0.6 * swirl + 0.4 * fine);
+      let phi = atan2(p.y, p.x);
+      let spir = 0.5 + 0.5 * sin(2.0 * phi - 2.0 * diskAdvPhase(r, rIn, time) + 5.0 * log(r));
+      let bands = 0.85 + 0.15 * sin(3.0 * log(r) + 2.5 * swirl);
+      let turb = (0.35 + 1.15 * fil) * bands * (0.72 + 0.56 * spir);
+      let t = (r - rIn) / (rOut - rIn);
+      let outer = 1.0 - smoothstep(0.72, 1.0, t);
+      let I = g * g * g * g * (turb * cloudOpacity(rho) * ${CLOUD_EMIT_NORM.toFixed(2)} + ${PARTICLE_AMP.toFixed(2)} * pk + hs) * outer * gain;
+      let em = emT * I;
+      return em;
+    }
+    `;
+
+    const NULL_ACCEL_WGSL = `
+    fn nullAccel(p: vec3<f32>, h2: f32) -> vec3<f32> {
+      let r2 = dot(p, p);
+      let r5 = r2 * r2 * sqrt(r2);
+      var acc = vec3<f32>(0.0);
+      if (U.uGrav > 0.5) { acc = -3.0 * U.uM * h2 * p / r5; }
+      else { acc = -U.uM * p / (r2 * sqrt(r2)); }
+      return acc;
+    }
+
+    fn kerrRdd(ri: f32, lam: f32, a: f32) -> f32 {
+      if (ri <= 0.0) { return 0.0; }
+      let ri2 = ri * ri;
+      let dl = ri2 - 2.0 * U.uM * ri + a * a;
+      if (dl <= 0.0) { return 0.0; }
+      let la = lam - a;
+      let P = ri2 + a * a - a * lam;
+      let R3 = P * P - dl * la * la;
+      let Rp = 4.0 * ri * P - 2.0 * (ri - U.uM) * la * la;
+      let ri4 = ri2 * ri2;
+      return Rp / (2.0 * ri4) - 2.0 * R3 / (ri4 * ri);
+    }
+
+    fn kerrPhid(ri: f32, lam: f32, a: f32) -> f32 {
+      if (ri <= 0.0) { return 0.0; }
+      let ri2 = ri * ri;
+      let dl = ri2 - 2.0 * U.uM * ri + a * a;
+      if (dl <= 0.0) { return 0.0; }
+      return (lam - 2.0 * U.uM * (lam - a) / ri) / dl;
+    }
+    `;
+
+    const SCENE_FS_WGSL = `
+    @vertex fn vs(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
+      var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+      return vec4<f32>(p[vi], 0.0, 1.0);
+    }
+
+    @fragment fn fs(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
+      var ndc = vec2<f32>(
+        (frag.x / U.uResolution.x) * 2.0 - 1.0,
+        1.0 - (frag.y / U.uResolution.y) * 2.0);
+      ndc.x *= U.uResolution.x / U.uResolution.y;
+      ndc = stretchNdc(ndc, U.uStretch);
+      var vel = normalize(U.uCamBasis * vec3<f32>(ndc, U.uFocal));
+      let vel0 = vel;
+      var pos = U.uCamPos;
+      let cv = cross(pos, vel);
+      let h2 = dot(cv, cv);
+      let lam = cv.z;
+      var kRi = 0.0;
+      var kPhi = 0.0;
+      var kRdot = 0.0;
+      var kZ = 0.0;
+      var kZdot = 0.0;
+      if (U.uSpin > 0.0) {
+        kRi = length(pos.xy);
+        kPhi = atan2(pos.y, pos.x);
+        kZ = pos.z;
+        kZdot = vel.z;
+        if (kRi > 0.0) {
+          let aK = U.uSpin * U.uM;
+          let dl0 = kRi * kRi - 2.0 * U.uM * kRi + aK * aK;
+          let la0 = lam - aK;
+          let P0 = kRi * kRi + aK * aK - aK * lam;
+          let R30 = P0 * P0 - dl0 * la0 * la0;
+          let rad0 = dot(pos.xy, vel.xy);
+          kRdot = select(1.0, -1.0, rad0 < 0.0) * sqrt(max(R30, 0.0)) / (kRi * kRi);
+        }
+      }
+      var captured = 0.0;
+      var diskAcc = vec3<f32>(0.0);
+      var trans = 1.0;
+      var sPrev = 0.0;
+      let glFrag = vec2<f32>(frag.x, U.uResolution.y - frag.y);
+      for (var i: i32 = 0; i < 512; i = i + 1) {
+        if (i >= U.uSteps) { break; }
+        let r = length(pos);
+        if (r < U.uHorizonR) { captured = 1.0; break; }
+        if (r > U.uEscapeR && dot(pos, vel) > 0.0) { break; }
+        let dt = clamp(${RENDER_DT_COEFF.toFixed(9)} * r, ${RENDER_DT_MIN.toFixed(9)}, ${RENDER_DT_MAX.toFixed(9)});
+        let pPrev = pos;
+        let pz = pos.z;
+        if (U.uSpin > 0.0) {
+          let aK = U.uSpin * U.uM;
+          let ri0 = kRi;
+          let w = kRdot;
+          let f1 = kerrRdd(ri0, lam, aK);
+          let r2 = ri0 + 0.5 * dt * w;
+          let f2 = kerrRdd(r2, lam, aK);
+          let w2 = w + 0.5 * dt * f1;
+          let r3 = ri0 + 0.5 * dt * w2;
+          let f3 = kerrRdd(r3, lam, aK);
+          let w3 = w + 0.5 * dt * f2;
+          let r4 = ri0 + dt * w3;
+          let f4 = kerrRdd(r4, lam, aK);
+          let w4 = w + dt * f3;
+          kPhi += (dt / 6.0) * (kerrPhid(ri0, lam, aK) + 2.0 * kerrPhid(r2, lam, aK)
+            + 2.0 * kerrPhid(r3, lam, aK) + kerrPhid(r4, lam, aK));
+          kRi = max(ri0 + (dt / 6.0) * (w + 2.0 * w2 + 2.0 * w3 + w4), 0.0);
+          kRdot = w + (dt / 6.0) * (f1 + 2.0 * f2 + 2.0 * f3 + f4);
+          kZ += kZdot * dt;
+          let pf = kerrPhid(kRi, lam, aK);
+          pos = vec3<f32>(kRi * cos(kPhi), kRi * sin(kPhi), kZ);
+          vel = vec3<f32>(
+            kRdot * cos(kPhi) - kRi * pf * sin(kPhi),
+            kRdot * sin(kPhi) + kRi * pf * cos(kPhi),
+            kZdot);
+        } else {
+          let a1 = nullAccel(pos, h2);
+          let v2 = vel + 0.5 * dt * a1;
+          let a2 = nullAccel(pos + 0.5 * dt * vel, h2);
+          let v3 = vel + 0.5 * dt * a2;
+          let a3 = nullAccel(pos + 0.5 * dt * v2, h2);
+          let v4 = vel + dt * a3;
+          let a4 = nullAccel(pos + dt * v3, h2);
+          pos = pos + (dt / 6.0) * (vel + 2.0 * v2 + 2.0 * v3 + v4);
+          vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);
+        }
+        sPrev += length(pos - pPrev);
+        if (min(pz, pos.z) < ${DISK_ZMAX.toFixed(4)} && max(pz, pos.z) > ${(-DISK_ZMAX).toFixed(4)} && trans > 0.001) {
+          let segLen = length(pos - pPrev);
+          let ds = segLen / ${DISK_VOL_SAMPLES}.0;
+          let jit = hash13(vec3<f32>(glFrag, 7.7));
+          for (var j: i32 = 0; j < ${DISK_VOL_SAMPLES}; j = j + 1) {
+            let frac = (f32(j) + jit) / ${DISK_VOL_SAMPLES}.0;
+            let sp = mix(pPrev, pos, frac);
+            let hr = length(sp.xy);
+            if (hr < U.uDiskIn || hr > U.uDiskOut) { continue; }
+            let dens = slabDensity(sp.z, hr, U.uDiskIn, ${DISK_H_SCALE.toFixed(2)});
+            if (dens < 0.02) { continue; }
+            let rho = diskCloudRho(sp, U.uDiskIn, U.uDiskOut, U.uTime);
+            let tRet = U.uTime - (sPrev + frac * segLen);
+            let hs = hotspotField(sp, U.uDiskIn, U.uDiskOut, tRet);
+            let em = diskEmit(sp, vel, cv.z, U.uM, U.uDiskIn, U.uDiskOut, U.uTime, U.uDiskTemp, U.uDiskGain, ds, rho, hs);
+            let w = ${DISK_KAPPA.toFixed(1)} * dens * cloudOpacity(rho) * ds;
+            diskAcc += em * w * trans;
+            trans *= exp(-w);
+          }
+        }
+      }
+      var color = vec3<f32>(0.0);
+      if (U.uDiskView > 0.5) {
+        color = select(diskAcc, vec3<f32>(0.0), captured > 0.5);
+      } else if (captured > 0.5) {
+        color = diskAcc;
+      } else {
+        let skyDir = select(normalize(vel0), normalize(vel), U.uLens > 0.5);
+        let sky = starLayer(skyDir, U.uStarDensity)
+          + starLayer(skyDir, U.uStarBgDensity) * U.uStarBgGain
+          + nebula(skyDir) * U.uNebula;
+        color = sky * trans + redshiftDisk(diskAcc, U.uRedshift);
+      }
+      return vec4<f32>(color, select(1.0, 0.0, captured > 0.5));
+    }
+    `;
+
+    function buildSceneWGSL() {
+      const layout = uniformLayout(SCENE_UNIFORMS);
+      return `${layout.struct('SceneUniforms')}
+    @group(0) @binding(0) var<uniform> U: SceneUniforms;
+    ${HASH_WGSL}
+    ${STAR_WGSL}
+    ${NEBULA_WGSL}
+    ${CAPTURE_WGSL}
+    ${DISK_WGSL}
+    ${NULL_ACCEL_WGSL}
+    ${SCENE_FS_WGSL}`;
+    }
+
+    const POST_VS_WGSL = `
+    struct PostVSOut {
+      @builtin(position) pos: vec4<f32>,
+      @location(0) uv: vec2<f32>,
+    };
+
+    @vertex fn vs(@builtin(vertex_index) vi: u32) -> PostVSOut {
+      var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+      let xy = p[vi];
+      var out: PostVSOut;
+      out.pos = vec4<f32>(xy, 0.0, 1.0);
+      out.uv = vec2<f32>(xy.x * 0.5 + 0.5, 0.5 - xy.y * 0.5);
+      return out;
+    }
+    `;
+
+    const BRIGHT_SPEC = Object.freeze({ uThreshold: 'f1', uKnee: 'f1' });
+    const BLUR_SPEC = Object.freeze({ uStep: 'v2' });
+    const COMPOSE_SPEC = Object.freeze({
+      uStrength: 'f1', uExposure: 'f1', uSceneTexel: 'v2', uAA: 'f1',
+    });
+
+    const BLUR_WEIGHTS = (() => {
+      const s2 = 2 * HDR_BLOOM_SIGMA * HDR_BLOOM_SIGMA;
+      const w = [];
+      let sum = 0;
+      for (let k = 0; k <= 4; k += 1) {
+        const v = Math.exp(-(k * k) / s2);
+        w.push(v);
+        sum += k === 0 ? v : 2 * v;
+      }
+      return w.map((v) => (v / sum).toFixed(7));
+    })();
+
+    function buildBrightWGSL() {
+      const layout = uniformLayout(BRIGHT_SPEC);
+      return `${layout.struct('BrightUniforms')}
+    @group(0) @binding(0) var<uniform> B: BrightUniforms;
+    @group(0) @binding(1) var uScene: texture_2d<f32>;
+    @group(0) @binding(2) var uSamp: sampler;
+    ${POST_VS_WGSL}
+    @fragment fn fs(in: PostVSOut) -> @location(0) vec4<f32> {
+      let c = textureSample(uScene, uSamp, in.uv).rgb;
+      let br = max(c.r, max(c.g, c.b));
+      let w = smoothstep(B.uThreshold, B.uThreshold + B.uKnee, br);
+      return vec4<f32>(c * w, 1.0);
+    }
+    `;
+    }
+
+    function buildBlurWGSL() {
+      const layout = uniformLayout(BLUR_SPEC);
+      return `${layout.struct('BlurUniforms')}
+    @group(0) @binding(0) var<uniform> B: BlurUniforms;
+    @group(0) @binding(1) var uScene: texture_2d<f32>;
+    @group(0) @binding(2) var uSamp: sampler;
+    ${POST_VS_WGSL}
+    @fragment fn fs(in: PostVSOut) -> @location(0) vec4<f32> {
+      var c = textureSample(uScene, uSamp, in.uv).rgb * ${BLUR_WEIGHTS[0]};
+      c += (textureSample(uScene, uSamp, in.uv + B.uStep).rgb + textureSample(uScene, uSamp, in.uv - B.uStep).rgb) * ${BLUR_WEIGHTS[1]};
+      c += (textureSample(uScene, uSamp, in.uv + 2.0 * B.uStep).rgb + textureSample(uScene, uSamp, in.uv - 2.0 * B.uStep).rgb) * ${BLUR_WEIGHTS[2]};
+      c += (textureSample(uScene, uSamp, in.uv + 3.0 * B.uStep).rgb + textureSample(uScene, uSamp, in.uv - 3.0 * B.uStep).rgb) * ${BLUR_WEIGHTS[3]};
+      c += (textureSample(uScene, uSamp, in.uv + 4.0 * B.uStep).rgb + textureSample(uScene, uSamp, in.uv - 4.0 * B.uStep).rgb) * ${BLUR_WEIGHTS[4]};
+      return vec4<f32>(c, 1.0);
+    }
+    `;
+    }
+
+    function buildComposeWGSL() {
+      const layout = uniformLayout(COMPOSE_SPEC);
+      return `${layout.struct('ComposeUniforms')}
+    @group(0) @binding(0) var<uniform> C: ComposeUniforms;
+    @group(0) @binding(1) var uScene: texture_2d<f32>;
+    @group(0) @binding(2) var uBloom: texture_2d<f32>;
+    @group(0) @binding(3) var uSamp: sampler;
+    ${POST_VS_WGSL}
+    fn aces(x: vec3<f32>) -> vec3<f32> {
+      return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
+    }
+    @fragment fn fs(in: PostVSOut) -> @location(0) vec4<f32> {
+      let scene = textureSample(uScene, uSamp, in.uv);
+      let bloom = textureSample(uBloom, uSamp, in.uv).rgb;
+      var sc = scene.rgb;
+      var sa = scene.a;
+      if (C.uAA > 1.5) {
+        let o = C.uSceneTexel * 0.5;
+        let s00 = textureSample(uScene, uSamp, in.uv + vec2<f32>(-o.x, -o.y));
+        let s10 = textureSample(uScene, uSamp, in.uv + vec2<f32>(o.x, -o.y));
+        let s01 = textureSample(uScene, uSamp, in.uv + vec2<f32>(-o.x, o.y));
+        let s11 = textureSample(uScene, uSamp, in.uv + vec2<f32>(o.x, o.y));
+        sc = 0.25 * (s00.rgb + s10.rgb + s01.rgb + s11.rgb);
+        sa = 0.25 * (s00.a + s10.a + s01.a + s11.a);
+      }
+      let hdr = sc + C.uStrength * bloom * sa;
+      let c = aces(hdr * C.uExposure);
+      let d = fract(52.9829189 * fract(0.06711056 * in.pos.x + 0.00583715 * in.pos.y));
+      return vec4<f32>(c + (d - 0.5) * (0.5 / 255.0), 1.0);
+    }
+    `;
+    }
+
+    __exports["HASH_WGSL"] = HASH_WGSL;
+    __exports["STAR_WGSL"] = STAR_WGSL;
+    __exports["NEBULA_WGSL"] = NEBULA_WGSL;
+    __exports["CAPTURE_WGSL"] = CAPTURE_WGSL;
+    __exports["DISK_WGSL"] = DISK_WGSL;
+    __exports["NULL_ACCEL_WGSL"] = NULL_ACCEL_WGSL;
+    __exports["SCENE_FS_WGSL"] = SCENE_FS_WGSL;
+    __exports["buildSceneWGSL"] = buildSceneWGSL;
+    __exports["POST_VS_WGSL"] = POST_VS_WGSL;
+    __exports["BRIGHT_SPEC"] = BRIGHT_SPEC;
+    __exports["BLUR_SPEC"] = BLUR_SPEC;
+    __exports["COMPOSE_SPEC"] = COMPOSE_SPEC;
+    __exports["buildBrightWGSL"] = buildBrightWGSL;
+    __exports["buildBlurWGSL"] = buildBlurWGSL;
+    __exports["buildComposeWGSL"] = buildComposeWGSL;
   };
   __modules["render/camera.js"] = function (__req, __exports) {
     "use strict";
@@ -4723,708 +5606,6 @@
     __exports["buildFrame"] = buildFrame;
     __exports["toShipCommands"] = toShipCommands;
   };
-  __modules["physics/spectrum.js"] = function (__req, __exports) {
-    "use strict";
-    // Referencia física de color de cuerpo negro por banda visible (T16.1): integra B_λ(T)
-    // contra las funciones de matching CIE (aprox. Wyman et al. 2013) → XYZ → sRGB lineal.
-    // Módulo puro (A1/A3); ancla numérica de la versión GLSL barata (shaders.js, T16.2).
-    const {H_PLANCK, C_LIGHT, K_BOLTZ, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM} = __req('physics/config.js');
-
-    // B_λ(T) [W·sr⁻¹·m⁻³]; λ entrada en nm (práctica), exp clampeado contra desborda.
-    function planckSpectralRadiance(lambdaNm, T) {
-      const l = lambdaNm * 1e-9;
-      const x = (H_PLANCK * C_LIGHT) / (l * K_BOLTZ * Math.max(T, 1));
-      return (2 * H_PLANCK * C_LIGHT * C_LIGHT) / (l * l * l * l * l) / (Math.exp(Math.min(x, 700)) - 1);
-    }
-
-    // Gaussiana troceada de Wyman et al. (2013): σ distinto a izquierda/derecha de μ.
-    function wg(x, mu, s1, s2) {
-      const s = x < mu ? s1 : s2;
-      const t = (x - mu) / s;
-      return Math.exp(-0.5 * t * t);
-    }
-
-    // Funciones de matching CIE 1931 (aprox. Wyman), λ en nm.
-    function cieX(lambdaNm) {
-      return 1.056 * wg(lambdaNm, 599.8, 37.9, 31.0)
-        + 0.362 * wg(lambdaNm, 442.0, 16.0, 26.7)
-        - 0.065 * wg(lambdaNm, 501.1, 20.4, 26.2);
-    }
-    function cieY(lambdaNm) {
-      return 0.821 * wg(lambdaNm, 568.8, 46.9, 40.5)
-        + 0.286 * wg(lambdaNm, 530.9, 16.3, 31.1);
-    }
-    function cieZ(lambdaNm) {
-      return 1.217 * wg(lambdaNm, 437.0, 11.8, 36.0)
-        + 0.681 * wg(lambdaNm, 459.0, 26.0, 13.8);
-    }
-
-    // XYZ = ∫ B_λ(T)·cmf(λ) dλ sobre la banda visible (Simpson, N intervalo par). Ancla de T16.1.
-    function planckBandXYZ(T, N = 400) {
-      const a = VIS_BAND_MIN_NM;
-      const b = VIS_BAND_MAX_NM;
-      const step = (b - a) / N;
-      let X = 0;
-      let Y = 0;
-      let Z = 0;
-      for (let i = 0; i <= N; i += 1) {
-        const l = a + i * step;
-        const w = i === 0 || i === N ? 1 : (i % 2 ? 4 : 2);
-        const B = planckSpectralRadiance(l, T);
-        X += w * B * cieX(l);
-        Y += w * B * cieY(l);
-        Z += w * B * cieZ(l);
-      }
-      const s = step / 3;
-      return [X * s, Y * s, Z * s];
-    }
-
-    // Matriz XYZ → sRGB lineal (D65 estándar); fuente única consumida también por
-    // la generación GLSL de shaders.js (T16.2).
-    const SRGB_MATRIX_D65 = Object.freeze([
-      Object.freeze([3.2404542, -1.5371385, -0.4985314]),
-      Object.freeze([-0.9692660, 1.8760108, 0.0415560]),
-      Object.freeze([0.0556434, -0.2040259, 1.0572252]),
-    ]);
-
-    // XYZ → sRGB lineal.
-    function xyzToLinearSRGB(xyz) {
-      const X = xyz[0];
-      const Y = xyz[1];
-      const Z = xyz[2];
-      const m = SRGB_MATRIX_D65;
-      return [
-        m[0][0] * X + m[0][1] * Y + m[0][2] * Z,
-        m[1][0] * X + m[1][1] * Y + m[1][2] * Z,
-        m[2][0] * X + m[2][1] * Y + m[2][2] * Z,
-      ];
-    }
-
-    // sRGB lineal normalizado por el máximo (contrato de hue; la intensidad se escala fuera).
-    function planckBandRGB(T, N = 400) {
-      const rgb = xyzToLinearSRGB(planckBandXYZ(T, N));
-      const m = Math.max(rgb[0], rgb[1], rgb[2], 1e-12);
-      return [rgb[0] / m, rgb[1] / m, rgb[2] / m];
-    }
-    __exports["planckSpectralRadiance"] = planckSpectralRadiance;
-    __exports["cieX"] = cieX;
-    __exports["cieY"] = cieY;
-    __exports["cieZ"] = cieZ;
-    __exports["planckBandXYZ"] = planckBandXYZ;
-    __exports["SRGB_MATRIX_D65"] = SRGB_MATRIX_D65;
-    __exports["xyzToLinearSRGB"] = xyzToLinearSRGB;
-    __exports["planckBandRGB"] = planckBandRGB;
-  };
-  __modules["render/shaders.js"] = function (__req, __exports) {
-    "use strict";
-    // Fuente canónica GLSL del fondo estelar procedural (T3.4) + referencia JS; módulo puro (A1), GLSL como TEXTO.
-    const {STAR_VIS_MIN, STAR_SIZE_MIN, STAR_SIZE_MAX, STAR_AMP_MIN, PARTICLE_SCALE, PARTICLE_OCC, PARTICLE_RADIUS, PARTICLE_AMP, VIS_BAND_MIN_NM, VIS_BAND_MAX_NM, PLANCK_QUAD_N, PLANCK_T_FLOOR, PLANCK_X_CLAMP, PLANCK_NORM_FLOOR, DISK_TEMP_NODE, DISK_TEMP_W_EDGE, DISK_TEMP_W_MID, CLOUD_FREQ, CLOUD_WARP, CLOUD_LO, CLOUD_HI, CLOUD_RHO_FLOOR, CLOUD_EMIT_NORM, DISK_ADV_RC, DISK_ADV_WCAP, HOTSPOT_N, HOTSPOT_AMP, HOTSPOT_SIGMA, HOTSPOT_SEED, DOPPLER_SIGMA, H_PLANCK, C_LIGHT, K_BOLTZ} = __req('physics/config.js');
-    const {cieX, cieY, cieZ, SRGB_MATRIX_D65} = __req('physics/spectrum.js');
-
-    const HASH_GLSL = `
-    float hash13(vec3 p) {
-      p = fract(p * 0.1031);
-      p += dot(p, p.zyx + 31.32);
-      return fract((p.x + p.y) * p.z);
-    }
-    `;
-
-    // Capa de estrellas por celda: una candidata por celda de la rejilla esférica; devolución lineal.
-    // T15.4: magnitud espectral (vis → clase M..B), radio/flujo por brillo, sin centelleo
-    // (en vacío no hay centelleo atmosférico). Constantes inyectadas compile-time.
-    const STAR_GLSL = `
-    vec3 starLayer(vec3 dir, float density) {
-      vec3 p = dir * density;
-      vec3 cell = floor(p);
-      vec3 f = p - cell;
-      vec3 sp = vec3(hash13(cell + 11.0), hash13(cell + 27.0), hash13(cell + 43.0));
-      float d = length(f - sp);
-      float vis = hash13(cell + 3.0); // visibilidad 0..1: tenue M -> brillante B
-      float on = step(${STAR_VIS_MIN.toFixed(3)}, vis);
-      float u = (vis - ${STAR_VIS_MIN.toFixed(3)}) / ${(1 - STAR_VIS_MIN).toFixed(3)}; // 0 tenue -> 1 brillante
-      float rad = ${STAR_SIZE_MAX.toFixed(4)} - (${STAR_SIZE_MAX.toFixed(4)} - ${STAR_SIZE_MIN.toFixed(4)}) * u;
-      float core = 1.0 - smoothstep(0.0, rad, d);
-      // Clase espectral por visibilidad normalizada: M roja -> K -> G blanca -> A -> B azul.
-      vec3 tint = mix(vec3(1.00, 0.55, 0.35), vec3(1.00, 0.78, 0.55), smoothstep(0.00, 0.25, u));
-      tint = mix(tint, vec3(1.00, 0.95, 0.85), smoothstep(0.25, 0.50, u));
-      tint = mix(tint, vec3(0.88, 0.93, 1.00), smoothstep(0.50, 0.75, u));
-      tint = mix(tint, vec3(0.72, 0.82, 1.00), smoothstep(0.75, 1.00, u));
-      // Flujo ∝ brillo: las tenues son más tenues y más grandes (superficie brillante menor).
-      float amp = ${STAR_AMP_MIN.toFixed(3)} + ${(1 - STAR_AMP_MIN).toFixed(3)} * u;
-      return on * core * core * tint * amp;
-    }
-    `;
-
-    // Nebulosa procedural sutil (T5.2): value noise trilinear de 3 octavas sobre la dirección (hash13, A3).
-    const NEBULA_GLSL = `
-    vec3 nebula(vec3 dir) {
-      float amp = 1.0;
-      float freq = 2.0;
-      float norm = 0.0;
-      vec3 acc = vec3(0.0);
-      for (int i = 0; i < 3; i++) {
-        vec3 p = dir * freq;
-        vec3 c = floor(p);
-        vec3 f = p - c;
-        f = f * f * (3.0 - 2.0 * f); // smoothstep por eje
-        float n000 = hash13(c + vec3(0.0, 0.0, 0.0) + 71.0);
-        float n100 = hash13(c + vec3(1.0, 0.0, 0.0) + 71.0);
-        float n010 = hash13(c + vec3(0.0, 1.0, 0.0) + 71.0);
-        float n110 = hash13(c + vec3(1.0, 1.0, 0.0) + 71.0);
-        float n001 = hash13(c + vec3(0.0, 0.0, 1.0) + 71.0);
-        float n101 = hash13(c + vec3(1.0, 0.0, 1.0) + 71.0);
-        float n011 = hash13(c + vec3(0.0, 1.0, 1.0) + 71.0);
-        float n111 = hash13(c + vec3(1.0, 1.0, 1.0) + 71.0);
-        float n = mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
-                      mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
-        vec3 tint = mix(vec3(0.30, 0.40, 0.85), vec3(0.75, 0.35, 0.70), n);
-        acc += amp * n * tint;
-        norm += amp;
-        amp *= 0.5;
-        freq *= 2.0;
-      }
-      return acc / norm;
-    }
-    `;
-
-    // Efectos de captura (T5.3b): warp radial de espaguetización + redshift; 0 en vuelo normal (baseline intacto).
-    const CAPTURE_GLSL = `
-    vec2 stretchNdc(vec2 ndc, float stretch) {
-      float m = length(ndc);
-      return ndc * (1.0 + stretch * 0.8 * (1.0 - min(m, 1.0)));
-    }
-
-    vec3 redshiftDisk(vec3 em, float redshift) {
-      return em * mix(vec3(1.0), vec3(1.0, 0.15, 0.08), redshift);
-    }
-    `;
-
-    // --- T16.2: cuadratura de la banda visible de Planck (Simpson, cmf plegada) ---
-
-    // 2hc² por nm (λ en nm) y hc/k en nm·K: derivados de las CODATA de config.js.
-    const PLANCK_C1_PER_NM = 2 * H_PLANCK * C_LIGHT * C_LIGHT * 1e36;
-    const PLANCK_C2_NM_K = (H_PLANCK * C_LIGHT) / K_BOLTZ * 1e9;
-
-    // Nodos λ_i de Simpson sobre la banda visible y coeficientes plegados
-    // K[c][i] = w_i·cmf_c(λ_i)·2hc²/λ_i⁵ (float64 en carga; cmf y matriz desde
-    // spectrum.js — fuente única). C2L[i] = (hc/k)/λ_i para el argumento de Planck.
-    const PLANCK_QUAD = (() => {
-      const N = PLANCK_QUAD_N;
-      const step = (VIS_BAND_MAX_NM - VIS_BAND_MIN_NM) / N;
-      const lam = [];
-      const c2l = [];
-      const K = [[], [], []];
-      const cmfs = [cieX, cieY, cieZ];
-      for (let i = 0; i <= N; i += 1) {
-        const l = VIS_BAND_MIN_NM + i * step;
-        const w = (i === 0 || i === N ? 1 : (i % 2 ? 4 : 2)) * step / 3;
-        lam.push(l);
-        c2l.push(PLANCK_C2_NM_K / l);
-        for (let c = 0; c < 3; c += 1) K[c].push(w * cmfs[c](l) * PLANCK_C1_PER_NM / l ** 5);
-      }
-      return Object.freeze({
-        lam: Object.freeze(lam),
-        c2l: Object.freeze(c2l),
-        K: Object.freeze(K.map((row) => Object.freeze(row))),
-      });
-    })();
-
-    // Literal GLSL en notación exponencial (float64 completo → float32 más próximo).
-    const glslNum = (v) => v.toExponential(9);
-
-    // Coeficientes de nodo Doppler en ln T (compile-time, T19.3): e^{∓DOPPLER_SIGMA}.
-    // La mezcla de 2 puntos {±σ, ½, ½} tiene varianza σ² y σ=0 ⇒ bit-idéntico a
-    // T16.3 (0.5·(B+B) = B exacto en FP).
-    const DOPPLER_EM = Math.exp(-DOPPLER_SIGMA).toFixed(6);
-    const DOPPLER_EP = Math.exp(DOPPLER_SIGMA).toFixed(6);
-
-    // Fuente GLSL de planckBand: arrays de coeficientes compile-time + bucle fijo
-    // (sin allocations). Guards: piso de T_obs y clamp de exp (float32-safe); el
-    // dominio sin clamp es T ≥ 468 K (x(380 nm, 468 K) = 80).
-    const PLANCK_BAND_GLSL = (() => {
-      const N = PLANCK_QUAD_N;
-      const c2lRows = [];
-      for (let i = 0; i <= N; i += 4) c2lRows.push('  ' + PLANCK_QUAD.c2l.slice(i, i + 4).map(glslNum).join(', '));
-      // KL aplaneado (GLSL ES 3.00 no admite arrays de arrays): fila i*3+c por canal.
-      const klRows = [];
-      for (let i = 0; i <= N; i += 1) {
-        klRows.push(`  ${glslNum(PLANCK_QUAD.K[0][i])}, ${glslNum(PLANCK_QUAD.K[1][i])}, ${glslNum(PLANCK_QUAD.K[2][i])},`);
-      }
-      // Cierre de constructor en la última línea de datos (el pin de fuente única
-      // excluye solo `}`/vacías: sin líneas `);` sueltas en el GLSL generado).
-      c2lRows[c2lRows.length - 1] += ');';
-      klRows[klRows.length - 1] = klRows[klRows.length - 1].replace(/,$/, ');');
-      const m = SRGB_MATRIX_D65;
-      return `const float C2L[${N + 1}] = float[${N + 1}](
-    ${c2lRows.join(',\n')}
-
-    const float KL[${3 * (N + 1)}] = float[${3 * (N + 1)}](
-    ${klRows.join('\n')}
-
-    vec3 planckBand(float T) {
-      float t = max(T, ${PLANCK_T_FLOOR.toFixed(1)});
-      float invT = 1.0 / t;
-      vec3 xyz = vec3(0.0);
-      for (int i = 0; i <= ${N}; i++) {
-        float x = min(C2L[i] * invT, ${PLANCK_X_CLAMP.toFixed(1)});
-        float b = 1.0 / (exp(x) - 1.0);
-        xyz += vec3(KL[i * 3], KL[i * 3 + 1], KL[i * 3 + 2]) * b;
-      }
-      vec3 srgb = vec3(
-        ${glslNum(m[0][0])} * xyz.x + ${glslNum(m[0][1])} * xyz.y + ${glslNum(m[0][2])} * xyz.z,
-        ${glslNum(m[1][0])} * xyz.x + ${glslNum(m[1][1])} * xyz.y + ${glslNum(m[1][2])} * xyz.z,
-        ${glslNum(m[2][0])} * xyz.x + ${glslNum(m[2][1])} * xyz.y + ${glslNum(m[2][2])} * xyz.z);
-      return srgb / max(max(srgb.r, max(srgb.g, srgb.b)), ${glslNum(PLANCK_NORM_FLOOR)});
-    }
-    `;
-    })();
-
-    // Mirror JS de planckBand (float64; NO bit-exacto con float32): misma cuadratura
-    // horneada y mismos guards (piso T, clamp x, piso de normalización). Ancla de tests.
-    function planckBandJS(T) {
-      const t = Math.max(T, PLANCK_T_FLOOR);
-      const invT = 1 / t;
-      let X = 0;
-      let Y = 0;
-      let Z = 0;
-      for (let i = 0; i < PLANCK_QUAD.c2l.length; i += 1) {
-        const x = Math.min(PLANCK_QUAD.c2l[i] * invT, PLANCK_X_CLAMP);
-        const b = 1 / (Math.exp(x) - 1);
-        X += PLANCK_QUAD.K[0][i] * b;
-        Y += PLANCK_QUAD.K[1][i] * b;
-        Z += PLANCK_QUAD.K[2][i] * b;
-      }
-      const m = SRGB_MATRIX_D65;
-      const rgb = [
-        m[0][0] * X + m[0][1] * Y + m[0][2] * Z,
-        m[1][0] * X + m[1][1] * Y + m[1][2] * Z,
-        m[2][0] * X + m[2][1] * Y + m[2][2] * Z,
-      ];
-      const mx = Math.max(rgb[0], rgb[1], rgb[2], PLANCK_NORM_FLOOR);
-      return [rgb[0] / mx, rgb[1] / mx, rgb[2] / mx];
-    }
-
-    // Mirror JS del stencil Doppler (T19.3): mezcla simétrica de 2 puntos en ln T
-    // (nodos T·e^{±σ}, peso ½) sobre planckBandJS. Ancla de tests; NO bit-exacto
-    // con float32. σ=0 ⇒ devuelve planckBandJS(T) bit-idéntico (0.5·(a+a) = a).
-    function dopplerMixJS(T, sigma) {
-      const em = Math.exp(-sigma);
-      const ep = Math.exp(sigma);
-      const a = planckBandJS(T * em);
-      const b = planckBandJS(T * ep);
-      return [0.5 * (a[0] + b[0]), 0.5 * (a[1] + b[1]), 0.5 * (a[2] + b[2])];
-    }
-
-    // Mirror JS de vnoise3 (T17.1): ruido valor 3D trilineal en float64; NO bit-exacto.
-    function vnoise3JS(x, y, z) {
-      const cx = Math.floor(x);
-      const cy = Math.floor(y);
-      const cz = Math.floor(z);
-      let fx = x - cx;
-      let fy = y - cy;
-      let fz = z - cz;
-      fx = fx * fx * (3 - 2 * fx);
-      fy = fy * fy * (3 - 2 * fy);
-      fz = fz * fz * (3 - 2 * fz);
-      const mix = (a, b, t) => a + (b - a) * t;
-      const n0 = mix(mix(hashStarJS(cx, cy, cz), hashStarJS(cx + 1, cy, cz), fx),
-        mix(hashStarJS(cx, cy + 1, cz), hashStarJS(cx + 1, cy + 1, cz), fx), fy);
-      const n1 = mix(mix(hashStarJS(cx, cy, cz + 1), hashStarJS(cx + 1, cy, cz + 1), fx),
-        mix(hashStarJS(cx, cy + 1, cz + 1), hashStarJS(cx + 1, cy + 1, cz + 1), fx), fy);
-      return mix(n0, n1, fz);
-    }
-
-    // Mirror JS de cloudDensity (T17.1): domain-warp + ridged fbm 3 octavas +
-    // smoothstep de umbral, en float64; NO bit-exacto con float32. Devuelve [0,1].
-    function cloudDensityJS(x, y, z) {
-      const wx = x * CLOUD_FREQ;
-      const wy = y * CLOUD_FREQ;
-      const wz = z * CLOUD_FREQ;
-      const px0 = wx + CLOUD_WARP * (vnoise3JS(wx + 31.7, wy + 31.7, wz + 31.7) - 0.5);
-      const py0 = wy + CLOUD_WARP * (vnoise3JS(wx + 57.3, wy + 57.3, wz + 57.3) - 0.5);
-      const pz0 = wz + CLOUD_WARP * (vnoise3JS(wz * 1.31 + 91.1, wy * 1.31 + 91.1, wx * 1.31 + 91.1) - 0.5);
-      let px = px0;
-      let py = py0;
-      let pz = pz0;
-      let sum = 0;
-      let amp = 1;
-      let norm = 0;
-      for (let o = 0; o < 3; o += 1) {
-        const n = vnoise3JS(px, py, pz);
-        const ridge = 1 - Math.abs(2 * n - 1);
-        sum += amp * ridge * ridge;
-        norm += amp;
-        px = px * 2.07 + 13.5;
-        py = py * 2.07 + 13.5;
-        pz = pz * 2.07 + 13.5;
-        amp *= 0.5;
-      }
-      const t = Math.min(1, Math.max(0, (sum / norm - CLOUD_LO) / (CLOUD_HI - CLOUD_LO)));
-      return t * t * (3 - 2 * t);
-    }
-
-    // Fase de advección co-rotante (mirror de diskAdvPhase, T19.1): float64, NO bit-exacto.
-    function advPhaseJS(r, rIn, time) {
-      const rc = DISK_ADV_RC * rIn;
-      const rigid = 6 * Math.pow(rc, -1.5) * time;
-      const diff = 6 * (Math.pow(r, -1.5) - Math.pow(rc, -1.5)) * time;
-      return rigid + DISK_ADV_WCAP * Math.tanh(diff / DISK_ADV_WCAP);
-    }
-
-    // Mirror JS de hotspotField (T19.1): misma estructura con hashStarJS (réplica
-    // float64 de hash13) y advPhaseJS; NO bit-exacto con float32. Devuelve [0, AMP].
-    function hotspotFieldJS(x, y, z, rIn, rOut, time) {
-      const r = Math.hypot(x, y);
-      if (r < rIn || r > rOut) return 0;
-      const width = rOut - rIn;
-      let sum = 0;
-      for (let i = 0; i < HOTSPOT_N; i += 1) {
-        const h0 = hashStarJS(i, HOTSPOT_SEED, 1.7);
-        const h1 = hashStarJS(i, HOTSPOT_SEED, 5.3);
-        const h2 = hashStarJS(i, HOTSPOT_SEED, 9.1);
-        const h3 = hashStarJS(i, HOTSPOT_SEED, 3.9);
-        const ri = rIn + 0.10 * width + h0 * 0.80 * width;
-        const ph = 2 * Math.PI * h1;
-        const amp = HOTSPOT_AMP * (0.45 + 0.55 * h2);
-        const sig = HOTSPOT_SIGMA * (0.7 + 0.6 * h3);
-        const ang = ph + advPhaseJS(ri, rIn, time);
-        const dx = x - ri * Math.cos(ang);
-        const dy = y - ri * Math.sin(ang);
-        sum += amp * Math.exp(-(dx * dx + dy * dy) / (sig * sig));
-      }
-      return Math.min(sum, HOTSPOT_AMP);
-    }
-
-    // Emisión del disco (T11.3): ruido valor suave + fbm + diskEmit con advección kepleriana.
-    // T15.9: grumos discretos en rejilla hash co-rotante (constantes inyectadas de config).
-    // T16.2: color por integración de banda Planck (planckBand) en vez de 3 muestras.
-    const DISK_GLSL = `
-    // Ruido valor 2D suave (interp. smoothstep bilineal): base de filamentos sin celdas (T11.3).
-    float vnoise2(vec2 p) {
-      vec2 c = floor(p);
-      vec2 f = p - c;
-      f = f * f * (3.0 - 2.0 * f);
-      float a = hash13(vec3(c, 3.0));
-      float b = hash13(vec3(c + vec2(1.0, 0.0), 3.0));
-      float d = hash13(vec3(c + vec2(0.0, 1.0), 3.0));
-      float e = hash13(vec3(c + vec2(1.0, 1.0), 3.0));
-      return mix(mix(a, b, f.x), mix(d, e, f.x), f.y);
-    }
-
-    // fbm 3 octavas: filamentos turbulentos suaves (T11.3).
-    float fbm2(vec2 p) {
-      float amp = 0.5;
-      float sum = 0.0;
-      float norm = 0.0;
-      for (int i = 0; i < 3; i++) {
-        sum += amp * vnoise2(p);
-        norm += amp;
-        p = p * 2.03 + 17.1;
-        amp *= 0.5;
-      }
-      return sum / norm;
-    }
-
-    // Ruido valor 3D trilineal (8 esquinas hash13): turbulencia con estructura
-    // vertical dentro del slab (T15.2c).
-    float vnoise3(vec3 p) {
-      vec3 c = floor(p);
-      vec3 f = p - c;
-      f = f * f * (3.0 - 2.0 * f);
-      float n0 = mix(mix(hash13(c), hash13(c + vec3(1.0, 0.0, 0.0)), f.x),
-                     mix(hash13(c + vec3(0.0, 1.0, 0.0)), hash13(c + vec3(1.0, 1.0, 0.0)), f.x), f.y);
-      float n1 = mix(mix(hash13(c + vec3(0.0, 0.0, 1.0)), hash13(c + vec3(1.0, 0.0, 1.0)), f.x),
-                     mix(hash13(c + vec3(0.0, 1.0, 1.0)), hash13(c + vec3(1.0, 1.0, 1.0)), f.x), f.y);
-      return mix(n0, n1, f.z);
-    }
-
-    // swirl3: fbm 2 octavas en 3D (remolino grande con estructura vertical, T15.2c).
-    float swirl3(vec3 p) {
-      return (vnoise3(p) + 0.5 * vnoise3(p * 2.03 + 17.1)) / 1.5;
-    }
-
-    // Campo de densidad de nubes de gas (T17.1): domain-warp + ridged fbm 3 octavas
-    // (ridge al cuadrado, ganancia 0.5, lacunaridad 2.07) + smoothstep de umbral
-    // ⇒ grumos/voids/filamentos en [0,1]. Determinista (hash13, A3). Entrada:
-    // coords del marco co-rotante (q, z) — la advección la aplica el llamador.
-    // Calibrado T17.1 en el anillo: media ≈ 0.46, contraste p99−p50 ≈ 0.60.
-    float cloudDensity(vec3 qz) {
-      vec3 wq = qz * ${CLOUD_FREQ.toFixed(2)};
-      vec3 warp = vec3(
-        vnoise3(wq + 31.7) - 0.5,
-        vnoise3(wq + 57.3) - 0.5,
-        vnoise3(wq.zyx * 1.31 + 91.1) - 0.5);
-      vec3 pw = wq + ${CLOUD_WARP.toFixed(2)} * warp;
-      float sum = 0.0;
-      float amp = 1.0;
-      float norm = 0.0;
-      for (int o = 0; o < 3; o++) {
-        float n = vnoise3(pw);
-        float ridge = 1.0 - abs(2.0 * n - 1.0);
-        sum += amp * ridge * ridge;
-        norm += amp;
-        pw = pw * 2.07 + 13.5;
-        amp *= 0.5;
-      }
-      return smoothstep(${CLOUD_LO.toFixed(2)}, ${CLOUD_HI.toFixed(2)}, sum / norm);
-    }
-
-    // Opacidad efectiva del gas (T17.2): piso + (1−piso)·ρ ⇒ ρ=1 da 1 exacto
-    // (compositing T15.2b intacto) y ρ=0 da el piso (voids apenas absorben).
-    float cloudOpacity(float rho) {
-      return ${CLOUD_RHO_FLOOR.toFixed(2)} + (1.0 - ${CLOUD_RHO_FLOOR.toFixed(2)}) * rho;
-    }
-
-    // Fase de advección co-rotante con cota de enrollado (T17.3): rotación rígida en
-    // rC = DISK_ADV_RC·rIn (sin cizalla) + parte diferencial que satura suave (tanh)
-    // a ±WCAP radianes; el límite t→0 reproduce la fase kepleriana 6·r^-3/2·t.
-    float diskAdvPhase(float r, float rIn, float time) {
-      float rc = ${DISK_ADV_RC.toFixed(6)} * rIn;
-      float rigid = 6.0 * pow(rc, -1.5) * time;
-      float diff = 6.0 * (pow(r, -1.5) - pow(rc, -1.5)) * time;
-      return rigid + ${DISK_ADV_WCAP.toFixed(6)} * tanh(diff / ${DISK_ADV_WCAP.toFixed(6)});
-    }
-
-    // Densidad de nube en el marco co-rotante para un punto del raymarch (T17.2):
-    // 0 fuera del anillo; la cizalla kepleriana reproduce la de diskEmit.
-    float diskCloudRho(vec3 p, float rIn, float rOut, float time) {
-      float r = length(p.xy);
-      if (r < rIn || r > rOut) return 0.0;
-      float ang = diskAdvPhase(r, rIn, time);
-      float ca = cos(ang);
-      float sa = sin(ang);
-      vec2 q = vec2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
-      return cloudDensity(vec3(q, p.z));
-    }
-
-    // Hotspots orbitantes (T19.1): N manchas gaussianas de parámetros deterministas
-    // (hash13 + semilla de config), co-rotantes a su propio radio vía diskAdvPhase
-    // (cizalla acotada T17.3). Brillo aditivo: NO toca opacidad ⇒ sombra/cobertura
-    // del gate intactas. Columna 2D (el espesor vertical lo da el slab). 0 fuera del
-    // anillo; la suma se recorta a la amplitud de una mancha (solapes no divergen).
-    float hotspotField(vec3 p, float rIn, float rOut, float time) {
-      float r = length(p.xy);
-      if (r < rIn || r > rOut) return 0.0;
-      float width = rOut - rIn;
-      float sum = 0.0;
-      for (int i = 0; i < ${HOTSPOT_N}; i++) {
-        float fi = float(i);
-        float h0 = hash13(vec3(fi, ${HOTSPOT_SEED.toFixed(2)}, 1.7));
-        float h1 = hash13(vec3(fi, ${HOTSPOT_SEED.toFixed(2)}, 5.3));
-        float h2 = hash13(vec3(fi, ${HOTSPOT_SEED.toFixed(2)}, 9.1));
-        float h3 = hash13(vec3(fi, ${HOTSPOT_SEED.toFixed(2)}, 3.9));
-        float ri = mix(rIn + 0.10 * width, rOut - 0.10 * width, h0);
-        float ph = 6.2831853 * h1;
-        float amp = ${HOTSPOT_AMP.toFixed(2)} * (0.45 + 0.55 * h2);
-        float sig = ${HOTSPOT_SIGMA.toFixed(2)} * (0.7 + 0.6 * h3);
-        float ang = ph + diskAdvPhase(ri, rIn, time);
-        vec2 c = ri * vec2(cos(ang), sin(ang));
-        vec2 d = p.xy - c;
-        sum += amp * exp(-dot(d, d) / (sig * sig));
-      }
-      return min(sum, ${HOTSPOT_AMP.toFixed(2)});
-    }
-
-    // Integración de banda Planck→RGB (T16.2): coeficientes generados de config.js
-    // y spectrum.js (cuadratura Simpson + cmf plegados, compile-time).
-    ${PLANCK_BAND_GLSL}
-    // Densidad vertical del slab (T15.2a): gaussiana exp(−2(z/H)²) con H flaring
-    // H(r) = hScale·sqrt(r/rIn) — densidad → 0 en los bordes (corte suave vertical).
-    float slabDensity(float z, float r, float rIn, float hScale) {
-      float H = hScale * sqrt(max(r / rIn, 1.0));
-      float x = z / H;
-      return exp(-2.0 * x * x);
-    }
-
-    // Nodos/pesos Gauss–Legendre 3 puntos del elemento radial (T16.3, config.js).
-    const float GN3[3] = float[3](${(-DISK_TEMP_NODE).toFixed(9)}, 0.0, ${DISK_TEMP_NODE.toFixed(9)});
-    const float GW3[3] = float[3](${DISK_TEMP_W_EDGE.toFixed(9)}, ${DISK_TEMP_W_MID.toFixed(9)}, ${DISK_TEMP_W_EDGE.toFixed(9)});
-
-    // Emisión del disco (T14.4) con multi-temperatura del elemento resuelto (T16.3):
-    // perfil Novikov-Thorne T^4 ∝ r^-3 (1 - sqrt(rIn/r)) — cero en ISCO, pico en
-    // (49/36)·rIn; el elemento radial [r−ds/2, r+ds/2] clippeado al anillo integra la
-    // emisión con Gauss–Legendre 3 puntos (hue ponderado por T^4); factor relativista
-    // completo g = sqrt(1-3M/r)/(1-Om·b) con b = h_z/E el parámetro de impacto firmado
-    // (b>0 lado aproximante) desde la condición nula E^2 = v_r^2 + f (h_z/r)^2;
-    // I_obs = g^4 I_em y T_obs = g·T(r) (el espectro Planck se conserva); g y la
-    // textura de flujo (advección kepleriana + estiramiento anisotrópico) se conservan
-    // puntuales. Calibrado T16.3: err ≤ 7e-4 vs Simpson N=400 (ds ∈ [0.04, 0.5]).
-    // T17.2: rho = densidad de nube del sub-paso (diskCloudRho) modula el brillo de
-    // turbulencia con la misma opacidad que absorbe en el loop (auto-oclusión).
-    // T19.2: hs = campo de hotspots evaluado en el tiempo retardado del sub-paso
-    // (variabilidad con retardo de tiempo de vuelo; brillo aditivo, no toca opacidad).
-    // T19.3: cada nodo de Planck se evalúa con ensanchamiento Doppler (mezcla de 2
-    // puntos en ln T, coeficientes compile-time DOPPLER_EM/EP).
-    vec3 diskEmit(vec3 p, vec3 vel, float hz, float M, float rIn, float rOut, float time, float tPeak, float gain, float ds, float rho, float hs) {
-      float r = length(p.xy);
-      if (r < rIn || r > rOut) return vec3(0.0);
-      // T21.1b: emisor Kerr (uSpin>0) vs Schwarzschild (uSpin=0 — bit-idéntico al
-      // baseline). Kerr ecuatorial exacto (rama T20.4a): E=1 y cv.z = −L_fotón en el
-      // rayo inward ⇒ b = −h_z exacto (la estimación E2 de la rama Schwarzschild sólo
-      // es exacta ahí). g = 1/(u^t(1−Ωb)) en forma cerrada (mirror de kerr.js, T21.1a;
-      // cerrada ≡ definicional verificada simbólicamente): con x = r/M y
-      // D = x^{3/2}−3x^{1/2}+2a*, g = x^{3/4}√D/(x^{3/2}+a*−b/M). Denominador
-      // clampeado a 0.2 (mismo guard que la rama Schwarzschild; en el anillo x≥6 el
-      // denominador es ≳8, el clamp sólo cubre fp/polo). La forma NT no depende de a*
-      // (anillo fijo, T20.4b). Ramas con condiciones complementarias (==0.0 /
-      // !=0.0) en vez de if/else: el conector "} else {" es token de control flow
-      // genérico que también vive en la integración de rayos de main.js y el cheque
-      // anti-espejo T4.3 compara líneas canónicas (falso positivo); semántica
-      // idéntica para uSpin ∈ [0, 0.999]. g inicializada para evitar aviso
-      // "posiblemente no inicializada" en ANGLE (gate glsl-log="").
-      float g = 0.0;
-      if (uSpin == 0.0) {
-        float f = 1.0 - 2.0 * M / r;
-        vec3 rhat = p / max(length(p), 1e-6);
-        float vr = dot(vel, rhat);
-        float vt = hz / r;
-        float E2 = max(vr * vr + f * vt * vt, 1e-12);
-        // El rayo se integra cámara→disco: h = x×v_shader = −L_fotón => b = −h_z/E.
-        float b = -hz / sqrt(E2);
-        float Om = sqrt(M / (r * r * r)); // Ω kepleriana exacta (Schwarzschild)
-        g = sqrt(max(1.0 - 3.0 * M / r, 0.0)) / max(1.0 - Om * b, 0.2);
-      }
-      if (uSpin != 0.0) {
-        float aK = uSpin; // a* adimensional
-        float x = r / M;
-        float xh = sqrt(x);
-        float D = x * xh - 3.0 * xh + 2.0 * aK;
-        float b = -hz; // E=1: b = L_fotón exacto — cv.z = −L_fotón en rayo inward (T20.4a)
-        g = xh * sqrt(xh) * sqrt(max(D, 0.0)) / max(x * xh + aK - b / M, 0.2);
-      }
-      float shapePeak = pow(36.0 / 49.0, 3.0) * (1.0 / 7.0); // valor de shape en r = (49/36) rIn
-      // T16.3: elemento radial clippeado al anillo + Gauss–Legendre 3 puntos.
-      float ea = max(r - 0.5 * ds, rIn);
-      float eb = min(r + 0.5 * ds, rOut);
-      float emid = 0.5 * (ea + eb);
-      float ehalf = 0.5 * (eb - ea);
-      vec3 emT = vec3(0.0);
-      for (int q = 0; q < 3; q++) {
-        float rq = emid + GN3[q] * ehalf;
-        float shapeQ = pow(rIn / rq, 3.0) * (1.0 - sqrt(rIn / rq));
-        float tempQ = tPeak * pow(shapeQ / shapePeak, 0.25);
-        // T19.3: ensanchamiento Doppler — mezcla simétrica de 2 puntos en ln T sobre
-        // la temperatura observada Tb = g·tempQ (nodos Tb·e^{±σ}, peso ½): varianza
-        // σ² en ln T; σ=0 ⇒ bit-idéntico a T16.3 (0.5·(B+B) = B exacto en FP).
-        float Tb = g * tempQ;
-        emT += GW3[q] * (shapeQ / shapePeak) *
-          0.5 * (planckBand(Tb * ${DOPPLER_EM}) + planckBand(Tb * ${DOPPLER_EP}));
-      }
-      float ang = diskAdvPhase(r, rIn, time); // advección co-rotante con cota (T17.3)
-      float ca = cos(ang);
-      float sa = sin(ang);
-      vec2 q = vec2(p.x * ca + p.y * sa, -p.x * sa + p.y * ca);
-      // Motas redondeadas (T15.9b): rejilla 2D en el marco co-rotante q (sin capa en z — el
-      // espesor lo da el slab); cada celda ocupada alberga una mota con offset aleatorio y
-      // radio r_p < 0.5 celdas. Kernel smoothstep de soporte compacto (se anula en
-      // dist >= r_p ⇒ sin tiles cuadrados); se suman las 9 celdas del vecindario 3×3 porque
-      // el soporte cruza los bordes de celda. Ópticamente delgada (no absorbe).
-      vec2 pq = q * ${PARTICLE_SCALE.toFixed(2)};
-      vec2 cell = floor(pq);
-      float pk = 0.0;
-      for (int k = 0; k < 9; k++) {
-        vec2 c = cell + vec2(float(k % 3) - 1.0, float(k / 3) - 1.0);
-        float occ = step(hash13(vec3(c, 11.3)), ${PARTICLE_OCC.toFixed(3)});
-        vec2 off = vec2(hash13(vec3(c, 47.13)), hash13(vec3(c, 83.77)));
-        pk += occ * smoothstep(${PARTICLE_RADIUS.toFixed(2)}, 0.0, length(pq - (c + off)));
-      }
-      // Ruido cartesiano co-rotante (sin costura en φ): el remolino grande varía a lo
-      // largo de z (estructura vertical del slab); el detalle fino se cizalla en z.
-      float swirl = swirl3(vec3(q * 0.35, p.z * 0.45));
-      float fine = fbm2(q * 1.6 + 4.7 + vec2(p.z * 0.9, -p.z * 0.6));
-      float fil = smoothstep(0.25, 0.75, 0.6 * swirl + 0.4 * fine);
-      // Ondas espirales con cizalla kepleriana diferencial: el patrón gira a Ω(r) ∝ r^-3/2
-      // (inner más rápido ⇒ los brazos se enrollan con el tiempo); 5·ln r fija el enrollado.
-      float phi = atan(p.y, p.x);
-      // Espirales con la misma fase acotada (T17.3): 2×diskAdvPhase conserva el
-      // límite t→0 (12·r^-3/2·t) y la cota de enrollado en el diferencial.
-      float spir = 0.5 + 0.5 * sin(2.0 * phi - 2.0 * diskAdvPhase(r, rIn, time) + 5.0 * log(r));
-      float bands = 0.85 + 0.15 * sin(3.0 * log(r) + 2.5 * swirl);
-      float turb = (0.35 + 1.15 * fil) * bands * (0.72 + 0.56 * spir);
-      float t = (r - rIn) / (rOut - rIn);
-      float outer = 1.0 - smoothstep(0.72, 1.0, t); // cutoff suave del borde exterior
-      // T17.2: el brillo de turbulencia se modula por la opacidad de nube (emisividad ∝
-      // opacidad del gas, media preservada por CLOUD_EMIT_NORM); motas T15.9b intactas.
-      // T19.2: hs (hotspots en tiempo retardado) entra aditivo, acotado por hotspotField.
-      float I = g * g * g * g * (turb * cloudOpacity(rho) * ${CLOUD_EMIT_NORM.toFixed(2)} + ${PARTICLE_AMP.toFixed(2)} * pk + hs) * outer * gain; // I_obs = g^4 I_em
-      vec3 em = emT * I; // hue ponderado por T^4 sobre el elemento (T16.2/T16.3)
-      return em; // sin recorte duro: el tone mapping ACES del compose comprime (T15.2c)
-    }
-    `;
-
-    // Mirror JS de hash13: referencia de comportamiento (determinismo/rango), NO bit-exacto con float32.
-    function hashStarJS(x, y, z) {
-      let px = x * 0.1031;
-      let py = y * 0.1031;
-      let pz = z * 0.1031;
-      px -= Math.floor(px);
-      py -= Math.floor(py);
-      pz -= Math.floor(pz);
-      // dot(p, p.zyx + 31.32) = px*(pz+31.32) + py*(py+31.32) + pz*(px+31.32)
-      const d = px * (pz + 31.32) + py * (py + 31.32) + pz * (px + 31.32);
-      px += d;
-      py += d;
-      pz += d;
-      const r = (px + py) * pz;
-      return r - Math.floor(r);
-    }
-
-    // Mirror JS de nebula (T5.2): misma matemática en float64; NO bit-exacto con float32. Devuelve [r,g,b] en [0,1].
-    function nebulaJS(x, y, z) {
-      let amp = 1.0;
-      let freq = 2.0;
-      let norm = 0.0;
-      let r = 0;
-      let g = 0;
-      let b = 0;
-      const mix = (a, c, t) => a + (c - a) * t;
-      for (let i = 0; i < 3; i += 1) {
-        const px = x * freq;
-        const py = y * freq;
-        const pz = z * freq;
-        const cx = Math.floor(px);
-        const cy = Math.floor(py);
-        const cz = Math.floor(pz);
-        let fx = px - cx;
-        let fy = py - cy;
-        let fz = pz - cz;
-        fx = fx * fx * (3 - 2 * fx);
-        fy = fy * fy * (3 - 2 * fy);
-        fz = fz * fz * (3 - 2 * fz);
-        const corner = (ox, oy, oz) => hashStarJS(cx + ox + 71, cy + oy + 71, cz + oz + 71);
-        const n000 = corner(0, 0, 0);
-        const n100 = corner(1, 0, 0);
-        const n010 = corner(0, 1, 0);
-        const n110 = corner(1, 1, 0);
-        const n001 = corner(0, 0, 1);
-        const n101 = corner(1, 0, 1);
-        const n011 = corner(0, 1, 1);
-        const n111 = corner(1, 1, 1);
-        const n = mix(mix(mix(n000, n100, fx), mix(n010, n110, fx), fy),
-          mix(mix(n001, n101, fx), mix(n011, n111, fx), fy), fz);
-        // Tinte mix(frio, violeta, n) canal por canal (idéntico al GLSL).
-        r += amp * n * mix(0.30, 0.75, n);
-        g += amp * n * mix(0.40, 0.35, n);
-        b += amp * n * mix(0.85, 0.70, n);
-        norm += amp;
-        amp *= 0.5;
-        freq *= 2.0;
-      }
-      return [r / norm, g / norm, b / norm];
-    }
-
-    __exports["HASH_GLSL"] = HASH_GLSL;
-    __exports["STAR_GLSL"] = STAR_GLSL;
-    __exports["NEBULA_GLSL"] = NEBULA_GLSL;
-    __exports["CAPTURE_GLSL"] = CAPTURE_GLSL;
-    __exports["planckBandJS"] = planckBandJS;
-    __exports["dopplerMixJS"] = dopplerMixJS;
-    __exports["cloudDensityJS"] = cloudDensityJS;
-    __exports["hotspotFieldJS"] = hotspotFieldJS;
-    __exports["DISK_GLSL"] = DISK_GLSL;
-    __exports["hashStarJS"] = hashStarJS;
-    __exports["nebulaJS"] = nebulaJS;
-  };
   __modules["frontend/hooks.js"] = function (__req, __exports) {
     "use strict";
     // Parseo de hooks de sonda (B9/T6.3d): módulo PURO (A1) — fuente única de los 14 hooks del gate headless.
@@ -5489,7 +5670,8 @@
     // Bootstrap del runtime (T4.3): capa de plataforma (DOM + WebGL); el resto vive en módulos puros.
     const {DT_SIM, MAX_TICKS_PER_FRAME, DEFAULT_SEED, HUD_UPDATE_HZ, CAM_PROBE_SETTLE_DT, ORBIT_PRESETS, STRETCH_GAIN, RENDER_FOCAL, RENDER_DT_COEFF, RENDER_DT_MIN, RENDER_DT_MAX, DISK_H_SCALE, DISK_KAPPA, DISK_VOL_SAMPLES, DISK_ZMAX, HDR_BLOOM_THRESHOLD, HDR_BLOOM_KNEE, HDR_BLOOM_STRENGTH, HDR_BLOOM_SCALE, HDR_BLOOM_SIGMA, HDR_EXPOSURE, AA_SUPERSAMPLE_MAX} = __req('physics/config.js');
     const {createSim, stepSim, telemetry, simSnapshot, createAccumulator, advanceAccumulator, captureFlashLevel} = __req('physics/sim.js');
-    const {createGLContext, createProgram, createQuad, drawQuad, uniformPipeline, createFramebuffer, resizeFramebuffer} = __req('render/gl.js');
+    const {createGPUContext, createRenderProgram, uniformPipeline, createBindGroup, createRenderTarget, destroyRenderTarget, createLinearSampler, beginFullscreenPass, readTexture, halfToFloat} = __req('render/gpu.js');
+    const {buildSceneWGSL, buildBrightWGSL, buildBlurWGSL, buildComposeWGSL, BRIGHT_SPEC, BLUR_SPEC, COMPOSE_SPEC} = __req('render/wgsl.js');
     const {SCENE_UNIFORMS, frameSize, drawFrame} = __req('render/render.js');
     const {createHud, createPanel, OVERLAY_CIRCLES, projectCircle, scaleBarData, pointerProbe} = __req('frontend/hud.js');
     const {createAudio} = __req('frontend/audio.js');
@@ -5498,229 +5680,13 @@
     const {PHASE_FLYING, PHASE_CAPTURED} = __req('physics/state.js');
     const {createInput, keyPress, keyRelease, mouseMove, mousePress, buildFrame, toShipCommands} = __req('frontend/input.js');
     const {loadKeymap, saveKeymap, DEFAULT_KEYMAP} = __req('frontend/keymap.js');
-    const {HASH_GLSL, STAR_GLSL, NEBULA_GLSL, CAPTURE_GLSL, DISK_GLSL} = __req('render/shaders.js');
     const {parseProbeQuery} = __req('frontend/hooks.js');
     const {loadSettings, saveSettings, qualityPresetById} = __req('frontend/settings.js');
     const {applyParam} = __req('frontend/panel.js');
     const {MASS_PRESETS} = __req('physics/units.js');
 
-    (function main() {
+    (async function main() {
       'use strict';
-
-      // --- Fuente GLSL del fragment shader (composición de fuentes canónicas) ---
-      const GLSL_TYPE = Object.freeze({ f1: 'float', i1: 'int', v2: 'vec2', v3: 'vec3', v4: 'vec4', m3: 'mat3', m4: 'mat4' });
-      const uniformDecls = Object.entries(SCENE_UNIFORMS)
-        .map(([name, type]) => `uniform ${GLSL_TYPE[type]} ${name};`)
-        .join('\n');
-
-      // Raymarching null con RK4 + paso adaptativo (T14.2): bound compile-time del loop; budget por uSteps.
-      // Aceleración null en helper puro (h² congelado al inicio del rayo, contrato gravity.js).
-      // T15.6b: rama de comparación — uGrav=1 (default) GR exacta; uGrav=0 newtoniana
-      // (Soldner: desviación a la mitad de la GR). Ramas explícitas: el default queda
-      // bit-idéntico (mix IEEE podría voltear el signo de componentes ±0).
-      // T20.4a: la rama Kerr ecuatorial exacta vive FUERA de nullAccel (integración
-      // propia en (ri, φ, ṙ) dentro del loop, ver kerrRdd/kerrPhid); nullAccel queda
-      // como ley cartesiana Schwarzschild/newtoniana para uSpin = 0 (bit-idéntico).
-      const NULL_ACCEL_GLSL = `
-    vec3 nullAccel(vec3 p, float h2) {
-      float r2 = dot(p, p);
-      float r5 = r2 * r2 * sqrt(r2);
-      vec3 acc;
-      if (uGrav > 0.5) acc = -3.0 * uM * h2 * p / r5;
-      else acc = -uM * p / (r2 * sqrt(r2));
-      return acc;
-    }
-
-    // T20.4a: aceleración radial Kerr ecuatorial exacta (espejo de photonStateKerr,
-    // T20.2): r̈ = R̃′/(2r⁴) − 2R̃/r⁵, R̃ = P² − Δ(λ−a)², P = r²+a²−aλ, Δ = r²−2Mr+a².
-    // λ congelado por rayo. ri ≤ 0 o Δ ≤ 0: campo acotado 0 (captura/eje decididos por
-    // el loop; mismo guard que el deriv de tracePhotonRayKerr).
-    float kerrRdd(float ri, float lam, float a) {
-      if (ri <= 0.0) return 0.0;
-      float ri2 = ri * ri;
-      float dl = ri2 - 2.0 * uM * ri + a * a;
-      if (dl <= 0.0) return 0.0;
-      float la = lam - a;
-      float P = ri2 + a * a - a * lam;
-      float R3 = P * P - dl * la * la;
-      float Rp = 4.0 * ri * P - 2.0 * (ri - uM) * la * la;
-      float ri4 = ri2 * ri2;
-      return Rp / (2.0 * ri4) - 2.0 * R3 / (ri4 * ri);
-    }
-
-    // T20.4a: φ̇ Kerr ecuatorial exacto (espejo de photonStateKerr): [λ − 2M(λ−a)/r]/Δ.
-    // ri ≤ 0 o Δ ≤ 0: 0 (mismo guard).
-    float kerrPhid(float ri, float lam, float a) {
-      if (ri <= 0.0) return 0.0;
-      float ri2 = ri * ri;
-      float dl = ri2 - 2.0 * uM * ri + a * a;
-      if (dl <= 0.0) return 0.0;
-      return (lam - 2.0 * uM * (lam - a) / ri) / dl;
-    }
-    `;
-
-      // T20.4a: λ = (p×v)·ẑ congelado al inicio del rayo (como h²); la rama Kerr lo
-      // consume (geodésica ecuatorial exacta, E=1).
-      const fsMain = [
-        'void main() {',
-        '  vec2 ndc = gl_FragCoord.xy / uResolution * 2.0 - 1.0;',
-        '  ndc.x *= uResolution.x / uResolution.y;',
-        '  ndc = stretchNdc(ndc, uStretch);', // espaguetización (T5.3b; 0 en vuelo normal)
-        '  vec3 vel = normalize(uCamBasis * vec3(ndc, uFocal));',
-        '  vec3 vel0 = vel;', // dirección rectilínea inicial (T15.6b: cielo sin lensar)
-        '  vec3 pos = uCamPos;',
-        '  vec3 cv = cross(pos, vel);',
-        '  float h2 = dot(cv, cv);', // b² congelado al inicio (contrato gravity.js)
-        '  float lam = cv.z;', // λ = (p×v)·ẑ congelado (rama Kerr ecuatorial, T20.4a)
-        // T20.4a: estado de la rama Kerr (uSpin>0) — geodésica ecuatorial exacta en
-        // (ri, φ, ṙ) con la receta de tracePhotonRayKerr (T20.2): λ congelado +
-        // condición nula exacta en el inicio (ṙ0 = ±√R̃(r0)/r0², signo radial).
-        // Transporte axial congelado (D1): z y ż lineales en el parámetro afín.
-        // a=0: sin uso (rama explícita en el loop). Eje (ri=0): estado plano congelado.
-        '  float kRi = 0.0;',
-        '  float kPhi = 0.0;',
-        '  float kRdot = 0.0;',
-        '  float kZ = 0.0;',
-        '  float kZdot = 0.0;',
-        '  if (uSpin > 0.0) {',
-        '    kRi = length(pos.xy);',
-        '    kPhi = atan(pos.y, pos.x);',
-        '    kZ = pos.z;',
-        '    kZdot = vel.z;',
-        '    if (kRi > 0.0) {',
-        '      float aK = uSpin * uM;',
-        '      float dl0 = kRi * kRi - 2.0 * uM * kRi + aK * aK;',
-        '      float la0 = lam - aK;',
-        '      float P0 = kRi * kRi + aK * aK - aK * lam;',
-        '      float R30 = P0 * P0 - dl0 * la0 * la0;',
-        '      float rad0 = dot(pos.xy, vel.xy);',
-        '      kRdot = (rad0 < 0.0 ? -1.0 : 1.0) * sqrt(max(R30, 0.0)) / (kRi * kRi);',
-        '    }',
-        '  }',
-        '  float captured = 0.0;',
-        '  vec3 diskAcc = vec3(0.0);',
-        '  float trans = 1.0;', // transmitancia del slab (T15.2b): compositing frontal-trasero
-        '  float sPrev = 0.0;', // longitud de trayectoria acumulada desde la cámara (T19.2)
-        '  for (int i = 0; i < 512; i++) {',
-        '    if (i >= uSteps) break;',
-        '    float r = length(pos);',
-        '    if (r < uHorizonR) { captured = 1.0; break; }',
-        '    if (r > uEscapeR && dot(pos, vel) > 0.0) break;',
-        '    float dt = clamp(' + RENDER_DT_COEFF + ' * r, ' + RENDER_DT_MIN + ', ' + RENDER_DT_MAX + ');',
-        '    vec3 pPrev = pos;',
-        '    float pz = pos.z;',
-        // T20.4a: rama Kerr ecuatorial exacta (uSpin>0) — RK4 de (ri, ṙ) con la derivada
-        // photonStateKerr (kerrRdd/kerrPhid), φ y z acumulados, y reconstrucción del
-        // estado cartesiano (pos, vel) para captura/escape, disco y cielo. uSpin=0:
-        // rama cartesiana Schwarzschild/newtoniana original (bit-idéntico).
-        '    if (uSpin > 0.0) {',
-        '      float aK = uSpin * uM;',
-        '      float ri0 = kRi;',
-        '      float w = kRdot;',
-        '      float f1 = kerrRdd(ri0, lam, aK);',
-        '      float r2 = ri0 + 0.5 * dt * w;',
-        '      float f2 = kerrRdd(r2, lam, aK);',
-        '      float w2 = w + 0.5 * dt * f1;',
-        '      float r3 = ri0 + 0.5 * dt * w2;',
-        '      float f3 = kerrRdd(r3, lam, aK);',
-        '      float w3 = w + 0.5 * dt * f2;',
-        '      float r4 = ri0 + dt * w3;',
-        '      float f4 = kerrRdd(r4, lam, aK);',
-        '      float w4 = w + dt * f3;',
-        '      kPhi += (dt / 6.0) * (kerrPhid(ri0, lam, aK) + 2.0 * kerrPhid(r2, lam, aK)',
-        '        + 2.0 * kerrPhid(r3, lam, aK) + kerrPhid(r4, lam, aK));',
-        '      kRi = max(ri0 + (dt / 6.0) * (w + 2.0 * w2 + 2.0 * w3 + w4), 0.0);',
-        '      kRdot = w + (dt / 6.0) * (f1 + 2.0 * f2 + 2.0 * f3 + f4);',
-        '      kZ += kZdot * dt;', // D1: transporte axial congelado (z̈ = 0)
-        '      float pf = kerrPhid(kRi, lam, aK);',
-        '      pos = vec3(kRi * cos(kPhi), kRi * sin(kPhi), kZ);',
-        '      vel = vec3(kRdot * cos(kPhi) - kRi * pf * sin(kPhi),',
-        '        kRdot * sin(kPhi) + kRi * pf * cos(kPhi), kZdot);',
-        '    } else {',
-        '      vec3 a1 = nullAccel(pos, h2);',
-        '      vec3 v2 = vel + 0.5 * dt * a1;',
-        '      vec3 a2 = nullAccel(pos + 0.5 * dt * vel, h2);',
-        '      vec3 v3 = vel + 0.5 * dt * a2;',
-        '      vec3 a3 = nullAccel(pos + 0.5 * dt * v2, h2);',
-        '      vec3 v4 = vel + dt * a3;',
-        '      vec3 a4 = nullAccel(pos + dt * v3, h2);',
-        '      pos = pos + (dt / 6.0) * (vel + 2.0 * v2 + 2.0 * v3 + v4);',
-        '      vel = vel + (dt / 6.0) * (a1 + 2.0 * a2 + 2.0 * a3 + a4);',
-        '    }',
-        '    sPrev += length(pos - pPrev);', // T19.2: longitud del segmento RK4 (siempre, cruce o no del slab)
-        // T15.2a: integración volumétrica del slab — sub-muestras solo cuando el segmento
-        // cruza la cota |z| ≤ ZMAX (fuera del slab la densidad vertical es despreciable).
-        '    if (min(pz, pos.z) < ' + DISK_ZMAX.toFixed(4) + ' && max(pz, pos.z) > -' + DISK_ZMAX.toFixed(4) + ' && trans > 0.001) {',
-        '      float segLen = length(pos - pPrev);',
-        '      float ds = segLen / ' + DISK_VOL_SAMPLES + '.0;',
-        // T17.4: jitter estratificado determinista por píxel (hash13, A3): desplaza la
-        // fase de muestreo del segmento para romper banding entre píxeles vecinos.
-        '      float jit = hash13(vec3(gl_FragCoord.xy, 7.7));',
-        '      for (int j = 0; j < ' + DISK_VOL_SAMPLES + '; j++) {',
-        '        float frac = (float(j) + jit) / ' + DISK_VOL_SAMPLES + '.0;',
-        '        vec3 sp = mix(pPrev, pos, frac);',
-        '        float hr = length(sp.xy);',
-        '        if (hr < uDiskIn || hr > uDiskOut) continue;', // el anillo acota la emisión (diskEmit lo reitera)
-        '        float dens = slabDensity(sp.z, hr, uDiskIn, ' + DISK_H_SCALE.toFixed(2) + ');',
-        '        if (dens < 0.02) continue;', // densidad despreciable: salto de coste
-        // T17.2: ρ de nube del sub-paso — la misma densidad modula emisión y absorción.
-        '        float rho = diskCloudRho(sp, uDiskIn, uDiskOut, uTime);',
-        // T19.2: tiempo retardado de la variabilidad (hotspots) — longitud de trayectoria
-        // hasta el sub-paso con c=1 (unidades geométricas); aprox. euclidiana etiquetada.
-        '        float tRet = uTime - (sPrev + frac * segLen);',
-        '        float hs = hotspotField(sp, uDiskIn, uDiskOut, tRet);',
-        '        vec3 em = diskEmit(sp, vel, cv.z, uM, uDiskIn, uDiskOut, uTime, uDiskTemp, uDiskGain, ds, rho, hs);',
-        '        float w = ' + DISK_KAPPA.toFixed(1) + ' * dens * cloudOpacity(rho) * ds;', // profundidad óptica del sub-paso
-        '        diskAcc += em * w * trans;', // transferencia: I += S·dτ·e^-τ (T15.2b)
-        '        trans *= exp(-w);',          // absorbancia del sub-paso: el disco frontal oculta el trasero
-        '      }',
-        '    }',
-        '  }',
-        // T15.2c: fuera el tope min(diskAcc, 0.96) — ACES (compose) comprime el HDR
-        // suavemente; el recorte duro aplanaba el núcleo Doppler-boosteado.
-        '  vec3 color;',
-        '  if (uDiskView > 0.5) {', // sonda: solo emision del disco (fondo negro)
-        '    color = captured > 0.5 ? vec3(0.0) : diskAcc;',
-        '  } else if (captured > 0.5) {',
-        '    color = diskAcc;', // T15.2b: la emisión del slab frontal sobrevive a la captura (rayo absorbido en el horizonte)
-        '  } else {',
-        // Fondo negro puro (T15.1) + dos capas estelares solo-directionales (T14.5 lensado;
-        // sin parallax). El cielo atraviesa la transmitancia del slab (T15.2b): el disco
-        // frontal ocluye el fondo. La nebula entra con fuerza 0 por config.
-        // T15.6b: uLens=1 (default) cielo lensado (dirección final del rayo); uLens=0
-        // cielo rectilíneo (dirección inicial) — la sombra y el disco siguen la geodésica.
-        '    vec3 skyDir = uLens > 0.5 ? normalize(vel) : normalize(vel0);',
-        '    vec3 sky = starLayer(skyDir, uStarDensity)',
-        '      + starLayer(skyDir, uStarBgDensity) * uStarBgGain',
-        '      + nebula(skyDir) * uNebula;',
-        '    color = sky * trans + redshiftDisk(diskAcc, uRedshift);',
-        '  }',
-        '  outColor = vec4(color, captured > 0.5 ? 0.0 : 1.0);', // alpha = máscara de sombra (T14.8): el compose suprime bloom dentro de la sombra
-        '}',
-      ].join('\n');
-
-      const VS_SOURCE = [
-        '#version 300 es',
-        'in vec2 aPos;',
-        'void main() {',
-        '  gl_Position = vec4(aPos, 0.0, 1.0);',
-        '}',
-      ].join('\n');
-
-      const FS_SOURCE = [
-        // WebGL2 / GLSL ES 3.00 (T13.1): #version debe ser la primera línea exacta del fuente.
-        '#version 300 es',
-        'precision highp float;',
-        'out vec4 outColor;',
-        uniformDecls,
-        HASH_GLSL,
-        STAR_GLSL,
-        NEBULA_GLSL,
-        CAPTURE_GLSL,
-        DISK_GLSL,
-        NULL_ACCEL_GLSL,
-        fsMain,
-      ].join('\n');
 
       // --- Canvas + modo sonda ---
       const canvas = document.getElementById('screen');
@@ -5809,198 +5775,125 @@
         canvas.setAttribute('data-ready', '0');
       };
 
-      // --- Pipeline GL (gl.js) ---
-      const contextAttrs = { alpha: false, antialias: false, depth: false, stencil: false };
-      let gl;
+      // --- Pipeline WebGPU (gpu.js + WGSL) ---
+      let gpu;
       try {
-        gl = createGLContext(canvas, contextAttrs);
-      } catch {
-        fail('contexto WebGL2 no disponible');
-        return;
-      }
-
-      let program;
-      try {
-        program = createProgram(gl, VS_SOURCE, FS_SOURCE);
+        gpu = await createGPUContext(canvas);
       } catch (err) {
-        canvas.setAttribute('data-glsl-log', String(err.message || err));
-        fail(`compilación GLSL fallida — ${String(err.message || err)}`);
+        canvas.setAttribute('data-wgsl-log', String(err && err.message ? err.message : err));
+        fail('contexto WebGPU no disponible');
         return;
       }
-      canvas.setAttribute('data-glsl-log', ''); // log de compilación limpio
 
-      const pipeline = uniformPipeline(gl, program, SCENE_UNIFORMS);
-      const quad = createQuad(gl);
-      gl.viewport(0, 0, canvas.width, canvas.height);
+      if (typeof gpu.device.addEventListener === 'function') {
+        gpu.device.addEventListener('uncapturederror', (ev) => {
+          console.error(`main: WebGPU error — ${String(ev && ev.error && ev.error.message ? ev.error.message : ev)}`);
+        });
+      }
+      if (gpu.device.lost && typeof gpu.device.lost.then === 'function') {
+        gpu.device.lost.then((info) => {
+          console.error(`main: dispositivo WebGPU perdido — ${String(info && info.message ? info.message : info)}`);
+        });
+      }
 
-      // --- Post-proceso HDR (T14.8): escena -> RGBA16F -> bright -> blur H/V -> compose ACES ---
-      // Vertex compartido (passthrough con UV); los tres fragment shaders son full-screen quad.
-      const POST_VS = [
-        '#version 300 es',
-        'in vec2 aPos;',
-        'out vec2 vUv;',
-        'void main() {',
-        '  vUv = aPos * 0.5 + 0.5;',
-        '  gl_Position = vec4(aPos, 0.0, 1.0);',
-        '}',
-      ].join('\n');
+      let sceneProgram;
+      let brightProgram;
+      let blurProgram;
+      let composeProgram;
+      let pipeline;
+      let brightPipe;
+      let blurHPipe;
+      let blurVPipe;
+      let composePipe;
+      let sampler;
+      try {
+        sceneProgram = await createRenderProgram(gpu, buildSceneWGSL(), { label: 'escena', format: 'rgba16float' });
+        brightProgram = await createRenderProgram(gpu, buildBrightWGSL(), { label: 'bright', format: 'rgba16float' });
+        blurProgram = await createRenderProgram(gpu, buildBlurWGSL(), { label: 'blur', format: 'rgba16float' });
+        composeProgram = await createRenderProgram(gpu, buildComposeWGSL(), { label: 'compose', format: gpu.format });
+        pipeline = uniformPipeline(gpu, sceneProgram, SCENE_UNIFORMS);
+        brightPipe = uniformPipeline(gpu, brightProgram, BRIGHT_SPEC);
+        blurHPipe = uniformPipeline(gpu, blurProgram, BLUR_SPEC);
+        blurVPipe = uniformPipeline(gpu, blurProgram, BLUR_SPEC);
+        composePipe = uniformPipeline(gpu, composeProgram, COMPOSE_SPEC);
+        sampler = createLinearSampler(gpu.device);
+      } catch (err) {
+        const msg = String(err && err.message ? err.message : err);
+        canvas.setAttribute('data-wgsl-log', msg);
+        fail(`compilación WGSL fallida — ${msg}`);
+        return;
+      }
+      canvas.setAttribute('data-wgsl-log', '');
+      const sceneBG = pipeline.bindGroup();
 
-      // Bright pass: extracción suave por umbral de luminancia (pico de canal).
-      const BRIGHT_FS = [
-        '#version 300 es',
-        'precision highp float;',
-        'in vec2 vUv;',
-        'uniform sampler2D uScene;',
-        'uniform float uThreshold;',
-        'uniform float uKnee;',
-        'out vec4 outColor;',
-        'void main() {',
-        '  vec3 c = texture(uScene, vUv).rgb;',
-        '  float br = max(c.r, max(c.g, c.b));',
-        '  float w = smoothstep(uThreshold, uThreshold + uKnee, br);',
-        '  outColor = vec4(c * w, 1.0);',
-        '}',
-      ].join('\n');
-
-      // Pesos gaussiana emparejados (centro + 4 pares simétricos, suma 1) horneados en el fuente.
-      const gaussPairWeights = (() => {
-        const s2 = 2 * HDR_BLOOM_SIGMA * HDR_BLOOM_SIGMA;
-        const w = [];
-        let sum = 0;
-        for (let k = 0; k <= 4; k += 1) {
-          const v = Math.exp(-(k * k) / s2);
-          w.push(v);
-          sum += k === 0 ? v : 2 * v;
-        }
-        return w.map((v) => v / sum);
-      })();
-
-      // Blur separable de 9 taps: uStep = dirección del texel (H o V); se pasa dos veces por frame.
-      const BLUR_FS = [
-        '#version 300 es',
-        'precision highp float;',
-        'in vec2 vUv;',
-        'uniform sampler2D uScene;',
-        'uniform vec2 uStep;',
-        'out vec4 outColor;',
-        'void main() {',
-        '  vec3 c = texture(uScene, vUv).rgb * ' + gaussPairWeights[0].toFixed(7) + ';',
-        '  c += (texture(uScene, vUv + uStep).rgb + texture(uScene, vUv - uStep).rgb) * ' + gaussPairWeights[1].toFixed(7) + ';',
-        '  c += (texture(uScene, vUv + 2.0 * uStep).rgb + texture(uScene, vUv - 2.0 * uStep).rgb) * ' + gaussPairWeights[2].toFixed(7) + ';',
-        '  c += (texture(uScene, vUv + 3.0 * uStep).rgb + texture(uScene, vUv - 3.0 * uStep).rgb) * ' + gaussPairWeights[3].toFixed(7) + ';',
-        '  c += (texture(uScene, vUv + 4.0 * uStep).rgb + texture(uScene, vUv - 4.0 * uStep).rgb) * ' + gaussPairWeights[4].toFixed(7) + ';',
-        '  outColor = vec4(c, 1.0);',
-        '}',
-      ].join('\n');
-
-      // Compose: escena + bloom (suprimido por la alpha de sombra) -> exposición -> ACES (Narkowicz).
-      const COMPOSITE_FS = [
-        '#version 300 es',
-        'precision highp float;',
-        'in vec2 vUv;',
-        'uniform sampler2D uScene;',
-        'uniform sampler2D uBloom;',
-        'uniform float uStrength;',
-        'uniform float uExposure;',
-        'uniform vec2 uSceneTexel;',
-        'uniform float uAA;',
-        'out vec4 outColor;',
-        'vec3 aces(vec3 x) {',
-        '  return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);',
-        '}',
-        'void main() {',
-        '  vec4 scene = texture(uScene, vUv);',
-        '  vec3 bloom = texture(uBloom, vUv).rgb;',
-        // SS 2×2 (T15.5b): promedia el bloque de 4 texels de escena que cubren el píxel
-        // del canvas (offsets ±0.5 texel); la alpha de sombra sale fraccionaria en bordes.
-        '  vec3 sc = scene.rgb;',
-        '  float sa = scene.a;',
-        '  if (uAA > 1.5) {',
-        '    sc = 0.25 * (texture(uScene, vUv + vec2(-0.5, -0.5) * uSceneTexel).rgb',
-        '      + texture(uScene, vUv + vec2(0.5, -0.5) * uSceneTexel).rgb',
-        '      + texture(uScene, vUv + vec2(-0.5, 0.5) * uSceneTexel).rgb',
-        '      + texture(uScene, vUv + vec2(0.5, 0.5) * uSceneTexel).rgb);',
-        '    sa = 0.25 * (texture(uScene, vUv + vec2(-0.5, -0.5) * uSceneTexel).a',
-        '      + texture(uScene, vUv + vec2(0.5, -0.5) * uSceneTexel).a',
-        '      + texture(uScene, vUv + vec2(-0.5, 0.5) * uSceneTexel).a',
-        '      + texture(uScene, vUv + vec2(0.5, 0.5) * uSceneTexel).a);',
-        '  }',
-        '  vec3 hdr = sc + uStrength * bloom * sa;', // alpha = máscara de sombra: sin bloom dentro
-        '  vec3 c = aces(hdr * uExposure);',
-        // Dither determinista (T15.5a): ruido interleaved-gradient ±0.5/255 tras ACES,
-        // antes de la cuantización 8 bits; sin tiempo → capturas reproducibles.
-        '  float d = fract(52.9829189 * fract(0.06711056 * gl_FragCoord.x + 0.00583715 * gl_FragCoord.y));',
-        '  outColor = vec4(c + (d - 0.5) * (0.5 / 255.0), 1.0);',
-        '}',
-      ].join('\n');
-
-      // FBOs: escena a resolución completa (HDR), bright/blur a resolución media (ping-pong).
+      // Render targets offscreen (escena HDR rgba16float + bright/blur a resolución media).
       const halfSize = (w, h) => ({
         width: Math.max(1, Math.round(w / HDR_BLOOM_SCALE)),
         height: Math.max(1, Math.round(h / HDR_BLOOM_SCALE)),
       });
-      let fboScene;
-      let fboBright;
-      let fboBlur;
-      let brightProgram;
-      let blurProgram;
-      let composeProgram;
-      try {
-        fboScene = createFramebuffer(gl, canvas.width * aaScale, canvas.height * aaScale);
+      let targets = null;
+      let groups = null;
+      const attachTargets = () => {
+        if (targets !== null) {
+          destroyRenderTarget(targets.scene);
+          destroyRenderTarget(targets.bright);
+          destroyRenderTarget(targets.blur);
+        }
         const hs = halfSize(canvas.width, canvas.height);
-        fboBright = createFramebuffer(gl, hs.width, hs.height);
-        fboBlur = createFramebuffer(gl, hs.width, hs.height);
-        canvas.setAttribute('data-hdr', fboScene.hdr ? '1' : '0'); // 1 = RGBA16F; 0 = fallback RGBA8
-        brightProgram = createProgram(gl, POST_VS, BRIGHT_FS);
-        blurProgram = createProgram(gl, POST_VS, BLUR_FS);
-        composeProgram = createProgram(gl, POST_VS, COMPOSITE_FS);
-      } catch (err) {
-        canvas.setAttribute('data-glsl-log', String(err.message || err));
-        fail(`post-proceso HDR fallido — ${String(err.message || err)}`);
-        return;
-      }
+        const scene = createRenderTarget(gpu, canvas.width * aaScale, canvas.height * aaScale, 'rgba16float', 'scene-target');
+        const bright = createRenderTarget(gpu, hs.width, hs.height, 'rgba16float', 'bright-target');
+        const blur = createRenderTarget(gpu, hs.width, hs.height, 'rgba16float', 'blur-target');
+        targets = { scene, bright, blur };
+        groups = {
+          bright: createBindGroup(gpu, brightProgram, [
+            { binding: 0, resource: { buffer: brightPipe.buffer } },
+            { binding: 1, resource: scene.view },
+            { binding: 2, resource: sampler },
+          ]),
+          blurH: createBindGroup(gpu, blurProgram, [
+            { binding: 0, resource: { buffer: blurHPipe.buffer } },
+            { binding: 1, resource: bright.view },
+            { binding: 2, resource: sampler },
+          ]),
+          blurV: createBindGroup(gpu, blurProgram, [
+            { binding: 0, resource: { buffer: blurVPipe.buffer } },
+            { binding: 1, resource: blur.view },
+            { binding: 2, resource: sampler },
+          ]),
+          compose: createBindGroup(gpu, composeProgram, [
+            { binding: 0, resource: { buffer: composePipe.buffer } },
+            { binding: 1, resource: scene.view },
+            { binding: 2, resource: bright.view },
+            { binding: 3, resource: sampler },
+          ]),
+        };
+        brightPipe.set('uThreshold', HDR_BLOOM_THRESHOLD);
+        brightPipe.set('uKnee', HDR_BLOOM_KNEE);
+        brightPipe.flush();
+        composePipe.set('uStrength', HDR_BLOOM_STRENGTH);
+        composePipe.set('uExposure', HDR_EXPOSURE);
+        composePipe.set('uSceneTexel', [1 / scene.width, 1 / scene.height]);
+        composePipe.set('uAA', aaScale);
+        composePipe.flush();
+      };
+      attachTargets();
+      canvas.setAttribute('data-hdr', '1'); // RGBA16F nativo WebGPU
 
-      const brightPipeline = uniformPipeline(gl, brightProgram, Object.freeze({ uScene: 'i1', uThreshold: 'f1', uKnee: 'f1' }));
-      const blurPipeline = uniformPipeline(gl, blurProgram, Object.freeze({ uScene: 'i1', uStep: 'v2' }));
-      const composePipeline = uniformPipeline(gl, composeProgram, Object.freeze({ uScene: 'i1', uBloom: 'i1', uStrength: 'f1', uExposure: 'f1', uSceneTexel: 'v2', uAA: 'f1' }));
-      // Constantes una sola vez (unidades de sampler + tuning); uStep varía por pasada y frame.
-      brightPipeline.use();
-      brightPipeline.set('uScene', 0);
-      brightPipeline.set('uThreshold', HDR_BLOOM_THRESHOLD);
-      brightPipeline.set('uKnee', HDR_BLOOM_KNEE);
-      blurPipeline.use();
-      blurPipeline.set('uScene', 0);
-      composePipeline.use();
-      composePipeline.set('uScene', 0);
-      composePipeline.set('uBloom', 1);
-      composePipeline.set('uStrength', HDR_BLOOM_STRENGTH);
-      composePipeline.set('uExposure', HDR_EXPOSURE);
-      composePipeline.set('uSceneTexel', [1 / fboScene.width, 1 / fboScene.height]);
-      composePipeline.set('uAA', aaScale);
-
-      // Cambio de escala de escena en vivo (T22.6b): re-dimensiona el FBO HDR al
-      // nuevo SSAA in situ y refresca los uniforms de compose (uSceneTexel/uAA se
-      // fijan una sola vez; el compose por frame sólo enlaza texturas).
+      // Cambio de escala de escena en vivo (T22.6b): recrea targets HDR + bind groups.
       const applySceneScale = (nextScale) => {
         if (nextScale === aaScale) return;
         aaScale = nextScale;
-        resizeFramebuffer(gl, fboScene, canvas.width * aaScale, canvas.height * aaScale);
-        composePipeline.use();
-        composePipeline.set('uSceneTexel', [1 / fboScene.width, 1 / fboScene.height]);
-        composePipeline.set('uAA', aaScale);
+        attachTargets();
       };
 
-      // Un frame completo (T14.8): escena -> HDR FBO -> bright -> blur H -> blur V -> compose ACES -> canvas.
-      // flash = nivel de captura [0,1] (T5.3b); la alpha de la escena es la máscara de sombra del bloom.
-      const renderFrame = (cam, flash = 0) => {
+      // Un frame completo (T14.8): escena -> HDR -> bright -> blur H -> blur V -> compose ACES -> canvas.
+      const renderFrame = (cam, flash = 0, wantReadback = false) => {
         const t0 = typeof performance !== 'undefined' ? performance.now() : 0; // coste de frame (T15.5b)
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene.fb);
-        gl.viewport(0, 0, fboScene.width, fboScene.height);
         drawFrame(pipeline, {
           camPos: cam.pos,
           basis: cam.basis,
-          width: fboScene.width,
-          height: fboScene.height,
+          width: targets.scene.width,
+          height: targets.scene.height,
           steps: stepsValue,
           diskView: diskViewValue,
           redshift: flash,
@@ -6010,39 +5903,32 @@
           grav: gravMode, // GR/newtoniana (T15.6b)
           spin: spinMode, // a* de Kerr (T20.3; 0 = Schwarzschild)
         });
-        drawQuad(gl, program, quad);
-        // Bright pass -> A (resolución media).
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, fboScene.tex);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fboBright.fb);
-        gl.viewport(0, 0, fboBright.width, fboBright.height);
-        brightPipeline.use();
-        drawQuad(gl, brightProgram, quad);
-        // Blur H: A -> B.
-        gl.bindTexture(gl.TEXTURE_2D, fboBright.tex);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fboBlur.fb);
-        gl.viewport(0, 0, fboBlur.width, fboBlur.height);
-        blurPipeline.use();
-        blurPipeline.set('uStep', [1 / fboBright.width, 0]);
-        drawQuad(gl, blurProgram, quad);
-        // Blur V: B -> A (ping-pong; el resultado queda en A).
-        gl.bindTexture(gl.TEXTURE_2D, fboBlur.tex);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fboBright.fb);
-        gl.viewport(0, 0, fboBright.width, fboBright.height);
-        blurPipeline.set('uStep', [0, 1 / fboBright.height]);
-        drawQuad(gl, blurProgram, quad);
-        // Compose -> canvas: escena (unit 0) + bloom (unit 1).
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, fboScene.tex);
-        gl.activeTexture(gl.TEXTURE1);
-        gl.bindTexture(gl.TEXTURE_2D, fboBright.tex);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        gl.viewport(0, 0, canvas.width, canvas.height);
-        composePipeline.use();
-        drawQuad(gl, composeProgram, quad);
+        pipeline.flush();
+        // Un command encoder por pasada: WebGPU no permite la misma textura como
+        // attachment y binding en el mismo scope de sincronización (ping-pong HDR).
+        const runPass = (view, program, bindGroup) => {
+          const encoder = gpu.device.createCommandEncoder({ label: program.label });
+          const pass = beginFullscreenPass(encoder, view);
+          pass.setPipeline(program.pipeline);
+          pass.setBindGroup(0, bindGroup);
+          pass.draw(3);
+          pass.end();
+          gpu.device.queue.submit([encoder.finish()]);
+        };
+        runPass(targets.scene.view, sceneProgram, sceneBG);
+        runPass(targets.bright.view, brightProgram, groups.bright);
+        blurHPipe.set('uStep', [1 / targets.bright.width, 0]);
+        blurHPipe.flush();
+        runPass(targets.blur.view, blurProgram, groups.blurH);
+        blurVPipe.set('uStep', [0, 1 / targets.blur.height]);
+        blurVPipe.flush();
+        runPass(targets.bright.view, blurProgram, groups.blurV);
+        const canvasTexture = gpu.context.getCurrentTexture();
+        runPass(canvasTexture.createView(), composeProgram, groups.compose);
         if (typeof performance !== 'undefined') {
           canvas.setAttribute('data-frame-ms', (performance.now() - t0).toFixed(2));
         }
+        return wantReadback ? { canvasTexture } : null;
       };
 
       // Marcador de nave (T12.2b): proyección pura ship.pos → pantalla; ángulo por la
@@ -6082,36 +5968,38 @@
         return Object.freeze({ w, h, circles, bar: barPx });
       };
 
-      // Sonda de máscara (T3.3a/T3.3b; T15.1): la sombra se mide por la ALPHA del FBO
-      // de escena (máscara exacta captured?0:1) — el fondo es negro puro y el color del
-      // canvas ya no la distingue. bg-max/disk-lit salen del canvas post-compose.
-      const publishMask = () => {
-        const w = canvas.width;
-        const h = canvas.height;
+      // Sonda de máscara (T3.3a/T3.3b; T15.1): readback WebGPU del canvas final
+      // (bg-max/disk) y de la alpha del target de escena (máscara de sombra exacta).
+      const publishMask = (imgRb, maskRb) => {
+        const w = imgRb.width;
+        const h = imgRb.height;
         const n = w * h;
-        const buf = new Uint8Array(n * 4);
-        gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, buf);
+        const img = imgRb.data;
+        const rowBytes = imgRb.bytesPerRow;
+        const bgra = imgRb.format === 'bgra8unorm';
         let lit = 0; // píxeles con emisión (solo modo vista-disco)
         let bgMax = 0; // luminancia máxima (canal RGB máx / 255): proxy de "hay estrellas"
-        // T17.6: histograma de luminancia de píxeles encendidos (vista-disco) — ancla de
-        // nitidez de nubes en el gate. Entero y determinista (A3).
         const hist = diskViewValue !== 0 ? new Uint32Array(256) : null;
-        for (let i = 0; i < n; i += 1) {
-          const o = i * 4;
-          const m = Math.max(buf[o], buf[o + 1], buf[o + 2]);
-          if (m > bgMax) bgMax = m;
-          if (diskViewValue !== 0 && m > 8) {
-            lit += 1;
-            hist[m] += 1;
+        for (let y = 0; y < h; y += 1) {
+          const row = (h - 1 - y) * rowBytes; // convención bottom-up (GL readPixels)
+          for (let x = 0; x < w; x += 1) {
+            const o = row + x * 4;
+            const r = bgra ? img[o + 2] : img[o];
+            const g = img[o + 1];
+            const b = bgra ? img[o] : img[o + 2];
+            const m = Math.max(r, g, b);
+            if (m > bgMax) bgMax = m;
+            if (diskViewValue !== 0 && m > 8) {
+              lit += 1;
+              hist[m] += 1;
+            }
           }
         }
         canvas.setAttribute('data-bg-max', (bgMax / 255).toFixed(4));
         if (diskViewValue !== 0) {
           canvas.setAttribute('data-disk-frac', (lit / n).toFixed(4));
-          // Contraste de disco (T17.6): p99−p50 de la luminancia de píxeles encendidos,
-          // normalizado a [0,1]. Percentiles por acumulación del histograma (sin sort).
           const half = lit >> 1;
-          const top = lit - Math.max(1, (lit / 100) | 0); // índice del p99 (cola ~1%)
+          const top = lit - Math.max(1, (lit / 100) | 0);
           let acc = 0;
           let p50 = 0;
           let p99 = 0;
@@ -6122,23 +6010,19 @@
           }
           canvas.setAttribute('data-disk-contrast', ((p99 - p50) / 255).toFixed(4));
         }
-        // Máscara de sombra: alpha del FBO de escena (FLOAT si RGBA16F; UNSIGNED_BYTE en
-        // fallback). En SS 2× (T15.5b) el FBO es 2× el canvas: la sonda lee su resolución.
-        const hdr = fboScene.hdr;
-        const mw = fboScene.width;
-        const mh = fboScene.height;
+        // Máscara de sombra: alpha half-float del target de escena.
+        const mw = maskRb.width;
+        const mh = maskRb.height;
         const mn = mw * mh;
-        gl.bindFramebuffer(gl.FRAMEBUFFER, fboScene.fb);
-        const mask = hdr ? new Float32Array(mn * 4) : new Uint8Array(mn * 4);
-        gl.readPixels(0, 0, mw, mh, gl.RGBA, hdr ? gl.FLOAT : gl.UNSIGNED_BYTE, mask);
-        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-        const isShadow = (o) => (hdr ? mask[o + 3] < 0.5 : mask[o + 3] < 128);
+        const u16 = new Uint16Array(maskRb.data.buffer, maskRb.data.byteOffset, maskRb.data.byteLength >> 1);
+        const stride16 = maskRb.bytesPerRow >> 1;
+        const isShadow = (x, y) => halfToFloat(u16[(mh - 1 - y) * stride16 + x * 4 + 3]) < 0.5;
         let shadow = 0;
         let cx = 0;
         let cy = 0;
         for (let y = 0; y < mh; y += 1) {
           for (let x = 0; x < mw; x += 1) {
-            if (isShadow((y * mw + x) * 4)) {
+            if (isShadow(x, y)) {
               shadow += 1;
               cx += x;
               cy += y;
@@ -6148,17 +6032,15 @@
         canvas.setAttribute('data-black-frac', (shadow / mn).toFixed(4));
         canvas.setAttribute('data-black-cx', shadow === 0 ? '0' : ((cx / shadow / mw) * 2 - 1).toFixed(4));
         canvas.setAttribute('data-black-cy', shadow === 0 ? '0' : ((cy / shadow / mh) * 2 - 1).toFixed(4));
-        // Fila de referencia (T3.3b): fila central, primer/último píxel de sombra; convención de índice [k, k+1).
         const py = mh >> 1;
         let shadowLeft = -1;
         let shadowRight = -1;
         for (let x = 0; x < mw; x += 1) {
-          if (isShadow((py * mw + x) * 4)) {
+          if (isShadow(x, py)) {
             if (shadowLeft === -1) shadowLeft = x;
             shadowRight = x;
           }
         }
-        // Bordes en píxeles de canvas (la máscara vive en el FBO 2× cuando aa=2).
         const toCanvas = (k) => (k === -1 ? '-1' : String(Math.floor(k / aaScale)));
         canvas.setAttribute('data-shadow-left', toCanvas(shadowLeft));
         canvas.setAttribute('data-shadow-right', toCanvas(shadowRight));
@@ -6231,14 +6113,18 @@
         // Sonda (T22.1b): reloj visual del disco = simTime — determinismo por ticks
         // del gate (bit-idéntico al baseline a*=0).
         visualTime = sim.state.simTime;
-        renderFrame(cam, probeFlash);
+        const rbFrame = renderFrame(cam, probeFlash, true);
         canvas.setAttribute('data-flash', probeFlash.toFixed(3));
         // Overlays (T15.6c1): el path de sonda no corre el loop; refresco único de la capa.
         hud.updateOverlays(computeOverlays(cam, sim.state.phase));
         // Panel de física (T5.5): en sonda lo abre &phys=1 (evidencia visual).
         hud.update(telemetry(sim), presetLabel, physValue !== null && physValue !== 0,
           computeShipMarker(cam, simSnapshot(sim), CAMERA_NEUTRAL_FRAME));
-        publishMask();
+        const [imgRb, maskRb] = await Promise.all([
+          readTexture(gpu, rbFrame.canvasTexture, canvas.width, canvas.height, gpu.format),
+          readTexture(gpu, targets.scene.texture, targets.scene.width, targets.scene.height, 'rgba16float'),
+        ]);
+        publishMask(imgRb, maskRb);
         canvas.setAttribute('data-probe', String(simulated));
         canvas.setAttribute('data-phase', sim.state.phase);
         canvas.setAttribute('data-preset', presetLabel === null ? '' : presetLabel);
@@ -6369,13 +6255,8 @@
         const size = frameSize(window.innerWidth, window.innerHeight, window.devicePixelRatio);
         canvas.width = size.width;
         canvas.height = size.height;
-        const hs = halfSize(size.width, size.height);
-        // Escena a resolución SSAA (T22.6b: el resize conservaba el aaScale inicial;
-        // antes perdía el supersampling al redimensionar la ventana).
-        resizeFramebuffer(gl, fboScene, size.width * aaScale, size.height * aaScale);
-        resizeFramebuffer(gl, fboBright, hs.width, hs.height);
-        resizeFramebuffer(gl, fboBlur, hs.width, hs.height);
-        gl.viewport(0, 0, canvas.width, canvas.height);
+        // Target HDR a resolución SSAA + bright/blur a resolución media (bind groups recreados).
+        attachTargets();
       });
 
       // --- Loop de timestep fijo (A2/T4.2/T4.3) ---
@@ -6566,7 +6447,9 @@
       };
       window.requestAnimationFrame(loop);
       canvas.setAttribute('data-ready', '1');
-    })();
+    })().catch((err) => {
+      console.error(`main: error no capturado — ${String(err && err.stack ? err.stack : err)}`);
+    });
   };
   __req("frontend/main.js");
 })();

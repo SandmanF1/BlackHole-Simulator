@@ -53,7 +53,11 @@ const refFiles = [
 // randFloat, DOMAIN_R_MAX, DOMAIN_R_MIN, SHIP_MASS_KG). El ratchet sigue activo:
 // un export muerto nuevo falla aquí y obliga a eliminarlo/cablearlo o declarar
 // la excepción explícitamente.
-const KNOWN_DEAD = [];
+const KNOWN_DEAD = [
+  // Config física intacta: NT_LUT_N quedó sin consumidor runtime tras retirar
+  // WebGL2/arr de gl.js (W2.4); se conserva por la regla de física intacta.
+  'NT_LUT_N',
+];
 
 const wordCount = (text, name) => (text.match(new RegExp(`\\b${name}\\b`, 'g')) || []).length;
 
@@ -125,7 +129,7 @@ export default function () {
     // physics nunca importa render/frontend; render nunca importa frontend.
     const LAYERS = new Set(['physics', 'render', 'frontend']);
     const PLATFORM = new Set([
-      'render/gl.js', 'render/gpu.js', 'frontend/main.js', 'frontend/input.js', 'frontend/audio.js', 'frontend/hud.js',
+      'render/gpu.js', 'frontend/main.js', 'frontend/input.js', 'frontend/audio.js', 'frontend/hud.js',
     ]);
     const fromRe = /\bimport\s+(?:[^;'"]*?)\bfrom\s*'([^']+)'/g;
     const bareRe = /\bimport\s*'([^']+)'/g;
@@ -152,6 +156,17 @@ export default function () {
           assert.ok(tLayer === 'render' || tLayer === 'physics',
             `${name}: render importa '${target}' (viola render↛frontend)`);
         }
+      }
+    }
+    // Lint capa pura: módulos fuera de la allowlist de plataforma no tocan
+    // DOM/WebGPU/WebGL (contrato heredado de gl.test, ahora por capas).
+    const DOM_TOKENS = ['document', 'window', 'navigator', 'requestAnimationFrame', 'WebGL', 'WebGPU', 'HTMLElement'];
+    for (const f of srcFiles) {
+      const name = f.slice(srcDir.length + 1).split('\\').join('/');
+      if (PLATFORM.has(name)) continue;
+      const src = readFileSync(f, 'utf8');
+      for (const tok of DOM_TOKENS) {
+        assert.ok(!src.includes(tok), `${name}: módulo puro contiene token de plataforma '${tok}'`);
       }
     }
     // npm test sin jsdom ni stubs de navegador: cero dependencias en package.json.

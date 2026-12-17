@@ -54,7 +54,7 @@ test('bundle: salida válida y estricta — compila sin ejecutarse (entrada real
   assert.doesNotThrow(() => new vm.Script(code, { filename: 'blackhole.js' }), 'sintaxis válida');
   assert.ok(code.includes('"use strict";'), 'factory en modo estricto');
   assert.ok(code.startsWith('// dist/blackhole.js — generado por tools/bundle.mjs'), 'cabecera de generado');
-  // T4.3/T5.4b/T6.2c1/T6.2d1/T6.3d: main.js cablea el grafo real — 25 módulos
+  // W2.4: main.js cablea el grafo real — 26 módulos (WebGPU: sin gl/shaders GLSL;
   // (entrada + config + sim + gl + render + hud + camera + input + shaders +
   // audio + transitivos: state, ship, gravity, integrator, observables, rng,
   // units, checks, vec, hooks + spectrum vía shaders, T16.2 + kerr vía gravity,
@@ -68,7 +68,8 @@ test('bundle: salida válida y estricta — compila sin ejecutarse (entrada real
     'physics/checks.js', 'physics/config.js', 'physics/gravity.js', 'physics/integrator.js',
     'physics/kerr.js', 'physics/observables.js', 'physics/rng.js', 'physics/ship.js',
     'physics/sim.js', 'physics/spectrum.js', 'physics/state.js', 'physics/units.js',
-    'physics/vec.js', 'render/camera.js', 'render/gl.js', 'render/render.js', 'render/shaders.js',
+    'physics/vec.js', 'render/camera.js', 'render/gpu.js', 'render/render.js',
+    'render/uniforms.js', 'render/wgsl.js',
   ]);
 });
 
@@ -76,7 +77,7 @@ test('bundle: CLI sin argumentos == API sobre src/main.js (contrato del gate)', 
   const out = join(REPO, 'dist', 'blackhole.js');
   const res = spawnSync(process.execPath, [join(REPO, 'tools', 'bundle.mjs')], { encoding: 'utf8' });
   assert.equal(res.status, 0, `CLI falló: ${res.stderr}`);
-  assert.match(res.stdout, /bundle: .* -> .* \(25 módulos\)/);
+  assert.match(res.stdout, /bundle: .* -> .* \(26 módulos\)/);
   const fromCli = readFileSync(out, 'utf8');
   const fromApi = buildBundle({ entry: join(REPO, 'src', 'frontend', 'main.js'), root: join(REPO, 'src') });
   assert.equal(fromCli, fromApi, 'CLI y API producen el mismo bundle');
