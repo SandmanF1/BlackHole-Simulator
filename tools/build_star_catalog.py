@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# BlackHole/Alone — Relativistic black hole and accretion disk simulator
+# BlackHole Simulator — Relativistic black hole and accretion disk simulator
 # Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
 #
 # This program is free software: you can redistribute it and/or modify
@@ -16,7 +16,7 @@
 # along with this program. If not, see <https://www.gnu.org/licenses/>.
 
 """Conversor offline reproducible de catálogos estelares reales (HYG v3 / Gaia DR3 CSV)
-al formato binario indexado en cubemap BHCAT001 (.bhcat) para BlackHole/Alone (hito R14.1).
+al formato binario indexado en cubemap BHCAT001 (.bhcat) para BlackHole Simulator (hito R14.1).
 
 Ejemplos:
   # Desde catálogo HYG v3 (columnas: ra [horas], dec [grados], mag, ci):

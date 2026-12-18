@@ -1,12 +1,12 @@
-// data-core.js — núcleo del sitio de documentación de BlackHole/Alone (esquema v2).
+// data-core.js — núcleo del sitio de documentación de BlackHole Simulator (esquema v2).
 // 100% offline: cargado vía <script src> sin fetch/CDN. Metadatos, navegación,
 // overview y catálogo; los tres temas (secciones) se añaden desde
 // data-nucleo-fisicas.js, data-interface.js y data-render-visuales.js con
 // window.DOC_SITE.sections.push({...}).
 window.DOC_SITE = {
   "meta": {
-    "brandHtml": "BLACKHOLE <span>/ALONE</span>",
-    "brandPlain": "BlackHole/Alone",
+    "brandHtml": "BLACKHOLE <span>SIMULATOR</span>",
+    "brandPlain": "BlackHole Simulator",
     "subtitle": "Simulación navegable de agujero negro (Schwarzschild · Kerr parametrizado)",
     "pills": [
       {
@@ -54,7 +54,7 @@ window.DOC_SITE = {
   ],
   "overview": {
     "kicker": "AGUJERO NEGRO SCHWARZSCHILD · KERR PARAMETRIZADO",
-    "title": "BlackHole/Alone",
+    "title": "BlackHole Simulator",
     "desc": "Simulación de un agujero negro que se puede pilotar: geodésicas de fotones (captura/escape con b_crit), órbitas temporales de nave con preceso e ISCO en 6M, render WebGPU/WGSL por raymarching con cielo 100% lensado, disco Novikov-Thorne (g, Planck) y post-proceso HDR (bloom + ACES), HUD de física y panel de depuración. Un solo index.html + bundle IIFE, cero dependencias, determinismo verificado por oráculo. Capa Hito 15: disco volumétrico 3D con transferencia radiativa, estrellas espectrales M–B, unidades físicas de display (presets de masa) y laboratorio pedagógico (overlays geométricos, toggles lensado/GR, panel al puntero, export JSON). Hito 20: Kerr parametrizado con a* como parámetro (default a*=0 ⇒ Schwarzschild exacto bit-idéntico), geodésica nula ecuatorial exacta con arrastre de marcos, sombra asimétrica y hook &spin=NNN (límite D1: fuera del plano aproximado). Hito 22: panel de control offline con keybindings editables y persistencia, instrucciones ES y parámetros Schwarzschild/Kerr/masa/calidad en vivo, y fixes P0 de cámara libre (la nave sale de la ecuación) y reloj visual del disco (uTime independiente del estado de la nave). Refactor Web (W0–W4 completado): tres capas independientes physics/render/frontend, render migrado a WebGPU/WGSL con paridad de métricas (W2, a07d78c), suites separadas por capa con contrato de edición independiente (W2.5, 5d90536) y frontend portado a WASM (W3, d44beea: núcleo Rust→wasm32, payload offline embebido y shells JS delgados); 28 módulos en bundle, 32 suites (16/5/8/3) + oráculo 12/212 y gates 780×580 y 1920×1080 verdes con física 13/13 hash intacto.",
     "icon": "●",
     "accent": "#f59e0b",

@@ -2,7 +2,7 @@
   <strong>English</strong> | <a href="README.es.md">Español</a>
 </p>
 
-<h1 align="center">BlackHole / Alone</h1>
+<h1 align="center">BlackHole Simulator</h1>
 
 <p align="center">
   <strong>Native Rust relativistic black hole ray-tracing &amp; visualization engine</strong>
@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3 or later" />
 </p>
 
-**BlackHole/Alone** is a native Rust simulator and rendering engine for rotating (Kerr) black holes. It combines real-time GPU ray-marching with `wgpu`, double-precision (`f64`) CPU offline rendering, GRMHD volume support, and multi-resolution PNG capture.
+**BlackHole Simulator** is a native Rust simulator and rendering engine for rotating (Kerr) black holes. It combines real-time GPU ray-marching with `wgpu`, double-precision (`f64`) CPU offline rendering, GRMHD volume support, and multi-resolution PNG capture.
 
 ## Features
 

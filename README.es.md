@@ -2,7 +2,7 @@
   <a href="README.md">English</a> | <strong>Español</strong>
 </p>
 
-<h1 align="center">BlackHole / Alone</h1>
+<h1 align="center">BlackHole Simulator</h1>
 
 <p align="center">
   <strong>Motor nativo en Rust de trazado de rayos y visualización de agujeros negros relativistas</strong>
@@ -15,7 +15,7 @@
   <img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="Licencia: GPL v3 o posterior" />
 </p>
 
-**BlackHole/Alone** es un simulador y motor de renderizado nativo en Rust para agujeros negros en rotación (métrica de Kerr). Combina trazado de rayos en tiempo real en GPU con `wgpu`, renderizado offline en CPU de doble precisión (`f64`), soporte de volúmenes GRMHD y captura PNG multirresolución.
+**BlackHole Simulator** es un simulador y motor de renderizado nativo en Rust para agujeros negros en rotación (métrica de Kerr). Combina trazado de rayos en tiempo real en GPU con `wgpu`, renderizado offline en CPU de doble precisión (`f64`), soporte de volúmenes GRMHD y captura PNG multirresolución.
 
 ## Características
 

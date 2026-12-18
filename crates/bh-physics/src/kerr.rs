@@ -1,4 +1,4 @@
-// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// BlackHole Simulator — Relativistic black hole and accretion disk simulator
 // Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
 //
 // This program is free software: you can redistribute it and/or modify

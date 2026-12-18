@@ -1,4 +1,4 @@
-// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// BlackHole Simulator — Relativistic black hole and accretion disk simulator
 // Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
 //
 // This program is free software: you can redistribute it and/or modify
@@ -1561,7 +1561,7 @@ impl InteractiveApp {
                     });
             }
             if panel_open {
-                egui::Window::new("BlackHole/Alone")
+                egui::Window::new("BlackHole Simulator")
                     .anchor(egui::Align2::RIGHT_TOP, [-12.0, 12.0])
                     .resizable(true)
                     .default_width(300.0)
@@ -3182,7 +3182,7 @@ impl ApplicationHandler for InteractiveApp {
             return;
         }
         let attrs = Window::default_attributes()
-            .with_title("BlackHole/Alone — Simulador Relativista (Rust/wgpu)")
+            .with_title("BlackHole Simulator — Simulador Relativista (Rust/wgpu)")
             .with_inner_size(PhysicalSize::new(1280u32, 720u32));
         let window = Arc::new(
             event_loop
@@ -3468,7 +3468,7 @@ fn show_help_window(ctx: &egui::Context, open: &mut bool) {
                 ui.label("- Nave: W/S/A/D propulsión, Espacio/X vertical, flechas yaw/pitch, Shift freno. En cámara libre las flechas también orientan.");
                 ui.add_space(6.0);
                 ui.strong("Acerca de");
-                ui.label("BlackHole/Alone — Simulador relativista de agujeros negros y discos de acreción.");
+                ui.label("BlackHole Simulator — Simulador relativista de agujeros negros y discos de acreción.");
                 ui.label("Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1) <favianramirez2@hotmail.com>.");
                 ui.label("Licencia: GNU General Public License v3.0 o posterior (GPL-3.0-or-later).");
                 ui.label("Este programa se entrega SIN GARANTÍA; ni siquiera la garantía implícita de COMERCIABILIDAD o IDONEIDAD PARA UN PROPÓSITO PARTICULAR. Consulta LICENSE o <https://www.gnu.org/licenses/>.");
