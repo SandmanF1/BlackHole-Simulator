@@ -425,3 +425,60 @@ fn analytic_textured_disk_out_73_keeps_full_body_without_hollow_rings() {
         rep.textured_mean_lum
     );
 }
+
+#[test]
+fn live_fluid3d_cloud_evolves_without_nan_and_renders_disk() {
+    let dump = std::env::var_os("BH_DUMP_FLUID3D_PNG").map(std::path::PathBuf::from);
+    let rep = bh_native::probe::probe_live_fluid3d(640, 480, 120, false, dump.as_deref())
+        .expect("probe_live_fluid3d debe inicializar, ejecutar 120 pasos y renderizar");
+    assert!(rep.steps_executed >= 120);
+    assert!(
+        rep.fluid_time_m > 1.0,
+        "tiempo simulado de fluido 3D demasiado bajo: {:.3} M",
+        rep.fluid_time_m
+    );
+    assert_eq!(
+        rep.fluid_non_finite_cells, 0,
+        "celdas NaN/Inf en malla 3D del solver"
+    );
+    assert_eq!(
+        rep.scene_non_finite_pixels, 0,
+        "NaN/Inf detectados en render de LiveFluid3D"
+    );
+    assert!(
+        rep.mass_initial > 10.0,
+        "masa inicial de la nube 3D demasiado baja: {:.3}",
+        rep.mass_initial
+    );
+    assert!(
+        rep.mass_final > rep.mass_initial * 0.20 && rep.mass_final < rep.mass_initial * 2.0,
+        "masa fuera de banda física tras 120 pasos: M0={:.3}, M1={:.3}",
+        rep.mass_initial,
+        rep.mass_final
+    );
+    assert!(
+        rep.mass_inner_final > 5.0,
+        "no hay masa real alrededor de la sombra tras 120 pasos: {:.3}",
+        rep.mass_inner_final
+    );
+    assert!(
+        rep.state_diff_l1 > 1.0,
+        "el estado conservativo 3D no evolucionó respecto a t=0: L1={:.4}",
+        rep.state_diff_l1
+    );
+    assert!(
+        rep.lit_pixels > 500,
+        "emisión 3D demasiado baja alrededor de la sombra: {} px",
+        rep.lit_pixels
+    );
+    assert!(
+        rep.dark_sky_frac > 0.30,
+        "fondo oscuro de cielo perdido en LiveFluid3D: dark_sky_frac={:.4}",
+        rep.dark_sky_frac
+    );
+    assert!(
+        (0.01..=0.14).contains(&rep.black_frac),
+        "sombra fuera de rango en LiveFluid3D: black_frac={:.4}",
+        rep.black_frac
+    );
+}

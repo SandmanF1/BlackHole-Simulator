@@ -27,7 +27,7 @@ struct Cli {
     #[arg(long, default_value_t = 120)]
     frames: u32,
 
-    /// Modo para `--bench`: `analytic` (0), `grmhd` (1) o `fluid2d` (2).
+    /// Modo para `--bench`: `analytic` (0), `grmhd` (1), `fluid2d` (2), `jet` (3), `jet-high` (4), `textured` (5) o `fluid3d` (6).
     #[arg(long, default_value = "analytic")]
     bench_mode: String,
 
@@ -104,6 +104,7 @@ fn main() -> ExitCode {
             "jet" | "3" => 3,
             "jet-high" | "4" => 4,
             "textured" | "5" => 5,
+            "fluid3d" | "6" => 6,
             _ => 0,
         };
         match run_benchmark_mode(cli.width, cli.height, cli.frames, mode, cli.software) {

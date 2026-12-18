@@ -31,15 +31,18 @@ pub enum DiskEvolutionMode {
     Grmhd4D,
     /// Solver hidrodinámico compresible 2D en tiempo real vía Compute Shader WGSL.
     LiveFluid2D,
+    /// Solver hidrodinámico compresible 3D autocontenido en GPU (MUSCL/HLL/SSP-RK2).
+    LiveFluid3D,
     /// Modo prerenderizado en CPU `f64` (perfiles Exacto covariante y Cinematográfico 3D).
     ExactOffline,
 }
 
 impl DiskEvolutionMode {
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 5] = [
         Self::KinematicAnalytic,
         Self::Grmhd4D,
         Self::LiveFluid2D,
+        Self::LiveFluid3D,
         Self::ExactOffline,
     ];
 
@@ -48,6 +51,7 @@ impl DiskEvolutionMode {
             Self::KinematicAnalytic => "Analítico",
             Self::Grmhd4D => "GRMHD",
             Self::LiveFluid2D => "Fluido 2D",
+            Self::LiveFluid3D => "Fluido 3D",
             Self::ExactOffline => "Prerenderizado",
         }
     }
@@ -57,6 +61,7 @@ impl DiskEvolutionMode {
             Self::KinematicAnalytic => "Disco analítico Novikov–Thorne con advección Kerr",
             Self::Grmhd4D => "Volumen GRMHD 3D/4D (.bhvol)",
             Self::LiveFluid2D => "Hidrodinámica compresible 2D (α-viscosidad, Kerr)",
+            Self::LiveFluid3D => "Hidrodinámica compresible 3D en GPU (MUSCL/HLL/SSP-RK2)",
             Self::ExactOffline => "Prerenderizado offline en CPU f64 (Kerr 3D RK45)",
         }
     }
@@ -248,6 +253,71 @@ impl FluidInitialState {
     }
 }
 
+/// Condición inicial física del solver hidrodinámico 3D (`LiveFluid3D`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Fluid3DScenario {
+    /// Nube 3D irregular fuera del centro con órbita inclinada y turbulencia interna.
+    #[default]
+    TurbulentCloud,
+    /// Dos nubes asimétricas en trayectorias cruzadas que colisionan y circularizan.
+    CloudCollision,
+    /// Toro grueso perturbado en órbita alrededor del agujero negro.
+    PerturbedTorus,
+}
+
+impl Fluid3DScenario {
+    pub const ALL: [Self; 3] = [Self::TurbulentCloud, Self::CloudCollision, Self::PerturbedTorus];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::TurbulentCloud => "Nube turbulenta",
+            Self::CloudCollision => "Colisión de nubes",
+            Self::PerturbedTorus => "Toro perturbado",
+        }
+    }
+
+    pub fn as_shader_id(self) -> u32 {
+        match self {
+            Self::TurbulentCloud => 0,
+            Self::CloudCollision => 1,
+            Self::PerturbedTorus => 2,
+        }
+    }
+}
+
+/// Resolución de la malla cartesiana 3D del solver `LiveFluid3D`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum Fluid3DResolution {
+    Compact96x36,
+    #[default]
+    Default128x48,
+    High160x64,
+}
+
+impl Fluid3DResolution {
+    pub const ALL: [Self; 3] = [
+        Self::Compact96x36,
+        Self::Default128x48,
+        Self::High160x64,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Compact96x36 => "96×36",
+            Self::Default128x48 => "128×48",
+            Self::High160x64 => "160×64",
+        }
+    }
+
+    pub fn dims(self) -> [u32; 3] {
+        match self {
+            Self::Compact96x36 => [96, 96, 36],
+            Self::Default128x48 => [128, 128, 48],
+            Self::High160x64 => [160, 160, 64],
+        }
+    }
+}
+
 /// Modo de fondo estelar.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum StarBackgroundMode {
@@ -332,6 +402,16 @@ pub struct AdvancedParams {
     pub grmhd_emission: GrmhdEmissionModel,
     /// Condición inicial de `LiveFluid2D` (Supernova/Nebulosa fallback vs Disco Kepleriano).
     pub fluid_init: FluidInitialState,
+    /// Escenario físico inicial de `LiveFluid3D`.
+    pub fluid3d_scenario: Fluid3DScenario,
+    /// Resolución de la malla 3D (`96×36`, `128×48`, `160×64`).
+    pub fluid3d_resolution: Fluid3DResolution,
+    /// Pasos de fluido ejecutados por frame (`0..=8`, default `2`).
+    pub fluid3d_steps_per_frame: u32,
+    /// Modulación del enfriamiento radiativo (`0.0..=1.0`, default `0.35`).
+    pub fluid3d_cooling: f64,
+    /// Índice adiabático configurable (`5/3` default o `4/3`).
+    pub fluid3d_gamma: f64,
     /// Fondo estelar: catálogo real `.bhcat` vs procedural.
     pub star_background: StarBackgroundMode,
     /// Exposición/ganancia del catálogo estelar real (`0.2`–`4.0`).
@@ -409,6 +489,11 @@ impl Default for AdvancedParams {
             render_scale: 1.0,
             grmhd_emission: GrmhdEmissionModel::ThermalPlanck,
             fluid_init: FluidInitialState::SupernovaFallback,
+            fluid3d_scenario: Fluid3DScenario::TurbulentCloud,
+            fluid3d_resolution: Fluid3DResolution::Default128x48,
+            fluid3d_steps_per_frame: 2,
+            fluid3d_cooling: 0.35,
+            fluid3d_gamma: 5.0 / 3.0,
             star_background: StarBackgroundMode::RealCatalog,
             star_exposure: 1.25,
             galactic_band: true,
@@ -525,6 +610,28 @@ impl Settings {
             return Err(format!(
                 "settings.advanced.ref_mass_sun debe ser finito > 0: {}",
                 self.advanced.ref_mass_sun
+            ));
+        }
+        if self.advanced.fluid3d_steps_per_frame > 8 {
+            return Err(format!(
+                "settings.advanced.fluid3d_steps_per_frame fuera de 0..=8: {}",
+                self.advanced.fluid3d_steps_per_frame
+            ));
+        }
+        if !self.advanced.fluid3d_cooling.is_finite()
+            || !(0.0..=1.0).contains(&self.advanced.fluid3d_cooling)
+        {
+            return Err(format!(
+                "settings.advanced.fluid3d_cooling fuera de [0, 1]: {}",
+                self.advanced.fluid3d_cooling
+            ));
+        }
+        if !self.advanced.fluid3d_gamma.is_finite()
+            || !(1.2..=2.0).contains(&self.advanced.fluid3d_gamma)
+        {
+            return Err(format!(
+                "settings.advanced.fluid3d_gamma fuera de [1.2, 2.0]: {}",
+                self.advanced.fluid3d_gamma
             ));
         }
         Ok(())

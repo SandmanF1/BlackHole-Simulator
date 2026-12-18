@@ -12,9 +12,10 @@ use bh_physics::kerr::horizon_r as kerr_horizon_r;
 use bh_physics::vec::{v_cross, v_dot, v_len, v_norm_or_zero};
 use bh_render::camera::look_at;
 use bh_render::pipeline::{
-    create_offscreen_target, encode_readback, half_to_f32, strip_row_padding, ReadbackBuffer,
-    Renderer,
+    create_offscreen_target, encode_readback, encode_readback_3d, half_to_f32, strip_row_padding,
+    ReadbackBuffer, Renderer,
 };
+use bh_render::fluid3d::{dt_for_dims, FLUID3D_R_XY, FLUID3D_R_Z};
 use bh_render::uniforms::SceneUniforms;
 
 /// Métricas de un frame renderizado (paridad exacta con `publishMask` de `src/frontend/main.js`).
@@ -429,7 +430,7 @@ pub fn run_benchmark_mode(
     } else {
         AA_SUPERSAMPLE_DEFAULT
     };
-    let renderer = Renderer::new(
+    let mut renderer = Renderer::new(
         &gpu.device,
         &gpu.queue,
         wgpu::TextureFormat::Rgba8Unorm,
@@ -464,14 +465,37 @@ pub fn run_benchmark_mode(
         // Analítico → Texturizado con disco exterior amplio (73 M).
         uniforms.u_grmhd_blend[2] = 1.0;
         uniforms.u_disk_out = 73.0;
+    } else if mode == 6 {
+        // Fluido 3D: Nube turbulenta, 128×48, 2 pasos/frame.
+        uniforms.u_grmhd_enabled = 3.0;
+        uniforms.u_grmhd_params = [FLUID3D_R_XY, FLUID3D_R_Z, 0.0, 0.45];
+        uniforms.u_grmhd_blend[2] = 0.0;
+        uniforms.u_spin = 0.7;
+        uniforms.u_horizon_r = kerr_horizon_r(0.7, M).map_err(|e| format!("kerr_horizon_r: {e}"))?
+            as f32;
+        renderer
+            .fluid3d_mut()
+            .reset(&gpu.device, &gpu.queue, 0, 0.7, 5.0 / 3.0);
+        renderer.fluid3d_mut().pack(&gpu.device, &gpu.queue);
     }
 
     // Warmup (2 frames) para estabilizar caches y pipelines en GPU.
+    let dt3d = dt_for_dims(renderer.fluid3d().dims());
     for _ in 0..2 {
         if mode == 2 {
             renderer
                 .fluid2d()
                 .step(&gpu.device, &gpu.queue, 0.2, 0.0, 0.5, 0.06, 0.35, true, None);
+        } else if mode == 6 {
+            renderer.fluid3d_mut().step(
+                &gpu.device,
+                &gpu.queue,
+                dt3d,
+                0.7,
+                0.35,
+                5.0 / 3.0,
+            );
+            renderer.fluid3d_mut().pack(&gpu.device, &gpu.queue);
         }
         let mut enc = gpu
             .device
@@ -500,6 +524,18 @@ pub fn run_benchmark_mode(
                 true,
                 None,
             );
+        } else if mode == 6 {
+            for _ in 0..2 {
+                renderer.fluid3d_mut().step(
+                    &gpu.device,
+                    &gpu.queue,
+                    dt3d,
+                    0.7,
+                    0.35,
+                    5.0 / 3.0,
+                );
+            }
+            renderer.fluid3d_mut().pack(&gpu.device, &gpu.queue);
         }
         let mut enc = gpu
             .device
@@ -1033,6 +1069,207 @@ pub fn probe_grmhd_4d_sequence(
         dark_sky_frac: dark_b,
         black_frac: bf_b,
         rgb_diff_rms: rms,
+    })
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Fluid3DProbeReport {
+    pub steps_executed: u32,
+    pub fluid_time_m: f64,
+    pub fluid_non_finite_cells: usize,
+    pub scene_non_finite_pixels: usize,
+    pub mass_initial: f64,
+    pub mass_final: f64,
+    pub mass_inner_final: f64,
+    pub state_diff_l1: f64,
+    pub dark_sky_frac: f64,
+    pub black_frac: f64,
+    pub lit_pixels: usize,
+}
+
+/// Sonda headless para `LiveFluid3D` (`Nube turbulenta`): inicializa en GPU, avanza `total_steps`
+/// pasos SSP-RK2, verifica estabilidad/evolución del estado y renderiza el volumen.
+pub fn probe_live_fluid3d(
+    width: u32,
+    height: u32,
+    total_steps: u32,
+    force_software: bool,
+    out_png: Option<&Path>,
+) -> Result<Fluid3DProbeReport, String> {
+    let gpu = init_headless_gpu(force_software)?;
+    let mut renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        1,
+    );
+    let spin = 0.7_f32;
+    let gamma = 5.0_f32 / 3.0;
+    let cooling = 0.35_f32;
+    renderer
+        .fluid3d_mut()
+        .reset(&gpu.device, &gpu.queue, 0, spin, gamma);
+
+    let read_state = |renderer: &Renderer| -> Result<(Vec<f32>, f64, f64, usize), String> {
+        let [nx, ny, nz] = renderer.fluid3d().dims();
+        let (tex_a, tex_b) = renderer.fluid3d().current_state_textures();
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bh-fluid3d-rb"),
+            });
+        let rb_a = encode_readback_3d(&gpu.device, &mut enc, tex_a, nx, ny, nz, 16);
+        let rb_b = encode_readback_3d(&gpu.device, &mut enc, tex_b, nx, ny, nz, 16);
+        gpu.queue.submit(Some(enc.finish()));
+        let raw_a = map_readback_sync(&gpu.device, &rb_a)?;
+        let raw_b = map_readback_sync(&gpu.device, &rb_b)?;
+        let cells = (nx as usize) * (ny as usize) * (nz as usize);
+        let mut flat = Vec::with_capacity(cells * 8);
+        let mut nf = 0usize;
+        let dx = f64::from(2.0 * FLUID3D_R_XY / nx as f32);
+        let dy = f64::from(2.0 * FLUID3D_R_XY / ny as f32);
+        let dz = f64::from(2.0 * FLUID3D_R_Z / nz as f32);
+        let cell_vol = dx * dy * dz;
+        let mut mass = 0.0_f64;
+        let mut mass_inner = 0.0_f64;
+        let r_xy = f64::from(FLUID3D_R_XY);
+        let r_z = f64::from(FLUID3D_R_Z);
+        let mut idx = 0usize;
+        for iz in 0..nz as usize {
+            let z = ((iz as f64 + 0.5) / nz as f64 * 2.0 - 1.0) * r_z;
+            for iy in 0..ny as usize {
+                let y = ((iy as f64 + 0.5) / ny as f64 * 2.0 - 1.0) * r_xy;
+                for ix in 0..nx as usize {
+                    let x = ((ix as f64 + 0.5) / nx as f64 * 2.0 - 1.0) * r_xy;
+                    let mut v = [0.0_f32; 8];
+                    for c in 0..4 {
+                        let off = idx * 16 + c * 4;
+                        let va = f32::from_le_bytes([
+                            raw_a[off],
+                            raw_a[off + 1],
+                            raw_a[off + 2],
+                            raw_a[off + 3],
+                        ]);
+                        let vb = f32::from_le_bytes([
+                            raw_b[off],
+                            raw_b[off + 1],
+                            raw_b[off + 2],
+                            raw_b[off + 3],
+                        ]);
+                        v[c] = va;
+                        v[c + 4] = vb;
+                        if !va.is_finite() || !vb.is_finite() {
+                            nf += 1;
+                        }
+                    }
+                    let rho = f64::from(v[0]);
+                    if rho.is_finite() {
+                        mass += rho * cell_vol;
+                        let rr = (x * x + y * y + z * z).sqrt();
+                        if rr < 22.0 {
+                            mass_inner += rho * cell_vol;
+                        }
+                    }
+                    flat.extend_from_slice(&v);
+                    idx += 1;
+                }
+            }
+        }
+        Ok((flat, mass, mass_inner, nf))
+    };
+
+    let (state0, mass_initial, _, nf0) = read_state(&renderer)?;
+    let dt = dt_for_dims(renderer.fluid3d().dims());
+    for _ in 0..total_steps {
+        renderer
+            .fluid3d_mut()
+            .step(&gpu.device, &gpu.queue, dt, spin, cooling, gamma);
+    }
+    let (state1, mass_final, mass_inner_final, nf1) = read_state(&renderer)?;
+    let state_diff_l1: f64 = state0
+        .iter()
+        .zip(state1.iter())
+        .map(|(a, b)| (f64::from(*a) - f64::from(*b)).abs())
+        .sum();
+    renderer.fluid3d_mut().pack(&gpu.device, &gpu.queue);
+
+    let (out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-fluid3d-scene-out",
+    );
+    let mut u = SceneUniforms::default_for_resolution(width, height);
+    u.u_spin = spin;
+    u.u_horizon_r = kerr_horizon_r(f64::from(spin), M)
+        .map_err(|e| format!("kerr_horizon_r: {e}"))? as f32;
+    u.u_grmhd_enabled = 3.0;
+    u.u_grmhd_params = [FLUID3D_R_XY, FLUID3D_R_Z, 0.0, 0.45];
+    u.u_grmhd_blend[2] = 0.0;
+
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("bh-fluid3d-scene-enc"),
+        });
+    renderer.render_to_view(&gpu.queue, &mut enc, &out_view, &u);
+    let img_rb = encode_readback(&gpu.device, &mut enc, &out_tex, width, height, 4);
+    let (scene_tex, sw, sh) = renderer.scene_texture();
+    let hdr_rb = encode_readback(&gpu.device, &mut enc, scene_tex, sw, sh, 8);
+    gpu.queue.submit(Some(enc.finish()));
+    let img = map_readback_sync(&gpu.device, &img_rb)?;
+    let hdr_raw = map_readback_sync(&gpu.device, &hdr_rb)?;
+    if let Some(path) = out_png {
+        write_png(path, width, height, &img)?;
+    }
+
+    let mut scene_nf = 0usize;
+    let mut cap = 0usize;
+    for px in hdr_raw.as_chunks::<8>().0 {
+        let mut bad = false;
+        let mut alpha = 1.0_f32;
+        for c in 0..4 {
+            let v = half_to_f32(u16::from_le_bytes([px[c * 2], px[c * 2 + 1]]));
+            if !v.is_finite() {
+                bad = true;
+            } else if c == 3 {
+                alpha = v;
+            }
+        }
+        if bad {
+            scene_nf += 1;
+        }
+        if alpha < 0.5 {
+            cap += 1;
+        }
+    }
+    let total = (width as usize) * (height as usize);
+    let mut lit = 0usize;
+    let mut dark = 0usize;
+    for px in img.as_chunks::<4>().0 {
+        let m = px[0].max(px[1]).max(px[2]);
+        if m > 20 {
+            lit += 1;
+        }
+        if m < 25 {
+            dark += 1;
+        }
+    }
+    Ok(Fluid3DProbeReport {
+        steps_executed: total_steps,
+        fluid_time_m: f64::from(dt) * f64::from(total_steps),
+        fluid_non_finite_cells: nf0 + nf1,
+        scene_non_finite_pixels: scene_nf,
+        mass_initial,
+        mass_final,
+        mass_inner_final,
+        state_diff_l1,
+        dark_sky_frac: dark as f64 / total.max(1) as f64,
+        black_frac: cap as f64 / total.max(1) as f64,
+        lit_pixels: lit,
     })
 }
 

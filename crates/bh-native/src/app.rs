@@ -15,9 +15,10 @@ use bh_frontend_core::presets::{
     builtin_astrophysical_presets, AstrophysicalProfile, PresetCamera, UserProfileStore,
 };
 use bh_frontend_core::settings::{
-    format_geom_time_physical, DiskEvolutionMode, ExactMatterSource, FluidInitialState,
-    GalacticTint, GasVisualStyle, GrmhdEmissionModel, PrerenderProfile, Settings,
-    StarBackgroundMode, TonemapMode, TIME_SPEED_MAX_M_PER_S, TIME_SPEED_PRESETS,
+    format_geom_time_physical, DiskEvolutionMode, ExactMatterSource, Fluid3DResolution,
+    Fluid3DScenario, FluidInitialState, GalacticTint, GasVisualStyle, GrmhdEmissionModel,
+    PrerenderProfile, Settings, StarBackgroundMode, TonemapMode, TIME_SPEED_MAX_M_PER_S,
+    TIME_SPEED_PRESETS,
 };
 use bh_grmhd::{generate_grmhd_preset_sequence, BhVolSequence, GrmhdPreset};
 use bh_physics::config::{
@@ -223,6 +224,14 @@ struct InteractiveApp {
     fluid_reset_pending: bool,
     fluid_time_m: f64,
     fluid_preevolve_remaining_m: f64,
+    fluid3d_reset_pending: bool,
+    fluid3d_pending_steps: u32,
+    fluid3d_time_m: f64,
+    fluid3d_step: u64,
+    fluid3d_last_scenario: Option<u32>,
+    fluid3d_last_spin: Option<f32>,
+    fluid3d_last_gamma: Option<f32>,
+    fluid3d_last_dims: Option<[u32; 3]>,
     builtin_presets: Vec<AstrophysicalProfile>,
     user_profiles: UserProfileStore,
     new_profile_name: String,
@@ -314,6 +323,14 @@ impl InteractiveApp {
             fluid_reset_pending: true,
             fluid_time_m: 0.0,
             fluid_preevolve_remaining_m: 0.0,
+            fluid3d_reset_pending: true,
+            fluid3d_pending_steps: 0,
+            fluid3d_time_m: 0.0,
+            fluid3d_step: 0,
+            fluid3d_last_scenario: None,
+            fluid3d_last_spin: None,
+            fluid3d_last_gamma: None,
+            fluid3d_last_dims: None,
             builtin_presets: builtin_astrophysical_presets(),
             user_profiles: load_user_profiles(),
             new_profile_name: String::new(),
@@ -388,6 +405,8 @@ impl InteractiveApp {
             }
         } else if self.settings.evolution_mode == DiskEvolutionMode::LiveFluid2D {
             self.fluid_reset_pending = true;
+        } else if self.settings.evolution_mode == DiskEvolutionMode::LiveFluid3D {
+            self.fluid3d_reset_pending = true;
         }
         save_settings(&self.settings);
         self.status_msg = format!("Perfil aplicado: {}", profile.name);
@@ -754,11 +773,19 @@ impl InteractiveApp {
             DiskEvolutionMode::KinematicAnalytic | DiskEvolutionMode::ExactOffline => 0.0,
             DiskEvolutionMode::Grmhd4D => 1.0,
             DiskEvolutionMode::LiveFluid2D => 2.0,
+            DiskEvolutionMode::LiveFluid3D => 3.0,
         };
         if let Some(gpu) = self.gpu.as_ref() {
             let hdr = gpu.renderer.grmhd_header();
             let op = adv.gas_opacity.clamp(0.05, 2.5) as f32;
-            if self.settings.evolution_mode == DiskEvolutionMode::LiveFluid2D {
+            if self.settings.evolution_mode == DiskEvolutionMode::LiveFluid3D {
+                u.u_grmhd_params = [
+                    bh_render::fluid3d::FLUID3D_R_XY,
+                    bh_render::fluid3d::FLUID3D_R_Z,
+                    0.0,
+                    op,
+                ];
+            } else if self.settings.evolution_mode == DiskEvolutionMode::LiveFluid2D {
                 let r_plus_geom = kerr_horizon_r(self.settings.spin, 1.0).unwrap_or(2.0);
                 let r_min_grid = (1.05 * r_plus_geom).max(1.10);
                 let r_max_grid = adv.disk_out.clamp(12.0, 42.0);
@@ -986,6 +1013,58 @@ impl InteractiveApp {
                     }
                 }
             }
+
+            if self.settings.evolution_mode == DiskEvolutionMode::LiveFluid3D {
+                if let Some(gpu) = self.gpu.as_mut() {
+                    let GpuWindowState {
+                        device,
+                        queue,
+                        renderer,
+                        ..
+                    } = gpu;
+                    let dims = self.settings.advanced.fluid3d_resolution.dims();
+                    renderer.ensure_fluid3d_resolution(device, dims);
+                    let scenario = self.settings.advanced.fluid3d_scenario.as_shader_id();
+                    let spin = self.settings.spin as f32;
+                    let gamma = self.settings.advanced.fluid3d_gamma as f32;
+                    let need_reset = self.fluid3d_reset_pending
+                        || self.fluid3d_last_scenario != Some(scenario)
+                        || self.fluid3d_last_spin != Some(spin)
+                        || self.fluid3d_last_gamma != Some(gamma)
+                        || self.fluid3d_last_dims != Some(dims);
+                    if need_reset {
+                        renderer.fluid3d_mut().reset(device, queue, scenario, spin, gamma);
+                        self.fluid3d_reset_pending = false;
+                        self.fluid3d_pending_steps = 0;
+                        self.fluid3d_time_m = 0.0;
+                        self.fluid3d_step = 0;
+                        self.fluid3d_last_scenario = Some(scenario);
+                        self.fluid3d_last_spin = Some(spin);
+                        self.fluid3d_last_gamma = Some(gamma);
+                        self.fluid3d_last_dims = Some(dims);
+                    }
+                    let steps_per_frame = self.settings.advanced.fluid3d_steps_per_frame.min(8);
+                    let n_steps = if self.fluid3d_pending_steps > 0 {
+                        let n = self.fluid3d_pending_steps.min(50);
+                        self.fluid3d_pending_steps -= n;
+                        n
+                    } else if self.paused {
+                        0
+                    } else {
+                        steps_per_frame
+                    };
+                    if n_steps > 0 {
+                        let dt = bh_render::fluid3d::dt_for_dims(dims);
+                        let cooling = self.settings.advanced.fluid3d_cooling as f32;
+                        for _ in 0..n_steps {
+                            renderer.fluid3d_mut().step(device, queue, dt, spin, cooling, gamma);
+                            self.fluid3d_time_m += f64::from(dt);
+                            self.fluid3d_step += 1;
+                        }
+                    }
+                    renderer.fluid3d_mut().pack(device, queue);
+                }
+            }
         }
 
         // Sondear si terminó el render CPU f64 en segundo plano
@@ -1059,6 +1138,8 @@ impl InteractiveApp {
         let mut fluid_inject_held = false;
         let mut fluid_reset_req = false;
         let mut fluid_preevolve_req = false;
+        let mut fluid3d_reset_req = false;
+        let mut fluid3d_advance_req = false;
         let mut panel_tab = self.panel_tab;
         let mut apply_profile_req: Option<AstrophysicalProfile> = None;
         let mut save_user_profile_req = false;
@@ -1069,6 +1150,8 @@ impl InteractiveApp {
         let active_profile_id = self.active_profile_id.clone();
         let fluid_time_m = self.fluid_time_m;
         let fluid_preevolve_rem = self.fluid_preevolve_remaining_m;
+        let fluid3d_time_m = self.fluid3d_time_m;
+        let fluid3d_step = self.fluid3d_step;
         let mut sim_time_m = self.visual_time;
         let mut grmhd_loop = self.grmhd_loop;
         let mut grmhd_path_input = self.grmhd_path_input.clone();
@@ -2144,6 +2227,81 @@ impl InteractiveApp {
                                 }
                             ));
                         }
+                        if settings.evolution_mode == DiskEvolutionMode::LiveFluid3D {
+                            ui.separator();
+                            ui.strong("Fluido 3D");
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Escenario:");
+                                for sc in Fluid3DScenario::ALL {
+                                    if ui
+                                        .selectable_label(
+                                            settings.advanced.fluid3d_scenario == sc,
+                                            sc.label(),
+                                        )
+                                        .clicked()
+                                    {
+                                        settings.advanced.fluid3d_scenario = sc;
+                                        fluid3d_reset_req = true;
+                                    }
+                                }
+                            });
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Resolución:");
+                                for res in Fluid3DResolution::ALL {
+                                    if ui
+                                        .selectable_label(
+                                            settings.advanced.fluid3d_resolution == res,
+                                            res.label(),
+                                        )
+                                        .clicked()
+                                    {
+                                        settings.advanced.fluid3d_resolution = res;
+                                        fluid3d_reset_req = true;
+                                    }
+                                }
+                            });
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Gamma:");
+                                for (g, lbl) in [
+                                    (5.0_f64 / 3.0, "5/3"),
+                                    (4.0_f64 / 3.0, "4/3"),
+                                ] {
+                                    let selected =
+                                        (settings.advanced.fluid3d_gamma - g).abs() < 1e-4;
+                                    if ui.selectable_label(selected, lbl).clicked() {
+                                        settings.advanced.fluid3d_gamma = g;
+                                        fluid3d_reset_req = true;
+                                    }
+                                }
+                            });
+                            ui.add(
+                                egui::Slider::new(
+                                    &mut settings.advanced.fluid3d_steps_per_frame,
+                                    0..=8,
+                                )
+                                .text("Pasos/frame"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.fluid3d_cooling, 0.0..=1.0)
+                                    .text("Enfriamiento"),
+                            );
+                            ui.add(
+                                egui::Slider::new(&mut settings.advanced.gas_opacity, 0.05..=2.0)
+                                    .text("Opacidad"),
+                            );
+                            ui.horizontal(|ui| {
+                                if ui.button("Reiniciar").clicked() {
+                                    fluid3d_reset_req = true;
+                                }
+                                if ui.button("+50 pasos").clicked() {
+                                    fluid3d_advance_req = true;
+                                }
+                            });
+                            ui.small(format!(
+                                "t_fluid = {:.1} M · paso {}",
+                                fluid3d_time_m, fluid3d_step
+                            ));
+                        }
                         if settings.evolution_mode == DiskEvolutionMode::ExactOffline {
                             ui.separator();
                             ui.strong("Prerenderizado");
@@ -2801,6 +2959,15 @@ impl InteractiveApp {
             self.fluid_reset_pending = true;
             self.status_msg = "Disco hidrodinámico 2D reiniciado".to_string();
         }
+        if fluid3d_reset_req {
+            self.fluid3d_reset_pending = true;
+            self.fluid3d_pending_steps = 0;
+            self.status_msg = "Fluido 3D reiniciado".to_string();
+        }
+        if fluid3d_advance_req {
+            self.fluid3d_pending_steps = self.fluid3d_pending_steps.saturating_add(50);
+            self.status_msg = "Avanzando Fluido 3D +50 pasos".to_string();
+        }
         if let Some(pr) = preset_req {
             self.load_grmhd_preset(pr);
         }
@@ -3184,11 +3351,12 @@ fn show_help_window(ctx: &egui::Context, open: &mut bool) {
         .show(ctx, |ui| {
             egui::ScrollArea::vertical().max_height(500.0).show(ui, |ui| {
                 ui.strong("Simulación");
-                ui.label("- Modo: Analítico (disco delgado con advección Kerr), GRMHD (.bhvol 3D/4D), Fluido 2D (solver hidrodinámico) o Prerenderizado (render CPU f64).");
+                ui.label("- Modo: Analítico (disco delgado con advección Kerr), GRMHD (.bhvol 3D/4D), Fluido 2D (solver hidrodinámico), Fluido 3D (hidrodinámica compresible 3D en GPU) o Prerenderizado (render CPU f64).");
                 ui.label("- Estilo: Planck (cuerpo negro), Texturizado (textura volumétrica sobre color Planck) o EHT (mapa de falso color bolométrico).");
                 ui.label("- Velocidad [M/s], presets de velocidad, t=0, Pausa [P], Overlays [O], Colocar sonda (clic derecho en el visor) y Quitar.");
                 ui.label("- En GRMHD: preset, emisión (Planck o sincrotrón térmico), bucle, timeline, carga .bhvol y parámetros de malla.");
                 ui.label("- En Fluido 2D: origen (supernova o disco kepleriano), viscosidad, tasa de acreción, radio de inyección, opacidad, flujo grumoso, inyectar, avanzar y reiniciar.");
+                ui.label("- En Fluido 3D: escenario (nube turbulenta, colisión de nubes o toro perturbado), resolución de malla, Gamma (5/3 o 4/3), pasos/frame, enfriamiento, opacidad, Reiniciar y +50 pasos; muestra t_fluid y paso actual.");
                 ui.add_space(6.0);
                 ui.strong("Prerenderizado");
                 ui.label("- Perfil Exacto: geodésicas nulas Kerr RK45 f64, disco Novikov–Thorne o volumen GRMHD, radiación de retorno opcional.");

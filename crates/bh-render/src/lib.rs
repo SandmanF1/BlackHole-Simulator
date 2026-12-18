@@ -5,6 +5,7 @@
 
 pub mod camera;
 pub mod fluid2d;
+pub mod fluid3d;
 pub mod pipeline;
 pub mod star_catalog;
 pub mod uniforms;
@@ -20,10 +21,11 @@ pub mod shaders {
     pub const BLUR_WGSL: &str = include_str!("../../../assets/shaders/blur.wgsl");
     pub const COMPOSE_WGSL: &str = include_str!("../../../assets/shaders/compose.wgsl");
     pub const FLUID2D_STEP_WGSL: &str = include_str!("../../../assets/shaders/fluid2d_step.wgsl");
+    pub const FLUID3D_WGSL: &str = include_str!("../../../assets/shaders/fluid3d.wgsl");
 }
 
-/// Devuelve los 6 shaders WGSL embebidos (5 pasadas render incluyendo AMD FFX Denoiser + 1 compute fluido 2D).
-pub fn shader_sources() -> [&'static str; 6] {
+/// Devuelve los 7 shaders WGSL embebidos (5 pasadas render incluyendo AMD FFX Denoiser + compute fluidos 2D/3D).
+pub fn shader_sources() -> [&'static str; 7] {
     [
         shaders::SCENE_WGSL,
         shaders::FFX_DENOISE_WGSL,
@@ -31,6 +33,7 @@ pub fn shader_sources() -> [&'static str; 6] {
         shaders::BLUR_WGSL,
         shaders::COMPOSE_WGSL,
         shaders::FLUID2D_STEP_WGSL,
+        shaders::FLUID3D_WGSL,
     ]
 }
 
