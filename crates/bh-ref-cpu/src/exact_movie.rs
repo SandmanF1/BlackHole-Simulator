@@ -1140,16 +1140,16 @@ fn eval_cinematic_billows(
     let wx1 = fbm3_cine(u_x * 0.48 + 3.1, u_y * 0.48 - 2.4, u_r * 0.35 + u_z * 0.25, 2) - 0.5;
     let wy1 = fbm3_cine(u_x * 0.48 - 5.7, u_y * 0.48 + 4.3, u_r * 0.35 - u_z * 0.25, 2) - 0.5;
     let wr1 = fbm3_cine(u_x * 0.55 + 1.9, u_y * 0.55 + 6.1, u_r * 0.42 + u_z * 0.20, 2) - 0.5;
-    let qx = u_x + 1.15 * wx1;
-    let qy = u_y + 1.15 * wy1;
-    let qr = u_r + 1.90 * wr1;
-    let qz = u_z + 0.65 * (fbm3_cine(qx * 0.6, qy * 0.6, qr * 0.4 + 2.7, 2) - 0.5);
+    let qx = u_x + 0.58 * wx1;
+    let qy = u_y + 0.58 * wy1;
+    let qr = u_r + 0.95 * wr1;
+    let qz = u_z + 0.28 * (fbm3_cine(qx * 0.6, qy * 0.6, qr * 0.4 + 2.7, 2) - 0.5);
 
     // 3 octavas continuas alineadas al flujo (sin burbujas ni vértices celulares).
     let n_macro = fbm3_cine(qx * 0.55, qy * 0.55, qr * 0.85 + qz * 0.35, 3);
-    let n_med = fbm3_cine(qx * 1.35 + 7.3, qy * 1.35 - 4.1, qr * 1.95 + qz * 0.70, 3);
-    let n_wisp = ridged_fbm3_cine(qx * 2.4 - 3.9, qy * 2.4 + 5.2, qr * 3.4 + qz * 1.15, 2);
-    let turb = (0.48 * n_macro + 0.32 * n_med + 0.20 * n_wisp).clamp(0.0, 1.0);
+    let n_med = fbm3_cine(qx * 1.15 + 7.3, qy * 1.15 - 4.1, qr * 1.66 + qz * 0.60, 3);
+    let n_wisp = ridged_fbm3_cine(qx * 2.05 - 3.9, qy * 2.05 + 5.2, qr * 2.90 + qz * 0.98, 2);
+    let turb = (0.62 * n_macro + 0.24 * n_med + 0.14 * n_wisp).clamp(0.0, 1.0);
     let puff_density = smoothstep_f64(0.30, 0.82, turb).powf(1.45);
     let gap = (1.0 - smoothstep_f64(0.26, 0.74, turb)).clamp(0.0, 1.0);
     let macro_puff = smoothstep_f64(0.28, 0.80, n_macro);
@@ -1212,9 +1212,9 @@ fn eval_shared_fluid_macro(
         let wr = fbm3_cine(ax * 1.4 + 5.2, ay * 1.4 - 2.9, ar * 0.30 + az * 0.30, 2) - 0.5;
         let wz = fbm3_cine(ax * 1.3 - 4.1, ay * 1.3 + 7.3, ar * 0.24 + cyc * 1.7, 2) - 0.5;
 
-        let qx = ax + 0.52 * wx;
-        let qy = ay + 0.52 * wy;
-        let qr = ar + 1.85 * wr;
+        let qx = ax + 0.30 * wx;
+        let qy = ay + 0.30 * wy;
+        let qr = ar + 1.05 * wr;
 
         let arm_p = 0.5 + 0.5 * (2.0 * phi_flow + 1.4 * wr).sin();
         let arm_s = 0.5 + 0.5 * (3.0 * phi_flow - 1.1 * wx).sin();
@@ -1259,7 +1259,7 @@ fn eval_shared_fluid_macro(
     };
 
     // Borde exterior perturbado por el mismo campo fluido (extensión orgánica de los brazos)
-    let r_out_local = r_out * (0.84 + 0.32 * f_macro);
+    let r_out_local = r_out * (0.90 + 0.20 * f_macro);
     if r_cyl > r_out_local {
         return None;
     }
@@ -1273,7 +1273,7 @@ fn eval_shared_fluid_macro(
     } else {
         1.0
     };
-    let z_mid = h_cloud * 0.28 * wz;
+    let z_mid = h_cloud * 0.14 * wz;
     let z_rel = z - z_mid;
 
     Some(SharedFluidMacro {
@@ -1313,7 +1313,7 @@ fn sample_cinematic_density_coarse(
     let r_turb = smoothstep_f64(r_in + 1.0 * cfg.mass, r_in + 14.0 * cfg.mass, r_cyl);
     let outer_env = (1.0 - smoothstep_f64(0.35, 1.0, m.r_norm)).powf(1.9);
     let edge_thin = 0.28 + 0.72 * m.outer_fade;
-    let height_bulge = 0.72 + 0.52 * m.puff_macro;
+    let height_bulge = 0.80 + 0.34 * m.puff_macro;
     let h_cloud_local = m.h_cloud * height_bulge * edge_thin;
     let z_cloud_rel = m.z_rel - m.h_cloud * 0.30 * (m.puff_macro - 0.5);
     let v_core = (-0.5 * (m.z_rel / (0.88 * m.h_core)).powi(2)).exp();
@@ -1412,7 +1412,7 @@ fn sample_cinematic_layers(
 
     // Altura local abultada por macro-cúmulos (cordilleras elevadas y canales más bajos).
     let edge_thin = 0.28 + 0.72 * m.outer_fade;
-    let height_bulge = 0.72 + 0.52 * m.puff_macro;
+    let height_bulge = 0.80 + 0.34 * m.puff_macro;
     let z_cloud_rel = m.z_rel - m.h_cloud * 0.30 * (m.puff_macro - 0.5);
     let h_cloud_local = m.h_cloud * height_bulge * edge_thin;
     let z_halo_rel = m.z_rel - m.h_halo * 0.18 * (m.puff_macro - 0.5);
