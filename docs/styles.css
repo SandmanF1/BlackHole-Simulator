@@ -1307,3 +1307,7 @@ code, .source-chip, .symbol-chip, .cl-commit, .cl-impact { overflow-wrap: anywhe
 }
 .pill { white-space: normal; overflow-wrap: anywhere; max-width: 100%; line-height: 1.35; }
 #btnExpandAll, #btnOpenChangelog { white-space: nowrap; }
+
+
+.item-prose .katex, .hero-desc .katex, .card .katex { max-width: 100%; }
+.item-prose p > .katex, .item-prose li > .katex { display: inline-block; max-width: 100%; overflow-x: auto; overflow-y: hidden; vertical-align: bottom; }
