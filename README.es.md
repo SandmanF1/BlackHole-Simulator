@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/Rust-Native-orange?logo=rust" alt="Rust" />
   <img src="https://img.shields.io/badge/Graphics-wgpu-blue" alt="wgpu" />
   <img src="https://img.shields.io/badge/Physics-Kerr%20Metric-black" alt="Métrica de Kerr" />
-  <img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="Licencia: GPL v3" />
+  <img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="Licencia: GPL v3 o posterior" />
 </p>
 
 **BlackHole/Alone** es un simulador y motor de renderizado nativo en Rust para agujeros negros en rotación (métrica de Kerr). Combina trazado de rayos en tiempo real en GPU con `wgpu`, renderizado offline en CPU de doble precisión (`f64`), soporte de volúmenes GRMHD y captura PNG multirresolución.
@@ -82,7 +82,7 @@ BlackHole/
 ├── tests/                  # Fixture del oráculo
 ├── tools/                  # Wrapper de Cargo y utilidades offline
 ├── Documentación.html      # Portal interactivo de documentación técnica
-├── Cargo.toml              # Manifiesto del workspace (GPL-3.0-only)
+├── Cargo.toml              # Manifiesto del workspace (GPL-3.0-or-later)
 ├── LICENSE                 # Licencia Pública General de GNU v3.0
 ├── README.md               # README en inglés
 └── README.es.md            # README en español
@@ -94,4 +94,4 @@ Abre [`Documentación.html`](./Documentación.html) directamente en un navegador
 
 ## Licencia
 
-Este proyecto es software libre distribuido bajo la **Licencia Pública General de GNU v3.0 (GPL-3.0-only)** — consulta [`LICENSE`](./LICENSE) para más detalles.
+Este proyecto es software libre distribuido bajo la **Licencia Pública General de GNU v3.0 o posterior (GPL-3.0-or-later)** — consulta [`LICENSE`](./LICENSE) para más detalles.

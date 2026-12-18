@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/Rust-Native-orange?logo=rust" alt="Rust" />
   <img src="https://img.shields.io/badge/Graphics-wgpu-blue" alt="wgpu" />
   <img src="https://img.shields.io/badge/Physics-Kerr%20Metric-black" alt="Kerr Metric" />
-  <img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3" />
+  <img src="https://img.shields.io/badge/License-GPLv3-blue.svg" alt="License: GPL v3 or later" />
 </p>
 
 **BlackHole/Alone** is a native Rust simulator and rendering engine for rotating (Kerr) black holes. It combines real-time GPU ray-marching with `wgpu`, double-precision (`f64`) CPU offline rendering, GRMHD volume support, and multi-resolution PNG capture.
@@ -82,7 +82,7 @@ BlackHole/
 ├── tests/                  # Oracle fixture
 ├── tools/                  # Cargo wrapper and offline helpers
 ├── Documentación.html      # Interactive technical documentation portal
-├── Cargo.toml              # Workspace manifest (GPL-3.0-only)
+├── Cargo.toml              # Workspace manifest (GPL-3.0-or-later)
 ├── LICENSE                 # GNU General Public License v3.0
 ├── README.md               # English README
 └── README.es.md            # Spanish README
@@ -94,4 +94,4 @@ Open [`Documentación.html`](./Documentación.html) directly in a browser (100% 
 
 ## License
 
-This project is free software licensed under the **GNU General Public License v3.0 (GPL-3.0-only)** — see [`LICENSE`](./LICENSE) for details.
+This project is free software licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)** — see [`LICENSE`](./LICENSE) for details.
