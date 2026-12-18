@@ -329,7 +329,7 @@
       const src = m.source || {};
       const locStr = src.file ? (src.lines ? `${src.file}:${src.lines}` : src.file) : '';
       const fileChip = locStr
-        ? `<button class="source-chip" data-copy="${esc(locStr)}" title="Copiar ruta fuente">📄 ${esc(locStr)}</button>`
+        ? `<button class="source-chip" data-copy="${esc(locStr)}" title="Copiar ruta fuente">${esc(locStr)}</button>`
         : '';
       const symChips = Array.isArray(src.symbols)
         ? src.symbols.map(sy => `<span class="symbol-chip">${esc(sy)}</span>`).join('')
@@ -374,7 +374,7 @@
       const chips = m.related.map(rid => {
         const info = ITEM_INDEX[rid];
         const lbl = info ? `${info.groupName}: ${info.title.slice(0, 32)}${info.title.length > 32 ? '…' : ''}` : rid;
-        return `<button class="related-chip" data-jump-item="${esc(rid)}">→ ${esc(lbl)}</button>`;
+        return `<button class="related-chip" data-jump-item="${esc(rid)}">${esc(lbl)}</button>`;
       }).join('');
       relatedHtml = `<div class="related-bar"><span class="related-label">Relacionado:</span>${chips}</div>`;
     }
@@ -649,7 +649,7 @@
                 ${itemIds.map(mid => {
                   const info = ITEM_INDEX[mid];
                   const lbl = info ? `${info.groupName}: ${info.title.slice(0, 34)}${info.title.length > 34 ? '…' : ''}` : mid;
-                  return `<button class="cl-mech-link" data-jump-item="${esc(mid)}">→ ${esc(lbl)}</button>`;
+                  return `<button class="cl-mech-link" data-jump-item="${esc(mid)}">${esc(lbl)}</button>`;
                 }).join('')}
               </div>` : ''}
           </article>`;
@@ -680,7 +680,7 @@
           <div class="cl-what prose"><strong>Qué cambió:</strong> ${proseParagraphs(e.what || '', true)}</div>
           <div class="cl-why prose"><strong>Por qué:</strong> ${proseParagraphs(e.why || '', true)}</div>
           <div class="cl-links">
-            <button class="cl-mech-link" data-jump-cl="${esc(e.id)}">Ver en Changelog completo →</button>
+            <button class="cl-mech-link" data-jump-cl="${esc(e.id)}">Ver en Changelog completo</button>
           </div>
         </div>`).join('');
 

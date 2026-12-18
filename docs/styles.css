@@ -1219,7 +1219,7 @@ code, .source-chip, .symbol-chip, .cl-commit, .cl-impact { overflow-wrap: anywhe
   .sidebar { width: min(280px, 82vw); }
   .main-wrap { margin-left: 0; }
   .menu-toggle { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-  .toc-strip { position: static; top: auto; }
+  .toc-strip { display: none; }
   .search-results-panel { top: 76px; left: 8px; right: 8px; width: auto; }
 }
 
@@ -1272,8 +1272,8 @@ code, .source-chip, .symbol-chip, .cl-commit, .cl-impact { overflow-wrap: anywhe
   .glossary-table td:first-child { white-space: normal; }
   .search-box { padding: 8px 10px; }
   .sidebar-footer { font-size: 10px; padding: 8px 10px; }
-  .subtabs { flex-wrap: nowrap; overflow-x: auto; -webkit-overflow-scrolling: touch; }
-  .subtabs .subtab { flex: 0 0 auto; }
+  .subtabs { flex-wrap: wrap; overflow-x: visible; }
+  .subtabs .subtab { flex: 0 1 auto; }
   .toc-strip { display: none; }
   .hero-sprite-box { width: 36px; height: 36px; font-size: 19px; }
   .hero-title { font-size: 19px; }
@@ -1293,3 +1293,17 @@ code, .source-chip, .symbol-chip, .cl-commit, .cl-impact { overflow-wrap: anywhe
   .toc-strip { position: static; }
   .topbar { --topbar-h: 44px; height: 44px; }
 }
+
+
+/* Elementos interactivos con texto largo: pueden crecer en alto sin desbordar. */
+.source-chip { display: inline-block; }
+.source-chip, .related-chip, .cl-mech-link, .mech-tag, .symbol-chip, .origin-badge {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
+  text-align: left;
+  line-height: 1.4;
+}
+.pill { white-space: normal; overflow-wrap: anywhere; max-width: 100%; line-height: 1.35; }
+#btnExpandAll, #btnOpenChangelog { white-space: nowrap; }
