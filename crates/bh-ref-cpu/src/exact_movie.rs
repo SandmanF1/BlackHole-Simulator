@@ -1509,14 +1509,118 @@ fn eval_cinematic_shadow_4step(
             sample_cinematic_density_coarse(sr, sz, sphi, t_em, r_plus, r_in, r_out, cfg) * step_w;
     }
 
-    // Atenuación nítida sin luz ambiente plana que lave las sombras
-    let shadow_t = 0.82 * (-tau_light).exp() + 0.18 * (-0.25 * tau_light).exp();
+    // Atenuación nítida: si hay rebotes activos (path_bounces > 0), atenuar la segunda octava
+    // de relleno para evitar doble conteo y dejar que el relleno difuso provenga de los rebotes.
+    let shadow_t = if cfg.path_bounces > 0 {
+        0.96 * (-tau_light).exp() + 0.04 * (-0.25 * tau_light).exp()
+    } else {
+        0.82 * (-tau_light).exp() + 0.18 * (-0.25 * tau_light).exp()
+    };
     // Lóbulo suave hacia adelante HG (g_fwd = 0.50) para bordes iluminados frente al núcleo
     let cos_theta = (-(ray_dir[0] * l_dir[0] + ray_dir[1] * l_dir[1] + ray_dir[2] * l_dir[2]))
         .clamp(-1.0, 1.0);
     let phase_fwd = (henyey_greenstein_phase(cos_theta, 0.50) * 4.0 * PI).clamp(0.20, 3.2);
     let core_irrad = 1.0 / (1.0 + 0.12 * dist_to_core * dist_to_core / (r_in * r_in).max(4.0));
     (shadow_t, shadow_t * phase_fwd * core_irrad)
+}
+
+fn sample_hg_direction(dir_in: [f64; 3], g: f64, u1: f64, u2: f64) -> [f64; 3] {
+    let cos_theta = if g.abs() < 1e-4 {
+        1.0 - 2.0 * u1
+    } else {
+        let sq = (1.0 - g * g) / (1.0 - g + 2.0 * g * u1).max(1e-6);
+        ((1.0 + g * g - sq * sq) / (2.0 * g)).clamp(-1.0, 1.0)
+    };
+    let sin_theta = (1.0 - cos_theta * cos_theta).max(0.0).sqrt();
+    let phi = TAU * u2;
+
+    let up = if dir_in[2].abs() < 0.9 {
+        [0.0, 0.0, 1.0]
+    } else {
+        [1.0, 0.0, 0.0]
+    };
+    let mut t1 = [
+        up[1] * dir_in[2] - up[2] * dir_in[1],
+        up[2] * dir_in[0] - up[0] * dir_in[2],
+        up[0] * dir_in[1] - up[1] * dir_in[0],
+    ];
+    let l1 = (t1[0] * t1[0] + t1[1] * t1[1] + t1[2] * t1[2]).sqrt().max(1e-9);
+    t1[0] /= l1;
+    t1[1] /= l1;
+    t1[2] /= l1;
+    let t2 = [
+        dir_in[1] * t1[2] - dir_in[2] * t1[1],
+        dir_in[2] * t1[0] - dir_in[0] * t1[2],
+        dir_in[0] * t1[1] - dir_in[1] * t1[0],
+    ];
+
+    let cp = phi.cos() * sin_theta;
+    let sp = phi.sin() * sin_theta;
+    [
+        t1[0] * cp + t2[0] * sp + dir_in[0] * cos_theta,
+        t1[1] * cp + t2[1] * sp + dir_in[1] * cos_theta,
+        t1[2] * cp + t2[2] * sp + dir_in[2] * cos_theta,
+    ]
+}
+
+/// Dispersión indirecta multi-rebote opcional (`path_bounces > 0`) sobre el fluido estratificado
+/// de `Cinematográfico`, con fase Henyey–Greenstein, ruleta rusa y corte temprano en vacío.
+#[allow(clippy::too_many_arguments)]
+fn eval_cinematic_indirect_bounces(
+    start_pos: [f64; 3],
+    start_dir: [f64; 3],
+    t_em: f64,
+    r_plus: f64,
+    r_in: f64,
+    r_out: f64,
+    cfg: &ExactMovieConfig,
+    rng: &mut McRng,
+) -> [f64; 3] {
+    let max_bounces = cfg.path_bounces.clamp(1, 8);
+    let albedo = cfg.scatter_albedo.clamp(0.0, 0.90);
+    let mut acc = [0.0_f64; 3];
+    let mut throughput = 1.0_f64;
+    let mut pos = start_pos;
+    let mut dir = start_dir;
+
+    for _ in 0..max_bounces {
+        dir = sample_hg_direction(dir, cfg.hg_anisotropy, rng.next_f64(), rng.next_f64());
+        let step_len = (0.45 + 1.25 * rng.next_f64()) * cfg.mass;
+        pos[0] += dir[0] * step_len;
+        pos[1] += dir[1] * step_len;
+        pos[2] += dir[2] * step_len;
+
+        let r_cyl = (pos[0] * pos[0] + pos[1] * pos[1]).sqrt();
+        if r_cyl < r_plus * 1.05 || r_cyl > r_out * 1.25 {
+            break;
+        }
+        let phi = pos[1].atan2(pos[0]);
+        let lay = sample_cinematic_layers(r_cyl, pos[2], phi, t_em, r_plus, r_in, r_out, cfg);
+        // Corte temprano en vacío
+        if lay.sigma_t <= 1e-4 && lay.emit_core <= 1e-4 {
+            break;
+        }
+        if lay.emit_core > 1e-4 {
+            let em_rgb = planck_lut_rgb(lay.t_core_k);
+            let phase = henyey_greenstein_phase(0.25, cfg.hg_anisotropy);
+            let w_em = throughput
+                * lay.emit_core
+                * cfg.disk_gain
+                * phase
+                * 1.4
+                * (1.0 - (-lay.sigma_t.max(0.05) * step_len).exp());
+            acc[0] += w_em * em_rgb[0];
+            acc[1] += w_em * em_rgb[1];
+            acc[2] += w_em * em_rgb[2];
+        }
+        // Ruleta rusa para acotar el costo en múltiples rebotes
+        let p_survive = (albedo * (-0.35 * lay.sigma_t * step_len).exp()).clamp(0.05, 0.80);
+        if rng.next_f64() > p_survive {
+            break;
+        }
+        throughput = (throughput * albedo / p_survive).min(1.8);
+    }
+    acc
 }
 
 fn trace_cinematic_volumetric_ray(
@@ -1740,6 +1844,20 @@ fn trace_cinematic_volumetric_ray(
                             hdr[0] += w_emit * rgb_em[0];
                             hdr[1] += w_emit * rgb_em[1];
                             hdr[2] += w_emit * rgb_em[2];
+
+                            if cfg.path_bounces >= 1 && cfg.scatter_albedo > 1e-3 && lay.sigma_t > 0.05 {
+                                let p_scat =
+                                    (1.0 - (-lay.sigma_t * cfg.scatter_albedo * ds).exp()).clamp(0.0, 0.70);
+                                if rng.next_f64() < p_scat {
+                                    let indirect = eval_cinematic_indirect_bounces(
+                                        sp, ray_dir, t_em, r_plus, r_in, r_out, cfg, rng,
+                                    );
+                                    let w_sc = trans * g4.min(4.0) * 0.14;
+                                    hdr[0] += w_sc * indirect[0];
+                                    hdr[1] += w_sc * indirect[1];
+                                    hdr[2] += w_sc * indirect[2];
+                                }
+                            }
 
                             out.i_bol += w_emit * j_tot;
                             if out.n_crossings == 0 && (d_tau > 0.015 || j_core * ds > 0.015) {
@@ -2892,9 +3010,77 @@ mod tests {
     }
 
     #[test]
+    fn cinematic_path_bounces_changes_hdr_without_affecting_exact() {
+        let mut c0 = ExactMovieConfig {
+            mode: PrerenderMode::Cinematic,
+            width: 80,
+            height: 45,
+            spin: 0.90,
+            cam_r0: 36.0,
+            cam_theta0: 84.0_f64.to_radians(),
+            num_frames: 1,
+            spp: 1,
+            rtol: 1e-6,
+            max_steps: 1_800,
+            include_sky: false,
+            gas_style: 1,
+            path_bounces: 0,
+            scatter_albedo: 0.45,
+            ..ExactMovieConfig::default()
+        };
+        let f0 = render_exact_frame(0, 0.0, 0.0, &c0);
+        c0.path_bounces = 2;
+        let f2 = render_exact_frame(0, 0.0, 0.0, &c0);
+
+        let mut max_diff = 0.0_f64;
+        let mut changed_px = 0usize;
+        for (a, b) in f0.pixels.iter().zip(f2.pixels.iter()) {
+            assert!(
+                b.hdr_rgb.iter().all(|v| v.is_finite() && *v >= 0.0),
+                "NaN/Inf o negativo con path_bounces=2: {:?}",
+                b.hdr_rgb
+            );
+            let d = (a.hdr_rgb[0] - b.hdr_rgb[0]).abs()
+                + (a.hdr_rgb[1] - b.hdr_rgb[1]).abs()
+                + (a.hdr_rgb[2] - b.hdr_rgb[2]).abs();
+            if d > 1e-4 {
+                changed_px += 1;
+            }
+            max_diff = max_diff.max(d);
+        }
+        assert!(
+            changed_px > 25 && max_diff > 5e-3,
+            "path_bounces=2 debe producir cambios medibles en Cinematográfico: changed_px={changed_px}, max_diff={max_diff:.5}"
+        );
+
+        // Verificar que Exacto no se ve afectado por path_bounces
+        let mut e0 = ExactMovieConfig {
+            mode: PrerenderMode::Exact,
+            exact_source: ExactSource::NovikovThorne,
+            width: 48,
+            height: 28,
+            spin: 0.85,
+            cam_r0: 36.0,
+            cam_theta0: 84.0_f64.to_radians(),
+            spp: 1,
+            rtol: 1e-6,
+            max_steps: 1_800,
+            include_sky: false,
+            path_bounces: 0,
+            ..ExactMovieConfig::default()
+        };
+        let ef0 = render_exact_frame(0, 0.0, 0.0, &e0);
+        e0.path_bounces = 2;
+        let ef2 = render_exact_frame(0, 0.0, 0.0, &e0);
+        for (a, b) in ef0.pixels.iter().zip(ef2.pixels.iter()) {
+            assert_eq!(a.hdr_rgb, b.hdr_rgb, "Exacto no debe cambiar con path_bounces");
+        }
+    }
+
+    #[test]
     #[ignore]
     fn bench_cinematic_640x360_4spp() {
-        let cfg = ExactMovieConfig {
+        let mut cfg = ExactMovieConfig {
             mode: PrerenderMode::Cinematic,
             width: 640,
             height: 360,
@@ -2905,6 +3091,7 @@ mod tests {
             spp: 4,
             rtol: 1e-6,
             include_sky: true,
+            path_bounces: 0,
             ..ExactMovieConfig::default()
         };
         // Calentar tablas OnceLock (LUT Planck + ruido 3D 128^3 + Worley 64^3)
@@ -2912,12 +3099,18 @@ mod tests {
         let _ = noise3_table();
         let _ = worley3_table();
         let t0 = std::time::Instant::now();
-        let frame = render_exact_frame(0, 0.0, 0.0, &cfg);
-        let dt = t0.elapsed();
+        let f0 = render_exact_frame(0, 0.0, 0.0, &cfg);
+        let dt0 = t0.elapsed();
+        cfg.path_bounces = 2;
+        let t2 = std::time::Instant::now();
+        let f2 = render_exact_frame(0, 0.0, 0.0, &cfg);
+        let dt2 = t2.elapsed();
         eprintln!(
-            "BENCH Cinematográfico 640x360 4 SPP: {:.3} s (shadow={:.4})",
-            dt.as_secs_f64(),
-            frame.shadow_fraction()
+            "BENCH Cinematográfico 640x360 4 SPP: Rebotes=0 -> {:.3} s (shadow={:.4}) | Rebotes=2 -> {:.3} s (shadow={:.4})",
+            dt0.as_secs_f64(),
+            f0.shadow_fraction(),
+            dt2.as_secs_f64(),
+            f2.shadow_fraction(),
         );
     }
 }

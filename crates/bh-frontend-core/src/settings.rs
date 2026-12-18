@@ -371,6 +371,8 @@ pub struct AdvancedParams {
     pub exact_matter_source: ExactMatterSource,
     /// Campo retenido por compatibilidad de deserialización (`settings.json` previos).
     pub cinematic_doppler_strength: f64,
+    /// Número de rebotes de dispersión indirecta en `Prerenderizado → Cinematográfico` (`0..=8`, default `0`).
+    pub cinematic_path_bounces: u32,
     /// Toggles individuales de telemetría en la barra superior (HUD).
     pub hud_show_fps: bool,
     pub hud_show_metric: bool,
@@ -426,6 +428,7 @@ impl Default for AdvancedParams {
             prerender_profile: PrerenderProfile::Exact,
             exact_matter_source: ExactMatterSource::NovikovThorne,
             cinematic_doppler_strength: 1.0,
+            cinematic_path_bounces: 0,
             hud_show_fps: true,
             hud_show_metric: true,
             hud_show_time: true,

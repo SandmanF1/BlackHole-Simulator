@@ -522,8 +522,13 @@ impl InteractiveApp {
         self.exact_cfg.t_end_m.to_bits().hash(&mut h);
         self.exact_cfg.cam_orbit_sweep_rad.to_bits().hash(&mut h);
         if adv.prerender_profile == PrerenderProfile::Cinematic {
+            adv.cinematic_path_bounces.hash(&mut h);
             self.exact_cfg.disk_aspect_h_r.to_bits().hash(&mut h);
             self.exact_cfg.gas_opacity.to_bits().hash(&mut h);
+            if adv.cinematic_path_bounces > 0 {
+                self.exact_cfg.scatter_albedo.to_bits().hash(&mut h);
+                self.exact_cfg.hg_anisotropy.to_bits().hash(&mut h);
+            }
         }
         h.finish()
     }
@@ -584,7 +589,11 @@ impl InteractiveApp {
         cfg.contrast = contrast;
         cfg.saturation = saturation;
         cfg.bloom_strength = bloom_strength;
-        cfg.path_bounces = 0;
+        cfg.path_bounces = if cfg.mode == PrerenderMode::Cinematic {
+            self.settings.advanced.cinematic_path_bounces.min(8)
+        } else {
+            0
+        };
         cfg.gas_style = if cfg.mode == PrerenderMode::Exact
             && self.settings.gas_style == GasVisualStyle::CinematicGargantua
         {
@@ -2252,6 +2261,13 @@ impl InteractiveApp {
                                         }
                                     }
                                 });
+                                ui.add(
+                                    egui::Slider::new(
+                                        &mut settings.advanced.cinematic_path_bounces,
+                                        0..=8,
+                                    )
+                                    .text("Rebotes (0 = directo)"),
+                                );
                             }
                             ui.add(
                                 egui::Slider::new(&mut exact_cfg.spp, 1..=64)
@@ -2322,6 +2338,22 @@ impl InteractiveApp {
                                         egui::Slider::new(&mut exact_cfg.gas_opacity, 0.2..=3.0)
                                             .text("Opacidad"),
                                     );
+                                    if settings.advanced.cinematic_path_bounces > 0 {
+                                        ui.add(
+                                            egui::Slider::new(
+                                                &mut exact_cfg.scatter_albedo,
+                                                0.0..=0.90,
+                                            )
+                                            .text("Albedo dispersión"),
+                                        );
+                                        ui.add(
+                                            egui::Slider::new(
+                                                &mut exact_cfg.hg_anisotropy,
+                                                -0.3..=0.85,
+                                            )
+                                            .text("Anisotropía HG"),
+                                        );
+                                    }
                                 });
                             }
                             ui.horizontal_wrapped(|ui| {
