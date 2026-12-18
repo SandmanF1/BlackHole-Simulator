@@ -1343,11 +1343,58 @@ fn sample_cinematic_density_coarse(
     cfg.gas_opacity * m.outer_fade * m.plunge_factor * (core_s + cloud_s)
 }
 
+/// Detalle multi-escala de alta frecuencia tipo Nubis (5 frecuencias crecientes
+/// `1.0×, 2.3×, 5.1×, 11.5×, 24.0×` sobre `NOISE3D_TABLE` `128³` y `WORLEY3D_TABLE` `64³`
+/// con *curl-like* domain warp 3D). Devuelve `(billow_erosion, detail_occ)`.
+#[inline]
+fn eval_cinematic_detail(qx: f64, qy: f64, qz: f64) -> (f64, f64) {
+    // Curl-like warp rotacional 3D de escala media-fina
+    let wx = noise3_lut(qx * 1.45 + 3.1, qy * 1.45 - 5.7, qz * 1.45 + 2.3) - 0.5;
+    let wy = noise3_lut(qx * 1.45 - 6.3, qy * 1.45 + 4.2, qz * 1.45 - 3.9) - 0.5;
+    let wz = noise3_lut(qx * 1.45 + 2.8, qy * 1.45 + 7.1, qz * 1.45 - 1.4) - 0.5;
+    let px = qx + 0.32 * (wy - wz);
+    let py = qy + 0.32 * (wz - wx);
+    let pz = qz + 0.32 * (wx - wy);
+
+    // 5 frecuencias crecientes (1.0×, 2.3×, 5.1×, 11.5×, 24.0×) con pesos 0.5^i
+    const FREQS: [f64; 5] = [1.0, 2.3, 5.1, 11.5, 24.0];
+    let mut sum = 0.0_f64;
+    let mut norm = 0.0_f64;
+    let mut amp = 1.0_f64;
+    let mut fine_crevice = 0.0_f64;
+    for (i, &f) in FREQS.iter().enumerate() {
+        let sx = px * f;
+        let sy = py * f;
+        let sz = pz * f;
+        // Frecuencias bajas-medias: Worley invertido (lóbulos coliflor); altas: Perlin+Worley fino
+        let val = if i < 3 {
+            worley3_lut(sx * 0.25, sy * 0.25, sz * 0.25)
+        } else {
+            0.55 * worley3_lut(sx * 0.25, sy * 0.25, sz * 0.25)
+                + 0.45 * noise3_lut(sx * 1.35 + 4.7, sy * 1.35 - 2.9, sz * 1.35 + 1.1)
+        };
+        sum += amp * val;
+        norm += amp;
+        if i >= 2 {
+            fine_crevice += amp * (1.0 - val);
+        }
+        amp *= 0.5;
+    }
+    let billow = (sum / norm.max(1e-6)).clamp(0.0, 1.0);
+    let erosion = (1.0 - billow).clamp(0.0, 1.0);
+    let detail_occ = (fine_crevice / 0.4375).clamp(0.0, 1.0);
+    (erosion, detail_occ)
+}
+
 #[derive(Clone, Copy, Default)]
 struct CinematicLayerSample {
     /// Campo maestro compartido `f_macro ∈ [0, 1]` (coherencia espacial entre estratos).
     #[cfg_attr(not(test), allow(dead_code))]
     f_macro: f64,
+    /// Densidad fina normalizada de nubes/crestas `[0, 1]` (para derivada direccional).
+    cloud_density: f64,
+    /// Factor de oclusión de grietas (*crevice AO*, `[0, 1]`) derivado gratis de la erosión Nubis.
+    detail_occ: f64,
     /// Auto-emisión térmica concentrada en el núcleo caliente y espinas filamentosas.
     emit_core: f64,
     t_core_k: f64,
@@ -1357,12 +1404,14 @@ struct CinematicLayerSample {
     /// Emisión tenue del halo exterior.
     emit_halo: f64,
     t_halo_k: f64,
-    /// Extinción estratificada total (`0.0` en vacío, `0.08..0.25` halo, `0.8..1.8` núcleo, `2.8..4.5` nubes densas).
+    /// Extinción estratificada total (`0.0` en vacío exterior, piso continuo en núcleo ecuatorial, `2.8..4.5` en nudos).
     sigma_t: f64,
 }
 
 /// Fluido único coherente estratificado para `Prerenderizado → Cinematográfico`:
-/// deriva vacío, halo tenue, núcleo de plasma y nubes/crestas densas del mismo campo maestro `f_macro`.
+/// - Piso continuo de plasma denso en el núcleo ecuatorial (`H_core`, `r_in..r_in+10 M`) para que
+///   los arcos lenseados superior e inferior nunca desaparezcan ni queden transparentes en ningún azimut.
+/// - Erosión multi-escala tipo Nubis (`eval_cinematic_detail`) en nubes, crestas y lóbulos exteriores.
 #[allow(clippy::too_many_arguments)]
 fn sample_cinematic_layers(
     r_cyl: f64,
@@ -1386,10 +1435,12 @@ fn sample_cinematic_layers(
     if cfg.gas_style != 1 {
         let v_core = (-0.5 * (m.z_rel / m.h_core).powi(2)).exp();
         let v_halo = (-0.5 * (m.z_rel / m.h_halo).powi(2)).exp() * 0.08;
-        let sigma_t = cfg.gas_opacity * 1.10 * v_core * m.outer_fade * m.plunge_factor;
+        let sigma_t = cfg.gas_opacity * 1.85 * v_core * m.outer_fade * m.plunge_factor;
         return CinematicLayerSample {
             f_macro: m.f_macro,
-            emit_core: f_nt * v_core * m.outer_fade * 1.25,
+            cloud_density: 0.0,
+            detail_occ: 0.0,
+            emit_core: f_nt * v_core * m.outer_fade * 1.35,
             t_core_k: t_nt_k,
             lit_weight: 0.0,
             t_cloud_k: t_nt_k,
@@ -1399,58 +1450,70 @@ fn sample_cinematic_layers(
         };
     }
 
-    // 1. Vacío / brechas entre brazos: f_macro bajo -> sigma_t == 0.0 estricto (~35-45% del volumen)
     let v_halo = (-0.5 * (m.z_rel / m.h_halo).powi(2)).exp();
     let v_core = (-0.5 * (m.z_rel / m.h_core).powi(2)).exp();
     let v_cloud = (-0.5 * (m.z_rel / m.h_cloud).powi(2)).exp();
+
+    // Piso continuo de plasma denso en el núcleo ecuatorial interno (r_in..r_in+10 M, |z| < 2 H_core)
+    // para garantizar continuidad azimutal 360° y arcos lenseados traseros siempre visibles y opacos.
+    let inner_belt = 1.0 - smoothstep_f64(r_in + 6.0 * cfg.mass, r_in + 12.0 * cfg.mass, r_cyl);
+    let core_floor = v_core * (0.28 + 0.42 * inner_belt) * m.plunge_factor;
+
+    // Huecos de vacío reales reservados para fuera del piso del núcleo ecuatorial (|z| > H_core y zonas externas)
     let env_macro = m.f_macro * (0.35 * v_halo + 0.65 * v_cloud);
-    if m.f_macro < 0.34 || env_macro < 0.14 {
+    if core_floor < 0.015 && (m.f_macro < 0.34 || env_macro < 0.14) {
         return zero;
     }
 
-    // Detalle fino compartido/anidado dentro de los brazos de f_macro
+    // Régimen 1: hebras incandescentes finísimas (ridged de alta frecuencia radial) en el núcleo ecuatorial
     let z_cu = m.z_rel / m.h_core;
-    let ridge_fine = ridged_fbm3_cine(m.qx * 1.25, m.qy * 1.25, m.qr * 0.95 + z_cu * 0.45, 4);
-    let worley_clump = worley3_lut(m.qx * 0.55 + 2.3, m.qy * 0.55 - 1.7, m.qr * 0.28 + z_cu * 0.32);
+    let ridge_fine = ridged_fbm3_cine(m.qx * 1.35, m.qy * 1.35, m.qr * 1.15 + z_cu * 0.45, 5);
+    let ridge_micro = ridged_fbm3_cine(m.qx * 3.1 + 4.7, m.qy * 3.1 - 3.3, m.qr * 2.6 + z_cu * 0.75, 2);
+    let ridge_tot = (0.68 * ridge_fine + 0.32 * ridge_micro).clamp(0.0, 1.0);
 
-    // 2. Estrato Halo / gas fino exterior (bajo-medio f_macro, sigma_t ~ 0.08..0.25)
+    // Régimen 2: erosión multi-escala tipo Nubis (5 frecuencias + curl warp 3D) para nubes y crestas
+    let (erosion, detail_occ) =
+        eval_cinematic_detail(m.qx * 0.65, m.qy * 0.65, m.qr * 0.32 + z_cu * 0.35);
+
+    // Estrato Halo / gas fino exterior (bajo-medio f_macro, sigma_t ~ 0.08..0.25)
     let halo_mask = smoothstep_f64(0.34, 0.72, m.f_macro) * v_halo;
-    let sigma_halo = 0.22 * halo_mask * (0.45 + 0.55 * worley_clump);
-    let emit_halo = f_nt * halo_mask * m.outer_fade * 0.09 * (0.4 + 0.6 * ridge_fine);
+    let sigma_halo = 0.22 * halo_mask * (1.0 - 0.55 * erosion);
+    let emit_halo = f_nt * halo_mask * m.outer_fade * 0.09 * (0.4 + 0.6 * ridge_tot);
     let t_halo_k = (t_nt_k * 0.72).clamp(480.0, 34_000.0);
 
-    // 3. Estrato Núcleo de plasma principal (crestas de f_macro cerca del plano medio, sigma_t ~ 0.8..1.8)
-    let core_arm = smoothstep_f64(0.40, 0.82, m.f_macro);
-    let strand = smoothstep_f64(0.22, 0.88, 0.68 * ridge_fine + 0.32 * core_arm);
-    let sigma_core = 1.65 * v_core * core_arm * (0.38 + 0.62 * strand);
-    let fil_emit = 0.08 + 2.45 * strand.powf(2.4);
-    let t_core_k = (t_nt_k * (0.82 + 0.36 * strand)).clamp(550.0, 50_000.0);
+    // Estrato Núcleo de plasma principal (piso continuo + crestas de f_macro, sigma_t ~ 1.2..2.6)
+    let core_arm = (0.28 * inner_belt + 0.72 * smoothstep_f64(0.36, 0.80, m.f_macro)).clamp(0.0, 1.0);
+    let strand = smoothstep_f64(0.18, 0.88, 0.70 * ridge_tot + 0.30 * core_arm);
+    // Extinción suficiente para que arcos traseros verticales (path ~ 0.35 M) ocluyan la Vía Láctea
+    let sigma_core = (1.65 * v_core * core_arm * (0.45 + 0.55 * strand) + 1.45 * core_floor)
+        .clamp(0.0, 3.2);
+    let fil_emit = 0.16 * inner_belt + 2.55 * strand.powf(2.3);
+    let t_core_k = (t_nt_k * (0.84 + 0.34 * strand)).clamp(550.0, 50_000.0);
 
-    // 4. Estrato Nubes/crestas densas compactas (ancladas a los mismos brazos altos de f_macro,
-    // desplazadas hacia flancos superiores/fríos |z_rel| > 0.25 H_core o borde externo de la cresta,
-    // ~15-25% del volumen, sigma_t ~ 2.8..4.5)
-    let flank_z = smoothstep_f64(0.22, 0.85, (m.z_rel.abs() / m.h_core).min(2.5));
-    let outer_flank = smoothstep_f64(0.28, 0.68, m.r_norm);
-    let cloud_anchor = smoothstep_f64(0.54, 0.80, m.f_macro);
-    let clump_sculpt = ((0.58 * worley_clump + 0.42 * ridge_fine) * v_cloud - 0.26) / 0.42;
-    let cloud_mask = (cloud_anchor * clump_sculpt.clamp(0.0, 1.0) * (0.35 + 0.65 * flank_z.max(outer_flank)))
-        .clamp(0.0, 1.0);
-    let sigma_cloud = 4.35 * cloud_mask.powf(1.15);
+    // Estrato Nubes/crestas densas con erosión estilo Nubis:
+    // density = remap_clamp(base - erosion * strength * (1.0 - 0.65 * base), 0.0, 1.0)
+    let flank_z = smoothstep_f64(0.20, 0.85, (m.z_rel.abs() / m.h_core).min(2.5));
+    let outer_flank = smoothstep_f64(0.24, 0.66, m.r_norm);
+    let cloud_anchor = smoothstep_f64(0.52, 0.80, m.f_macro);
+    let cloud_base = (cloud_anchor * v_cloud * (0.38 + 0.62 * flank_z.max(outer_flank))).clamp(0.0, 1.0);
+    let nubis_raw = cloud_base - erosion * 0.68 * (1.0 - 0.65 * cloud_base);
+    let cloud_density = (nubis_raw / 0.52).clamp(0.0, 1.0);
+    let sigma_cloud = 4.40 * cloud_density.powf(1.15);
 
-    // Extinción total estratificada (escalada claramente por gas_opacity)
+    // Extinción total estratificada (escalada por gas_opacity; scatter_albedo NO recorta sigma_t)
     let op_scale = (cfg.gas_opacity / 0.70).clamp(0.05, 4.5);
     let sigma_t = op_scale * m.outer_fade * m.plunge_factor * (sigma_halo + sigma_core + sigma_cloud);
 
-    // Separación emisión vs iluminación:
-    // - Auto-emisión fuerte en el núcleo caliente y espinas; cae rápido en nubes frías/flancos
-    let cloud_suppress = (1.0 - 0.78 * cloud_mask).clamp(0.08, 1.0);
-    let emit_core = f_nt * v_core * m.outer_fade * core_arm * fil_emit * cloud_suppress * 0.95;
-    // - Nubes densas y crestas frías reciben iluminación direccional del núcleo interno
-    let lit_weight = f_nt * m.outer_fade * (0.35 * v_core * core_arm + 1.45 * cloud_mask);
-    let t_cloud_k = (t_nt_k * (0.52 + 0.22 * (1.0 - cloud_mask))).clamp(450.0, 28_000.0);
+    // Separación emisión vs iluminación (scatter_albedo NO apaga la auto-emisión del núcleo caliente)
+    let cloud_suppress = (1.0 - 0.72 * cloud_density).clamp(0.14, 1.0);
+    let emit_core = f_nt * v_core * m.outer_fade * (0.30 * core_floor + core_arm * fil_emit * cloud_suppress) * 0.95;
+    let lit_weight = f_nt * m.outer_fade * (0.30 * v_core * core_arm + 1.55 * cloud_density);
+    let t_cloud_k = (t_nt_k * (0.52 + 0.22 * (1.0 - cloud_density))).clamp(450.0, 28_000.0);
 
     CinematicLayerSample {
         f_macro: m.f_macro,
+        cloud_density,
+        detail_occ,
         emit_core,
         t_core_k,
         lit_weight,
@@ -1468,8 +1531,17 @@ fn henyey_greenstein_phase(cos_theta: f64, g: f64) -> f64 {
     (1.0 - g2) / (4.0 * PI * denom * denom.sqrt())
 }
 
-/// Auto-sombreado direccional rápido (4 pasos no uniformes hacia `(r_peak, 0)` sobre
-/// `sample_cinematic_density_coarse`) con atenuación nítida y lóbulo HG hacia adelante (`g_fwd = 0.50`).
+/// Función de fase Henyey–Greenstein de doble lóbulo (`0.72 * hg(g) + 0.28 * hg(-0.30 * g)`).
+#[inline]
+fn henyey_greenstein_dual(cos_theta: f64, g_fwd: f64) -> f64 {
+    let gf = g_fwd.clamp(0.05, 0.88);
+    0.72 * henyey_greenstein_phase(cos_theta, gf)
+        + 0.28 * henyey_greenstein_phase(cos_theta, -0.30 * gf)
+}
+
+/// Auto-sombreado direccional (4 taps coarse `0.12..1.65 M`) + aproximación multi-scattering
+/// de 3 octavas (Oz Volumes, `a=0.55, b=0.50, c=0.50`) con doble lóbulo HG cuando `path_bounces == 0`
+/// (solo octava `n=0` cuando `path_bounces > 0` para evitar doble conteo con rebotes indirectos).
 #[allow(clippy::too_many_arguments)]
 fn eval_cinematic_shadow_4step(
     sp: [f64; 3],
@@ -1480,7 +1552,7 @@ fn eval_cinematic_shadow_4step(
     r_in: f64,
     r_out: f64,
     cfg: &ExactMovieConfig,
-) -> (f64, f64) {
+) -> (f64, f64, [f64; 3]) {
     let r_peak = (49.0 / 36.0) * r_in;
     let inv_r = 1.0 / r_cyl.max(1e-6);
     let target = [sp[0] * inv_r * r_peak, sp[1] * inv_r * r_peak, 0.0];
@@ -1509,19 +1581,32 @@ fn eval_cinematic_shadow_4step(
             sample_cinematic_density_coarse(sr, sz, sphi, t_em, r_plus, r_in, r_out, cfg) * step_w;
     }
 
-    // Atenuación nítida: si hay rebotes activos (path_bounces > 0), atenuar la segunda octava
-    // de relleno para evitar doble conteo y dejar que el relleno difuso provenga de los rebotes.
-    let shadow_t = if cfg.path_bounces > 0 {
-        0.96 * (-tau_light).exp() + 0.04 * (-0.25 * tau_light).exp()
-    } else {
-        0.82 * (-tau_light).exp() + 0.18 * (-0.25 * tau_light).exp()
-    };
-    // Lóbulo suave hacia adelante HG (g_fwd = 0.50) para bordes iluminados frente al núcleo
     let cos_theta = (-(ray_dir[0] * l_dir[0] + ray_dir[1] * l_dir[1] + ray_dir[2] * l_dir[2]))
         .clamp(-1.0, 1.0);
-    let phase_fwd = (henyey_greenstein_phase(cos_theta, 0.50) * 4.0 * PI).clamp(0.20, 3.2);
+    let g_fwd = cfg.hg_anisotropy.clamp(0.05, 0.85);
     let core_irrad = 1.0 / (1.0 + 0.12 * dist_to_core * dist_to_core / (r_in * r_in).max(4.0));
-    (shadow_t, shadow_t * phase_fwd * core_irrad)
+
+    // Oz Volumes multi-scattering (3 octavas cuando path_bounces == 0; solo n=0 cuando path_bounces > 0)
+    let shadow_t0 = (-tau_light).exp();
+    let oz_ms = if cfg.path_bounces == 0 {
+        let mut acc = 0.0_f64;
+        let (mut a_n, mut b_n, mut c_n) = (1.0_f64, 1.0_f64, 1.0_f64);
+        for _ in 0..3 {
+            let p_n = (henyey_greenstein_dual(cos_theta, g_fwd * c_n) * 4.0 * PI).clamp(0.15, 4.0);
+            acc += a_n * (-tau_light * b_n).exp() * p_n;
+            a_n *= 0.55;
+            b_n *= 0.50;
+            c_n *= 0.50;
+        }
+        acc
+    } else {
+        let p0 = (henyey_greenstein_dual(cos_theta, g_fwd) * 4.0 * PI).clamp(0.15, 4.0);
+        shadow_t0 * p0
+    };
+
+    // Escala con scatter_albedo (sin anular ni recortar sigma_t)
+    let albedo_scale = 0.45 + 0.95 * cfg.scatter_albedo.clamp(0.0, 0.90);
+    (shadow_t0, oz_ms * core_irrad * albedo_scale, l_dir)
 }
 
 fn sample_hg_direction(dir_in: [f64; 3], g: f64, u1: f64, u2: f64) -> [f64; 3] {
@@ -1717,19 +1802,20 @@ fn trace_cinematic_volumetric_ray(
         }
 
         if cfg.disk_enabled && trans > 1e-3 && !crossed_pole {
+            let r_min_seg = y_prev[1].min(y[1]);
+            let r_max_seg = y_prev[1].max(y[1]);
             let r_mid = 0.5 * (y_prev[1] + y[1]);
-            let th_mid = 0.5 * (y_prev[2] + y[2]);
             let z_prev = y_prev[1] * y_prev[2].cos();
             let z_curr = y[1] * y[2].cos();
-            let r_cyl_mid = r_mid * th_mid.sin();
-            let (_, h_dust, h_halo) =
-                disk_layer_heights(r_cyl_mid.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, m);
+            let (h_core_env, _h_cloud_env, h_halo_env) =
+                disk_layer_heights(r_mid.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, m);
+            let slab_z = 3.0 * h_halo_env;
             let crossed_eq = z_prev * z_curr <= 0.0;
             let z_min_abs = z_prev.abs().min(z_curr.abs());
-            // Empty-space skipping fuera de la envolvente 3.0 * H_halo
-            let in_env = (crossed_eq || z_min_abs < 3.0 * h_halo)
-                && r_mid >= r_plus * 1.04
-                && r_mid <= r_out * 1.30;
+            // Cruce ecuatorial garantizado incluso en pasos largos/empinados alrededor del horizonte
+            let in_env = (crossed_eq || z_min_abs < slab_z)
+                && r_max_seg >= r_plus * 1.04
+                && r_min_seg <= r_out * 1.30;
 
             if in_env {
                 let p0 = [
@@ -1747,39 +1833,66 @@ fn trace_cinematic_volumetric_ray(
 
                 if seg_len > 1e-6 {
                     let ray_dir = [seg[0] / seg_len, seg[1] / seg_len, seg[2] / seg_len];
-                    // Paso adaptativo anti-bandeado: fino en núcleo/nubes densas (0.09..0.12 M), mayor en halo tenue
-                    let ds_base = if crossed_eq || z_min_abs < 2.2 * h_dust {
-                        if r_cyl_mid < r_in + 8.0 * m {
-                            0.09 * m
-                        } else {
-                            0.12 * m
-                        }
+                    // Recortar el segmento al tramo exacto dentro de ±3.0 * H_halo
+                    let (t_enter, t_exit) = if seg[2].abs() > 1e-7 {
+                        let ta = (-slab_z - p0[2]) / seg[2];
+                        let tb = (slab_z - p0[2]) / seg[2];
+                        let f0 = ta.min(tb).clamp(0.0, 1.0);
+                        let f1 = ta.max(tb).clamp(0.0, 1.0);
+                        (f0 * seg_len, f1 * seg_len)
                     } else {
-                        0.28 * m
+                        (0.0, seg_len)
                     };
-                    let mut t_walk = rng.next_f64() * ds_base.min(seg_len);
-                    while t_walk < seg_len && trans > 1e-3 {
-                        let frac = (t_walk / seg_len).clamp(0.0, 1.0);
-                        let ds = ds_base.min(seg_len - t_walk).max(1e-4);
-                        t_walk += ds;
 
-                        let sp = [
-                            p0[0] + frac * seg[0],
-                            p0[1] + frac * seg[1],
-                            p0[2] + frac * seg[2],
-                        ];
-                        let sr_cyl = (sp[0] * sp[0] + sp[1] * sp[1]).sqrt();
-                        let sphi = sp[1].atan2(sp[0]);
-                        let t_flight = (y_prev[0] + frac * (y[0] - y_prev[0])).abs();
-                        let t_em = t_sim_m - t_flight;
-                        let r_dot = y_prev[4] + frac * (y[4] - y_prev[4]);
+                    if t_exit > t_enter + 1e-6 {
+                        let span = t_exit - t_enter;
+                        let init_jit = rng.next_f64() * (0.042 * m).min(span);
+                        let mut t_walk = t_enter + init_jit;
 
-                        let lay = sample_cinematic_layers(
-                            sr_cyl, sp[2], sphi, t_em, r_plus, r_in, r_out, cfg,
-                        );
-                        let emit_tot = lay.emit_core + lay.lit_weight + lay.emit_halo;
-                        if lay.sigma_t > 1e-5 || emit_tot > 1e-5 {
-                            // Factor g covariante completo de Kerr (sin atenuación Doppler, incluyendo k_r u^r en caída)
+                        while t_walk < t_exit && trans > 1e-3 {
+                            let frac = (t_walk / seg_len).clamp(0.0, 1.0);
+                            let sp = [
+                                p0[0] + frac * seg[0],
+                                p0[1] + frac * seg[1],
+                                p0[2] + frac * seg[2],
+                            ];
+                            let sr_cyl = (sp[0] * sp[0] + sp[1] * sp[1]).sqrt();
+                            let sphi = sp[1].atan2(sp[0]);
+                            let t_flight = (y_prev[0] + frac * (y[0] - y_prev[0])).abs();
+                            let t_em = t_sim_m - t_flight;
+                            let r_dot = y_prev[4] + frac * (y[4] - y_prev[4]);
+
+                            let lay = sample_cinematic_layers(
+                                sr_cyl, sp[2], sphi, t_em, r_plus, r_in, r_out, cfg,
+                            );
+                            let emit_tot = lay.emit_core + lay.lit_weight + lay.emit_halo;
+
+                            // Paso adaptativo superficial:
+                            // - Empty-space skipping largo en vacío (acotado cerca de z=0 para no saltar el núcleo)
+                            // - Paso fino (0.036..0.046 M) en la piel visible (trans > 0.25)
+                            // - Paso mayor (0.11..0.14 M) en el interior profundo (trans <= 0.25)
+                            if lay.sigma_t <= 1e-5 && emit_tot <= 1e-5 {
+                                let ds_skip = if sp[2].abs() < 2.5 * h_core_env {
+                                    0.10 * m
+                                } else {
+                                    0.36 * m
+                                };
+                                t_walk += ds_skip;
+                                continue;
+                            }
+                            let ds_nom = if trans > 0.25 {
+                                if sr_cyl < r_in + 10.0 * m {
+                                    0.038 * m
+                                } else {
+                                    0.048 * m
+                                }
+                            } else {
+                                0.12 * m
+                            };
+                            let ds = ds_nom.min(t_exit - t_walk).max(1e-4);
+                            t_walk += ds;
+
+                            // Factor g covariante completo de Kerr (sin atenuación Doppler, incluyendo k_r u^r)
                             let lambda = c.lz / c.e;
                             let g = covariant_disk_g_kerr(
                                 sr_cyl.max(r_plus * 1.04),
@@ -1792,18 +1905,40 @@ fn trace_cinematic_volumetric_ray(
                             .clamp(0.03, 5.0);
                             let g4 = g * g * g * g;
 
-                            // Marcha de auto-sombreado direccional de 4 pasos SOLO cuando sigma_t > 0.05
-                            let (_shadow_t, lit_mod) = if lay.sigma_t > 0.05 && lay.lit_weight > 1e-5
-                            {
-                                eval_cinematic_shadow_4step(
+                            // Auto-sombreado direccional 4-taps + Oz Volumes + micro-sombreado por derivada
+                            let lit_mod = if lay.sigma_t > 0.05 && lay.lit_weight > 1e-5 {
+                                let (_st0, oz_lit, l_dir) = eval_cinematic_shadow_4step(
                                     sp, ray_dir, sr_cyl, t_em, r_plus, r_in, r_out, cfg,
-                                )
+                                );
+                                // Micro-sombreado por derivada direccional (1 muestra extra desplazada eps=0.035 M)
+                                // + oclusión en grietas (crevice AO) solo en piel visible densa
+                                let micro_mod = if lay.sigma_t > 0.15 && trans > 0.08 {
+                                    let eps = 0.035 * m;
+                                    let sp_e = [
+                                        sp[0] + l_dir[0] * eps,
+                                        sp[1] + l_dir[1] * eps,
+                                        sp[2] + l_dir[2] * eps,
+                                    ];
+                                    let r_e = (sp_e[0] * sp_e[0] + sp_e[1] * sp_e[1]).sqrt();
+                                    let phi_e = sp_e[1].atan2(sp_e[0]);
+                                    let lay_e = sample_cinematic_layers(
+                                        r_e, sp_e[2], phi_e, t_em, r_plus, r_in, r_out, cfg,
+                                    );
+                                    let deriv = ((lay_e.cloud_density - lay.cloud_density) / eps)
+                                        .clamp(-0.6, 1.6);
+                                    let micro_shade = (1.0 - 0.75 * deriv).clamp(0.20, 1.0);
+                                    let crevice_ao = (1.0 - 0.55 * lay.detail_occ).clamp(0.35, 1.0);
+                                    micro_shade * crevice_ao
+                                } else {
+                                    1.0
+                                };
+                                oz_lit * micro_mod
                             } else {
-                                (1.0, 0.0)
+                                0.0
                             };
 
                             let j_core = g4 * lay.emit_core * cfg.disk_gain;
-                            let j_lit = g4 * lay.lit_weight * lit_mod * cfg.disk_gain * 0.65;
+                            let j_lit = g4 * lay.lit_weight * lit_mod * cfg.disk_gain * 0.58;
                             let j_halo = g4 * lay.emit_halo * cfg.disk_gain;
                             let j_tot = j_core + j_lit + j_halo;
 
@@ -1845,7 +1980,8 @@ fn trace_cinematic_volumetric_ray(
                             hdr[1] += w_emit * rgb_em[1];
                             hdr[2] += w_emit * rgb_em[2];
 
-                            if cfg.path_bounces >= 1 && cfg.scatter_albedo > 1e-3 && lay.sigma_t > 0.05 {
+                            if cfg.path_bounces >= 1 && cfg.scatter_albedo > 1e-3 && lay.sigma_t > 0.05
+                            {
                                 let p_scat =
                                     (1.0 - (-lay.sigma_t * cfg.scatter_albedo * ds).exp()).clamp(0.0, 0.70);
                                 if rng.next_f64() < p_scat {
@@ -1871,7 +2007,7 @@ fn trace_cinematic_volumetric_ray(
                             trans *= step_trans;
                         }
                     }
-                    if crossed_eq && r_cyl_mid >= r_plus * 1.05 && r_cyl_mid <= r_out * 1.25 {
+                    if crossed_eq && r_max_seg >= r_plus * 1.05 && r_min_seg <= r_out * 1.25 {
                         out.n_crossings += 1;
                     }
                 }
@@ -2687,7 +2823,7 @@ mod tests {
         let behind_r = kr + 1.1;
         let sp_behind = [behind_r * kphi.cos(), behind_r * kphi.sin(), kz];
         let ray_dir = [-kphi.cos(), -kphi.sin(), 0.0];
-        let (shadow_t, _) = eval_cinematic_shadow_4step(
+        let (shadow_t, _, _) = eval_cinematic_shadow_4step(
             sp_behind,
             ray_dir,
             behind_r,
@@ -3075,6 +3211,114 @@ mod tests {
         for (a, b) in ef0.pixels.iter().zip(ef2.pixels.iter()) {
             assert_eq!(a.hdr_rgb, b.hdr_rgb, "Exacto no debe cambiar con path_bounces");
         }
+    }
+
+    #[test]
+    fn cinematic_rear_lensed_arcs_persist_across_all_azimuths_and_albedos() {
+        for &(albedo, hg) in &[(0.23_f64, 0.45_f64), (0.63_f64, 0.70_f64)] {
+            let cfg = ExactMovieConfig {
+                mode: PrerenderMode::Cinematic,
+                width: 96,
+                height: 54,
+                spin: 0.33,
+                cam_r0: 25.7,
+                cam_theta0: (90.0 - 9.8_f64).to_radians(),
+                disk_in: isco_pro(0.33, 1.0).unwrap_or(4.9),
+                disk_out: 24.0,
+                num_frames: 1,
+                spp: 1,
+                rtol: 1e-6,
+                max_steps: 2_000,
+                include_sky: false,
+                gas_style: 1,
+                scatter_albedo: albedo,
+                hg_anisotropy: hg,
+                path_bounces: 0,
+                ..ExactMovieConfig::default()
+            };
+            let cx = (cfg.width as usize) / 2;
+            let cy = (cfg.height as usize) / 2;
+            for &az_deg in &[0.0_f64, 90.0, 180.0, 270.0] {
+                let frame = render_exact_frame(0, 0.0, az_deg.to_radians(), &cfg);
+                assert!(frame.pixels.iter().all(|p| p.hdr_rgb.iter().all(|v| v.is_finite())));
+                // Banda central vertical encima y debajo de la sombra: arcos lenseados superior e inferior
+                let mut upper_arc_peak = 0.0_f64;
+                let mut lower_arc_peak = 0.0_f64;
+                let mut upper_arc_lit = 0usize;
+                let mut lower_arc_lit = 0usize;
+                for y in 2..(cfg.height as usize - 2) {
+                    for x in (cx - 6)..=(cx + 6) {
+                        let p = frame.pixels[y * cfg.width as usize + x];
+                        if p.captured {
+                            continue;
+                        }
+                        let lum = 0.2126 * p.hdr_rgb[0] + 0.7152 * p.hdr_rgb[1] + 0.0722 * p.hdr_rgb[2];
+                        if y < cy - 4 {
+                            upper_arc_peak = upper_arc_peak.max(lum);
+                            if lum > 0.03 {
+                                upper_arc_lit += 1;
+                            }
+                        } else if y > cy + 4 {
+                            lower_arc_peak = lower_arc_peak.max(lum);
+                            if lum > 0.03 {
+                                lower_arc_lit += 1;
+                            }
+                        }
+                    }
+                }
+                assert!(
+                    upper_arc_peak > 0.06 && upper_arc_lit >= 6,
+                    "arco superior desaparecido en az={az_deg}° (albedo={albedo}, hg={hg}): peak={upper_arc_peak:.4}, lit={upper_arc_lit}"
+                );
+                assert!(
+                    lower_arc_peak > 0.05 && lower_arc_lit >= 5,
+                    "arco inferior desaparecido en az={az_deg}° (albedo={albedo}, hg={hg}): peak={lower_arc_peak:.4}, lit={lower_arc_lit}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn cinematic_nubis_microdetail_and_directional_derivative_shading() {
+        let cfg = ExactMovieConfig {
+            mode: PrerenderMode::Cinematic,
+            spin: 0.90,
+            disk_in: 2.32,
+            disk_out: 24.0,
+            gas_style: 1,
+            ..ExactMovieConfig::default()
+        };
+        let r_plus = horizon_r(cfg.spin, cfg.mass).unwrap();
+
+        // Variación fina a escala Δr = 0.04 M + oclusión de grietas + derivada direccional
+        let mut max_fine_delta = 0.0_f64;
+        let mut min_micro_mod = 1.0_f64;
+        for k in 0..24 {
+            let phi = (k as f64 / 24.0) * TAU;
+            let r0 = 9.0;
+            let (_, hc, _) =
+                disk_layer_heights(r0, cfg.disk_in, cfg.disk_out, cfg.disk_aspect_h_r, cfg.mass);
+            let z = 0.55 * hc;
+            let s0 = sample_cinematic_layers(r0, z, phi, 0.0, r_plus, cfg.disk_in, cfg.disk_out, &cfg);
+            let s1 = sample_cinematic_layers(
+                r0 + 0.04, z, phi, 0.0, r_plus, cfg.disk_in, cfg.disk_out, &cfg,
+            );
+            max_fine_delta = max_fine_delta.max((s1.sigma_t - s0.sigma_t).abs());
+            if s0.sigma_t > 0.15 {
+                let deriv = ((s1.cloud_density - s0.cloud_density) / 0.04).clamp(-0.6, 1.6);
+                let micro_shade = (1.0 - 0.75 * deriv).clamp(0.20, 1.0);
+                let crevice_ao = (1.0 - 0.55 * s0.detail_occ).clamp(0.35, 1.0);
+                min_micro_mod = min_micro_mod.min(micro_shade * crevice_ao);
+            }
+        }
+        assert!(
+            max_fine_delta > 0.02,
+            "falta variación fina Nubis a escala Δr = 0.04 M: max_fine_delta={max_fine_delta:.5}"
+        );
+        assert!(
+            min_micro_mod < 0.85,
+            "micro-sombreado por derivada/crevice AO no atenúa lo suficiente: min_micro_mod={min_micro_mod:.3}"
+        );
     }
 
     #[test]

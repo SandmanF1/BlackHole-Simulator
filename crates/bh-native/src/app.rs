@@ -525,10 +525,8 @@ impl InteractiveApp {
             adv.cinematic_path_bounces.hash(&mut h);
             self.exact_cfg.disk_aspect_h_r.to_bits().hash(&mut h);
             self.exact_cfg.gas_opacity.to_bits().hash(&mut h);
-            if adv.cinematic_path_bounces > 0 {
-                self.exact_cfg.scatter_albedo.to_bits().hash(&mut h);
-                self.exact_cfg.hg_anisotropy.to_bits().hash(&mut h);
-            }
+            self.exact_cfg.scatter_albedo.to_bits().hash(&mut h);
+            self.exact_cfg.hg_anisotropy.to_bits().hash(&mut h);
         }
         h.finish()
     }
@@ -2338,22 +2336,20 @@ impl InteractiveApp {
                                         egui::Slider::new(&mut exact_cfg.gas_opacity, 0.2..=3.0)
                                             .text("Opacidad"),
                                     );
-                                    if settings.advanced.cinematic_path_bounces > 0 {
-                                        ui.add(
-                                            egui::Slider::new(
-                                                &mut exact_cfg.scatter_albedo,
-                                                0.0..=0.90,
-                                            )
-                                            .text("Albedo dispersión"),
-                                        );
-                                        ui.add(
-                                            egui::Slider::new(
-                                                &mut exact_cfg.hg_anisotropy,
-                                                -0.3..=0.85,
-                                            )
-                                            .text("Anisotropía HG"),
-                                        );
-                                    }
+                                    ui.add(
+                                        egui::Slider::new(
+                                            &mut exact_cfg.scatter_albedo,
+                                            0.0..=0.90,
+                                        )
+                                        .text("Albedo dispersión"),
+                                    );
+                                    ui.add(
+                                        egui::Slider::new(
+                                            &mut exact_cfg.hg_anisotropy,
+                                            -0.3..=0.85,
+                                        )
+                                        .text("Anisotropía HG"),
+                                    );
                                 });
                             }
                             ui.horizontal_wrapped(|ui| {
