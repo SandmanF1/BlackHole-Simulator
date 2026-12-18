@@ -408,10 +408,14 @@
 
     let html = `
       <section class="hero-card" style="--accent: ${esc(OVERVIEW.accent || 'var(--cyan)')}">
-        <div class="hero-sprite-box">${heroIcon}</div>
         <div class="hero-info">
-          <div class="hero-kicker">${esc(OVERVIEW.kicker || '')}</div>
-          <h1 class="hero-title">${esc(OVERVIEW.title || META.brandPlain || 'Visión General')}</h1>
+          <div class="hero-headline">
+            <div class="hero-sprite-box">${heroIcon}</div>
+            <div class="hero-heading">
+              <div class="hero-kicker">${esc(OVERVIEW.kicker || '')}</div>
+              <h1 class="hero-title">${esc(OVERVIEW.title || META.brandPlain || 'Visión General')}</h1>
+            </div>
+          </div>
           <div class="hero-desc prose">${proseParagraphs(OVERVIEW.desc || '', true)}</div>
           ${renderPills(OVERVIEW.pills || META.pills)}
         </div>
@@ -497,10 +501,14 @@
 
     let html = `
       <section class="hero-card" style="--accent: ${esc(sec.accent || 'var(--cyan)')}">
-        <div class="hero-sprite-box">${heroIcon}</div>
         <div class="hero-info">
-          <div class="hero-kicker">${esc(sec.kicker || '')}</div>
-          <h1 class="hero-title" style="color:${esc(sec.accent || 'var(--text)')}">${esc(sec.title)}</h1>
+          <div class="hero-headline">
+            <div class="hero-sprite-box">${heroIcon}</div>
+            <div class="hero-heading">
+              <div class="hero-kicker">${esc(sec.kicker || '')}</div>
+              <h1 class="hero-title" style="color:${esc(sec.accent || 'var(--text)')}">${esc(sec.title)}</h1>
+            </div>
+          </div>
           <div class="hero-desc prose">${proseParagraphs(sec.desc || '', true)}</div>
           ${renderPills(sec.pills)}
         </div>
@@ -948,7 +956,9 @@
     if (btnExpand) {
       btnExpand.addEventListener('click', () => {
         collapseDetails = !collapseDetails;
-        btnExpand.textContent = collapseDetails ? '⊞ Expandir' : '⊟ Compactar';
+        btnExpand.innerHTML = collapseDetails
+          ? '<span class="btn-icon">⊞</span><span class="btn-label">Expandir</span>'
+          : '<span class="btn-icon">⊟</span><span class="btn-label">Compactar</span>';
         renderMain();
       });
     }
