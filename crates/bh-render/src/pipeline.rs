@@ -78,6 +78,18 @@ pub fn strip_row_padding(
     out
 }
 
+/// Codificación exacta IEC 61966-2-1 lineal → sRGB en 8 bits.
+#[inline]
+pub fn linear_to_srgb_u8(v: f32) -> u8 {
+    let v = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+    let e = if v <= 0.003_130_8 {
+        12.92 * v
+    } else {
+        1.055 * v.powf(1.0 / 2.4) - 0.055
+    };
+    (e.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
 /// Convierte el buffer leído de una textura de captura al formato RGBA8 contiguo.
 fn decode_capture_rgba8(
     format: wgpu::TextureFormat,
@@ -87,19 +99,45 @@ fn decode_capture_rgba8(
 ) -> Result<Vec<u8>, String> {
     let pixels = (width as usize).saturating_mul(height as usize);
     match format {
-        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => {
+        wgpu::TextureFormat::Rgba8UnormSrgb => {
             if raw.len() < pixels * 4 {
-                return Err("readback RGBA8 incompleto".to_string());
+                return Err("readback RGBA8 sRGB incompleto".to_string());
             }
             Ok(raw[..pixels * 4].to_vec())
         }
-        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => {
+        wgpu::TextureFormat::Bgra8UnormSrgb => {
             if raw.len() < pixels * 4 {
-                return Err("readback BGRA8 incompleto".to_string());
+                return Err("readback BGRA8 sRGB incompleto".to_string());
             }
             let mut out = raw[..pixels * 4].to_vec();
             for px in out.as_chunks_mut::<4>().0 {
                 px.swap(0, 2);
+            }
+            Ok(out)
+        }
+        wgpu::TextureFormat::Rgba8Unorm => {
+            if raw.len() < pixels * 4 {
+                return Err("readback RGBA8 lineal incompleto".to_string());
+            }
+            let mut out = Vec::with_capacity(pixels * 4);
+            for px in raw[..pixels * 4].as_chunks::<4>().0 {
+                for &c in &px[..3] {
+                    out.push(linear_to_srgb_u8(f32::from(c) / 255.0));
+                }
+                out.push(255);
+            }
+            Ok(out)
+        }
+        wgpu::TextureFormat::Bgra8Unorm => {
+            if raw.len() < pixels * 4 {
+                return Err("readback BGRA8 lineal incompleto".to_string());
+            }
+            let mut out = Vec::with_capacity(pixels * 4);
+            for px in raw[..pixels * 4].as_chunks::<4>().0 {
+                out.push(linear_to_srgb_u8(f32::from(px[2]) / 255.0));
+                out.push(linear_to_srgb_u8(f32::from(px[1]) / 255.0));
+                out.push(linear_to_srgb_u8(f32::from(px[0]) / 255.0));
+                out.push(255);
             }
             Ok(out)
         }
@@ -111,9 +149,7 @@ fn decode_capture_rgba8(
             for px in raw[..pixels * 8].as_chunks::<8>().0 {
                 for c in 0..3 {
                     let h = u16::from_le_bytes([px[c * 2], px[c * 2 + 1]]);
-                    let v = half_to_f32(h);
-                    let v = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
-                    out.push((v * 255.0).round() as u8);
+                    out.push(linear_to_srgb_u8(half_to_f32(h)));
                 }
                 out.push(255);
             }
@@ -127,8 +163,7 @@ fn decode_capture_rgba8(
             for px in raw[..pixels * 8].as_chunks::<8>().0 {
                 for c in 0..3 {
                     let h = u16::from_le_bytes([px[c * 2], px[c * 2 + 1]]);
-                    let v = (f32::from(h) / 65_535.0 * 255.0).round() as u8;
-                    out.push(v);
+                    out.push(linear_to_srgb_u8(f32::from(h) / 65_535.0));
                 }
                 out.push(255);
             }
@@ -141,12 +176,9 @@ fn decode_capture_rgba8(
             let mut out = Vec::with_capacity(pixels * 4);
             for px in raw[..pixels * 4].as_chunks::<4>().0 {
                 let v = u32::from_le_bytes(*px);
-                let r = (v & 0x3ff) as f32 / 1023.0 * 255.0;
-                let g = ((v >> 10) & 0x3ff) as f32 / 1023.0 * 255.0;
-                let b = ((v >> 20) & 0x3ff) as f32 / 1023.0 * 255.0;
-                out.push(r.round() as u8);
-                out.push(g.round() as u8);
-                out.push(b.round() as u8);
+                out.push(linear_to_srgb_u8((v & 0x3ff) as f32 / 1023.0));
+                out.push(linear_to_srgb_u8(((v >> 10) & 0x3ff) as f32 / 1023.0));
+                out.push(linear_to_srgb_u8(((v >> 20) & 0x3ff) as f32 / 1023.0));
                 out.push(255);
             }
             Ok(out)

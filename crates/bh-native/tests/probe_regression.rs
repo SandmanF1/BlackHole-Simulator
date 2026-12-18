@@ -8,7 +8,7 @@ use bh_native::probe::{
     run_probe_suite,
 };
 use bh_physics::config::RENDER_STEPS;
-use bh_render::pipeline::{create_offscreen_target, Renderer};
+use bh_render::pipeline::{create_offscreen_target, encode_readback, strip_row_padding, Renderer};
 use bh_render::uniforms::{BrightUniforms, ComposeUniforms, SceneUniforms};
 
 #[test]
@@ -524,4 +524,141 @@ fn offscreen_capture_super_resolution_preserves_renderer_state_and_shadow() {
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("poll tras frame posterior a captura");
     }
+}
+
+fn readback_rgba8(
+    device: &wgpu::Device,
+    queue: &wgpu::Queue,
+    texture: &wgpu::Texture,
+    width: u32,
+    height: u32,
+) -> Vec<u8> {
+    let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+        label: Some("bh-srgb-parity-readback"),
+    });
+    let rb = encode_readback(device, &mut enc, texture, width, height, 4);
+    queue.submit(Some(enc.finish()));
+    let slice = rb.buffer.slice(..);
+    let (tx, rx) = std::sync::mpsc::channel();
+    slice.map_async(wgpu::MapMode::Read, move |res| {
+        let _ = tx.send(res);
+    });
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("poll readback");
+    rx.recv().expect("map channel").expect("map async");
+    let data = slice.get_mapped_range().expect("mapped range");
+    let out = strip_row_padding(&data, width, height, 4, rb.bytes_per_row);
+    drop(data);
+    rb.buffer.unmap();
+    out
+}
+
+fn luma_mean_and_p50(rgba: &[u8]) -> (f64, f64) {
+    let mut vals: Vec<f64> = rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|px| {
+            let r = f64::from(px[0]) / 255.0;
+            let g = f64::from(px[1]) / 255.0;
+            let b = f64::from(px[2]) / 255.0;
+            0.2126 * r + 0.7152 * g + 0.0722 * b
+        })
+        .collect();
+    let mean = vals.iter().sum::<f64>() / vals.len().max(1) as f64;
+    vals.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    let p50 = vals.get(vals.len() / 2).copied().unwrap_or(0.0);
+    (mean, p50)
+}
+
+#[test]
+fn capture_srgb_parity_matches_viewport_luminance_and_2x_resolution() {
+    let gpu = init_headless_gpu(false).expect("gpu headless para paridad sRGB");
+    let format = wgpu::TextureFormat::Bgra8UnormSrgb;
+    let aa = 1u32;
+    let base_w = 320u32;
+    let base_h = 180u32;
+    let mut renderer = Renderer::new(&gpu.device, &gpu.queue, format, base_w, base_h, aa);
+    let uniforms = SceneUniforms::default_for_resolution(base_w, base_h);
+    let bright = BrightUniforms::default();
+    let mut compose = ComposeUniforms::for_scene_size(base_w, base_h, aa);
+    compose.u_exposure = 1.6;
+    compose.u_tonemap = 1.0;
+    compose.u_contrast = 1.1;
+    compose.u_saturation = 1.1;
+    compose.u_strength = 0.15;
+    compose.u_rcas_sharpness = 0.5;
+
+    // Ruta normal del viewport hacia un target Bgra8UnormSrgb.
+    let (tex, view) = create_offscreen_target(
+        &gpu.device,
+        base_w,
+        base_h,
+        format,
+        "bh-srgb-parity-normal",
+    );
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("bh-srgb-parity-enc"),
+        });
+    renderer.render_to_view_with_post(
+        &gpu.queue,
+        &mut enc,
+        &view,
+        &uniforms,
+        bright,
+        compose,
+    );
+    gpu.queue.submit(Some(enc.finish()));
+    let mut normal = readback_rgba8(&gpu.device, &gpu.queue, &tex, base_w, base_h);
+    for px in normal.as_chunks_mut::<4>().0 {
+        px.swap(0, 2);
+    }
+
+    // Ruta de captura offscreen a la misma resolución.
+    let cap_base = renderer
+        .capture_frame_rgba8(
+            &gpu.device,
+            &gpu.queue,
+            base_w,
+            base_h,
+            &uniforms,
+            bright,
+            compose,
+        )
+        .expect("captura base sRGB");
+    assert_eq!((cap_base.width, cap_base.height), (base_w, base_h));
+    assert_eq!(cap_base.rgba8.len(), (base_w * base_h * 4) as usize);
+
+    let (mean_n, p50_n) = luma_mean_and_p50(&normal);
+    let (mean_c, p50_c) = luma_mean_and_p50(&cap_base.rgba8);
+    assert!(
+        (mean_n - mean_c).abs() < 0.02,
+        "luminancia media viewport vs captura: normal={mean_n:.4} captura={mean_c:.4}"
+    );
+    assert!(
+        (p50_n - p50_c).abs() < 0.02,
+        "percentil 50 viewport vs captura: normal={p50_n:.4} captura={p50_c:.4}"
+    );
+
+    // Captura a 2x resolución mantiene la luminancia media.
+    let cap_2x = renderer
+        .capture_frame_rgba8(
+            &gpu.device,
+            &gpu.queue,
+            base_w * 2,
+            base_h * 2,
+            &uniforms,
+            bright,
+            compose,
+        )
+        .expect("captura 2x sRGB");
+    assert_eq!((cap_2x.width, cap_2x.height), (base_w * 2, base_h * 2));
+    let (mean_2x, _) = luma_mean_and_p50(&cap_2x.rgba8);
+    assert!(
+        (mean_c - mean_2x).abs() < 0.03,
+        "luminancia media base vs 2x: base={mean_c:.4} 2x={mean_2x:.4}"
+    );
 }
