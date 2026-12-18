@@ -100,8 +100,14 @@ pub struct ExactMovieConfig {
     pub rtol: f64,
     /// Máximo de pasos RK45 por rayo.
     pub max_steps: usize,
-    /// Exposición lineal para AgX `f64`.
+    /// Exposición lineal efectiva (`exposure * 2^exposure_ev`).
     pub exposure: f64,
+    /// Operador de tonemapping (`0` = ACES, `1` = AgX).
+    pub tonemap: u8,
+    /// Contraste de post-proceso (`0.5..=1.8`, default `1.0`).
+    pub contrast: f64,
+    /// Saturación de post-proceso (`0.0..=2.0`, default `1.0`).
+    pub saturation: f64,
     /// Incluir cielo estelar y banda galáctica J2000 en `f64`.
     pub include_sky: bool,
     /// Denoiser À-Trous opcional (`false` por defecto).
@@ -145,7 +151,10 @@ impl Default for ExactMovieConfig {
             spp: 4,
             rtol: 1e-6,
             max_steps: 2_400,
-            exposure: 1.8,
+            exposure: 1.15,
+            tonemap: 1,
+            contrast: 1.0,
+            saturation: 1.0,
             include_sky: true,
             ffx_denoise: false,
             ffx_rcas: 0.0,
@@ -210,6 +219,39 @@ impl ExactFrame {
         }
         let cap = self.pixels.iter().filter(|p| p.captured).count();
         cap as f64 / self.pixels.len() as f64
+    }
+
+    /// Regenera `rgba8` directamente desde `hdr_rgb` lineal sin volver a trazar rayos.
+    pub fn retonemap(
+        &mut self,
+        exposure: f64,
+        tonemap: u8,
+        contrast: f64,
+        saturation: f64,
+        bloom_strength: f64,
+        rcas: f64,
+    ) {
+        if self.width == 0 || self.height == 0 || self.pixels.is_empty() {
+            return;
+        }
+        let mut hdr_buf: Vec<[f64; 3]> = self.pixels.iter().map(|p| p.hdr_rgb).collect();
+        if bloom_strength > 1e-3 {
+            apply_hdr_optical_bloom_f64(&mut hdr_buf, self.width, self.height, bloom_strength);
+        }
+        let exp = exposure.clamp(0.01, 64.0);
+        let mapped: Vec<[u8; 4]> = hdr_buf
+            .par_iter()
+            .map(|rgb| tonemap_hdr_to_srgb8(*rgb, exp, tonemap, contrast, saturation))
+            .collect();
+        let mut rgba8 = Vec::with_capacity(mapped.len() * 4);
+        for px in &mapped {
+            rgba8.extend_from_slice(px);
+        }
+        self.rgba8 = if rcas > 1e-3 {
+            ffx_rcas_srgb8(&rgba8, self.width, self.height, rcas)
+        } else {
+            rgba8
+        };
     }
 
     /// Exporta el fotograma a PNG RGBA8.
@@ -505,8 +547,8 @@ fn sample_bhvol_trilinear(vol: &BhVolVolume, r: f64, theta: f64, phi: f64) -> Op
     Some(out)
 }
 
-/// Evalúa si una segunda geodésica curva RK45 emitida desde el disco retorna a iluminar el disco
-/// (radiación de retorno gravitacional, sin rayos en línea recta).
+/// Evalúa radiación de retorno gravitacional mediante geodésicas curvas RK45 lanzadas desde
+/// el plano ecuatorial (cuadratura hemisférica con albedo ≤ 1, cos θ, 1/π, g_ret⁴ y oclusión).
 fn eval_returning_radiation_kerr(
     r_em: f64,
     phi_em: f64,
@@ -516,50 +558,85 @@ fn eval_returning_radiation_kerr(
     r_out: f64,
     nt_table: &ExactNtFluxTable,
 ) -> f64 {
-    // Lanzar geodésica curva hacia el hemisferio superior inclinada hacia la esfera de fotones
-    let theta_start = (PI * 0.5) - 0.02;
-    let Ok((mut y, c, _)) = init_null_ray_from_tetrad(
-        r_em.max(r_plus * 1.12),
-        theta_start,
-        phi_em,
-        -0.35,
-        0.55,
-        1.1,
-        a_star,
-        m,
-    ) else {
-        return 0.0;
-    };
     let a = a_of(a_star, m).unwrap_or(0.0);
     let r_cap = r_plus * 1.02;
     let r_esc = (r_out * 1.5).max(36.0 * m);
-    let mut h = (0.25 / (r_em * r_em).max(4.0)).clamp(1e-5, 0.02);
-    for _ in 0..400 {
-        let r_now = y[1].max(1.5);
-        let h_max = (0.45 * m / (r_now * r_now)).clamp(1e-5, 0.05);
-        h = h.min(h_max);
-        let Ok(st) = rk45_step(y, h, 1e-6, 1e-8, |s| kerr3d_mino_rhs(s, &c, a, m)) else {
-            return 0.0;
+    let r_start = r_em.max(r_plus * 1.12);
+    let theta_start = (PI * 0.5) - 0.015;
+    // Albedo físico de dispersión electrónica en disco delgado (≤ 1.0)
+    const ALBEDO: f64 = 0.50;
+    // Ángulo sólido subtendido por el disco interno desde r_em (escala geométrica natural ~ (r_isco/r)^2)
+    let ratio_in = (nt_table.r_isco / r_start).min(1.0);
+    let omega_sub = (2.0 * PI * ratio_in * ratio_in).min(PI);
+
+    // 4 direcciones deterministas sobre el hemisferio superior apuntando hacia el disco interno / esfera de fotones
+    const DIRS: [(f64, f64, f64); 4] = [
+        (-0.35, 0.35, 1.15),
+        (0.35, 0.35, 1.15),
+        (-0.20, 0.72, 1.15),
+        (0.20, 0.72, 1.15),
+    ];
+    let d_omega = omega_sub / (DIRS.len() as f64);
+    let mut flux_acc = 0.0_f64;
+
+    for &(dx, dy, dz) in &DIRS {
+        let dir_norm = (dx * dx + dy * dy + dz * dz).sqrt();
+        // Coseno respecto a la normal ecuatorial del disco (eje vertical dy)
+        let cos_theta = (dy.abs() / dir_norm).clamp(0.0, 1.0);
+        let Ok((mut y, c, _)) =
+            init_null_ray_from_tetrad(r_start, theta_start, phi_em, dx, dy, dz, a_star, m)
+        else {
+            continue;
         };
-        if !st.accepted {
-            h = st.h_next.clamp(1e-8, h_max);
+        let lambda = c.lz / c.e;
+        let Ok(g_rec) = covariant_disk_g_kerr(r_start, a_star, m, lambda, y[4]) else {
+            continue;
+        };
+        if !g_rec.is_finite() || g_rec <= 1e-4 {
             continue;
         }
-        let y_prev = y;
-        y = st.state;
-        h = st.h_next.clamp(1e-8, h_max);
-        if y[1] <= r_cap || (y[1] >= r_esc && y[4] > 0.0) {
-            return 0.0;
-        }
-        if y_prev[2].cos() * y[2].cos() <= 0.0 {
-            let r_ret = 0.5 * (y_prev[1] + y[1]);
-            if r_ret >= nt_table.r_isco && r_ret <= r_out {
-                return 0.12 * nt_table.eval_norm(r_ret);
+        let mut h = (0.25 / (r_start * r_start).max(4.0)).clamp(1e-5, 0.02);
+        for _ in 0..320 {
+            let r_now = y[1].max(1.5);
+            let h_max = (0.45 * m / (r_now * r_now)).clamp(1e-5, 0.05);
+            h = h.min(h_max);
+            let Ok(st) = rk45_step(y, h, 1e-6, 1e-8, |s| kerr3d_mino_rhs(s, &c, a, m)) else {
+                break;
+            };
+            if !st.accepted {
+                h = st.h_next.clamp(1e-8, h_max);
+                continue;
             }
-            return 0.0;
+            let y_prev = y;
+            y = st.state;
+            h = st.h_next.clamp(1e-8, h_max);
+            // Oclusión por horizonte o escape al infinito
+            if y[1] <= r_cap || (y[1] >= r_esc && y[4] > 0.0) {
+                break;
+            }
+            // Primer cruce con el plano ecuatorial del disco (oclusión por el propio disco)
+            if y_prev[2].cos() * y[2].cos() <= 0.0 {
+                let r_ret = 0.5 * (y_prev[1] + y[1]);
+                let r_dot_ret = 0.5 * (y_prev[4] + y[4]);
+                if r_ret >= nt_table.r_isco && r_ret <= r_out {
+                    if let Ok(g_em) = covariant_disk_g_kerr(r_ret, a_star, m, lambda, r_dot_ret) {
+                        if g_em.is_finite() && g_em > 1e-4 {
+                            // Factor de corrimiento exacto entre emisor (r_ret) y receptor (r_em)
+                            let g_ret = (g_em / g_rec).clamp(0.05, 3.0);
+                            let g_ret4 = g_ret * g_ret * g_ret * g_ret;
+                            let f_ret = nt_table.eval_norm(r_ret);
+                            let contrib = (ALBEDO / PI) * cos_theta * g_ret4 * f_ret * d_omega;
+                            if contrib.is_finite() && contrib > 0.0 {
+                                flux_acc += contrib;
+                            }
+                        }
+                    }
+                }
+                break;
+            }
         }
     }
-    0.0
+    flux_acc
 }
 
 /// Trazado covariante exacto en `f64` (`PrerenderMode::Exact`): cero ruido procedural y cero rayos euclídeos.
@@ -712,12 +789,16 @@ fn trace_exact_covariant_ray(
                                         .clamp(500.0, 50_000.0);
                                     let t_obs = (g * t_em).clamp(300.0, 1.0e7);
                                     let g4 = g * g * g * g;
-                                    let i_obs = g4 * f_tot * cfg.disk_gain * 1.8;
+                                    let i_obs = g4 * f_tot * cfg.disk_gain * 0.45;
                                     let rgb_emit = if cfg.gas_style == 2 {
                                         apply_eht_palette(i_obs)
                                     } else {
                                         let p = planck_band_rgb(t_obs, 24);
-                                        [p[0] * i_obs, p[1] * i_obs, p[2] * i_obs]
+                                        [
+                                            p[0].max(0.0) * i_obs,
+                                            p[1].max(0.0) * i_obs,
+                                            p[2].max(0.0) * i_obs,
+                                        ]
                                     };
                                     // Disco ópticamente delgado en la región de caída y semi-opaco en NT
                                     // para resolver limpiamente anillos de fotones n >= 1, 2
@@ -1544,16 +1625,58 @@ fn agx_f64(val_in: [f64; 3]) -> [f64; 3] {
 }
 
 #[inline]
-fn agx_hdr_to_srgb8(rgb: [f64; 3], exposure: f64) -> [u8; 4] {
-    let mapped = agx_f64([
+fn aces_f64(x: [f64; 3]) -> [f64; 3] {
+    let mut out = [0.0_f64; 3];
+    for c in 0..3 {
+        let v = x[c].max(0.0);
+        out[c] = ((v * (2.51 * v + 0.03)) / (v * (2.43 * v + 0.59) + 0.14)).clamp(0.0, 1.0);
+    }
+    out
+}
+
+#[inline]
+fn tonemap_hdr_to_srgb8(
+    rgb: [f64; 3],
+    exposure: f64,
+    tonemap: u8,
+    contrast: f64,
+    saturation: f64,
+) -> [u8; 4] {
+    let exposed = [
         rgb[0].max(0.0) * exposure,
         rgb[1].max(0.0) * exposure,
         rgb[2].max(0.0) * exposure,
-    ]);
+    ];
+    let mapped = if tonemap == 0 {
+        aces_f64(exposed)
+    } else {
+        agx_f64(exposed)
+    };
+    let con = if contrast <= 0.01 {
+        1.0
+    } else {
+        contrast.clamp(0.5, 1.8)
+    };
+    let sat = if saturation < 0.0 {
+        1.0
+    } else {
+        saturation.clamp(0.0, 2.0)
+    };
+    let c0 = [
+        ((mapped[0] - 0.5) * con + 0.5).clamp(0.0, 1.0),
+        ((mapped[1] - 0.5) * con + 0.5).clamp(0.0, 1.0),
+        ((mapped[2] - 0.5) * con + 0.5).clamp(0.0, 1.0),
+    ];
+    let luma = 0.2126 * c0[0] + 0.7152 * c0[1] + 0.0722 * c0[2];
+    let fin = [
+        (luma + (c0[0] - luma) * sat).clamp(0.0, 1.0),
+        (luma + (c0[1] - luma) * sat).clamp(0.0, 1.0),
+        (luma + (c0[2] - luma) * sat).clamp(0.0, 1.0),
+    ];
     [
-        (mapped[0].clamp(0.0, 1.0) * 255.0).round() as u8,
-        (mapped[1].clamp(0.0, 1.0) * 255.0).round() as u8,
-        (mapped[2].clamp(0.0, 1.0) * 255.0).round() as u8,
+        (fin[0] * 255.0).round() as u8,
+        (fin[1] * 255.0).round() as u8,
+        (fin[2] * 255.0).round() as u8,
         255,
     ]
 }
@@ -1850,13 +1973,20 @@ fn render_exact_frame_tracked(
     } else {
         pixels.iter().map(|p| p.hdr_rgb).collect()
     };
-    if cfg.mode == PrerenderMode::Cinematic && cfg.bloom_strength > 1e-3 {
+    if cfg.bloom_strength > 1e-3 {
         apply_hdr_optical_bloom_f64(&mut hdr_final, w, h, cfg.bloom_strength);
     }
 
     let mut rgba8 = Vec::with_capacity((w * h * 4) as usize);
+    let exp = cfg.exposure.clamp(0.01, 64.0);
     for rgb in &hdr_final {
-        rgba8.extend_from_slice(&agx_hdr_to_srgb8(*rgb, cfg.exposure));
+        rgba8.extend_from_slice(&tonemap_hdr_to_srgb8(
+            *rgb,
+            exp,
+            cfg.tonemap,
+            cfg.contrast,
+            cfg.saturation,
+        ));
     }
     let rgba8 = if cfg.ffx_rcas > 1e-3 {
         ffx_rcas_srgb8(&rgba8, w, h, cfg.ffx_rcas)
@@ -2150,5 +2280,134 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn exact_nt_doppler_dynamic_range_radial_falloff_and_retonemap() {
+        let cfg = ExactMovieConfig {
+            mode: PrerenderMode::Exact,
+            exact_source: ExactSource::NovikovThorne,
+            returning_radiation: false,
+            width: 160,
+            height: 90,
+            spin: 0.35,
+            cam_r0: 36.0,
+            cam_theta0: 84.0_f64.to_radians(),
+            disk_out: 40.0,
+            spp: 1,
+            rtol: 1e-6,
+            max_steps: 2_200,
+            include_sky: false,
+            ..ExactMovieConfig::default()
+        };
+        let mut frame = render_exact_frame(0, 0.0, 0.0, &cfg);
+
+        // (a) Ratio Doppler HDR fuerte (> 10:1) entre ala izquierda (acercándose) y ala derecha (alejándose),
+        // excluyendo el meridiano central (λ ≈ 0) donde el corrimiento Doppler tangencial es nulo.
+        let cx = (cfg.width as usize) / 2;
+        let wing_margin = (cfg.width as usize) / 10;
+        let mut left_peak = 0.0_f64;
+        let mut right_peak = 0.0_f64;
+        // (b) Caída radial monotónica en bins radiales del ala que se acerca (r >= 9 M -> 36 M)
+        let bins = [(9.0, 13.0), (15.0, 20.0), (22.0, 28.0), (30.0, 38.0)];
+        let mut bin_sum = [0.0_f64; 4];
+        let mut bin_cnt = [0usize; 4];
+
+        for y in 0..cfg.height as usize {
+            for x in 0..cfg.width as usize {
+                let p = frame.pixels[y * cfg.width as usize + x];
+                if p.n_crossings == 1 && !p.captured && p.r_hit >= 5.0 {
+                    let lum = 0.2126 * p.hdr_rgb[0] + 0.7152 * p.hdr_rgb[1] + 0.0722 * p.hdr_rgb[2];
+                    if x + wing_margin < cx {
+                        left_peak = left_peak.max(lum);
+                        for (bi, &(r0, r1)) in bins.iter().enumerate() {
+                            if p.r_hit >= r0 && p.r_hit <= r1 {
+                                bin_sum[bi] += lum;
+                                bin_cnt[bi] += 1;
+                            }
+                        }
+                    } else if x > cx + wing_margin {
+                        right_peak = right_peak.max(lum);
+                    }
+                }
+            }
+        }
+        assert!(
+            left_peak > right_peak * 10.0 && right_peak > 1e-4,
+            "ratio Doppler HDR insuficiente en NT (a*=0.35, elev=6°): left_peak={left_peak:.4}, right_peak={right_peak:.4}"
+        );
+
+        let mut bin_avg = [0.0_f64; 4];
+        for bi in 0..4 {
+            assert!(bin_cnt[bi] > 0, "bin radial {bi} sin muestras");
+            bin_avg[bi] = bin_sum[bi] / bin_cnt[bi] as f64;
+        }
+        for bi in 0..3 {
+            assert!(
+                bin_avg[bi] > bin_avg[bi + 1],
+                "caída radial no monotónica entre bin {bi} ({:.4}) y bin {} ({:.4})",
+                bin_avg[bi],
+                bi + 1,
+                bin_avg[bi + 1]
+            );
+        }
+
+        // Verificar retonemap en vivo sin alterar hdr_rgb
+        let hdr_before = frame.pixels[0].hdr_rgb;
+        frame.retonemap(0.4, 1, 1.0, 1.0, 0.0, 0.0);
+        let sum_dark: u64 = frame.rgba8.iter().step_by(4).map(|&v| u64::from(v)).sum();
+        frame.retonemap(3.2, 0, 1.15, 1.2, 0.15, 0.25);
+        let sum_bright: u64 = frame.rgba8.iter().step_by(4).map(|&v| u64::from(v)).sum();
+        assert!(
+            sum_bright > sum_dark,
+            "retonemap debe responder a cambios de exposición: bright={sum_bright} <= dark={sum_dark}"
+        );
+        assert_eq!(frame.pixels[0].hdr_rgb, hdr_before);
+    }
+
+    #[test]
+    fn exact_nt_returning_radiation_is_bounded_and_finite_in_outer_disk() {
+        let base = ExactMovieConfig {
+            mode: PrerenderMode::Exact,
+            exact_source: ExactSource::NovikovThorne,
+            returning_radiation: false,
+            width: 96,
+            height: 54,
+            spin: 0.90,
+            cam_r0: 36.0,
+            cam_theta0: 84.0_f64.to_radians(),
+            disk_out: 40.0,
+            spp: 1,
+            rtol: 1e-6,
+            max_steps: 2_200,
+            include_sky: false,
+            ..ExactMovieConfig::default()
+        };
+        let mut with_ret = base.clone();
+        with_ret.returning_radiation = true;
+
+        let f_dir = render_exact_frame(0, 0.0, 0.0, &base);
+        let f_ret = render_exact_frame(0, 0.0, 0.0, &with_ret);
+
+        let mut outer_checked = 0usize;
+        for (pd, pr) in f_dir.pixels.iter().zip(f_ret.pixels.iter()) {
+            assert!(
+                pr.hdr_rgb.iter().all(|v| v.is_finite() && *v >= 0.0),
+                "NaN/Inf o negativo con radiación de retorno: {:?}",
+                pr.hdr_rgb
+            );
+            if pd.n_crossings == 1 && !pd.captured && pd.r_hit >= 16.0 {
+                let l_dir = 0.2126 * pd.hdr_rgb[0] + 0.7152 * pd.hdr_rgb[1] + 0.0722 * pd.hdr_rgb[2];
+                let l_ret = 0.2126 * pr.hdr_rgb[0] + 0.7152 * pr.hdr_rgb[1] + 0.0722 * pr.hdr_rgb[2];
+                let delta = (l_ret - l_dir).max(0.0);
+                assert!(
+                    delta <= l_dir + 1e-6,
+                    "radiación de retorno supera la emisión directa en disco exterior (r={:.2}): delta={delta:.4}, direct={l_dir:.4}",
+                    pd.r_hit
+                );
+                outer_checked += 1;
+            }
+        }
+        assert!(outer_checked > 20, "muy pocos píxeles en disco exterior: {outer_checked}");
     }
 }

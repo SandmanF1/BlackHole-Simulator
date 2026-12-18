@@ -237,6 +237,8 @@ struct InteractiveApp {
     exact_seq: Option<ExactMovieSequence>,
     exact_tex: Option<egui::TextureHandle>,
     exact_tex_frame_idx: Option<usize>,
+    exact_tex_post_key: Option<(u64, u8, u64, u64, u64, u64)>,
+    exact_rendered_sig: Option<u64>,
     exact_play_frame: usize,
     exact_playing: bool,
     exact_play_fps: f32,
@@ -324,6 +326,8 @@ impl InteractiveApp {
             exact_seq: None,
             exact_tex: None,
             exact_tex_frame_idx: None,
+            exact_tex_post_key: None,
+            exact_rendered_sig: None,
             exact_play_frame: 0,
             exact_playing: true,
             exact_play_fps: 12.0,
@@ -455,14 +459,98 @@ impl InteractiveApp {
         }
     }
 
+    fn exact_post_params(&self) -> (f64, u8, f64, f64, f64, f64) {
+        let adv = &self.settings.advanced;
+        let exposure_eff = (adv.exposure * 2.0_f64.powf(adv.exposure_ev)).clamp(0.01, 64.0);
+        let tonemap = if adv.tonemap.as_shader_id() > 0.5 {
+            1_u8
+        } else {
+            0_u8
+        };
+        (
+            exposure_eff,
+            tonemap,
+            adv.contrast,
+            adv.saturation,
+            adv.bloom_strength,
+            adv.ffx_rcas_sharpness,
+        )
+    }
+
+    fn exact_post_key(&self) -> (u64, u8, u64, u64, u64, u64) {
+        let (exp, tm, con, sat, bl, rcas) = self.exact_post_params();
+        (
+            exp.to_bits(),
+            tm,
+            con.to_bits(),
+            sat.to_bits(),
+            bl.to_bits(),
+            rcas.to_bits(),
+        )
+    }
+
+    fn current_prerender_sig(&self) -> u64 {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        let (p, _) = self.effective_cam_pos();
+        let adv = &self.settings.advanced;
+        (adv.prerender_profile as u8).hash(&mut h);
+        (adv.exact_matter_source as u8).hash(&mut h);
+        (adv.grmhd_emission as u8).hash(&mut h);
+        (self.grmhd_preset as u8).hash(&mut h);
+        self.settings.spin.to_bits().hash(&mut h);
+        self.settings.mass_sun.to_bits().hash(&mut h);
+        adv.ref_mass_sun.to_bits().hash(&mut h);
+        adv.temp_mass_coupling.hash(&mut h);
+        for v in p {
+            v.to_bits().hash(&mut h);
+        }
+        adv.disk_enabled.hash(&mut h);
+        adv.disk_in.to_bits().hash(&mut h);
+        adv.disk_out.to_bits().hash(&mut h);
+        adv.disk_temp.to_bits().hash(&mut h);
+        adv.disk_gain.to_bits().hash(&mut h);
+        (self.settings.gas_style as u8).hash(&mut h);
+        adv.galactic_tint.as_id().hash(&mut h);
+        self.exact_cfg.width.hash(&mut h);
+        self.exact_cfg.height.hash(&mut h);
+        self.exact_cfg.spp.hash(&mut h);
+        self.exact_cfg.rtol.to_bits().hash(&mut h);
+        self.exact_cfg.returning_radiation.hash(&mut h);
+        self.exact_cfg.include_sky.hash(&mut h);
+        self.exact_cfg.num_frames.hash(&mut h);
+        self.exact_cfg.t_end_m.to_bits().hash(&mut h);
+        self.exact_cfg.cam_orbit_sweep_rad.to_bits().hash(&mut h);
+        if adv.prerender_profile == PrerenderProfile::Cinematic {
+            self.exact_cfg.path_bounces.hash(&mut h);
+            self.exact_cfg.disk_aspect_h_r.to_bits().hash(&mut h);
+            self.exact_cfg.gas_opacity.to_bits().hash(&mut h);
+            self.exact_cfg.scatter_albedo.to_bits().hash(&mut h);
+            self.exact_cfg.hg_anisotropy.to_bits().hash(&mut h);
+        }
+        h.finish()
+    }
+
     fn start_exact_bake(&mut self) {
         if self.exact_baking {
             return;
+        }
+        if self.settings.advanced.prerender_profile == PrerenderProfile::Exact
+            && self.settings.gas_style == GasVisualStyle::CinematicGargantua
+        {
+            self.settings.gas_style = GasVisualStyle::ScientificPlanck;
         }
         let (p, _) = self.effective_cam_pos();
         let r0 = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt().max(6.0);
         let theta0 = (p[2] / r0).clamp(-0.999, 0.999).acos().clamp(0.05, std::f64::consts::PI - 0.05);
         let phi0 = p[1].atan2(p[0]);
+        let temp_scale = if self.settings.advanced.temp_mass_coupling {
+            (10.0 / self.settings.mass_sun.max(1.0)).powf(0.25).clamp(0.35, 2.5)
+        } else {
+            1.0
+        };
+        let (exposure_eff, tonemap, contrast, saturation, bloom_strength, rcas) =
+            self.exact_post_params();
         let mut cfg = self.exact_cfg.clone();
         cfg.mode = match self.settings.advanced.prerender_profile {
             PrerenderProfile::Exact => PrerenderMode::Exact,
@@ -492,13 +580,24 @@ impl InteractiveApp {
         cfg.disk_enabled = self.settings.advanced.disk_enabled;
         cfg.disk_in = self.settings.advanced.disk_in;
         cfg.disk_out = self.settings.advanced.disk_out;
-        cfg.disk_temp_peak_k = self.settings.advanced.disk_temp;
+        cfg.disk_temp_peak_k = self.settings.advanced.disk_temp * temp_scale;
         cfg.disk_gain = self.settings.advanced.disk_gain;
-        cfg.exposure = self.settings.advanced.exposure;
-        cfg.gas_style = self.settings.gas_style.as_shader_id() as u8;
+        cfg.exposure = exposure_eff;
+        cfg.tonemap = tonemap;
+        cfg.contrast = contrast;
+        cfg.saturation = saturation;
+        cfg.bloom_strength = bloom_strength;
+        cfg.gas_style = if cfg.mode == PrerenderMode::Exact
+            && self.settings.gas_style == GasVisualStyle::CinematicGargantua
+        {
+            0
+        } else {
+            self.settings.gas_style.as_shader_id() as u8
+        };
         cfg.sky_tint = self.settings.advanced.galactic_tint.as_id();
         cfg.ffx_denoise = self.settings.advanced.ffx_denoise;
-        cfg.ffx_rcas = self.settings.advanced.ffx_rcas_sharpness;
+        cfg.ffx_rcas = rcas;
+        self.exact_rendered_sig = Some(self.current_prerender_sig());
 
         let total = cfg.num_frames.max(1);
         let pixels_per_frame = (cfg.width.max(16) as usize) * (cfg.height.max(16) as usize);
@@ -886,6 +985,7 @@ impl InteractiveApp {
                 let n = seq.frames.len();
                 self.exact_seq = Some(seq);
                 self.exact_tex_frame_idx = None;
+                self.exact_tex_post_key = None;
                 self.exact_play_frame = 0;
                 self.exact_play_accum = 0.0;
                 self.exact_show_baked = n > 0;
@@ -1003,17 +1103,27 @@ impl InteractiveApp {
         let mut exact_save_probe_req = false;
         let mut exact_clear_probes_req = false;
 
-        // Actualizar textura egui del fotograma Exacto f64 solo cuando cambia el frame
+        let exact_params_dirty =
+            exact_frame_count > 0 && self.exact_rendered_sig != Some(self.current_prerender_sig());
+        let exact_post_params = self.exact_post_params();
+        let exact_post_key = self.exact_post_key();
+
+        // Actualizar textura egui del fotograma prerenderizado cuando cambia el frame o el post-proceso HDR
         let show_exact_frame = settings.evolution_mode == DiskEvolutionMode::ExactOffline
             && exact_show_baked
             && exact_frame_count > 0;
         let gpu = self.gpu.as_mut().expect("gpu inicializado");
-        if show_exact_frame && self.exact_tex_frame_idx != Some(exact_play_frame) {
+        if show_exact_frame
+            && (self.exact_tex_frame_idx != Some(exact_play_frame)
+                || self.exact_tex_post_key != Some(exact_post_key))
+        {
             if let Some(f) = self
                 .exact_seq
-                .as_ref()
-                .and_then(|s| s.frames.get(exact_play_frame))
+                .as_mut()
+                .and_then(|s| s.frames.get_mut(exact_play_frame))
             {
+                let (exp, tm, con, sat, bl, rcas) = exact_post_params;
+                f.retonemap(exp, tm, con, sat, bl, rcas);
                 let img = egui::ColorImage::from_rgba_unmultiplied(
                     [f.width as usize, f.height as usize],
                     &f.rgba8,
@@ -1025,6 +1135,7 @@ impl InteractiveApp {
                 );
                 self.exact_tex = Some(handle);
                 self.exact_tex_frame_idx = Some(exact_play_frame);
+                self.exact_tex_post_key = Some(exact_post_key);
             }
         }
         let exact_tex_id = if show_exact_frame {
@@ -1556,19 +1667,71 @@ impl InteractiveApp {
                                         settings.gas_style = GasVisualStyle::ScientificPlanck;
                                     }
                                 } else {
-                                    ui.strong("Visualización Prerenderizada (f64)");
-                                    ui.small("Secuencia CPU f64 con filtro opcional AMD FFX.");
-                                    ui.checkbox(
-                                        &mut settings.advanced.ffx_denoise,
-                                        "AMD FFX Denoiser (próximo render)",
+                                    ui.strong("Post-proceso HDR (en vivo)");
+                                    ui.horizontal_wrapped(|ui| {
+                                        ui.label("Tonemapping:");
+                                        for tm in TonemapMode::ALL {
+                                            if ui
+                                                .selectable_label(
+                                                    settings.advanced.tonemap == tm,
+                                                    tm.label(),
+                                                )
+                                                .clicked()
+                                            {
+                                                settings.advanced.tonemap = tm;
+                                            }
+                                        }
+                                    });
+                                    ui.add(
+                                        egui::Slider::new(
+                                            &mut settings.advanced.exposure_ev,
+                                            -3.0..=3.0,
+                                        )
+                                        .text("Exposición [EV]"),
+                                    );
+                                    ui.add(
+                                        egui::Slider::new(
+                                            &mut settings.advanced.contrast,
+                                            0.6..=1.6,
+                                        )
+                                        .text("Contraste"),
+                                    );
+                                    ui.add(
+                                        egui::Slider::new(
+                                            &mut settings.advanced.saturation,
+                                            0.0..=1.8,
+                                        )
+                                        .text("Saturación"),
+                                    );
+                                    ui.add(
+                                        egui::Slider::new(
+                                            &mut settings.advanced.bloom_strength,
+                                            0.0..=1.5,
+                                        )
+                                        .text("Bloom"),
                                     );
                                     ui.add(
                                         egui::Slider::new(
                                             &mut settings.advanced.ffx_rcas_sharpness,
                                             0.0..=1.0,
                                         )
-                                        .text("AMD FFX RCAS Nitidez"),
+                                        .text("RCAS Nitidez"),
                                     );
+                                    if settings.advanced.prerender_profile
+                                        == PrerenderProfile::Cinematic
+                                    {
+                                        ui.checkbox(
+                                            &mut settings.advanced.ffx_denoise,
+                                            "AMD FFX Denoiser (próximo render)",
+                                        );
+                                    }
+                                    if ui.button("Restaurar neutro").clicked() {
+                                        settings.advanced.exposure_ev = 0.0;
+                                        settings.advanced.contrast = 1.0;
+                                        settings.advanced.saturation = 1.0;
+                                        settings.advanced.bloom_strength = 0.0;
+                                        settings.advanced.ffx_rcas_sharpness = 0.0;
+                                    }
                                 }
 
                                 ui.separator();
@@ -1670,7 +1833,7 @@ impl InteractiveApp {
                                     ui.add(
                                         egui::Slider::new(
                                             &mut settings.advanced.disk_out,
-                                            10.0..=40.0,
+                                            10.0..=80.0,
                                         )
                                         .text("Radio exterior [M]"),
                                     );
@@ -2057,7 +2220,25 @@ impl InteractiveApp {
                                     }
                                 }
                             });
-                            if !is_exact_profile {
+                            if is_exact_profile {
+                                if settings.gas_style == GasVisualStyle::CinematicGargantua {
+                                    settings.gas_style = GasVisualStyle::ScientificPlanck;
+                                }
+                                ui.horizontal_wrapped(|ui| {
+                                    ui.label("Estilo gas:");
+                                    for st in [
+                                        GasVisualStyle::ScientificPlanck,
+                                        GasVisualStyle::EhtFalseColor,
+                                    ] {
+                                        if ui
+                                            .selectable_label(settings.gas_style == st, st.label())
+                                            .clicked()
+                                        {
+                                            settings.gas_style = st;
+                                        }
+                                    }
+                                });
+                            } else {
                                 ui.horizontal_wrapped(|ui| {
                                     ui.label("Estilo gas:");
                                     for st in GasVisualStyle::ALL {
@@ -2170,8 +2351,13 @@ impl InteractiveApp {
                                     ui.label(format!(
                                         "Renderizando {frame_now}/{exact_total} ({pct:.1}%)..."
                                     ));
-                                } else if ui.button("Renderizar").clicked() {
-                                    exact_start_bake_req = true;
+                                } else {
+                                    if ui.button("Renderizar").clicked() {
+                                        exact_start_bake_req = true;
+                                    }
+                                    if exact_params_dirty {
+                                        ui.small("Parámetros modificados");
+                                    }
                                 }
                             });
                             if exact_frame_count > 0 {
