@@ -1209,6 +1209,62 @@ struct SharedFluidMacro {
     h_core: f64,
     h_cloud: f64,
     h_halo: f64,
+    /// Densidad de grumos/nubes 3D isotrópicos en cartesianas `(x, y, z)` en unidades de `M`.
+    clump_density: f64,
+    /// Oclusión de grietas entre grumos (`1` en hueco, `0` en lobo denso).
+    clump_occ: f64,
+}
+
+const CINE_T_CYCLE: f64 = 200.0;
+const CINE_CYCLE_MOD: f64 = 8.0;
+const CINE_SINGLE_PHASE_AMP_M: f64 = 2.0;
+
+/// Capa volumétrica explícita de nubes y grumos 3D isotrópicos (`x, y, z` en `M`):
+/// combina Worley `64³` invertido y FBM `128³` en 4 escalas isotrópicas (`0.60, 0.25, 0.10, 0.04 M`)
+/// con rotación rígida local moderada y sin estiramiento log-polar ni torsión azimutal.
+#[allow(clippy::too_many_arguments)]
+fn eval_isotropic_clumps(
+    x: f64,
+    y: f64,
+    z: f64,
+    r_cyl: f64,
+    r_in: f64,
+    spin: f64,
+    mass: f64,
+    t_phase: f64,
+    cyc: f64,
+) -> (f64, f64) {
+    let om = omega_kerr_exact(r_cyl.max(r_in), spin, mass);
+    // Velocidad orbital local moderada (acotada) para cizalladura mínima.
+    let theta = (om * t_phase * 0.35).clamp(-2.4, 2.4);
+    let (st, ct) = theta.sin_cos();
+    let rx = x * ct + y * st;
+    let ry = -x * st + y * ct;
+    let seed = cyc.rem_euclid(CINE_CYCLE_MOD) * 3.17;
+    const SCALES: [f64; 4] = [0.60, 0.25, 0.10, 0.04];
+    const WEIGHTS: [f64; 4] = [0.38, 0.28, 0.21, 0.13];
+    const OFFS: [[f64; 3]; 4] = [
+        [3.7, -6.1, 2.9],
+        [-8.4, 4.9, -5.2],
+        [11.3, 7.6, -3.1],
+        [-4.7, -9.8, 6.4],
+    ];
+    let mut sum = 0.0_f64;
+    for i in 0..4 {
+        let s = SCALES[i];
+        let o = OFFS[i];
+        let px = rx / s + o[0] + seed;
+        let py = ry / s + o[1] - seed * 0.73;
+        let pz = z / s + o[2] + seed * 0.51;
+        // Worley invertida = lóbulos abultados y redondeados; FBM modula densidad interna.
+        let lobe = smoothstep_f64(0.26, 0.78, worley3_lut(px, py, pz));
+        let f = fbm3_cine(px * 0.82 + 5.3, py * 0.82 - 2.7, pz * 0.82 + 7.1, 2);
+        sum += WEIGHTS[i] * lobe * (0.52 + 0.48 * f);
+    }
+    let mid = smoothstep_f64(0.30, 0.80, sum);
+    let density = (mid * mid * (3.0 - 2.0 * mid)).clamp(0.0, 1.0);
+    let crevice = (1.0 - smoothstep_f64(0.16, 0.58, sum)).clamp(0.0, 1.0);
+    (density, crevice)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -1237,9 +1293,9 @@ fn eval_shared_fluid_macro(
     let lt_twist = 1.0 + 0.70 * cfg.spin.abs() * (-2.0 * ln_r.max(0.0)).exp();
     let spiral_twist = 5.0 * ln_r * lt_twist;
 
-    // Advección diferencial y torsión compartidas (fase única si num_frames <= 1)
-    let eval_macro_phase = |u_ph: f64, cyc: f64| -> (f64, f64, f64, f64, f64) {
-        let phi_adv = phi - om * (u_ph - 0.5) * 220.0 + spiral_twist;
+    // Advección diferencial y torsión compartidas con tiempo envuelto en ciclo corto acotado.
+    let eval_macro_phase = |t_phase: f64, cyc: f64| -> (f64, f64, f64, f64, f64, f64, f64) {
+        let phi_adv = phi - om * t_phase + spiral_twist;
         let r_aniso = ln_r.max(0.0) * 9.5;
         let ax = phi_adv.cos() * 1.45;
         let ay = phi_adv.sin() * 1.45;
@@ -1255,31 +1311,44 @@ fn eval_shared_fluid_macro(
         let qy = ay + 0.52 * wy;
         let qr = r_aniso + 1.85 * wr;
 
-        let arm_p = 0.5 + 0.5 * (2.0 * (phi - om * t_em) + 5.2 * ln_r.max(0.0) * lt_twist + 1.4 * wr).sin();
-        let arm_s = 0.5 + 0.5 * (3.0 * (phi - om * t_em) + 8.6 * ln_r.max(0.0) * lt_twist - 1.1 * wx).sin();
+        let arm_p = 0.5 + 0.5 * (2.0 * (phi - om * t_phase) + 5.2 * ln_r.max(0.0) * lt_twist + 1.4 * wr).sin();
+        let arm_s = 0.5 + 0.5 * (3.0 * (phi - om * t_phase) + 8.6 * ln_r.max(0.0) * lt_twist - 1.1 * wx).sin();
         let arms = 0.62 * arm_p + 0.38 * arm_s;
         let macro_n = 0.52 * fbm3_cine(qx * 1.05, qy * 1.05, qr * 0.42 + az * 0.35, 2)
             + 0.48 * worley3_lut(qx * 0.24, qy * 0.24, qr * 0.14 + az * 0.12);
         let f_mac = (0.45 * arms + 0.55 * macro_n).clamp(0.0, 1.0);
-        (f_mac, qx, qy, qr, wz)
+        let x = r_cyl * phi.cos();
+        let y = r_cyl * phi.sin();
+        let (clump_density, clump_occ) =
+            eval_isotropic_clumps(x, y, z, r_cyl, r_in, cfg.spin, cfg.mass, t_phase, cyc);
+        (f_mac, qx, qy, qr, wz, clump_density, clump_occ)
     };
 
-    let (f_macro, qx, qy, qr, wz) = if cfg.num_frames <= 1 {
-        eval_macro_phase(0.5, 0.0)
+    let (f_macro, qx, qy, qr, wz, clump_density, clump_occ) = if cfg.num_frames <= 1 {
+        let u_small = t_em.rem_euclid(CINE_T_CYCLE) / CINE_T_CYCLE;
+        let t_phase = (u_small - 0.5) * CINE_SINGLE_PHASE_AMP_M;
+        let cyc = (t_em / CINE_T_CYCLE).floor().rem_euclid(CINE_CYCLE_MOD);
+        eval_macro_phase(t_phase, cyc)
     } else {
-        let t_n = t_em / 220.0;
-        let u0 = t_n.rem_euclid(1.0);
-        let u1 = (t_n + 0.5).rem_euclid(1.0);
+        let t_n = t_em / CINE_T_CYCLE;
+        let u0 = t_em.rem_euclid(CINE_T_CYCLE) / CINE_T_CYCLE;
+        let u1 = (u0 + 0.5).rem_euclid(1.0);
         let w0 = 1.0 - (2.0 * u0 - 1.0).abs();
         let w1 = 1.0 - w0;
-        let a = eval_macro_phase(u0, t_n.floor());
-        let b = eval_macro_phase(u1, (t_n + 0.5).floor());
+        let tp0 = (u0 - 0.5) * CINE_T_CYCLE;
+        let tp1 = (u1 - 0.5) * CINE_T_CYCLE;
+        let c0 = t_n.floor().rem_euclid(CINE_CYCLE_MOD);
+        let c1 = (t_n + 0.5).floor().rem_euclid(CINE_CYCLE_MOD);
+        let a = eval_macro_phase(tp0, c0);
+        let b = eval_macro_phase(tp1, c1);
         (
             w0 * a.0 + w1 * b.0,
             w0 * a.1 + w1 * b.1,
             w0 * a.2 + w1 * b.2,
             w0 * a.3 + w1 * b.3,
             w0 * a.4 + w1 * b.4,
+            w0 * a.5 + w1 * b.5,
+            w0 * a.6 + w1 * b.6,
         )
     };
 
@@ -1313,6 +1382,8 @@ fn eval_shared_fluid_macro(
         h_core,
         h_cloud,
         h_halo,
+        clump_density,
+        clump_occ,
     })
 }
 
@@ -1333,13 +1404,18 @@ fn sample_cinematic_density_coarse(
         return 0.0;
     };
     let v_core = (-0.5 * (m.z_rel / m.h_core).powi(2)).exp();
-    let v_cloud = (-0.5 * (m.z_rel / m.h_cloud).powi(2)).exp();
+    let protrude = (m.clump_density - 0.42).clamp(-0.45, 0.58);
+    let z_cloud_rel = m.z_rel - m.h_cloud * 0.60 * protrude;
+    let h_cloud_local = m.h_cloud * (0.68 + 0.62 * m.clump_density);
+    let v_cloud = (-0.5 * (z_cloud_rel / h_cloud_local).powi(2)).exp();
     let base = ((m.f_macro - 0.34) / 0.66).clamp(0.0, 1.0);
     if base <= 0.0 {
         return 0.0;
     }
     let core_s = 1.35 * v_core * base.powf(1.4);
-    let cloud_s = 3.20 * v_cloud * ((m.f_macro - 0.56) / 0.44).clamp(0.0, 1.0).powf(1.6);
+    let arm_cloud = ((m.f_macro - 0.52) / 0.48).clamp(0.0, 1.0);
+    let clump_level = (0.32 * arm_cloud + 0.68 * arm_cloud * m.clump_density).clamp(0.0, 1.0);
+    let cloud_s = 3.35 * v_cloud * clump_level.powf(1.35);
     cfg.gas_opacity * m.outer_fade * m.plunge_factor * (core_s + cloud_s)
 }
 
@@ -1450,9 +1526,15 @@ fn sample_cinematic_layers(
         };
     }
 
-    let v_halo = (-0.5 * (m.z_rel / m.h_halo).powi(2)).exp();
+    // Deformación vertical 3D por grumos isotrópicos: protuberancias que afectan techo y base (±H).
+    let protrude = (m.clump_density - 0.42).clamp(-0.45, 0.58);
+    let z_halo_rel = m.z_rel - m.h_halo * 0.32 * protrude;
+    let h_halo_local = m.h_halo * (0.86 + 0.26 * m.clump_density);
+    let z_cloud_rel = m.z_rel - m.h_cloud * 0.60 * protrude;
+    let h_cloud_local = m.h_cloud * (0.68 + 0.62 * m.clump_density);
+    let v_halo = (-0.5 * (z_halo_rel / h_halo_local).powi(2)).exp();
     let v_core = (-0.5 * (m.z_rel / m.h_core).powi(2)).exp();
-    let v_cloud = (-0.5 * (m.z_rel / m.h_cloud).powi(2)).exp();
+    let v_cloud = (-0.5 * (z_cloud_rel / h_cloud_local).powi(2)).exp();
 
     // Piso continuo de plasma denso en el núcleo ecuatorial interno (r_in..r_in+10 M, |z| < 2 H_core)
     // para garantizar continuidad azimutal 360° y arcos lenseados traseros siempre visibles y opacos.
@@ -1460,7 +1542,7 @@ fn sample_cinematic_layers(
     let core_floor = v_core * (0.28 + 0.42 * inner_belt) * m.plunge_factor;
 
     // Huecos de vacío reales reservados para fuera del piso del núcleo ecuatorial (|z| > H_core y zonas externas)
-    let env_macro = m.f_macro * (0.35 * v_halo + 0.65 * v_cloud);
+    let env_macro = m.f_macro * (0.32 * v_halo + 0.68 * v_cloud);
     if core_floor < 0.015 && (m.f_macro < 0.34 || env_macro < 0.14) {
         return zero;
     }
@@ -1474,6 +1556,7 @@ fn sample_cinematic_layers(
     // Régimen 2: erosión multi-escala tipo Nubis (5 frecuencias + curl warp 3D) para nubes y crestas
     let (erosion, detail_occ) =
         eval_cinematic_detail(m.qx * 0.65, m.qy * 0.65, m.qr * 0.32 + z_cu * 0.35);
+    let detail_occ = (0.55 * detail_occ + 0.45 * m.clump_occ).clamp(0.0, 1.0);
 
     // Estrato Halo / gas fino exterior (bajo-medio f_macro, sigma_t ~ 0.08..0.25)
     let halo_mask = smoothstep_f64(0.34, 0.72, m.f_macro) * v_halo;
@@ -1490,14 +1573,17 @@ fn sample_cinematic_layers(
     let fil_emit = 0.16 * inner_belt + 2.55 * strand.powf(2.3);
     let t_core_k = (t_nt_k * (0.84 + 0.34 * strand)).clamp(550.0, 50_000.0);
 
-    // Estrato Nubes/crestas densas con erosión estilo Nubis:
-    // density = remap_clamp(base - erosion * strength * (1.0 - 0.65 * base), 0.0, 1.0)
+    // Estrato Nubes/crestas densas: envolvente espiral macro + capa explícita de grumos 3D isotrópicos
+    // con erosión multi-escala tipo Nubis.
     let flank_z = smoothstep_f64(0.20, 0.85, (m.z_rel.abs() / m.h_core).min(2.5));
     let outer_flank = smoothstep_f64(0.24, 0.66, m.r_norm);
     let cloud_anchor = smoothstep_f64(0.52, 0.80, m.f_macro);
-    let cloud_base = (cloud_anchor * v_cloud * (0.38 + 0.62 * flank_z.max(outer_flank))).clamp(0.0, 1.0);
-    let nubis_raw = cloud_base - erosion * 0.68 * (1.0 - 0.65 * cloud_base);
-    let cloud_density = (nubis_raw / 0.52).clamp(0.0, 1.0);
+    let arm_flank = 0.38 + 0.62 * flank_z.max(outer_flank);
+    let cloud_base = (cloud_anchor * v_cloud * arm_flank).clamp(0.0, 1.0);
+    let clump_layer = (cloud_anchor * m.clump_density * v_cloud * (0.46 + 0.54 * arm_flank)).clamp(0.0, 1.0);
+    let combined_base = (0.42 * cloud_base + 0.88 * clump_layer).clamp(0.0, 1.0);
+    let nubis_raw = combined_base - erosion * 0.60 * (1.0 - 0.65 * combined_base);
+    let cloud_density = (nubis_raw / 0.48).clamp(0.0, 1.0);
     let sigma_cloud = 4.40 * cloud_density.powf(1.15);
 
     // Extinción total estratificada (escalada por gas_opacity; scatter_albedo NO recorta sigma_t)
@@ -3318,6 +3404,87 @@ mod tests {
         assert!(
             min_micro_mod < 0.85,
             "micro-sombreado por derivada/crevice AO no atenúa lo suficiente: min_micro_mod={min_micro_mod:.3}"
+        );
+    }
+
+    #[test]
+    fn cinematic_clumps_bounded_time_scale_invariant_and_isotropic_3d() {
+        let cfg = ExactMovieConfig {
+            mode: PrerenderMode::Cinematic,
+            spin: 0.90,
+            disk_in: 2.32,
+            disk_out: 24.0,
+            disk_aspect_h_r: 0.028,
+            gas_style: 1,
+            num_frames: 1,
+            ..ExactMovieConfig::default()
+        };
+        let r_plus = horizon_r(cfg.spin, cfg.mass).unwrap();
+
+        // (a) Invarianza de escala de textura t=0 M vs t=80 000 M (ciclo acotado, sin sobreenrollamiento)
+        let mut max_rel = 0.0_f64;
+        let mut fine_delta_t0 = 0.0_f64;
+        let mut fine_delta_t8 = 0.0_f64;
+        for ir in 0..8 {
+            let r = 5.5 + ir as f64 * 1.6;
+            let (_, hc, _) = disk_layer_heights(r, cfg.disk_in, cfg.disk_out, cfg.disk_aspect_h_r, cfg.mass);
+            for iz in -2..=2 {
+                let z = iz as f64 * 0.35 * hc;
+                for k in 0..12 {
+                    let phi = (k as f64 / 12.0) * TAU;
+                    let s0 = sample_cinematic_layers(r, z, phi, 0.0, r_plus, cfg.disk_in, cfg.disk_out, &cfg);
+                    let s8 = sample_cinematic_layers(r, z, phi, 80_000.0, r_plus, cfg.disk_in, cfg.disk_out, &cfg);
+                    let denom = 1.0 + s0.sigma_t.abs();
+                    max_rel = max_rel.max((s0.sigma_t - s8.sigma_t).abs() / denom);
+                    let s0r = sample_cinematic_layers(r + 0.04, z, phi, 0.0, r_plus, cfg.disk_in, cfg.disk_out, &cfg);
+                    let s8r = sample_cinematic_layers(r + 0.04, z, phi, 80_000.0, r_plus, cfg.disk_in, cfg.disk_out, &cfg);
+                    fine_delta_t0 = fine_delta_t0.max((s0r.cloud_density - s0.cloud_density).abs());
+                    fine_delta_t8 = fine_delta_t8.max((s8r.cloud_density - s8.cloud_density).abs());
+                }
+            }
+        }
+        assert!(max_rel < 1e-9, "la textura a t=80 000 M difiere de t=0: max_rel={max_rel:.3e}");
+        assert!(
+            fine_delta_t0 > 0.02 && fine_delta_t8 > 0.02,
+            "el detalle fino Δr=0.04 se colapsa a t alto: t0={fine_delta_t0:.4}, t80000={fine_delta_t8:.4}"
+        );
+        assert!(
+            (fine_delta_t8 - fine_delta_t0).abs() < 1e-9,
+            "el detalle fino debe conservarse idéntico en el ciclo: t0={fine_delta_t0:.4}, t80000={fine_delta_t8:.4}"
+        );
+
+        // (b) Variación isotrópica real de grumos en Δr = 0.08 M, Δφ y Δz
+        let mut max_dr = 0.0_f64;
+        let mut max_dphi = 0.0_f64;
+        let mut max_dz = 0.0_f64;
+        let mut max_clump_var = 0.0_f64;
+        for ir in 0..10 {
+            let r = 5.5 + ir as f64 * 1.35;
+            let (_, hc, _) = disk_layer_heights(r, cfg.disk_in, cfg.disk_out, cfg.disk_aspect_h_r, cfg.mass);
+            for iz in -3..=3 {
+                let z = iz as f64 * 0.28 * hc;
+                for k in 0..16 {
+                    let phi = (k as f64 / 16.0) * TAU;
+                    let s = sample_cinematic_layers(r, z, phi, 0.0, r_plus, cfg.disk_in, cfg.disk_out, &cfg);
+                    let sr = sample_cinematic_layers(r + 0.08, z, phi, 0.0, r_plus, cfg.disk_in, cfg.disk_out, &cfg);
+                    let sp = sample_cinematic_layers(
+                        r, z, phi + 0.08 / r, 0.0, r_plus, cfg.disk_in, cfg.disk_out, &cfg,
+                    );
+                    let sz = sample_cinematic_layers(r, z + 0.08, phi, 0.0, r_plus, cfg.disk_in, cfg.disk_out, &cfg);
+                    max_dr = max_dr.max((sr.cloud_density - s.cloud_density).abs());
+                    max_dphi = max_dphi.max((sp.cloud_density - s.cloud_density).abs());
+                    max_dz = max_dz.max((sz.cloud_density - s.cloud_density).abs());
+                    max_clump_var = max_clump_var.max((sr.sigma_t - s.sigma_t).abs());
+                }
+            }
+        }
+        assert!(
+            max_dr > 0.03 && max_dphi > 0.03 && max_dz > 0.03,
+            "variación isotrópica insuficiente de grumos: Δr={max_dr:.4}, Δφ={max_dphi:.4}, Δz={max_dz:.4}"
+        );
+        assert!(
+            max_clump_var > 0.05,
+            "los grumos isotrópicos no modulan la densidad óptica total: max_clump_var={max_clump_var:.4}"
         );
     }
 

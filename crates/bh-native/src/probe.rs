@@ -460,6 +460,10 @@ pub fn run_benchmark_mode(
         if mode == 4 {
             uniforms.u_steps = bh_physics::config::QUALITY_PRESETS[2].steps as i32;
         }
+    } else if mode == 5 {
+        // Analítico → Texturizado con disco exterior amplio (73 M).
+        uniforms.u_grmhd_blend[2] = 1.0;
+        uniforms.u_disk_out = 73.0;
     }
 
     // Warmup (2 frames) para estabilizar caches y pipelines en GPU.
@@ -2100,4 +2104,152 @@ pub fn probe_thorne_limit_kinematic_analytic(
     }
     let white_clip_frac = white_clipped as f64 / total;
     Ok((non_finite, black_frac, white_clip_frac))
+}
+
+
+/// Reporte de cobertura GPU del disco analítico `Texturizado` frente a `Planck` con `disk_out = 73 M`.
+#[derive(Debug, Clone, Copy)]
+pub struct TexturedDiskCoverageReport {
+    pub non_finite_pixels: usize,
+    /// Fracción de píxeles con emisión de disco en modo Planck.
+    pub planck_coverage: f64,
+    /// Fracción de píxeles con emisión de disco en modo Texturizado.
+    pub textured_coverage: f64,
+    /// Intersección de cobertura (`texturizado ∧ Planck`) sobre la cobertura Planck.
+    pub overlap_ratio: f64,
+    /// Peor cobertura relativa Texturizado/Planck en anillos radiales de pantalla con disco Planck.
+    pub min_ring_ratio: f64,
+    /// Luminancia HDR media del disco (modo Planck).
+    pub planck_mean_lum: f64,
+    /// Luminancia HDR media del disco (modo Texturizado).
+    pub textured_mean_lum: f64,
+}
+
+/// Renderiza `Analítico → Texturizado` (`styleId=1`) y `Planck` (`styleId=0`) con `disk_out = 73 M`,
+/// midiendo cobertura, intersección, anillos radiales y ausencia de NaN/Inf en el target HDR.
+pub fn probe_analytic_textured_disk_coverage(
+    width: u32,
+    height: u32,
+    force_software: bool,
+) -> Result<TexturedDiskCoverageReport, String> {
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        1,
+    );
+    let (_out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-textured-disk-out",
+    );
+    let spin = 0.90_f64;
+    let render_style = |style: f32| -> Result<(Vec<f32>, usize), String> {
+        let mut u = SceneUniforms::default_for_resolution(width, height);
+        u.u_spin = spin as f32;
+        u.u_horizon_r = kerr_horizon_r(spin, M).map_err(|e| format!("kerr_horizon_r: {e}"))?
+            as f32;
+        u.u_disk_in = 3.0;
+        u.u_disk_out = 73.0;
+        u.u_time = 0.0;
+        u.u_disk_view = 1.0;
+        u.u_grmhd_enabled = 0.0;
+        u.u_grmhd_blend[2] = style;
+        u.u_grmhd_blend[3] = 0.0;
+        u.u_grmhd_params = [3.0, 73.0, 9_500.0, 1.0];
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bh-textured-disk-enc"),
+            });
+        renderer.render_to_view(&gpu.queue, &mut enc, &out_view, &u);
+        let (scene_tex, sw, sh) = renderer.scene_texture();
+        let scene_rb = encode_readback(&gpu.device, &mut enc, scene_tex, sw, sh, 8);
+        gpu.queue.submit(Some(enc.finish()));
+        let hdr = map_readback_sync(&gpu.device, &scene_rb)?;
+        let mut lums = Vec::with_capacity((sw as usize) * (sh as usize));
+        let mut nf = 0usize;
+        for px in hdr.as_chunks::<8>().0 {
+            let r = half_to_f32(u16::from_le_bytes([px[0], px[1]]));
+            let g = half_to_f32(u16::from_le_bytes([px[2], px[3]]));
+            let b = half_to_f32(u16::from_le_bytes([px[4], px[5]]));
+            let a = half_to_f32(u16::from_le_bytes([px[6], px[7]]));
+            if !r.is_finite() || !g.is_finite() || !b.is_finite() || !a.is_finite() {
+                nf += 1;
+                lums.push(0.0);
+            } else {
+                lums.push((0.2126 * r + 0.7152 * g + 0.0722 * b).max(0.0));
+            }
+        }
+        Ok((lums, nf))
+    };
+
+    let (lum_planck, nf_p) = render_style(0.0)?;
+    let (lum_tex, nf_t) = render_style(1.0)?;
+    let n = lum_planck.len().min(lum_tex.len());
+    let tw = width as usize;
+    let cx = 0.5 * f64::from(width);
+    let cy = 0.5 * f64::from(height);
+    let rmax = 0.5 * (f64::from(width).powi(2) + f64::from(height).powi(2)).sqrt();
+    const THRESH: f32 = 1.0e-4;
+    const RINGS: usize = 6;
+    let mut lit_p = 0usize;
+    let mut lit_t = 0usize;
+    let mut both = 0usize;
+    let mut ring_p = [0usize; RINGS];
+    let mut ring_t = [0usize; RINGS];
+    let mut sum_p = 0.0_f64;
+    let mut sum_t = 0.0_f64;
+    for i in 0..n {
+        let lp = lum_planck[i];
+        let lt = lum_tex[i];
+        let p_lit = lp > THRESH;
+        let t_lit = lt > THRESH;
+        if p_lit {
+            lit_p += 1;
+            sum_p += f64::from(lp);
+        }
+        if t_lit {
+            lit_t += 1;
+            sum_t += f64::from(lt);
+        }
+        if p_lit && t_lit {
+            both += 1;
+        }
+        let x = (i % tw) as f64 + 0.5;
+        let y = (i / tw) as f64 + 0.5;
+        let rr = ((x - cx).powi(2) + (y - cy).powi(2)).sqrt() / rmax.max(1e-6);
+        let bin = ((rr * RINGS as f64).floor() as usize).min(RINGS - 1);
+        if p_lit {
+            ring_p[bin] += 1;
+        }
+        if t_lit {
+            ring_t[bin] += 1;
+        }
+    }
+    let total = n.max(1) as f64;
+    let mut min_ring_ratio = 1.0_f64;
+    for b in 0..RINGS {
+        if ring_p[b] >= 8 {
+            min_ring_ratio = min_ring_ratio.min(ring_t[b] as f64 / ring_p[b] as f64);
+        }
+    }
+    Ok(TexturedDiskCoverageReport {
+        non_finite_pixels: nf_p + nf_t,
+        planck_coverage: lit_p as f64 / total,
+        textured_coverage: lit_t as f64 / total,
+        overlap_ratio: if lit_p > 0 {
+            both as f64 / lit_p as f64
+        } else {
+            0.0
+        },
+        min_ring_ratio,
+        planck_mean_lum: sum_p / lit_p.max(1) as f64,
+        textured_mean_lum: sum_t / lit_t.max(1) as f64,
+    })
 }

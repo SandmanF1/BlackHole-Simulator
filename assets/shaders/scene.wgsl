@@ -569,8 +569,26 @@ fn ehtAfmhot(xIn: f32) -> vec3<f32> {
   return vec3<f32>(r, g, b);
 }
 
-// Partículas dispersas, grumos orgánicos y materia condensada oscura en silueta
-// advectados continuamente con cizalladura diferencial Kepleriana/Kerr en espiral logarítmica.
+// Grumos 3D isotrópicos suaves en coordenadas cartesianas (escalas ~0.60, 0.24 y 0.10 M),
+// con rotación rígida local moderada y sin estiramiento log-polar.
+fn cartesianClumpSample(p: vec3<f32>, omR: f32, tPhase: f32, seedOff: f32) -> f32 {
+  let theta = clamp(omR * tPhase * 0.30, -2.0, 2.0);
+  let cs = cos(theta);
+  let sn = sin(theta);
+  let pr = vec3<f32>(p.x * cs + p.y * sn, -p.x * sn + p.y * cs, p.z)
+    + vec3<f32>(seedOff, -seedOff * 0.73, seedOff * 0.51);
+  let n1 = vnoise3(pr * 1.65 + vec3<f32>(3.7, -6.1, 2.9));
+  let n2 = vnoise3(pr * 4.10 + vec3<f32>(-8.4, 4.9, -5.2));
+  let n3 = vnoise3(pr * 10.5 + vec3<f32>(11.3, 7.6, -3.1));
+  let lobes = 0.48 * (1.0 - abs(2.0 * n1 - 1.0))
+    + 0.32 * (1.0 - abs(2.0 * n2 - 1.0))
+    + 0.20 * (1.0 - abs(2.0 * n3 - 1.0));
+  return smoothstep(0.28, 0.82, lobes);
+}
+
+// Medio texturizado sobre el cuerpo Planck continuo: filamentos espirales, grumos 3D
+// cartesianos y vetas de absorción selectivas con pisos altos de densidad/emisión
+// para no abrir huecos transparentes ni vaciar el disco exterior.
 fn realisticMediumFactor(sp: vec3<f32>, hr: f32, phi: f32, time: f32) -> vec2<f32> {
   let rIn = max(U.uDiskIn, 1.5 * U.uM);
   let omR = omegaKerrDisk(hr, U.uM, U.uSpin);
@@ -580,25 +598,24 @@ fn realisticMediumFactor(sp: vec3<f32>, hr: f32, phi: f32, time: f32) -> vec2<f3
   let u1 = fract(tNorm + 0.5);
   let w0 = 1.0 - abs(2.0 * u0 - 1.0);
   let w1 = 1.0 - w0;
-  let c0 = floor(tNorm);
-  let c1 = floor(tNorm + 0.5);
+  let c0 = floor(tNorm) - 8.0 * floor(floor(tNorm) / 8.0);
+  let c1 = floor(tNorm + 0.5) - 8.0 * floor(floor(tNorm + 0.5) / 8.0);
 
   let s0 = spiralFlowSample(hr, phi, sp.z, rIn, omR, (u0 - 0.5) * tCycle, c0 * 3.7);
   let s1 = spiralFlowSample(hr, phi, sp.z, rIn, omR, (u1 - 0.5) * tCycle, c1 * 3.7 + 19.3);
   let wispy = smoothstep(0.22, 0.80, w0 * s0 + w1 * s1);
 
-  // Grumos condensados y nubes de polvo opacas estiradas tangencialmente por la marea gravitacional
-  let d0 = spiralFlowSample(hr, phi + 0.45, sp.z * 1.4, rIn, omR, (u0 - 0.5) * tCycle, c0 * 5.1 + 7.4);
-  let d1 = spiralFlowSample(hr, phi + 0.45, sp.z * 1.4, rIn, omR, (u1 - 0.5) * tCycle, c1 * 5.1 + 26.7);
-  let dustRaw = w0 * d0 + w1 * d1;
-  let rNorm = clamp((hr - rIn) / max(U.uDiskOut - rIn, 1.0), 0.0, 1.0);
-  // El polvo condensado habita la zona media (evitando paredes oscuras en el borde exterior)
-  let dustZone = smoothstep(0.08, 0.30, rNorm) * (1.0 - smoothstep(0.68, 0.96, rNorm));
-  let condensedDust = dustZone * smoothstep(0.54, 0.80, dustRaw);
-  let clump = smoothstep(0.58, 0.86, wispy);
+  let k0 = cartesianClumpSample(sp, omR, (u0 - 0.5) * tCycle, c0 * 3.7);
+  let k1 = cartesianClumpSample(sp, omR, (u1 - 0.5) * tCycle, c1 * 3.7 + 19.3);
+  let clump = smoothstep(0.25, 0.80, w0 * k0 + w1 * k1);
 
-  let densityMod = clamp(0.30 + 0.95 * wispy + 0.65 * clump + 2.2 * condensedDust, 0.12, 3.8);
-  let emitMod = clamp((0.40 + 0.90 * wispy + 0.80 * clump) * (1.0 - 0.85 * condensedDust), 0.08, 2.2);
+  let rNorm = clamp((hr - rIn) / max(U.uDiskOut - rIn, 1.0), 0.0, 1.0);
+  let veinZone = smoothstep(0.05, 0.22, rNorm) * (1.0 - smoothstep(0.78, 0.98, rNorm));
+  let veinNoise = 1.0 - abs(2.0 * vnoise3(sp * 2.8 + vec3<f32>(4.1, -7.3, 2.9)) - 1.0);
+  let vein = smoothstep(0.74, 0.92, veinNoise) * veinZone * (0.55 + 0.45 * wispy);
+
+  let densityMod = clamp(0.82 + 0.30 * wispy + 0.38 * clump + 0.42 * vein, 0.72, 1.95);
+  let emitMod = clamp((0.88 + 0.20 * wispy + 0.22 * clump) * (1.0 - 0.32 * vein), 0.62, 1.55);
   return vec2<f32>(densityMod, emitMod);
 }
 

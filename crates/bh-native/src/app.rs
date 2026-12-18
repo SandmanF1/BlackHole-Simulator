@@ -201,6 +201,7 @@ struct InteractiveApp {
     paused: bool,
     panel_open: bool,
     panel_tab: PanelTab,
+    help_open: bool,
     mouse_drag: bool,
     last_cursor: Option<(f64, f64)>,
     cursor_px: [f64; 2],
@@ -291,6 +292,7 @@ impl InteractiveApp {
             paused: false,
             panel_open: true,
             panel_tab: PanelTab::Simulacion,
+            help_open: false,
             mouse_drag: false,
             last_cursor: None,
             cursor_px: [0.0, 0.0],
@@ -1037,6 +1039,7 @@ impl InteractiveApp {
         let mut settings = self.settings.clone();
         let mut paused = self.paused;
         let mut panel_open = self.panel_open;
+        let mut help_open = self.help_open;
         let mut reset_req: Option<usize> = None;
         let mut toggle_cam_mode = false;
         let mut screenshot_req = false;
@@ -1177,6 +1180,9 @@ impl InteractiveApp {
         let raw_input = gpu.egui_state.take_egui_input(&gpu.window);
         let full_output = gpu.egui_ctx.run_ui(raw_input, |ui| {
             let ctx = ui.ctx();
+            if ctx.input(|i| i.key_pressed(egui::Key::F2)) {
+                help_open = !help_open;
+            }
             if let Some(tid) = exact_tex_id {
                 let bg = ctx.layer_painter(egui::LayerId::background());
                 let rect = egui::Rect::from_min_size(
@@ -1354,6 +1360,9 @@ impl InteractiveApp {
                                 .clicked()
                             {
                                 panel_tab = PanelTab::Presets;
+                            }
+                            if ui.button("Ayuda").clicked() {
+                                help_open = !help_open;
                             }
                         });
                         ui.separator();
@@ -1597,7 +1606,7 @@ impl InteractiveApp {
                                     ui.strong("4. AMD FidelityFX (Ray Denoiser + RCAS)");
                                     ui.checkbox(
                                         &mut settings.advanced.ffx_denoise,
-                                        "AMD FFX Denoiser (À-Trous + Temporal YCoCg)",
+                                        "AMD FFX Denoiser",
                                     );
                                     ui.add(
                                         egui::Slider::new(
@@ -1729,7 +1738,7 @@ impl InteractiveApp {
                                     {
                                         ui.checkbox(
                                             &mut settings.advanced.ffx_denoise,
-                                            "AMD FFX Denoiser (próximo render)",
+                                            "AMD FFX Denoiser",
                                         );
                                     }
                                     if ui.button("Restaurar neutro").clicked() {
@@ -1756,11 +1765,11 @@ impl InteractiveApp {
                             });
                         } else if panel_tab == PanelTab::Fisica {
                             egui::ScrollArea::vertical().max_height(540.0).show(ui, |ui| {
-                                ui.strong("Acoplamiento físico estricto");
+                                ui.strong("Acoplamiento físico");
                                 if ui
                                     .checkbox(
                                         &mut settings.advanced.coupled_physics,
-                                        "Acoplar parámetros interdependientes (Realismo)",
+                                        "Acoplar parámetros",
                                     )
                                     .changed()
                                     && settings.advanced.coupled_physics
@@ -1842,7 +1851,7 @@ impl InteractiveApp {
                                             &mut settings.advanced.disk_out,
                                             10.0..=80.0,
                                         )
-                                        .text("Radio exterior [M]"),
+                                        .text("Radio ext. [M]"),
                                     );
                                     if settings.evolution_mode == DiskEvolutionMode::LiveFluid2D {
                                         ui.add(
@@ -1962,7 +1971,7 @@ impl InteractiveApp {
                         ui.checkbox(&mut paused, "Pausa [P]");
 
                         ui.separator();
-                        ui.strong("Evolución dinámica del disco");
+                        ui.strong("Modo");
                         ui.horizontal_wrapped(|ui| {
                             for mode in DiskEvolutionMode::ALL {
                                 if ui
@@ -1974,10 +1983,9 @@ impl InteractiveApp {
                                 }
                             }
                         });
-                        ui.small(format!("Régimen: {}", settings.evolution_mode.regime_label()));
                         if settings.evolution_mode != DiskEvolutionMode::ExactOffline {
                             ui.horizontal_wrapped(|ui| {
-                                ui.label("Estilo gas:");
+                                ui.label("Estilo:");
                                 for st in GasVisualStyle::ALL {
                                     if ui
                                         .selectable_label(settings.gas_style == st, st.label())
@@ -1987,9 +1995,6 @@ impl InteractiveApp {
                                     }
                                 }
                             });
-                            if settings.gas_style == GasVisualStyle::CinematicGargantua {
-                                ui.small("Textura volumétrica multi-escala (color Planck físico intacto)");
-                            }
                         }
                         if settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
                             ui.horizontal_wrapped(|ui| {
@@ -2090,7 +2095,7 @@ impl InteractiveApp {
                             );
                             ui.checkbox(
                                 &mut settings.advanced.fluid_clumpy_inflow,
-                                "Flujo externo grumoso continuo (r > 0.9 r_max)",
+                                "Flujo externo grumoso",
                             );
                             ui.horizontal_wrapped(|ui| {
                                 let inj_resp = ui.button("Inyectar materia (mantener)");
@@ -2141,7 +2146,7 @@ impl InteractiveApp {
                         }
                         if settings.evolution_mode == DiskEvolutionMode::ExactOffline {
                             ui.separator();
-                            ui.strong("Prerenderizado (CPU f64)");
+                            ui.strong("Prerenderizado");
                             ui.horizontal_wrapped(|ui| {
                                 ui.label("Perfil:");
                                 for prof in PrerenderProfile::ALL {
@@ -2178,7 +2183,7 @@ impl InteractiveApp {
                                 {
                                     ui.checkbox(
                                         &mut exact_cfg.returning_radiation,
-                                        "Radiación de retorno (RK45)",
+                                        "Radiación de retorno",
                                     );
                                 } else {
                                     ui.horizontal_wrapped(|ui| {
@@ -2234,7 +2239,7 @@ impl InteractiveApp {
                                     settings.gas_style = GasVisualStyle::ScientificPlanck;
                                 }
                                 ui.horizontal_wrapped(|ui| {
-                                    ui.label("Estilo gas:");
+                                    ui.label("Estilo:");
                                     for st in [
                                         GasVisualStyle::ScientificPlanck,
                                         GasVisualStyle::EhtFalseColor,
@@ -2249,7 +2254,7 @@ impl InteractiveApp {
                                 });
                             } else {
                                 ui.horizontal_wrapped(|ui| {
-                                    ui.label("Estilo gas:");
+                                    ui.label("Estilo:");
                                     for st in GasVisualStyle::ALL {
                                         if ui
                                             .selectable_label(settings.gas_style == st, st.label())
@@ -2264,13 +2269,13 @@ impl InteractiveApp {
                                         &mut settings.advanced.cinematic_path_bounces,
                                         0..=8,
                                     )
-                                    .text("Rebotes (0 = directo)"),
+                                    .text("Rebotes"),
                                 );
                             }
                             ui.add(
                                 egui::Slider::new(&mut exact_cfg.spp, 1..=64)
                                     .logarithmic(true)
-                                    .text("Muestras/px (SPP)"),
+                                    .text("SPP"),
                             );
                             ui.horizontal(|ui| {
                                 ui.label("RK45:");
@@ -2305,7 +2310,7 @@ impl InteractiveApp {
                             });
                             ui.add(
                                 egui::Slider::new(&mut exact_cfg.t_end_m, 0.0..=5000.0)
-                                    .text("Duración t_fin [M]"),
+                                    .text("Duración [M]"),
                             );
                             let mut sweep_deg = exact_cfg.cam_orbit_sweep_rad.to_degrees();
                             ui.horizontal(|ui| {
@@ -2341,14 +2346,14 @@ impl InteractiveApp {
                                             &mut exact_cfg.scatter_albedo,
                                             0.0..=0.90,
                                         )
-                                        .text("Albedo dispersión"),
+                                        .text("Albedo"),
                                     );
                                     ui.add(
                                         egui::Slider::new(
                                             &mut exact_cfg.hg_anisotropy,
                                             -0.3..=0.85,
                                         )
-                                        .text("Anisotropía HG"),
+                                        .text("Anisotropía"),
                                     );
                                 });
                             }
@@ -2434,7 +2439,6 @@ impl InteractiveApp {
                                         exact_clear_probes_req = true;
                                     }
                                 });
-                                ui.small("Arrastra ratón izq. para navegar frames/órbita · Clic derecho: sonda exacta f64.");
                             }
                         } else {
                             ui.add(
@@ -2516,6 +2520,8 @@ impl InteractiveApp {
                         } // fin pestaña Básico
                     });
             }
+
+            show_help_window(ctx, &mut help_open);
         });
 
         gpu.egui_state
@@ -2710,6 +2716,7 @@ impl InteractiveApp {
         }
         self.paused = paused;
         self.panel_open = panel_open;
+        self.help_open = help_open;
         if toggle_cam_mode {
             let next_mode = match self.camera.mode {
                 CameraMode::Free => CameraMode::Ship,
@@ -3160,6 +3167,61 @@ impl ApplicationHandler for InteractiveApp {
             gpu.window.request_redraw();
         }
     }
+}
+
+
+fn show_help_window(ctx: &egui::Context, open: &mut bool) {
+    if !*open {
+        return;
+    }
+    egui::Window::new("Ayuda de controles")
+        .open(open)
+        .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+        .collapsible(true)
+        .resizable(true)
+        .default_width(460.0)
+        .default_height(540.0)
+        .show(ctx, |ui| {
+            egui::ScrollArea::vertical().max_height(500.0).show(ui, |ui| {
+                ui.strong("Simulación");
+                ui.label("- Modo: Analítico (disco delgado con advección Kerr), GRMHD (.bhvol 3D/4D), Fluido 2D (solver hidrodinámico) o Prerenderizado (render CPU f64).");
+                ui.label("- Estilo: Planck (cuerpo negro), Texturizado (textura volumétrica sobre color Planck) o EHT (mapa de falso color bolométrico).");
+                ui.label("- Velocidad [M/s], presets de velocidad, t=0, Pausa [P], Overlays [O], Colocar sonda (clic derecho en el visor) y Quitar.");
+                ui.label("- En GRMHD: preset, emisión (Planck o sincrotrón térmico), bucle, timeline, carga .bhvol y parámetros de malla.");
+                ui.label("- En Fluido 2D: origen (supernova o disco kepleriano), viscosidad, tasa de acreción, radio de inyección, opacidad, flujo grumoso, inyectar, avanzar y reiniciar.");
+                ui.add_space(6.0);
+                ui.strong("Prerenderizado");
+                ui.label("- Perfil Exacto: geodésicas nulas Kerr RK45 f64, disco Novikov–Thorne o volumen GRMHD, radiación de retorno opcional.");
+                ui.label("- Perfil Cinematográfico: volumen 3D con nubes y grumos isotrópicos, auto-sombreado, dispersión opcional y bloom HDR.");
+                ui.label("- Resolución, SPP, RK45, Cielo f64, Frames, Duración [M] y Órbita [°] definen el horneado.");
+                ui.label("- Estilo, Rebotes, Espesor H/R, Opacidad, Albedo, Anisotropía y Bloom ajustan el aspecto del render.");
+                ui.label("- Renderizar inicia el cálculo; Cancelar lo detiene; Ver render, Reproducir, Pausa, FPS y Frame revisan la secuencia.");
+                ui.label("- Exportar PNG/CSV guardan imagen y telemetría; Limpiar sondas elimina puntos guardados.");
+                ui.add_space(6.0);
+                ui.strong("Gráficos");
+                ui.label("- Fondo estelar: catálogo real (.bhcat) o procedural; Exposición estelar, Banda galáctica, Intensidad Vía Láctea y Matiz.");
+                ui.label("- Agujero negro: Lente GR [L], Gravedad GR [G], Calidad y Escala interna.");
+                ui.label("- Disco: Mostrar disco, Solo disco, Estilo, Brillo / ganancia y Opacidad del gas.");
+                ui.label("- AMD FFX: Denoiser (À-Trous temporal) y RCAS Nitidez; Post-proceso HDR: tonemapping, exposición EV, contraste, saturación y bloom.");
+                ui.label("- Telemetría superior (HUD): FPS/ms, Métrica Kerr, Tiempo y Cámara.");
+                ui.add_space(6.0);
+                ui.strong("Física");
+                ui.label("- Acoplamiento físico: enlaza parámetros interdependientes (a*, r_ISCO, eficiencia, T_pico y jet BZ).");
+                ui.label("- Métrica: Spin Kerr a* y Masa [M_sol]; Reencuadrar observador y acoplamiento térmico T_eff ~ M^(-1/4).");
+                ui.label("- Disco: Radio interior [M], T_pico [K], Radio ext. [M] y Espesor H/R (Fluido 2D).");
+                ui.label("- Jets relativistas: activar, factor de Lorentz Γ, potencia, apertura y índice espectral α.");
+                ui.add_space(6.0);
+                ui.strong("Presets");
+                ui.label("- Perfiles astrofísicos integrados agrupados por categoría; el activo se muestra al inicio.");
+                ui.label("- Perfiles personalizados: escribir un nombre, Guardar y aplicar con clic o eliminar con x.");
+                ui.add_space(6.0);
+                ui.strong("Cámara / Navegación");
+                ui.label("- Arrastrar ratón izquierdo: orbitar la cámara libre o navegar fotogramas en una secuencia prerenderizada.");
+                ui.label("- Clic derecho en el visor: fijar sonda de parámetros locales (o exactos f64 en Prerenderizado).");
+                ui.label("- Teclas: C cambia cámara, P pausa, R reinicia, 1–4 presets, L lente, G gravedad, O overlays, F1 panel, F2 esta ayuda.");
+                ui.label("- Nave: W/S/A/D propulsión, Espacio/X vertical, flechas yaw/pitch, Shift freno. En cámara libre las flechas también orientan.");
+            });
+        });
 }
 
 /// Dibuja Overlays detallados (`r+`, `r_ph`, `ISCO`, contorno `b_crit`, eje de espín `J`

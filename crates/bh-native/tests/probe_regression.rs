@@ -389,3 +389,39 @@ fn thorne_limit_kinematic_analytic_is_stable_and_avoids_white_clip() {
         "recorte excesivo a blanco sólido en a*=0.998: white_clip_frac={white_clip_frac:.4}"
     );
 }
+
+
+#[test]
+fn analytic_textured_disk_out_73_keeps_full_body_without_hollow_rings() {
+    let rep = bh_native::probe::probe_analytic_textured_disk_coverage(400, 240, false)
+        .expect("sonda GPU Analítico → Texturizado con disk_out=73 M");
+    assert_eq!(
+        rep.non_finite_pixels, 0,
+        "NaN/Inf detectados en Analítico → Texturizado (disk_out=73 M)"
+    );
+    assert!(
+        rep.planck_coverage > 0.03 && rep.textured_coverage > 0.03,
+        "cobertura de disco demasiado baja: Planck={:.4}, Texturizado={:.4}",
+        rep.planck_coverage,
+        rep.textured_coverage
+    );
+    assert!(
+        rep.overlap_ratio > 0.80,
+        "Texturizado pierde el cuerpo continuo de Planck: overlap={:.3} (Planck={:.4}, Tex={:.4})",
+        rep.overlap_ratio,
+        rep.planck_coverage,
+        rep.textured_coverage
+    );
+    assert!(
+        rep.min_ring_ratio > 0.70,
+        "anillos huecos en Analítico → Texturizado: min_ring_ratio={:.3}",
+        rep.min_ring_ratio
+    );
+    assert!(
+        rep.textured_mean_lum > rep.planck_mean_lum * 0.35
+            && rep.textured_mean_lum < rep.planck_mean_lum * 4.0,
+        "emisión media Texturizado fuera de rango comparable a Planck: Planck={:.4}, Tex={:.4}",
+        rep.planck_mean_lum,
+        rep.textured_mean_lum
+    );
+}

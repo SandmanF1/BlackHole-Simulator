@@ -45,9 +45,9 @@ impl DiskEvolutionMode {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::KinematicAnalytic => "Cinemático analítico",
-            Self::Grmhd4D => "GRMHD 4D (.bhvol)",
-            Self::LiveFluid2D => "Fluido 2D vivo",
+            Self::KinematicAnalytic => "Analítico",
+            Self::Grmhd4D => "GRMHD",
+            Self::LiveFluid2D => "Fluido 2D",
             Self::ExactOffline => "Prerenderizado",
         }
     }
@@ -156,9 +156,9 @@ impl GasVisualStyle {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::ScientificPlanck => "Planck científico",
-            Self::CinematicGargantua => "Medio texturizado (Cinematográfico)",
-            Self::EhtFalseColor => "Falso color EHT",
+            Self::ScientificPlanck => "Planck",
+            Self::CinematicGargantua => "Texturizado",
+            Self::EhtFalseColor => "EHT",
         }
     }
 

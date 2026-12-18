@@ -103,6 +103,7 @@ fn main() -> ExitCode {
             "fluid2d" | "2" => 2,
             "jet" | "3" => 3,
             "jet-high" | "4" => 4,
+            "textured" | "5" => 5,
             _ => 0,
         };
         match run_benchmark_mode(cli.width, cli.height, cli.frames, mode, cli.software) {
