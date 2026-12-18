@@ -6,3 +6,4 @@ tmp-sabotage/
 wasm/frontend/target/
 /target/
 web-harness/bh_web.wasm
+.agent/
