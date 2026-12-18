@@ -622,7 +622,7 @@ fn realisticMediumFactor(sp: vec3<f32>, hr: f32, phi: f32, time: f32) -> vec2<f3
 // Campo de densidad espiral advectada por Kerr (coordenadas log-polares cizalladas):
 // todas las octavas de ruido y el domain warp 3D se evalúan en psi = phi - Omega_Kerr*t + k(r)*ln(r/r_in),
 // con k(r) alto en el interior (<12 M) y moderado (nunca cero) en el exterior.
-fn analyticErosionField(p: vec3<f32>, rIn: f32, omR: f32, tPhase: f32, seedOff: f32) -> vec2<f32> {
+fn analyticErosionField(p: vec3<f32>, rIn: f32, omR: f32, tPhase: f32, seedOff: f32) -> vec3<f32> {
   let hr = max(length(p.xy), rIn);
   let phi = atan2(p.y, p.x);
   let lnR = log(max(hr / max(rIn, 1.0), 1.0));
@@ -677,15 +677,25 @@ fn analyticErosionField(p: vec3<f32>, rIn: f32, omR: f32, tPhase: f32, seedOff: 
   let erode = clamp(0.20 + 0.38 * (1.0 - n3) + 0.20 * (1.0 - n2), 0.0, 0.84);
   let eroded = clamp((base - erode) / max(1.0 - erode, 0.08), 0.0, 1.0);
   let occ = clamp(1.0 - 0.55 * (n3 + 0.7 * (1.0 - n2)), 0.0, 1.0);
-  return vec2<f32>(eroded, occ);
+  let strand = clamp(spiral * (0.35 + 0.65 * smoothstep(0.25, 0.85, lobes)), 0.0, 1.0);
+  return vec3<f32>(eroded, occ, strand);
 }
 
-// Medio Texturizado del disco analítico: coordenadas espirales advectadas dual-phase con Omega_Kerr
-// (incluye arrastre de marcos a*), erosión de contraste limpia, núcleo interior sólido y relieve 3D
-// de 1 tap hacia el anillo caliente sobre la misma densidad espiral.
-// Devuelve (modulador_absorcion, modulador_emision, factor_relieve).
-fn analyticTexturedMedium(sp: vec3<f32>, hr: f32, phi: f32, time: f32) -> vec3<f32> {
+// Altura compacta del disco analítico Texturizado (H/R delgado con adelgazamiento hacia r_out).
+fn analyticThinDiskHeight(hr: f32, rIn: f32, rOut: f32) -> f32 {
+  let rNorm = clamp((hr - rIn) / max(rOut - rIn, 1.0), 0.0, 1.0);
+  let outerThin = mix(1.0, 0.18, smoothstep(0.35, 1.0, rNorm));
+  let hrRatio = 0.034 + 0.016 * smoothstep(0.0, 0.6, rNorm);
+  return max(hrRatio * hr * outerThin, 0.018 * U.uM);
+}
+
+// Medio Texturizado del disco analítico: plasma caliente (hotStrands) y polvo oscuro de bajo
+// albedo (dustClumps) acoplados al mismo flujo espiral dual-phase de Kerr; relieve 1 tap sobre
+// dustClumps para rim lighting dorado hacia el agujero negro y caras exteriores en sombra.
+// Devuelve (modulador_absorcion, modulador_emision, factor_relieve, dustClumps).
+fn analyticTexturedMedium(sp: vec3<f32>, hr: f32, phi: f32, time: f32) -> vec4<f32> {
   let rIn = max(U.uDiskIn, 1.5 * U.uM);
+  let rOut = max(U.uDiskOut, rIn + 1.0 * U.uM);
   let omR = omegaKerrDisk(hr, U.uM, U.uSpin);
   let tCycle = 240.0;
   let tNorm = time / tCycle;
@@ -704,8 +714,28 @@ fn analyticTexturedMedium(sp: vec3<f32>, hr: f32, phi: f32, time: f32) -> vec3<f
   let f1 = analyticErosionField(sp, rIn, omR, t1, seed1);
   let eroded = w0 * f0.x + w1 * f1.x;
   let occ = w0 * f0.y + w1 * f1.y;
+  let strand = w0 * f0.z + w1 * f1.z;
 
-  // 1 tap extra de densidad espiral desplazado hacia el anillo caliente interior (relieve / silver lining).
+  let hDisk = analyticThinDiskHeight(hr, rIn, rOut);
+  let zN = abs(sp.z) / max(hDisk, 1e-4);
+  let rNorm = clamp((hr - rIn) / max(rOut - rIn, 1.0), 0.0, 1.0);
+
+  // Plasma caliente: filamentos finos concentrados en |z| < ~0.55 H y r < 12 M.
+  let hotVert = exp(-0.5 * (zN / 0.55) * (zN / 0.55));
+  let hotRadial = 1.0 - smoothstep(9.5 * U.uM, 13.0 * U.uM, hr);
+  let hotStrands = clamp(
+    (0.75 * strand + 0.35 * eroded) * hotVert * hotRadial,
+    0.0,
+    1.0,
+  );
+
+  // Cúmulos de polvo elevados sobre/bajo el ecuador (0.25 H .. 1.2 H), solo r > 8 M.
+  let dustVert = smoothstep(0.20, 0.32, zN) * (1.0 - smoothstep(1.08, 1.35, zN));
+  let dustRadial = smoothstep(7.5 * U.uM, 10.5 * U.uM, hr)
+    * (1.0 - smoothstep(0.86, 1.0, rNorm));
+  let dustClumps = clamp(smoothstep(0.10, 0.72, eroded) * dustVert * dustRadial, 0.0, 1.0);
+
+  // 1 tap desplazado hacia el anillo caliente interior sobre el mismo campo dustClumps.
   let rPeak = 1.361111 * rIn;
   let coreTarget = vec3<f32>(cos(phi) * rPeak, sin(phi) * rPeak, 0.0);
   let toCore = coreTarget - sp;
@@ -718,23 +748,51 @@ fn analyticTexturedMedium(sp: vec3<f32>, hr: f32, phi: f32, time: f32) -> vec3<f
   let g0 = analyticErosionField(spS, rIn, omS, t0, seed0);
   let g1 = analyticErosionField(spS, rIn, omS, t1, seed1);
   let erodedShift = w0 * g0.x + w1 * g1.x;
-  let litEdge = clamp(eroded - erodedShift, 0.0, 1.0);
-  let shadeEdge = clamp(erodedShift - eroded, 0.0, 1.0);
-  let relief = clamp(1.0 + 1.55 * litEdge - 0.62 * shadeEdge, 0.14, 2.4);
-
-  let outerMix = smoothstep(8.0 * U.uM, 13.0 * U.uM, hr);
-  let outerAbs = clamp(0.16 + 2.15 * eroded + 0.40 * occ, 0.10, 2.6);
-  let absMod = mix(1.0 + 0.18 * eroded, outerAbs, outerMix);
-  let coreEmit = 1.05 + 0.30 * eroded;
-  let hotFilament = smoothstep(0.42, 0.92, eroded * (0.60 + 0.40 * (1.0 - occ)));
-  let outerEmit = clamp(0.08 + 1.05 * eroded * hotFilament + 0.35 * eroded, 0.0, 1.9);
-  let baseEmit = mix(coreEmit, outerEmit, outerMix);
-  let emitMod = clamp(
-    baseEmit * mix(1.0, 0.85 + 0.25 * eroded, outerMix) * relief,
-    0.06,
-    3.0,
+  let hDiskS = analyticThinDiskHeight(hrS, rIn, rOut);
+  let zNS = abs(spS.z) / max(hDiskS, 1e-4);
+  let rNormS = clamp((hrS - rIn) / max(rOut - rIn, 1.0), 0.0, 1.0);
+  let dustVertS = smoothstep(0.20, 0.32, zNS) * (1.0 - smoothstep(1.08, 1.35, zNS));
+  let dustRadialS = smoothstep(7.5 * U.uM, 10.5 * U.uM, hrS)
+    * (1.0 - smoothstep(0.86, 1.0, rNormS));
+  let dustClumpsShift = clamp(
+    smoothstep(0.10, 0.72, erodedShift) * dustVertS * dustRadialS,
+    0.0,
+    1.0,
   );
-  return vec3<f32>(absMod, emitMod, relief);
+  let litEdge = clamp(dustClumps - dustClumpsShift, 0.0, 1.0);
+  let darkEdge = clamp(dustClumpsShift - dustClumps, 0.0, 1.0);
+  let relief = clamp(1.0 + 1.55 * litEdge - 0.68 * darkEdge, 0.15, 2.35);
+
+  let outerMix = smoothstep(7.0 * U.uM, 11.0 * U.uM, hr);
+  let coreAbs = 1.05 + 0.16 * eroded;
+  let outerAbs = clamp(
+    0.16
+      + 2.45 * dustClumps
+      + 1.85 * dustClumps * dustClumps
+      + 0.55 * hotStrands
+      + 0.25 * eroded,
+    0.08,
+    3.8,
+  );
+  let absMod = mix(coreAbs, outerAbs, outerMix);
+
+  let coreEmit = clamp(1.05 + 0.30 * eroded + 0.65 * hotStrands, 0.30, 2.6);
+  let hotEmit = clamp(
+    0.22
+      + 1.25 * smoothstep(0.15, 0.80, hotStrands)
+      + 0.35 * strand * hotRadial * hotVert,
+    0.03,
+    2.2,
+  );
+  // Bajo albedo en los cúmulos de polvo: absorben y emiten muy poco salvo el rim iluminado.
+  let dustAtten = clamp(1.0 - 0.84 * dustClumps, 0.04, 1.0);
+  let outerEmit = clamp(
+    hotEmit * dustAtten + 0.06 * eroded * (1.0 - dustClumps),
+    0.02,
+    2.4,
+  );
+  let emitMod = clamp(mix(coreEmit, outerEmit, outerMix) * relief, 0.04, 3.2);
+  return vec4<f32>(absMod, emitMod, relief, dustClumps);
 }
 
 // Separación ciencia / arte:
@@ -906,6 +964,7 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
   var captured = 0.0;
   var diskAcc = vec3<f32>(0.0);
   var trans = 1.0;
+  var dustTransRgb = vec3<f32>(1.0);
   var sPrev = 0.0;
   let glFrag = vec2<f32>(fragXY.x, U.uResolution.y - fragXY.y);
   let ignPix = ign(glFrag);
@@ -1286,18 +1345,33 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
         let sp = mix(pPrev, pos, frac);
         let hr = length(sp.xy);
         if (hr < U.uDiskIn || hr > U.uDiskOut) { continue; }
-        let dens = slabDensity(sp.z, hr, U.uDiskIn, 0.30);
-        if (dens < 0.02) { continue; }
+        let styleId = U.uGrmhdBlend.z;
+        let isTextured = styleId > 0.5 && styleId < 1.5;
+        var dens = slabDensity(sp.z, hr, U.uDiskIn, 0.30);
+        if (isTextured) {
+          // Silueta vertical delgada y esculpida con adelgazamiento suave hacia r_out.
+          let rInT = max(U.uDiskIn, 1.5 * U.uM);
+          let rOutT = max(U.uDiskOut, U.uDiskIn + 1.0 * U.uM);
+          let hT = analyticThinDiskHeight(hr, rInT, rOutT);
+          let zr = sp.z / max(hT, 1e-4);
+          let vertT = exp(-0.5 * zr * zr) * (1.0 - smoothstep(2.3, 3.0, abs(zr)));
+          let rNormT = clamp((hr - U.uDiskIn) / max(U.uDiskOut - U.uDiskIn, 1.0), 0.0, 1.0);
+          let softOuterT = 1.0 - smoothstep(0.86, 1.0, rNormT);
+          dens = vertT * softOuterT;
+          if (dens < 0.015) { continue; }
+        } else if (dens < 0.02) {
+          continue;
+        }
         let rho = diskCloudRho(sp, U.uDiskIn, U.uDiskOut, U.uTime);
         let tRet = U.uTime - (sPrev + frac * segLen);
         let hs = hotspotField(sp, U.uDiskIn, U.uDiskOut, tRet);
         let emRaw = diskEmit(sp, vel, cv.z, U.uM, U.uDiskIn, U.uDiskOut, U.uTime, U.uDiskTemp, U.uDiskGain, ds, rho, hs);
-        let styleId = U.uGrmhdBlend.z;
-        let isTextured = styleId > 0.5 && styleId < 1.5;
         var med = vec2<f32>(1.0, 1.0);
+        var dustAmt = 0.0;
         if (isTextured) {
           let tm = analyticTexturedMedium(sp, hr, atan2(sp.y, sp.x), U.uTime);
           med = tm.xy;
+          dustAmt = tm.w;
         }
         let em = select(
           applyGasStyle(emRaw / max(length(emRaw), 1e-4), length(emRaw) * med.y, styleId),
@@ -1310,8 +1384,18 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
         let edgeOpac = select(1.0, 1.0 - smoothstep(0.58, 1.0, rNormEdge), styleId > 0.5 || abs(U.uTime) > 1e-5);
         let gasOpacScale = clamp(select(U.uGrmhdParams.w, 1.0, U.uGrmhdParams.w <= 0.01), 0.05, 2.5);
         let w = 3.0 * dens * cloudOpacity(rho) * med.x * edgeOpac * select(1.0, gasOpacScale, styleId > 0.5) * ds;
-        diskAcc += em * w * trans;
-        trans *= exp(-w);
+        if (isTextured) {
+          // Absorción/oscurecimiento cromático de polvo + rim local en los cúmulos.
+          let dustTau = w * dustAmt * (0.25 + 1.45 * dustAmt);
+          let dustTint = exp(-dustTau * vec3<f32>(0.60, 1.30, 2.50));
+          let localTint = exp(-dustTau * 0.55 * vec3<f32>(0.60, 1.30, 2.50));
+          diskAcc += em * w * trans * dustTransRgb * localTint;
+          trans *= exp(-w);
+          dustTransRgb *= dustTint;
+        } else {
+          diskAcc += em * w * trans;
+          trans *= exp(-w);
+        }
       }
       }
     }
@@ -1332,7 +1416,7 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
         + starLayer(skyDir, U.uStarBgDensity) * U.uStarBgGain
         + nebula(skyDir) * U.uNebula;
     }
-    color = sky * trans + redshiftDisk(diskAcc, U.uRedshift);
+    color = sky * trans * dustTransRgb + redshiftDisk(diskAcc, U.uRedshift);
   }
   let safeColor = clamp(
     select(vec3<f32>(0.0), color, color == color),
