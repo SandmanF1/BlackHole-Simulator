@@ -1188,7 +1188,7 @@ fn disk_layer_heights(r: f64, r_in: f64, r_out: f64, aspect_h_r: f64, m: f64) ->
     let h_core = ((0.011 + 0.008 * inner_taper) * r * outer_taper * user_scale)
         .clamp(0.05 * m, 0.32 * m);
     let h_cloud = ((0.016 + 0.014 * inner_taper) * r * (0.35 + 0.65 * outer_taper) * user_scale)
-        .clamp(0.09 * m, 0.58 * m);
+        .clamp(0.10 * m, 1.05 * m);
     let h_halo = ((0.026 + 0.018 * smoothstep_f64(0.0, 0.55, r_norm)) * r * outer_taper * user_scale)
         .clamp(0.14 * m, 0.85 * m);
     (h_core, h_cloud, h_halo)
@@ -1219,7 +1219,7 @@ const CINE_T_CYCLE: f64 = 200.0;
 const CINE_CYCLE_MOD: f64 = 8.0;
 const CINE_SINGLE_PHASE_AMP_M: f64 = 2.0;
 /// Extinción cromática por polvo astrofísico en `Cinematográfico` (`R`, `G`, `B`).
-const CINE_EXT_RGB: [f64; 3] = [0.60, 1.32, 2.55];
+const CINE_EXT_RGB: [f64; 3] = [0.55, 1.28, 2.45];
 /// Enrojecimiento suave de la transmisión a lo largo del rayo de cámara (`gas_style == 1`).
 const CINE_DUST_TRANS_RGB: [f64; 3] = [0.82, 1.04, 1.32];
 
@@ -1231,7 +1231,6 @@ fn eval_cinematic_billows(
     px: f64,
     py: f64,
     pz: f64,
-    phi_adv: f64,
     mass: f64,
     cyc: f64,
 ) -> (f64, f64, f64) {
@@ -1244,22 +1243,16 @@ fn eval_cinematic_billows(
     let wy = noise3_lut(px / ws - 5.3, py / ws + 8.2 - seed * 0.17, pz / ws - 6.7) - 0.5;
     let wz = noise3_lut(px / ws + 2.3, py / ws + 4.9, pz / ws + 9.1 + seed * 0.31) - 0.5;
     let amp = 1.15 * m;
-    let qx0 = px + wx * amp;
-    let qy0 = py + wy * amp;
+    let qx = px + wx * amp;
+    let qy = py + wy * amp;
     let qz = pz + wz * amp;
-    // Estiramiento orbital (tidal): frecuencia radial 1.8× mayor que la tangencial para que
-    // los cúmulos se lean como gas arrastrado por la marea, y escala vertical de disco delgado.
-    let (sp, cp) = phi_adv.sin_cos();
-    let q_rad = (qx0 * cp + qy0 * sp) * 1.8;
-    let q_tan = -qx0 * sp + qy0 * cp;
-    let qx = q_rad;
-    let qy = q_tan;
-    let qz_thin = qz / (0.32 * m);
+    // Escala vertical ajustada al disco delgado (0.42 M), sin estiramiento radial artificial.
+    let qz_thin = qz / (0.42 * m);
 
-    // 3 escalas físicas de cúmulos (M): macro 2.6, media 0.85, fina 0.24.
-    let s_macro = 2.60 * m;
-    let s_med = 0.85 * m;
-    let s_fine = 0.24 * m;
+    // 3 escalas físicas isotrópicas en x,y (M): macro 2.8, media 0.95, fina 0.28.
+    let s_macro = 2.80 * m;
+    let s_med = 0.95 * m;
+    let s_fine = 0.28 * m;
     let macro_raw = worley3_lut(
         qx / s_macro + 1.7 + seed * 0.37,
         qy / s_macro - 2.9 - seed * 0.11,
@@ -1356,11 +1349,12 @@ fn eval_shared_fluid_macro(
             + 0.48 * worley3_lut(qx * 0.24, qy * 0.24, qr * 0.14 + az * 0.12);
         let arms_weight = 0.45 * (1.0 - 0.75 * r_iso);
         let f_mac = (arms_weight * arms + (1.0 - arms_weight) * macro_n).clamp(0.0, 1.0);
-        // Coordenadas espirales advectadas por Kerr para los cúmulos billow (mismo ángulo que el macro).
-        let adv_x = r_cyl * phi_adv.cos();
-        let adv_y = r_cyl * phi_adv.sin();
+        // Cúmulos 3D con torsión de marea moderada (los filamentos finos conservan spiral_twist).
+        let phi_cloud = phi - om * t_phase + 1.45 * ln_r * lt_twist;
+        let adv_x = r_cyl * phi_cloud.cos();
+        let adv_y = r_cyl * phi_cloud.sin();
         let (clump_density, clump_occ, puff_macro) =
-            eval_cinematic_billows(adv_x, adv_y, z, phi_adv, cfg.mass, cyc);
+            eval_cinematic_billows(adv_x, adv_y, z, cfg.mass, cyc);
         (f_mac, qx, qy, qr, wz, clump_density, clump_occ, puff_macro)
     };
 
@@ -1444,7 +1438,7 @@ fn sample_cinematic_density_coarse(
     let Some(m) = eval_shared_fluid_macro(r_cyl, z, phi, t_em, r_plus, r_in, r_out, cfg) else {
         return 0.0;
     };
-    let outer_w = smoothstep_f64(8.0 * cfg.mass, 11.0 * cfg.mass, r_cyl);
+    let outer_w = smoothstep_f64(6.2 * cfg.mass, 13.5 * cfg.mass, r_cyl);
     let edge_thin = 0.28 + 0.72 * m.outer_fade;
     let h_cloud_local = m.h_cloud
         * (1.0 + outer_w * ((0.80 + 0.38 * m.puff_macro) - 1.0))
@@ -1452,7 +1446,7 @@ fn sample_cinematic_density_coarse(
     let z_cloud_rel = m.z_rel - m.h_cloud * 0.30 * (m.puff_macro - 0.5) * outer_w;
     let v_core = (-0.5 * (m.z_rel / (0.88 * m.h_core)).powi(2)).exp();
     let z_norm_c = z_cloud_rel.abs() / (h_cloud_local * 1.45).max(1e-4);
-    let v_cloud = (1.0 - smoothstep_f64(0.18, 1.0, z_norm_c)).powf(1.4);
+    let v_cloud = (1.0 - smoothstep_f64(0.16, 1.0, z_norm_c)).powf(1.35);
     let puff_local = (m.clump_density * v_cloud).clamp(0.0, 1.0);
     let cloud_density = (puff_local * (0.45 + 0.55 * outer_w)).clamp(0.0, 1.0);
     let macro_couple = 0.12 + 0.88 * smoothstep_f64(0.44, 0.66, m.f_macro);
@@ -1533,7 +1527,7 @@ fn sample_cinematic_layers(
     }
 
     // Altura local abultada por macro-cúmulos billow: 0.7×..2.2× del espesor base en r > 10 M.
-    let outer_w = smoothstep_f64(8.0 * cfg.mass, 11.0 * cfg.mass, r_cyl);
+    let outer_w = smoothstep_f64(6.2 * cfg.mass, 13.5 * cfg.mass, r_cyl);
     let edge_thin = 0.28 + 0.72 * m.outer_fade;
     let height_bulge = 1.0 + outer_w * ((0.80 + 0.38 * m.puff_macro) - 1.0);
     let z_cloud_rel = m.z_rel - m.h_cloud * 0.30 * (m.puff_macro - 0.5) * outer_w;
@@ -1545,7 +1539,7 @@ fn sample_cinematic_layers(
     let v_halo = (-0.5 * (z_halo_rel / h_halo_local.max(1e-4)).powi(2)).exp();
     let v_core = (-0.5 * (m.z_rel / (0.88 * m.h_core)).powi(2)).exp();
     let z_norm = z_cloud_rel.abs() / (h_cloud_local * 1.45).max(1e-4);
-    let v_cloud = (1.0 - smoothstep_f64(0.18, 1.0, z_norm)).powf(1.4);
+    let v_cloud = (1.0 - smoothstep_f64(0.16, 1.0, z_norm)).powf(1.35);
 
     // Piso continuo SOLO en el núcleo interior (r_ISCO..r_ISCO+8 M, |z| < H_core) para garantizar
     // arcos lenseados traseros continuos sin cuadrantes vacíos.
@@ -1554,12 +1548,12 @@ fn sample_cinematic_layers(
         r_in + 9.5 * cfg.mass,
         r_cyl,
     );
-    let core_floor = v_core * 0.72 * inner_belt * m.plunge_factor;
+    let core_floor = v_core * 0.26 * inner_belt * m.plunge_factor;
 
     // Cúmulos volumétricos locales (billow puffs) y huecos translúcidos.
     let cloud_density = (m.clump_density * (0.45 + 0.55 * outer_w)).clamp(0.0, 1.0);
     let detail_occ = (0.62 * m.clump_occ + 0.38 * (1.0 - m.clump_density)).clamp(0.0, 1.0);
-    if core_floor < 0.015 && cloud_density < 0.008 {
+    if core_floor < 0.015 && cloud_density < 0.010 {
         return zero;
     }
 
@@ -1569,8 +1563,8 @@ fn sample_cinematic_layers(
     let ridge_micro = ridged_fbm3_cine(m.qx * 3.1 + 4.7, m.qy * 3.1 - 3.3, m.qr * 2.6 + z_cu * 0.75, 2);
     let ridge_tot = (0.68 * ridge_fine + 0.32 * ridge_micro).clamp(0.0, 1.0);
     let core_arm = (0.22 * inner_belt + 0.78 * smoothstep_f64(0.36, 0.80, m.f_macro)).clamp(0.0, 1.0);
-    let strand = smoothstep_f64(0.18, 0.88, 0.70 * ridge_tot + 0.30 * core_arm);
-    let fil_emit = 0.10 * inner_belt + 3.20 * strand.powf(2.5);
+    let strand = smoothstep_f64(0.24, 0.90, 0.74 * ridge_tot + 0.26 * core_arm);
+    let fil_emit = 0.06 * inner_belt + 4.20 * strand.powf(3.2);
 
     // Estrato halo tenue exterior (gas fino entre cúmulos, sin tinte rojo).
     let sigma_halo = 0.03 * v_halo * (0.35 + 0.65 * m.clump_density) * (0.40 + 0.60 * outer_w);
@@ -1612,11 +1606,11 @@ fn sample_cinematic_layers(
 
     // Albedo decreciente con la densidad: núcleos densos absorben y quedan oscuros en silueta;
     // crestas finas dispersan luz dorado-cobre del núcleo.
-    let dust_albedo = (0.42 * (-1.35 * cloud_density).exp() + 0.05).clamp(0.05, 0.45);
+    let dust_albedo = 0.85 * (-1.65 * cloud_density).exp() + 0.06;
     let lit_weight = f_nt * m.outer_fade
         * (0.14 * v_core * core_arm
             + dust_albedo * (sigma_cloud / op_scale.max(0.1)).powf(0.65));
-    let t_cloud_k = (4600.0 * (0.94 + 0.12 * (1.0 - cloud_density))).clamp(4200.0, 5000.0);
+    let t_cloud_k = (5000.0 * (0.92 + 0.16 * (1.0 - cloud_density))).clamp(4600.0, 5400.0);
     let emit_halo = 0.0_f64;
     let t_halo_k = 4600.0_f64;
 
@@ -1666,14 +1660,21 @@ fn eval_cinematic_shadow_4step(
 ) -> (f64, f64, [f64; 3], [f64; 3]) {
     let r_peak = (49.0 / 36.0) * r_in;
     let inv_r = 1.0 / r_cyl.max(1e-6);
-    let target = [sp[0] * inv_r * r_peak, sp[1] * inv_r * r_peak, 0.0];
+    let h_core_target =
+        disk_layer_heights(r_peak.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, cfg.mass).0;
+    let target_z = if sp[2].abs() < 1e-4 {
+        0.0
+    } else {
+        sp[2].signum() * h_core_target * 1.6
+    };
+    let target = [sp[0] * inv_r * r_peak, sp[1] * inv_r * r_peak, target_z];
     let dx = target[0] - sp[0];
     let dy = target[1] - sp[1];
     let dz = target[2] - sp[2];
     let dist_to_core = (dx * dx + dy * dy + dz * dz).sqrt().max(1e-4);
     let l_dir = [dx / dist_to_core, dy / dist_to_core, dz / dist_to_core];
 
-    const SHADOW_STEPS: [f64; 6] = [0.15, 0.45, 1.05, 2.20, 4.40, 8.50];
+    const SHADOW_STEPS: [f64; 6] = [0.10, 0.28, 0.62, 1.20, 2.05, 3.10];
     let mut tau_light = 0.0_f64;
     let mut prev_d = 0.0_f64;
     for &d_nom in &SHADOW_STEPS {
@@ -1702,17 +1703,19 @@ fn eval_cinematic_shadow_4step(
     let cos_theta = (ray_dir[0] * l_dir[0] + ray_dir[1] * l_dir[1] + ray_dir[2] * l_dir[2])
         .clamp(-1.0, 1.0);
     let g_fwd = cfg.hg_anisotropy.clamp(0.05, 0.85);
-    let core_irrad = 1.0 / (1.0 + 0.12 * dist_to_core * dist_to_core / (r_in * r_in).max(4.0));
+    let core_irrad =
+        1.0 / (1.0 + 0.045 * (dist_to_core / r_in.max(2.0)).powi(2));
 
     // Transmisión espectral cromática por polvo astrofísico (EXT_RGB):
     // octava directa dominante + fuga multi-scattering cálida muy contenida.
+    let tau_eff = tau_light * 0.55;
     let t_rgb = [
-        0.96 * (-tau_light * CINE_EXT_RGB[0]).exp()
-            + 0.04 * (-0.40 * tau_light * CINE_EXT_RGB[0]).exp(),
-        0.96 * (-tau_light * CINE_EXT_RGB[1]).exp()
-            + 0.04 * (-0.40 * tau_light * CINE_EXT_RGB[1]).exp(),
-        0.96 * (-tau_light * CINE_EXT_RGB[2]).exp()
-            + 0.04 * (-0.40 * tau_light * CINE_EXT_RGB[2]).exp(),
+        0.92 * (-tau_eff * CINE_EXT_RGB[0]).exp()
+            + 0.08 * (-0.28 * tau_eff * CINE_EXT_RGB[0]).exp(),
+        0.92 * (-tau_eff * CINE_EXT_RGB[1]).exp()
+            + 0.08 * (-0.28 * tau_eff * CINE_EXT_RGB[1]).exp(),
+        0.92 * (-tau_eff * CINE_EXT_RGB[2]).exp()
+            + 0.08 * (-0.28 * tau_eff * CINE_EXT_RGB[2]).exp(),
     ];
     let shadow_t0 =
         (0.2126 * t_rgb[0] + 0.7152 * t_rgb[1] + 0.0722 * t_rgb[2]).clamp(0.0, 1.0);
@@ -2063,7 +2066,15 @@ fn trace_cinematic_volumetric_ray(
                                 };
 
                             let j_core = g4 * lay.emit_core * cfg.disk_gain;
-                            let j_lit = g4 * lay.lit_weight * lit_mod * cfg.disk_gain * 1.15;
+                            let rim = (1.0 - lay.cloud_density).clamp(0.0, 1.0).powf(1.5)
+                                * lay.cloud_density
+                                * 4.0;
+                            let j_lit = g4
+                                * lay.lit_weight
+                                * lit_mod
+                                * cfg.disk_gain
+                                * 2.40
+                                * (1.0 + 0.85 * rim);
                             let j_halo = g4 * lay.emit_halo * cfg.disk_gain;
                             let j_tot = j_core + j_lit + j_halo;
 
