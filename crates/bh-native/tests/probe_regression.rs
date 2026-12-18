@@ -448,77 +448,80 @@ fn analytic_textured_disk_out_73_keeps_full_body_without_hollow_rings() {
 fn offscreen_capture_super_resolution_preserves_renderer_state_and_shadow() {
     let gpu = init_headless_gpu(false).expect("gpu headless para captura offscreen");
     let aa = 1u32;
-    let mut renderer = Renderer::new(
-        &gpu.device,
-        &gpu.queue,
+    let formats = [
         wgpu::TextureFormat::Rgba8Unorm,
-        320,
-        180,
-        aa,
-    );
-    renderer.resize_scaled(&gpu.device, 320, 180, 0.75, aa);
-    assert_eq!(renderer.size(), (320, 180));
-    assert_eq!(renderer.scene_size(), (240, 135));
+        wgpu::TextureFormat::Bgra8Unorm,
+        wgpu::TextureFormat::Rgba16Float,
+    ];
+    for format in formats {
+        let mut renderer = Renderer::new(&gpu.device, &gpu.queue, format, 320, 180, aa);
+        renderer.resize_scaled(&gpu.device, 320, 180, 0.75, aa);
+        assert_eq!(renderer.size(), (320, 180));
+        assert_eq!(renderer.scene_size(), (240, 135));
 
-    let uniforms = SceneUniforms::default_for_resolution(320, 180);
-    let cap = renderer
-        .capture_frame_rgba8(
-            &gpu.device,
-            &gpu.queue,
-            640,
-            360,
-            &uniforms,
-            BrightUniforms::default(),
-            ComposeUniforms::for_scene_size(640, 360, aa),
-        )
-        .expect("captura offscreen 640x360");
-    assert_eq!((cap.width, cap.height), (640, 360));
-    assert_eq!(cap.rgba8.len(), 640 * 360 * 4);
+        let uniforms = SceneUniforms::default_for_resolution(320, 180);
+        let cap = renderer
+            .capture_frame_rgba8(
+                &gpu.device,
+                &gpu.queue,
+                640,
+                360,
+                &uniforms,
+                BrightUniforms::default(),
+                ComposeUniforms::for_scene_size(640, 360, aa),
+            )
+            .unwrap_or_else(|e| panic!("captura offscreen 640x360 en {format:?}: {e}"));
+        assert_eq!((cap.width, cap.height), (640, 360));
+        assert_eq!(cap.rgba8.len(), 640 * 360 * 4);
 
-    // Sombra central oscura y disco/cielo visible en la imagen capturada.
-    let mut center_dark = 0u32;
-    let mut lit = 0u32;
-    for y in 140..220 {
-        for x in 280..360 {
-            let off = (y * 640 + x) * 4;
-            let max_c = cap.rgba8[off]
-                .max(cap.rgba8[off + 1])
-                .max(cap.rgba8[off + 2]);
-            if max_c < 24 {
-                center_dark += 1;
+        // Sombra central oscura y disco/cielo visible en la imagen capturada.
+        let mut center_dark = 0u32;
+        let mut lit = 0u32;
+        for y in 140..220 {
+            for x in 280..360 {
+                let off = (y * 640 + x) * 4;
+                let max_c = cap.rgba8[off]
+                    .max(cap.rgba8[off + 1])
+                    .max(cap.rgba8[off + 2]);
+                if max_c < 24 {
+                    center_dark += 1;
+                }
             }
         }
-    }
-    for px in cap.rgba8.as_chunks::<4>().0 {
-        let max_c = px[0].max(px[1]).max(px[2]);
-        if max_c > 40 {
-            lit += 1;
+        for px in cap.rgba8.as_chunks::<4>().0 {
+            let max_c = px[0].max(px[1]).max(px[2]);
+            if max_c > 40 {
+                lit += 1;
+            }
         }
-    }
-    assert!(
-        center_dark > 2000,
-        "sombra central no preservada en captura: {center_dark} px oscuros"
-    );
-    assert!(lit > 1000, "disco/cielo no visible en captura: {lit} px iluminados");
+        assert!(
+            center_dark > 2000,
+            "{format:?}: sombra central no preservada en captura: {center_dark} px oscuros"
+        );
+        assert!(
+            lit > 1000,
+            "{format:?}: disco/cielo no visible en captura: {lit} px iluminados"
+        );
 
-    // El renderer vuelve a su tamaño/escala interactivos y renderiza otro frame sin errores.
-    assert_eq!(renderer.size(), (320, 180));
-    assert_eq!(renderer.scene_size(), (240, 135));
-    let (_tex, view) = create_offscreen_target(
-        &gpu.device,
-        320,
-        180,
-        wgpu::TextureFormat::Rgba8Unorm,
-        "bh-capture-post-check",
-    );
-    let mut enc = gpu
-        .device
-        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("bh-capture-post-enc"),
-        });
-    renderer.render_to_view(&gpu.queue, &mut enc, &view, &uniforms);
-    gpu.queue.submit(Some(enc.finish()));
-    gpu.device
-        .poll(wgpu::PollType::wait_indefinitely())
-        .expect("poll tras frame posterior a captura");
+        // El renderer vuelve a su tamaño/escala interactivos y renderiza otro frame sin errores.
+        assert_eq!(renderer.size(), (320, 180));
+        assert_eq!(renderer.scene_size(), (240, 135));
+        let (_tex, view) = create_offscreen_target(
+            &gpu.device,
+            320,
+            180,
+            format,
+            "bh-capture-post-check",
+        );
+        let mut enc = gpu
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("bh-capture-post-enc"),
+            });
+        renderer.render_to_view(&gpu.queue, &mut enc, &view, &uniforms);
+        gpu.queue.submit(Some(enc.finish()));
+        gpu.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .expect("poll tras frame posterior a captura");
+    }
 }

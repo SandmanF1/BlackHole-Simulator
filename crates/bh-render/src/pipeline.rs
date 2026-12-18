@@ -78,6 +78,83 @@ pub fn strip_row_padding(
     out
 }
 
+/// Convierte el buffer leído de una textura de captura al formato RGBA8 contiguo.
+fn decode_capture_rgba8(
+    format: wgpu::TextureFormat,
+    raw: &[u8],
+    width: u32,
+    height: u32,
+) -> Result<Vec<u8>, String> {
+    let pixels = (width as usize).saturating_mul(height as usize);
+    match format {
+        wgpu::TextureFormat::Rgba8Unorm | wgpu::TextureFormat::Rgba8UnormSrgb => {
+            if raw.len() < pixels * 4 {
+                return Err("readback RGBA8 incompleto".to_string());
+            }
+            Ok(raw[..pixels * 4].to_vec())
+        }
+        wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb => {
+            if raw.len() < pixels * 4 {
+                return Err("readback BGRA8 incompleto".to_string());
+            }
+            let mut out = raw[..pixels * 4].to_vec();
+            for px in out.as_chunks_mut::<4>().0 {
+                px.swap(0, 2);
+            }
+            Ok(out)
+        }
+        wgpu::TextureFormat::Rgba16Float => {
+            if raw.len() < pixels * 8 {
+                return Err("readback RGBA16F incompleto".to_string());
+            }
+            let mut out = Vec::with_capacity(pixels * 4);
+            for px in raw[..pixels * 8].as_chunks::<8>().0 {
+                for c in 0..3 {
+                    let h = u16::from_le_bytes([px[c * 2], px[c * 2 + 1]]);
+                    let v = half_to_f32(h);
+                    let v = if v.is_finite() { v.clamp(0.0, 1.0) } else { 0.0 };
+                    out.push((v * 255.0).round() as u8);
+                }
+                out.push(255);
+            }
+            Ok(out)
+        }
+        wgpu::TextureFormat::Rgba16Unorm => {
+            if raw.len() < pixels * 8 {
+                return Err("readback RGBA16Unorm incompleto".to_string());
+            }
+            let mut out = Vec::with_capacity(pixels * 4);
+            for px in raw[..pixels * 8].as_chunks::<8>().0 {
+                for c in 0..3 {
+                    let h = u16::from_le_bytes([px[c * 2], px[c * 2 + 1]]);
+                    let v = (f32::from(h) / 65_535.0 * 255.0).round() as u8;
+                    out.push(v);
+                }
+                out.push(255);
+            }
+            Ok(out)
+        }
+        wgpu::TextureFormat::Rgb10a2Unorm => {
+            if raw.len() < pixels * 4 {
+                return Err("readback RGB10A2 incompleto".to_string());
+            }
+            let mut out = Vec::with_capacity(pixels * 4);
+            for px in raw[..pixels * 4].as_chunks::<4>().0 {
+                let v = u32::from_le_bytes(*px);
+                let r = (v & 0x3ff) as f32 / 1023.0 * 255.0;
+                let g = ((v >> 10) & 0x3ff) as f32 / 1023.0 * 255.0;
+                let b = ((v >> 20) & 0x3ff) as f32 / 1023.0 * 255.0;
+                out.push(r.round() as u8);
+                out.push(g.round() as u8);
+                out.push(b.round() as u8);
+                out.push(255);
+            }
+            Ok(out)
+        }
+        other => Err(format!("formato de captura no soportado: {other:?}")),
+    }
+}
+
 /// Crea una textura offscreen apta para render y readback (`RENDER_ATTACHMENT | COPY_SRC | TEXTURE_BINDING`).
 pub fn create_offscreen_target(
     device: &wgpu::Device,
@@ -971,7 +1048,8 @@ impl Renderer {
             bright_u,
             compose_u,
         );
-        let rb = encode_readback(device, &mut encoder, &tex, w, h, 4);
+        let bytes_per_texel = self.target_format.block_copy_size(None).unwrap_or(4);
+        let rb = encode_readback(device, &mut encoder, &tex, w, h, bytes_per_texel);
         queue.submit(Some(encoder.finish()));
 
         let mapped = (|| -> Result<Vec<u8>, String> {
@@ -989,18 +1067,10 @@ impl Renderer {
             let data = slice
                 .get_mapped_range()
                 .map_err(|e| format!("get_mapped_range falló: {e}"))?;
-            let mut rgba = strip_row_padding(&data, w, h, 4, rb.bytes_per_row);
+            let raw = strip_row_padding(&data, w, h, bytes_per_texel, rb.bytes_per_row);
             drop(data);
             rb.buffer.unmap();
-            if matches!(
-                self.target_format,
-                wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
-            ) {
-                for px in rgba.as_chunks_mut::<4>().0 {
-                    px.swap(0, 2);
-                }
-            }
-            Ok(rgba)
+            decode_capture_rgba8(self.target_format, &raw, w, h)
         })();
 
         // Restauración inmediata (targets nuevos => historial temporal FFX reiniciado).
