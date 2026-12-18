@@ -60,7 +60,7 @@ fn agx(valIn: vec3<f32>) -> vec3<f32> {
     vec3<f32>(-0.0990297440797205, -0.0989611768448433, 1.15107367264116),
   );
   let minEv = -12.47393;
-  let maxEv = 4.026069;
+  let maxEv = 5.25;
   var val = agxMat * max(valIn, vec3<f32>(1e-10));
   val = clamp(log2(val), vec3<f32>(minEv), vec3<f32>(maxEv));
   val = (val - minEv) / (maxEv - minEv);

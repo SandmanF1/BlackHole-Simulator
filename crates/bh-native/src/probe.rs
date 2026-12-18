@@ -2019,3 +2019,85 @@ pub fn assert_probe_contract(report: &ProbeReport) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// Regresión GPU cerca del límite de Thorne (`a* = 0.998`) en `KinematicAnalytic`:
+/// devuelve `(non_finite_pixels, black_frac, white_clip_frac)`.
+pub fn probe_thorne_limit_kinematic_analytic(
+    width: u32,
+    height: u32,
+    force_software: bool,
+) -> Result<(usize, f64, f64), String> {
+    let gpu = init_headless_gpu(force_software)?;
+    let renderer = Renderer::new(
+        &gpu.device,
+        &gpu.queue,
+        wgpu::TextureFormat::Rgba8Unorm,
+        width,
+        height,
+        1,
+    );
+    let (out_tex, out_view) = create_offscreen_target(
+        &gpu.device,
+        width,
+        height,
+        wgpu::TextureFormat::Rgba8Unorm,
+        "bh-thorne-out",
+    );
+
+    let spin = 0.998_f64;
+    let r_plus = kerr_horizon_r(spin, M).map_err(|e| format!("kerr_horizon_r: {e}"))?;
+    let r_isco = bh_physics::kerr::isco_pro(spin, M).map_err(|e| format!("isco_pro: {e}"))?;
+    let mut u = SceneUniforms::default_for_resolution(width, height);
+    u.u_spin = spin as f32;
+    u.u_horizon_r = r_plus as f32;
+    u.u_disk_in = r_isco as f32;
+    u.u_disk_out = 26.0;
+    u.u_time = 120.0;
+    u.u_grmhd_blend[2] = 1.0; // Medio texturizado
+    u.u_grmhd_blend[3] = 0.025; // H/R aislado (sin colapso de SupernovaFallback)
+
+    let mut enc = gpu
+        .device
+        .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("bh-thorne-enc"),
+        });
+    renderer.render_to_view(&gpu.queue, &mut enc, &out_view, &u);
+    let img_rb = encode_readback(&gpu.device, &mut enc, &out_tex, width, height, 4);
+    let (scene_tex, sw, sh) = renderer.scene_texture();
+    let hdr_rb = encode_readback(&gpu.device, &mut enc, scene_tex, sw, sh, 8);
+    gpu.queue.submit(Some(enc.finish()));
+    let img = map_readback_sync(&gpu.device, &img_rb)?;
+    let hdr = map_readback_sync(&gpu.device, &hdr_rb)?;
+
+    let mut non_finite = 0usize;
+    let mut captured = 0usize;
+    for px in hdr.as_chunks::<8>().0 {
+        let mut bad = false;
+        let mut alpha = 1.0_f32;
+        for c in 0..4 {
+            let v = half_to_f32(u16::from_le_bytes([px[c * 2], px[c * 2 + 1]]));
+            if !v.is_finite() {
+                bad = true;
+            } else if c == 3 {
+                alpha = v;
+            }
+        }
+        if bad {
+            non_finite += 1;
+        }
+        if alpha < 0.5 {
+            captured += 1;
+        }
+    }
+    let total = ((width as usize) * (height as usize)).max(1) as f64;
+    let black_frac = captured as f64 / total;
+
+    let mut white_clipped = 0usize;
+    for px in img.as_chunks::<4>().0 {
+        if px[0] >= 252 && px[1] >= 252 && px[2] >= 252 {
+            white_clipped += 1;
+        }
+    }
+    let white_clip_frac = white_clipped as f64 / total;
+    Ok((non_finite, black_frac, white_clip_frac))
+}

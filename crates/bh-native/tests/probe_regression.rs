@@ -373,3 +373,19 @@ fn live_fluid_2d_plunging_region_reaches_horizon_without_nan() {
         "sombra fuera de rango en plunging region: black_frac={black_frac:.4}"
     );
 }
+
+#[test]
+fn thorne_limit_kinematic_analytic_is_stable_and_avoids_white_clip() {
+    let (non_finite, black_frac, white_clip_frac) =
+        bh_native::probe::probe_thorne_limit_kinematic_analytic(400, 300, false)
+            .expect("sonda límite de Thorne a*=0.998");
+    assert_eq!(non_finite, 0, "NaN/Inf detectados en límite de Thorne a*=0.998");
+    assert!(
+        black_frac > 0.005 && black_frac < 0.15,
+        "sombra fuera de rango en a*=0.998: black_frac={black_frac:.4}"
+    );
+    assert!(
+        white_clip_frac < 0.15,
+        "recorte excesivo a blanco sólido en a*=0.998: white_clip_frac={white_clip_frac:.4}"
+    );
+}

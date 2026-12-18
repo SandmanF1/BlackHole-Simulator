@@ -369,6 +369,8 @@ pub struct AdvancedParams {
     pub prerender_profile: PrerenderProfile,
     /// Fuente de materia física en `Prerenderizado → Exacto`.
     pub exact_matter_source: ExactMatterSource,
+    /// Intensidad de corrimiento Doppler en `Prerenderizado → Cinematográfico` (`0.0..=1.0`, default `0.30`).
+    pub cinematic_doppler_strength: f64,
     /// Toggles individuales de telemetría en la barra superior (HUD).
     pub hud_show_fps: bool,
     pub hud_show_metric: bool,
@@ -423,6 +425,7 @@ impl Default for AdvancedParams {
             ffx_rcas_sharpness: 0.0,
             prerender_profile: PrerenderProfile::Exact,
             exact_matter_source: ExactMatterSource::NovikovThorne,
+            cinematic_doppler_strength: 0.30,
             hud_show_fps: true,
             hud_show_metric: true,
             hud_show_time: true,

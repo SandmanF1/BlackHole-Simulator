@@ -13,7 +13,7 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use bh_grmhd::f16::f16_bits_to_f32 as f16_to_f32;
 use bh_grmhd::{generate_fishbone_moncrief, BhVolVolume, FishboneMoncriefParams};
@@ -82,6 +82,8 @@ pub struct ExactMovieConfig {
     pub hg_anisotropy: f64,
     /// Rebotes de dispersión indirecta en perfil `Cinematográfico` (`0..=8`).
     pub path_bounces: u32,
+    /// Intensidad de corrimiento Doppler en `Cinematográfico` (`0.0..=1.0`, default `0.30`; `Exacto` siempre usa `1.0`).
+    pub doppler_strength: f64,
     /// Estilo espectral (`0` = Planck científico, `1` = Medio texturizado, `2` = Falso color EHT).
     pub gas_style: u8,
     /// Bloom óptico HDR lineal antes de AgX (`0.0` en `Exacto`, `~0.18` en `Cinematográfico`).
@@ -142,8 +144,9 @@ impl Default for ExactMovieConfig {
             scatter_albedo: 0.20,
             hg_anisotropy: 0.45,
             path_bounces: 0,
+            doppler_strength: 0.30,
             gas_style: 1,
-            bloom_strength: 0.18,
+            bloom_strength: 0.10,
             sky_tint: 0,
             t_start_m: 0.0,
             t_end_m: 200.0,
@@ -372,25 +375,6 @@ fn fbm3_f64(x: f64, y: f64, z: f64) -> f64 {
         amp *= 0.50;
     }
     sum / norm
-}
-
-fn ridged_fbm3_f64(x: f64, y: f64, z: f64) -> f64 {
-    let mut sum = 0.0;
-    let mut amp = 0.52;
-    let mut freq = 1.0;
-    let mut weight = 1.0;
-    let mut norm = 0.0;
-    for _ in 0..6 {
-        let n = vnoise3_f64(x * freq, y * freq, z * freq);
-        let mut r = 1.0 - (2.0 * n - 1.0).abs();
-        r = r * r * weight;
-        weight = (r * 1.65).clamp(0.15, 1.0);
-        sum += amp * r;
-        norm += amp;
-        freq *= 2.08;
-        amp *= 0.50;
-    }
-    (sum / norm).clamp(0.0, 1.0)
 }
 
 /// Generador determinista PCG para muestreo reproducible.
@@ -936,6 +920,146 @@ fn trace_exact_covariant_ray(
 // PERFIL 2: PRERENDERIZADO → CINEMATOGRÁFICO (VOLUMEN 3D DOBLE CAPA + RELIEVE)
 // ============================================================================
 
+const PLANCK_LUT_N: usize = 1024;
+const PLANCK_LUT_T_MIN: f64 = 300.0;
+const PLANCK_LUT_T_MAX: f64 = 1.0e6;
+
+static PLANCK_LUT: OnceLock<Vec<[f64; 3]>> = OnceLock::new();
+
+#[inline]
+fn planck_lut_rgb(temp_k: f64) -> [f64; 3] {
+    let table = PLANCK_LUT.get_or_init(|| {
+        let ln_min = PLANCK_LUT_T_MIN.ln();
+        let ln_span = PLANCK_LUT_T_MAX.ln() - ln_min;
+        let mut out = Vec::with_capacity(PLANCK_LUT_N);
+        for i in 0..PLANCK_LUT_N {
+            let u = i as f64 / (PLANCK_LUT_N - 1) as f64;
+            let t = (ln_min + u * ln_span).exp();
+            let c = planck_band_rgb(t, 24);
+            out.push([c[0].max(0.0), c[1].max(0.0), c[2].max(0.0)]);
+        }
+        out
+    });
+    let t_clamped = temp_k.clamp(PLANCK_LUT_T_MIN, PLANCK_LUT_T_MAX);
+    let ln_min = PLANCK_LUT_T_MIN.ln();
+    let ln_span = PLANCK_LUT_T_MAX.ln() - ln_min;
+    let fidx = ((t_clamped.ln() - ln_min) / ln_span).clamp(0.0, 1.0) * ((PLANCK_LUT_N - 1) as f64);
+    let i0 = (fidx.floor() as usize).min(PLANCK_LUT_N - 2);
+    let frac = fidx - (i0 as f64);
+    let a = table[i0];
+    let b = table[i0 + 1];
+    [
+        a[0] + (b[0] - a[0]) * frac,
+        a[1] + (b[1] - a[1]) * frac,
+        a[2] + (b[2] - a[2]) * frac,
+    ]
+}
+
+const NOISE3D_N: usize = 128;
+const NOISE3D_MASK: usize = NOISE3D_N - 1;
+static NOISE3D_TABLE: OnceLock<Vec<f32>> = OnceLock::new();
+
+#[inline]
+fn noise3_table() -> &'static [f32] {
+    NOISE3D_TABLE.get_or_init(|| {
+        let mut v = Vec::with_capacity(NOISE3D_N * NOISE3D_N * NOISE3D_N);
+        for z in 0..NOISE3D_N {
+            for y in 0..NOISE3D_N {
+                for x in 0..NOISE3D_N {
+                    v.push(hash3_f64(x as i32, y as i32, z as i32) as f32);
+                }
+            }
+        }
+        v
+    })
+}
+
+#[inline]
+fn noise3_lut(x: f64, y: f64, z: f64) -> f64 {
+    let tab = noise3_table();
+    let xf = x as f32;
+    let yf = y as f32;
+    let zf = z as f32;
+    let xi = xf.floor();
+    let yi = yf.floor();
+    let zi = zf.floor();
+    let fx = xf - xi;
+    let fy = yf - yi;
+    let fz = zf - zi;
+    let ux = fx * fx * (3.0 - 2.0 * fx);
+    let uy = fy * fy * (3.0 - 2.0 * fy);
+    let uz = fz * fz * (3.0 - 2.0 * fz);
+
+    let x0 = (xi as i32).rem_euclid(NOISE3D_N as i32) as usize;
+    let y0 = (yi as i32).rem_euclid(NOISE3D_N as i32) as usize;
+    let z0 = (zi as i32).rem_euclid(NOISE3D_N as i32) as usize;
+    let x1 = (x0 + 1) & NOISE3D_MASK;
+    let y1 = (y0 + 1) & NOISE3D_MASK;
+    let z1 = (z0 + 1) & NOISE3D_MASK;
+
+    let z0_off = z0 << 14;
+    let z1_off = z1 << 14;
+    let y0_off = y0 << 7;
+    let y1_off = y1 << 7;
+
+    let c000 = tab[z0_off | y0_off | x0];
+    let c100 = tab[z0_off | y0_off | x1];
+    let c010 = tab[z0_off | y1_off | x0];
+    let c110 = tab[z0_off | y1_off | x1];
+    let c001 = tab[z1_off | y0_off | x0];
+    let c101 = tab[z1_off | y0_off | x1];
+    let c011 = tab[z1_off | y1_off | x0];
+    let c111 = tab[z1_off | y1_off | x1];
+
+    let x00 = c000 + (c100 - c000) * ux;
+    let x10 = c010 + (c110 - c010) * ux;
+    let x01 = c001 + (c101 - c001) * ux;
+    let x11 = c011 + (c111 - c011) * ux;
+    let xy0 = x00 + (x10 - x00) * uy;
+    let xy1 = x01 + (x11 - x01) * uy;
+    f64::from(xy0 + (xy1 - xy0) * uz)
+}
+
+#[inline]
+fn fbm3_cine(x: f64, y: f64, z: f64, octaves: usize) -> f64 {
+    let mut sum = 0.0_f64;
+    let mut amp = 0.5_f64;
+    let mut norm = 0.0_f64;
+    let (mut px, mut py, mut pz) = (x, y, z);
+    for _ in 0..octaves {
+        sum += amp * noise3_lut(px, py, pz);
+        norm += amp;
+        let nx = 0.80 * px - 0.60 * py;
+        let ny = 0.60 * px + 0.80 * py;
+        px = nx * 2.04 + 13.7;
+        py = ny * 2.04 - 9.2;
+        pz = pz * 2.04 + 5.1;
+        amp *= 0.5;
+    }
+    sum / norm.max(1e-6)
+}
+
+#[inline]
+fn ridged_fbm3_cine(x: f64, y: f64, z: f64, octaves: usize) -> f64 {
+    let mut sum = 0.0_f64;
+    let mut amp = 0.55_f64;
+    let mut norm = 0.0_f64;
+    let (mut px, mut py, mut pz) = (x, y, z);
+    for _ in 0..octaves {
+        let n = noise3_lut(px, py, pz);
+        let r = 1.0 - (2.0 * n - 1.0).abs();
+        sum += amp * r * r;
+        norm += amp;
+        let nx = 0.80 * px - 0.60 * py;
+        let ny = 0.60 * px + 0.80 * py;
+        px = nx * 2.12 - 7.3;
+        py = ny * 2.12 + 11.4;
+        pz = pz * 2.18 + 3.9;
+        amp *= 0.48;
+    }
+    sum / norm.max(1e-6)
+}
+
 #[inline]
 fn cinematic_nt_profile(r: f64, r_in: f64) -> f64 {
     if r <= r_in {
@@ -964,9 +1088,51 @@ struct MediumSample {
     t_em_k: f64,
 }
 
+/// Muestreo rápido de densidad (envolvente + 2 octavas sobre la tabla `f32`, sin domain warping)
+/// para taps de auto-sombreado radial y early-out.
+#[allow(clippy::too_many_arguments)]
+fn sample_disk_density_coarse(
+    r_cyl: f64,
+    z: f64,
+    phi: f64,
+    r_plus: f64,
+    r_in: f64,
+    r_out: f64,
+    cfg: &ExactMovieConfig,
+) -> f64 {
+    let r_min_plunge = r_plus * 1.06;
+    if r_cyl < r_min_plunge || r_cyl > r_out * 1.24 {
+        return 0.0;
+    }
+    let h_core = disk_core_height(r_cyl.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, cfg.mass);
+    let h_env = h_core * 2.5;
+    if z.abs() > 3.0 * h_env {
+        return 0.0;
+    }
+    let r_norm = ((r_cyl - r_in) / (r_out - r_in).max(1.0)).clamp(0.0, 1.0);
+    let outer_fade = 1.0 - smoothstep_f64(0.55, 1.0, r_norm);
+    if outer_fade <= 1e-3 {
+        return 0.0;
+    }
+    let z_u = z / h_core;
+    let z_e = z / h_env;
+    let vert = (-0.5 * z_u * z_u).exp() + 0.24 * (-0.5 * z_e * z_e).exp();
+    if vert < 1e-3 {
+        return 0.0;
+    }
+    let ln_r = (r_cyl / r_in.max(1.0)).max(0.65).ln();
+    let n = fbm3_cine(phi.cos() * 2.1, phi.sin() * 2.1, ln_r * 4.5 + z_u * 0.7, 2);
+    let plunge = if r_cyl < r_in {
+        smoothstep_f64(r_min_plunge, r_in, r_cyl) * 0.42
+    } else {
+        1.0
+    };
+    cfg.gas_opacity * vert * outer_fade * plunge * (0.25 + 1.45 * n * n)
+}
+
 /// Medio volumétrico 3D de doble capa para `Prerenderizado → Cinematográfico`:
-/// - Núcleo ecuatorial delgado `H_core` + corona turbulenta `H_env = 3.6 * H_core` con variación en `z`.
-/// - Filamentos anisotrópicos cizallados mezclados con remolinos 3D globulares (ruptura transversal).
+/// - Núcleo ecuatorial delgado `H_core` + corona turbulenta contenida `H_env = 2.5 * H_core`.
+/// - Filamentos anisotrópicos cizallados con canales oscuros reales + remolinos 3D globulares.
 #[allow(clippy::too_many_arguments)]
 fn sample_cinematic_medium_f64(
     r_cyl: f64,
@@ -978,141 +1144,128 @@ fn sample_cinematic_medium_f64(
     r_out: f64,
     cfg: &ExactMovieConfig,
 ) -> MediumSample {
+    let zero = MediumSample {
+        sigma_t: 0.0,
+        sigma_s: 0.0,
+        emit_scale: 0.0,
+        t_em_k: 0.0,
+    };
     let r_min_plunge = r_plus * 1.06;
-    if r_cyl < r_min_plunge || r_cyl > r_out * 1.28 {
-        return MediumSample {
-            sigma_t: 0.0,
-            sigma_s: 0.0,
-            emit_scale: 0.0,
-            t_em_k: 0.0,
-        };
+    if r_cyl < r_min_plunge || r_cyl > r_out * 1.24 {
+        return zero;
     }
 
     let h_core = disk_core_height(r_cyl.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, cfg.mass);
-    let h_env = h_core * 3.6;
-    if z.abs() > 3.2 * h_env {
-        return MediumSample {
-            sigma_t: 0.0,
-            sigma_s: 0.0,
-            emit_scale: 0.0,
-            t_em_k: 0.0,
-        };
+    let h_env = h_core * 2.5;
+    if z.abs() > 3.0 * h_env {
+        return zero;
     }
 
     let om = omega_kerr_exact(r_cyl.max(r_in), cfg.spin, cfg.mass);
     let ln_r = (r_cyl / r_in.max(1.0)).max(0.65).ln();
     let lt_twist = 1.0 + 0.72 * cfg.spin.abs() * (-2.0 * ln_r.max(0.0)).exp();
-    let spiral_twist = 4.8 * ln_r * lt_twist;
+    let spiral_twist = 5.2 * ln_r * lt_twist;
 
     let phi_edge = phi - om * t_em * 0.65;
-    let edge_turb = fbm3_f64(
+    let edge_turb = fbm3_cine(
         phi_edge.cos() * 2.1 + 4.7,
         phi_edge.sin() * 2.1 - 3.3,
         ln_r * 1.4,
+        3,
     );
-    let edge_fine = vnoise3_f64(
+    let edge_fine = noise3_lut(
         phi_edge.cos() * 5.4 - 8.1,
         phi_edge.sin() * 5.4 + 6.2,
         ln_r * 3.0,
     );
     let r_out_local = r_out * (0.76 + 0.48 * (0.68 * edge_turb + 0.32 * edge_fine));
     if r_cyl > r_out_local {
-        return MediumSample {
-            sigma_t: 0.0,
-            sigma_s: 0.0,
-            emit_scale: 0.0,
-            t_em_k: 0.0,
-        };
+        return zero;
     }
 
     let r_norm = ((r_cyl - r_in) / (r_out_local - r_in).max(1.0)).clamp(0.0, 1.0);
     let outer_fade = 1.0 - smoothstep_f64(0.55, 1.0, r_norm);
-    if outer_fade <= 1e-4 {
-        return MediumSample {
-            sigma_t: 0.0,
-            sigma_s: 0.0,
-            emit_scale: 0.0,
-            t_em_k: 0.0,
-        };
+    if outer_fade <= 1e-3 {
+        return zero;
     }
 
-    // Ondulación 3D del plano medio z_midplane(r, φ) + perfil vertical de doble capa (núcleo + corona)
+    // Ondulación 3D del plano medio z_midplane(r, φ) + perfil vertical de doble capa (núcleo + corona contenida)
     let z_mid = h_core
-        * 0.85
-        * (fbm3_f64(
+        * 0.80
+        * (fbm3_cine(
             phi_edge.cos() * 2.3 + 1.9,
             phi_edge.sin() * 2.3 - 5.2,
             ln_r * 3.0,
+            3,
         ) - 0.5);
     let z_rel = z - z_mid;
     let z_core_u = z_rel / h_core;
     let z_env_u = z_rel / h_env;
     let vert_core = (-0.5 * z_core_u * z_core_u).exp();
-    // Corona turbulenta con variación independiente en z (alta frecuencia vertical en z / H_core)
-    let corona_z_mod = fbm3_f64(
+    let corona_z_mod = fbm3_cine(
         phi_edge.cos() * 3.2 - 4.1,
         phi_edge.sin() * 3.2 + 6.5,
         z_core_u * 1.45 + ln_r * 2.6,
+        3,
     );
-    let vert_corona = (-0.5 * z_env_u * z_env_u).exp() * smoothstep_f64(0.32, 0.82, corona_z_mod);
-    let vert = (vert_core + 0.42 * vert_corona).clamp(0.0, 1.35);
-    if vert < 1e-3 {
-        return MediumSample {
-            sigma_t: 0.0,
-            sigma_s: 0.0,
-            emit_scale: 0.0,
-            t_em_k: 0.0,
-        };
+    let vert_corona = (-0.5 * z_env_u * z_env_u).exp() * smoothstep_f64(0.42, 0.86, corona_z_mod);
+    let vert = (vert_core + 0.26 * vert_corona).clamp(0.0, 1.25);
+    if vert * outer_fade < 1e-3 {
+        return zero;
     }
 
-    // Dual-phase flow map en f64
-    let t_cycle = 220.0;
-    let t_n = t_em / t_cycle;
-    let u0 = t_n.rem_euclid(1.0);
-    let u1 = (t_n + 0.5).rem_euclid(1.0);
-    let w0 = 1.0 - (2.0 * u0 - 1.0).abs();
-    let w1 = 1.0 - w0;
-    let c0 = t_n.floor();
-    let c1 = (t_n + 0.5).floor();
-
+    // Fase única para fotogramas estáticos (num_frames <= 1); dual-phase flow map en animaciones
     let eval_aniso = |u_ph: f64, cyc: f64| -> (f64, f64, f64) {
-        let phi_adv = phi - om * (u_ph - 0.5) * t_cycle + spiral_twist;
-        let r_aniso = ln_r.max(0.0) * 8.2;
+        let phi_adv = phi - om * (u_ph - 0.5) * 220.0 + spiral_twist;
+        let r_aniso = ln_r.max(0.0) * 10.5;
         let ax = phi_adv.cos() * 1.45;
         let ay = phi_adv.sin() * 1.45;
         let az = z_core_u * 1.35 + cyc * 3.17;
 
-        let w1x = fbm3_f64(ax * 1.2 + 3.7, ay * 1.2 - 6.1, r_aniso * 0.25 + az * 0.45) - 0.5;
-        let w1y = fbm3_f64(ax * 1.2 - 8.4, ay * 1.2 + 4.9, r_aniso * 0.25 - az * 0.45) - 0.5;
-        let w2x = fbm3_f64((ax + 0.75 * w1x) * 2.2, (ay + 0.75 * w1y) * 2.2, r_aniso * 0.55 + az) - 0.5;
-        let w2r = fbm3_f64((ax - 0.65 * w1y) * 2.0, (ay + 0.65 * w1x) * 2.0, r_aniso * 0.45 + 5.2) - 0.5;
+        let w1x = fbm3_cine(ax * 1.2 + 3.7, ay * 1.2 - 6.1, r_aniso * 0.22 + az * 0.45, 3) - 0.5;
+        let w1y = fbm3_cine(ax * 1.2 - 8.4, ay * 1.2 + 4.9, r_aniso * 0.22 - az * 0.45, 3) - 0.5;
+        let w2r = fbm3_cine((ax - 0.65 * w1y) * 2.0, (ay + 0.65 * w1x) * 2.0, r_aniso * 0.45 + 5.2, 2) - 0.5;
 
-        let qx = ax + 0.55 * w1x + 0.35 * w2x;
-        let qy = ay + 0.55 * w1y - 0.35 * w2x;
-        let qr = r_aniso + 1.85 * w2r;
-        let ridge = ridged_fbm3_f64(qx * 1.15, qy * 1.15, qr * 0.85 + az * 0.55);
-        // Ruptura transversal: turbulencia 3D globular/billowy (remolinos tipo Kelvin–Helmholtz en r y z)
-        let billow_raw = fbm3_f64(qx * 2.6 + 9.1, qy * 2.6 - 4.7, qr * 0.65 + az * 1.55);
-        let billow = (1.0 - (2.0 * billow_raw - 1.0).abs()).powf(1.4);
-        let dust_cloud = fbm3_f64(qx * 1.6 - 7.3, qy * 1.6 + 11.2, qr * 0.65 + az * 0.9);
+        let qx = ax + 0.52 * w1x;
+        let qy = ay + 0.52 * w1y;
+        let qr = r_aniso + 1.95 * w2r;
+        // Filamentos ridged nítidos + 2 octavas de alta frecuencia radial para abrir canales oscuros
+        let ridge_base = ridged_fbm3_cine(qx * 1.15, qy * 1.15, qr * 0.90 + az * 0.50, 5);
+        let ridge_fine = ridged_fbm3_cine(qx * 2.3 + 4.2, qy * 2.3 - 3.8, qr * 1.85 + az * 0.75, 2);
+        let ridge = (0.68 * ridge_base + 0.32 * ridge_fine).clamp(0.0, 1.0);
+        // Ruptura transversal: remolinos 3D globulares
+        let billow_raw = fbm3_cine(qx * 2.6 + 9.1, qy * 2.6 - 4.7, qr * 0.65 + az * 1.55, 3);
+        let billow = (1.0 - (2.0 * billow_raw - 1.0).abs()).powf(1.65);
+        let dust_cloud = fbm3_cine(qx * 1.6 - 7.3, qy * 1.6 + 11.2, qr * 0.72 + az * 0.9, 3);
         (ridge, billow, dust_cloud)
     };
 
-    let (rm0, bl0, d0) = eval_aniso(u0, c0);
-    let (rm1, bl1, d1) = eval_aniso(u1, c1);
-    let ridge_main = w0 * rm0 + w1 * rm1;
-    let billow = w0 * bl0 + w1 * bl1;
-    let dust_n = w0 * d0 + w1 * d1;
+    let (ridge_main, billow, dust_n) = if cfg.num_frames <= 1 {
+        eval_aniso(0.5, 0.0)
+    } else {
+        let t_n = t_em / 220.0;
+        let u0 = t_n.rem_euclid(1.0);
+        let u1 = (t_n + 0.5).rem_euclid(1.0);
+        let w0 = 1.0 - (2.0 * u0 - 1.0).abs();
+        let w1 = 1.0 - w0;
+        let c0 = t_n.floor();
+        let c1 = (t_n + 0.5).floor();
+        let (rm0, bl0, d0) = eval_aniso(u0, c0);
+        let (rm1, bl1, d1) = eval_aniso(u1, c1);
+        (w0 * rm0 + w1 * rm1, w0 * bl0 + w1 * bl1, w0 * d0 + w1 * d1)
+    };
 
     let phi_orb = phi - om * t_em;
-    let arm1 = 0.5 + 0.5 * (2.0 * phi_orb + 5.4 * ln_r.max(0.0) * lt_twist).sin();
-    let arm2 = 0.5 + 0.5 * (3.0 * phi_orb + 9.2 * ln_r.max(0.0) * lt_twist).sin();
-    let arms = 0.45 + 0.85 * (0.62 * arm1 + 0.38 * arm2);
+    let arm1 = 0.5 + 0.5 * (2.0 * phi_orb + 5.6 * ln_r.max(0.0) * lt_twist).sin();
+    let arm2 = 0.5 + 0.5 * (3.0 * phi_orb + 9.6 * ln_r.max(0.0) * lt_twist).sin();
+    let arms = 0.38 + 0.92 * (0.62 * arm1 + 0.38 * arm2);
 
-    let strand = (0.62 * ridge_main + 0.38 * billow).clamp(0.0, 1.0);
-    let intermittent = 0.05 + 2.35 * strand.powf(2.4) + 0.60 * billow.powf(2.6);
-    let dust_zone = smoothstep_f64(0.18, 0.42, r_norm) * (1.0 - smoothstep_f64(0.75, 0.98, r_norm));
-    let condensed_dust = dust_zone * smoothstep_f64(0.56, 0.82, dust_n) * 0.48;
+    // Umbral y exponente endurecidos para canales oscuros nítidos entre hebras
+    let ridge_sharp = smoothstep_f64(0.28, 0.88, ridge_main);
+    let strand = (0.68 * ridge_sharp + 0.32 * billow).clamp(0.0, 1.0);
+    let intermittent = 0.02 + 2.85 * strand.powf(2.9) + 0.55 * billow.powf(2.8);
+    let dust_zone = smoothstep_f64(0.14, 0.38, r_norm) * (1.0 - smoothstep_f64(0.76, 0.98, r_norm));
+    let condensed_dust = dust_zone * smoothstep_f64(0.52, 0.80, dust_n) * 0.72;
 
     let plunge_factor = if r_cyl < r_in {
         smoothstep_f64(r_min_plunge, r_in, r_cyl) * 0.42
@@ -1121,14 +1274,15 @@ fn sample_cinematic_medium_f64(
     };
 
     let f_nt = cinematic_nt_profile(r_cyl.max(r_in * 1.001), r_in) * plunge_factor;
-    let temp_fil_mod = 0.68 + 0.55 * strand;
-    let t_em_k = (cfg.disk_temp_peak_k * f_nt.powf(0.25) * temp_fil_mod * (1.0 - 0.18 * condensed_dust))
+    let temp_fil_mod = 0.62 + 0.62 * strand;
+    let t_em_k = (cfg.disk_temp_peak_k * f_nt.powf(0.25) * temp_fil_mod * (1.0 - 0.22 * condensed_dust))
         .clamp(800.0, 48_000.0);
 
     let rho_base = vert * outer_fade * plunge_factor * intermittent * arms;
-    let sigma_t = cfg.gas_opacity * (rho_base * 0.82 + 0.55 * vert * outer_fade * condensed_dust);
+    // Mayor contraste de absorción en filamentos densos y venas frontales
+    let sigma_t = cfg.gas_opacity * (rho_base * 1.05 + 0.85 * vert * outer_fade * condensed_dust);
     let sigma_s = sigma_t * cfg.scatter_albedo.clamp(0.0, 0.92);
-    let emit_scale = f_nt * vert * outer_fade * intermittent * arms * (1.0 - 0.42 * condensed_dust);
+    let emit_scale = f_nt * vert * outer_fade * intermittent * arms * (1.0 - 0.52 * condensed_dust);
 
     MediumSample {
         sigma_t,
@@ -1138,13 +1292,12 @@ fn sample_cinematic_medium_f64(
     }
 }
 
-/// Auto-sombreado radial determinista (4 taps hacia el anillo interno incandescente `r_peak`)
-/// con efecto *powder* (`1 - exp(-2 d_tau)`) para esculpir caras iluminadas y crestas a contraluz.
+/// Auto-sombreado radial determinista (3 taps rápidos sobre `sample_disk_density_coarse`)
+/// con efecto *powder* para esculpir crestas y siluetas frontales contra el núcleo brillante.
 #[allow(clippy::too_many_arguments)]
 fn eval_radial_self_shadow(
     sp: [f64; 3],
     r_cyl: f64,
-    t_em: f64,
     r_plus: f64,
     r_in: f64,
     r_out: f64,
@@ -1160,21 +1313,20 @@ fn eval_radial_self_shadow(
     let dy = target[1] - sp[1];
     let dz = target[2] - sp[2];
     let total_d = (dx * dx + dy * dy + dz * dz).sqrt().min(4.5 * cfg.mass);
-    let step_d = total_d / 4.0;
+    let step_d = total_d / 3.0;
     let mut tau = 0.0;
-    for k in 1..=4 {
-        let f = (k as f64) * 0.22;
+    for k in 1..=3 {
+        let f = (k as f64) * 0.28;
         let sx = sp[0] + dx * f;
         let sy = sp[1] + dy * f;
         let sz = sp[2] + dz * f;
         let sr = (sx * sx + sy * sy).sqrt();
         let sphi = sy.atan2(sx);
-        let sm = sample_cinematic_medium_f64(sr, sz, sphi, t_em, r_plus, r_in, r_out, cfg);
-        tau += sm.sigma_t * step_d;
+        tau += sample_disk_density_coarse(sr, sz, sphi, r_plus, r_in, r_out, cfg) * step_d;
     }
-    let beer = (-tau * 0.85).exp();
-    let powder = 1.0 - (-2.0 * tau.max(0.15)).exp();
-    (0.35 + 1.15 * beer * (0.45 + 0.55 * powder)).clamp(0.25, 1.5)
+    let beer = (-tau * 1.25).exp();
+    let powder = 1.0 - (-2.2 * tau.max(0.12)).exp();
+    (0.18 + 1.32 * beer * (0.40 + 0.60 * powder)).clamp(0.15, 1.55)
 }
 
 #[inline]
@@ -1257,7 +1409,7 @@ fn eval_cinematic_indirect_bounces(
             break;
         }
         if med.emit_scale > 1e-4 {
-            let em_rgb = planck_band_rgb(med.t_em_k, 14);
+            let em_rgb = planck_lut_rgb(med.t_em_k);
             let phase = henyey_greenstein_phase(0.25, cfg.hg_anisotropy);
             let w_em = throughput
                 * med.emit_scale
@@ -1332,7 +1484,7 @@ fn trace_cinematic_volumetric_ray(
         let max_dr = if near_pole {
             0.15 * m
         } else if r_now <= r_out * 1.25 {
-            0.40 * m
+            0.45 * m
         } else {
             1.8 * m
         };
@@ -1378,11 +1530,12 @@ fn trace_cinematic_volumetric_ray(
             let z_curr = y[1] * y[2].cos();
             let r_cyl_mid = r_mid * th_mid.sin();
             let h_core = disk_core_height(r_cyl_mid.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, m);
-            let h_env = h_core * 3.6;
+            let h_env = h_core * 2.5;
             let crossed_eq = z_prev * z_curr <= 0.0;
-            let in_env = (crossed_eq || z_prev.abs().min(z_curr.abs()) < 3.2 * h_env)
+            let z_min_abs = z_prev.abs().min(z_curr.abs());
+            let in_env = (crossed_eq || z_min_abs < 3.0 * h_env)
                 && r_mid >= r_plus * 1.04
-                && r_mid <= r_out * 1.28;
+                && r_mid <= r_out * 1.24;
 
             if in_env {
                 let p0 = [
@@ -1400,9 +1553,14 @@ fn trace_cinematic_volumetric_ray(
 
                 if seg_len > 1e-6 {
                     let ray_dir = [seg[0] / seg_len, seg[1] / seg_len, seg[2] / seg_len];
-                    // Sub-muestreo vertical adaptativo (hasta 8..12 dentro de la envolvente 3.2 * H_env)
-                    let n_sub = ((seg_len / h_core.max(0.06)).ceil() as usize).clamp(4, 10);
+                    // Paso adaptativo coherente: 1..=4 en núcleo (< 2 H_core) y 1..=2 en corona tenue
+                    let n_sub = if crossed_eq || z_min_abs < 2.0 * h_core {
+                        ((seg_len / (0.28 * h_core).max(0.05)).ceil() as usize).clamp(1, 4)
+                    } else {
+                        ((seg_len / (0.85 * h_core).max(0.12)).ceil() as usize).clamp(1, 2)
+                    };
                     let ds = seg_len / (n_sub as f64);
+                    let doppler_k = cfg.doppler_strength.clamp(0.0, 1.0);
 
                     for sub in 0..n_sub {
                         if trans <= 1e-3 {
@@ -1422,21 +1580,24 @@ fn trace_cinematic_volumetric_ray(
                         let med = sample_cinematic_medium_f64(
                             sr_cyl, sp[2], sphi, t_em, r_plus, r_in, r_out, cfg,
                         );
-                        if med.sigma_t > 1e-4 || med.emit_scale > 1e-4 {
+                        if med.sigma_t > 1e-3 || med.emit_scale > 1e-3 {
                             let lambda = c.lz / c.e;
                             let g = disk_g_factor_kerr(sr_cyl.max(r_in * 1.001), a_star, m, lambda)
                                 .unwrap_or(0.5)
                                 .clamp(0.05, 4.5);
-                            let g4 = g * g * g * g;
-                            let t_obs = (g * med.t_em_k).clamp(300.0, 1.0e7);
-                            // Auto-sombreado radial determinista con efecto powder
-                            let shadow_mod =
-                                eval_radial_self_shadow(sp, sr_cyl, t_em, r_plus, r_in, r_out, cfg);
-                            let i_dir = g4 * med.emit_scale * shadow_mod * cfg.disk_gain * 1.65;
+                            let g_eff = (1.0 + (g - 1.0) * doppler_k).clamp(0.15, 4.5);
+                            let g4 = g_eff * g_eff * g_eff * g_eff;
+                            let t_obs = (g_eff * med.t_em_k).clamp(300.0, 1.0e6);
+                            let shadow_mod = if med.emit_scale > 1e-3 {
+                                eval_radial_self_shadow(sp, sr_cyl, r_plus, r_in, r_out, cfg)
+                            } else {
+                                1.0
+                            };
+                            let i_dir = g4 * med.emit_scale * shadow_mod * cfg.disk_gain * 1.45;
                             let rgb_em = if cfg.gas_style == 2 {
                                 apply_eht_palette(i_dir)
                             } else {
-                                let p = planck_band_rgb(t_obs, 20);
+                                let p = planck_lut_rgb(t_obs);
                                 [p[0] * i_dir, p[1] * i_dir, p[2] * i_dir]
                             };
                             let d_tau = (med.sigma_t * ds).clamp(0.0, 6.0);
@@ -1792,8 +1953,8 @@ fn apply_hdr_optical_bloom_f64(hdr: &mut [[f64; 3]], w: u32, h: u32, strength: f
     let wi = w as usize;
     let hi = h as usize;
     let n = wi * hi;
-    let threshold = 0.85_f64;
-    let knee = 0.35_f64;
+    let threshold = 1.35_f64;
+    let knee = 0.40_f64;
 
     let mut bright = vec![[0.0_f64; 3]; n];
     for i in 0..n {
@@ -1905,68 +2066,71 @@ fn render_exact_frame_tracked(
     const R2_A1: f64 = 0.754_877_666_246_692_7;
     const R2_A2: f64 = 0.569_840_290_998_053_2;
 
-    let pixels: Vec<ExactPixelData> = (0..(w * h) as usize)
-        .into_par_iter()
-        .map(|idx| {
-            let px = (idx as u32) % w;
-            let py = (idx as u32) / w;
-            let base_seed = ((index as u64).wrapping_mul(1_000_003))
-                ^ (u64::from(px).wrapping_mul(73_856_093))
-                ^ (u64::from(py).wrapping_mul(19_349_663));
-            let mut rng = McRng::new(base_seed);
-            let cp_x = rng.next_f64();
-            let cp_y = rng.next_f64();
+    let mut pixels = vec![ExactPixelData::default(); (w * h) as usize];
+    pixels
+        .par_chunks_mut(w as usize)
+        .enumerate()
+        .for_each(|(py_u, row)| {
+            let py = py_u as u32;
+            for (px_u, slot) in row.iter_mut().enumerate() {
+                let px = px_u as u32;
+                let base_seed = ((index as u64).wrapping_mul(1_000_003))
+                    ^ (u64::from(px).wrapping_mul(73_856_093))
+                    ^ (u64::from(py).wrapping_mul(19_349_663));
+                let mut rng = McRng::new(base_seed);
+                let cp_x = rng.next_f64();
+                let cp_y = rng.next_f64();
 
-            let mut acc = ExactPixelData::default();
-            let mut hdr = [0.0_f64; 3];
-            let mut captured_votes = 0_u32;
+                let mut acc = ExactPixelData::default();
+                let mut hdr = [0.0_f64; 3];
+                let mut captured_votes = 0_u32;
 
-            for s in 0..spp {
-                let (ox, oy) = if spp == 1 {
-                    (0.5, 0.5)
-                } else {
-                    let fs = (s + 1) as f64;
-                    ((cp_x + fs * R2_A1).fract(), (cp_y + fs * R2_A2).fract())
-                };
-                let ndc_x = (((f64::from(px) + ox) / f64::from(w)) * 2.0 - 1.0) * aspect;
-                let ndc_y = 1.0 - ((f64::from(py) + oy) / f64::from(h)) * 2.0;
-                let sample = match cfg.mode {
-                    PrerenderMode::Exact => trace_exact_covariant_ray(
-                        ndc_x, ndc_y, cam_phi0, cfg, &nt_table, grmhd_ref,
-                    ),
-                    PrerenderMode::Cinematic => {
-                        trace_cinematic_volumetric_ray(ndc_x, ndc_y, t_sim_m, cam_phi0, cfg, &mut rng)
+                for s in 0..spp {
+                    let (ox, oy) = if spp == 1 {
+                        (0.5, 0.5)
+                    } else {
+                        let fs = (s + 1) as f64;
+                        ((cp_x + fs * R2_A1).fract(), (cp_y + fs * R2_A2).fract())
+                    };
+                    let ndc_x = (((f64::from(px) + ox) / f64::from(w)) * 2.0 - 1.0) * aspect;
+                    let ndc_y = 1.0 - ((f64::from(py) + oy) / f64::from(h)) * 2.0;
+                    let sample = match cfg.mode {
+                        PrerenderMode::Exact => trace_exact_covariant_ray(
+                            ndc_x, ndc_y, cam_phi0, cfg, &nt_table, grmhd_ref,
+                        ),
+                        PrerenderMode::Cinematic => {
+                            trace_cinematic_volumetric_ray(ndc_x, ndc_y, t_sim_m, cam_phi0, cfg, &mut rng)
+                        }
+                    };
+                    if s == 0 {
+                        acc = sample;
+                    } else if acc.n_crossings == 0 && sample.n_crossings > 0 {
+                        acc.r_hit = sample.r_hit;
+                        acc.phi_hit = sample.phi_hit;
+                        acc.t_flight = sample.t_flight;
+                        acc.g_factor = sample.g_factor;
+                        acc.t_em_k = sample.t_em_k;
+                        acc.t_obs_k = sample.t_obs_k;
+                        acc.n_crossings = sample.n_crossings;
                     }
-                };
-                if s == 0 {
-                    acc = sample;
-                } else if acc.n_crossings == 0 && sample.n_crossings > 0 {
-                    acc.r_hit = sample.r_hit;
-                    acc.phi_hit = sample.phi_hit;
-                    acc.t_flight = sample.t_flight;
-                    acc.g_factor = sample.g_factor;
-                    acc.t_em_k = sample.t_em_k;
-                    acc.t_obs_k = sample.t_obs_k;
-                    acc.n_crossings = sample.n_crossings;
+                    if sample.captured {
+                        captured_votes += 1;
+                    }
+                    hdr[0] += sample.hdr_rgb[0];
+                    hdr[1] += sample.hdr_rgb[1];
+                    hdr[2] += sample.hdr_rgb[2];
+                    acc.i_bol += sample.i_bol;
                 }
-                if sample.captured {
-                    captured_votes += 1;
-                }
-                hdr[0] += sample.hdr_rgb[0];
-                hdr[1] += sample.hdr_rgb[1];
-                hdr[2] += sample.hdr_rgb[2];
-                acc.i_bol += sample.i_bol;
+                let inv = 1.0 / f64::from(spp);
+                acc.hdr_rgb = [hdr[0] * inv, hdr[1] * inv, hdr[2] * inv];
+                acc.i_bol *= inv;
+                acc.captured = captured_votes * 2 >= spp;
+                *slot = acc;
             }
-            let inv = 1.0 / f64::from(spp);
-            acc.hdr_rgb = [hdr[0] * inv, hdr[1] * inv, hdr[2] * inv];
-            acc.i_bol *= inv;
-            acc.captured = captured_votes * 2 >= spp;
             if let Some(counter) = pixels_done {
-                counter.fetch_add(1, Ordering::Relaxed);
+                counter.fetch_add(w as usize, Ordering::Relaxed);
             }
-            acc
-        })
-        .collect();
+        });
 
     let mut hdr_final: Vec<[f64; 3]> = if cfg.ffx_denoise && spp < 8 && cfg.mode == PrerenderMode::Cinematic {
         ffx_atrous_denoise_hdr(&pixels, w, h)
@@ -2409,5 +2573,123 @@ mod tests {
             }
         }
         assert!(outer_checked > 20, "muy pocos píxeles en disco exterior: {outer_checked}");
+    }
+
+    #[test]
+    fn cinematic_lut_and_3d_noise_table_render_cleanly_and_doppler_varies() {
+        // Paridad de la LUT 1D de Planck contra planck_band_rgb en todo el rango logarítmico
+        for &temp in &[500.0, 2_500.0, 8_500.0, 35_000.0, 250_000.0] {
+            let exact = planck_band_rgb(temp, 24);
+            let lut = planck_lut_rgb(temp);
+            for c in 0..3 {
+                let err = (lut[c] - exact[c].max(0.0)).abs();
+                assert!(
+                    err < 5e-3,
+                    "error LUT Planck excesivo en T={temp} K canal {c}: err={err:.4}"
+                );
+            }
+        }
+
+        let base = ExactMovieConfig {
+            mode: PrerenderMode::Cinematic,
+            width: 80,
+            height: 45,
+            spin: 0.90,
+            cam_r0: 36.0,
+            cam_theta0: 84.0_f64.to_radians(),
+            num_frames: 1,
+            spp: 1,
+            rtol: 1e-6,
+            max_steps: 1_800,
+            include_sky: false,
+            doppler_strength: 0.0,
+            ..ExactMovieConfig::default()
+        };
+        let mut full_doppler = base.clone();
+        full_doppler.doppler_strength = 1.0;
+
+        let f0 = render_exact_frame(0, 0.0, 0.0, &base);
+        let f1 = render_exact_frame(0, 0.0, 0.0, &full_doppler);
+
+        assert!(f0.shadow_fraction() > 0.005 && f0.shadow_fraction() < 0.08);
+        assert!(f1.shadow_fraction() > 0.005 && f1.shadow_fraction() < 0.08);
+
+        let side_ratio = |f: &ExactFrame| -> f64 {
+            let mut l_sum = 0.0_f64;
+            let mut r_sum = 0.0_f64;
+            for y in 0..f.height as usize {
+                for x in 0..f.width as usize {
+                    let p = f.pixels[y * f.width as usize + x];
+                    assert!(p.hdr_rgb.iter().all(|v| v.is_finite() && *v >= 0.0));
+                    let lum = 0.2126 * p.hdr_rgb[0] + 0.7152 * p.hdr_rgb[1] + 0.0722 * p.hdr_rgb[2];
+                    if x < (f.width as usize) / 2 {
+                        l_sum += lum;
+                    } else {
+                        r_sum += lum;
+                    }
+                }
+            }
+            l_sum / r_sum.max(1e-6)
+        };
+        let r0 = side_ratio(&f0);
+        let r1 = side_ratio(&f1);
+        assert!(
+            r1 > r0 * 1.8,
+            "doppler_strength debe modular la asimetría en Cinematográfico: r(0.0)={r0:.3}, r(1.0)={r1:.3}"
+        );
+    }
+
+    #[test]
+    fn exact_ignores_doppler_strength_and_uses_exact_planck() {
+        let mut c0 = ExactMovieConfig {
+            mode: PrerenderMode::Exact,
+            exact_source: ExactSource::NovikovThorne,
+            width: 48,
+            height: 28,
+            spin: 0.85,
+            cam_r0: 36.0,
+            cam_theta0: 84.0_f64.to_radians(),
+            spp: 1,
+            rtol: 1e-6,
+            max_steps: 1_800,
+            include_sky: false,
+            doppler_strength: 0.0,
+            ..ExactMovieConfig::default()
+        };
+        let f0 = render_exact_frame(0, 0.0, 0.0, &c0);
+        c0.doppler_strength = 1.0;
+        let f1 = render_exact_frame(0, 0.0, 0.0, &c0);
+        for (a, b) in f0.pixels.iter().zip(f1.pixels.iter()) {
+            assert_eq!(a.hdr_rgb, b.hdr_rgb, "Exacto no debe depender de doppler_strength");
+        }
+    }
+
+    #[test]
+    #[ignore]
+    fn bench_cinematic_640x360_4spp() {
+        let cfg = ExactMovieConfig {
+            mode: PrerenderMode::Cinematic,
+            width: 640,
+            height: 360,
+            spin: 0.90,
+            cam_r0: 36.0,
+            cam_theta0: 85.0_f64.to_radians(),
+            num_frames: 1,
+            spp: 4,
+            rtol: 1e-6,
+            include_sky: true,
+            ..ExactMovieConfig::default()
+        };
+        // Calentar tablas OnceLock (LUT Planck + ruido 3D 128^3)
+        let _ = planck_lut_rgb(8_500.0);
+        let _ = noise3_table();
+        let t0 = std::time::Instant::now();
+        let frame = render_exact_frame(0, 0.0, 0.0, &cfg);
+        let dt = t0.elapsed();
+        eprintln!(
+            "BENCH Cinematográfico 640x360 4 SPP: {:.3} s (shadow={:.4})",
+            dt.as_secs_f64(),
+            frame.shadow_fraction()
+        );
     }
 }

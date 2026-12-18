@@ -178,8 +178,11 @@ fn diskAdvPhase(r: f32, rIn: f32, time: f32) -> f32 {
 // ni producir estrías radiales perpendiculares.
 fn spiralFlowSample(r: f32, phi: f32, z: f32, rIn: f32, omR: f32, tPhase: f32, seedOff: f32) -> f32 {
   let lnR = log(max(r / max(rIn, 1.0), 1.0));
-  // Ángulo de paso espiral natural por cizalladura diferencial + arrastre Lense-Thirring cerca de r_in
-  let ltBoost = 1.0 + 0.65 * abs(U.uSpin) * exp(-2.2 * lnR);
+  // Atenuación anti-aliasing de octavas altas y enrollamiento cerca de r_in con a* alto
+  let highSpin = smoothstep(0.75, 0.998, abs(U.uSpin));
+  let innerBand = 1.0 - smoothstep(0.0, 0.48, lnR);
+  let aaAtten = 1.0 - 0.70 * highSpin * innerBand;
+  let ltBoost = 1.0 + 0.65 * abs(U.uSpin) * exp(-2.2 * lnR) * (0.40 + 0.60 * aaAtten);
   let spiralTwist = 4.2 * lnR * ltBoost;
   let phiAdv = phi - omR * tPhase + spiralTwist;
   // Muestreo en anillo suave (cos/sin en coordenadas espirales) para 0 costuras en phi = ±pi
@@ -189,7 +192,7 @@ fn spiralFlowSample(r: f32, phi: f32, z: f32, rIn: f32, omR: f32, tPhase: f32, s
   let n1 = vnoise3(u1 * 1.15);
   let n2 = vnoise3(u2 * 1.45 + vec3<f32>(7.3, -11.2, 3.1));
   let n3 = vnoise3(u1 * 3.10 + vec3<f32>(-14.1, 6.7, 9.2));
-  return clamp(0.50 * n1 + 0.32 * n2 + 0.18 * n3, 0.0, 1.0);
+  return clamp(0.50 * n1 + 0.32 * n2 + 0.18 * mix(0.5, n3, aaAtten), 0.0, 1.0);
 }
 
 fn diskCloudRho(p: vec3<f32>, rIn: f32, rOut: f32, time: f32) -> f32 {
@@ -687,15 +690,18 @@ fn diskEmit(p: vec3<f32>, vel: vec3<f32>, hz: f32, m: f32, rIn: f32, rOut: f32, 
     let lnR = log(max(r / max(rIn, 1.0), 1.0));
     let omR = omegaKerrDisk(r, m, U.uSpin);
     let phiOrb = phi - omR * time;
-    let ltTwist = 1.0 + 0.70 * abs(U.uSpin) * exp(-2.0 * lnR);
+    let highSpinAA = 1.0 - 0.55 * smoothstep(0.80, 0.998, abs(U.uSpin)) * (1.0 - smoothstep(0.0, 0.45, lnR));
+    let ltTwist = 1.0 + 0.70 * abs(U.uSpin) * exp(-2.0 * lnR) * highSpinAA;
     let arm1 = 0.5 + 0.5 * sin(2.0 * phiOrb + 5.6 * lnR * ltTwist);
     let arm2 = 0.5 + 0.5 * sin(3.0 * phiOrb + 9.2 * lnR * ltTwist + 1.4 * rho);
-    let shearArms = 0.62 * arm1 + 0.38 * arm2;
+    let shearArms = 0.62 * arm1 + 0.38 * mix(0.5, arm2, highSpinAA);
     turb = (0.32 + 1.28 * rho) * (0.62 + 0.68 * shearArms);
   }
   let outerStart = select(0.62, 0.72, abs(time) < 1e-5 && U.uGrmhdBlend.z < 0.5);
   let outer = 1.0 - smoothstep(outerStart, 1.0, rNorm);
-  let I = g * g * g * g * (turb * cloudOpacity(rho) * 1.85 + 0.80 * pk + hs) * outer * gain;
+  // Margen HDR suave para beaming extremo g^4 cuando a* > 0.85
+  let spinHeadroom = mix(1.0, 0.42, smoothstep(0.85, 0.998, abs(U.uSpin)));
+  let I = g * g * g * g * (turb * cloudOpacity(rho) * 1.85 + 0.80 * pk + hs) * outer * gain * spinHeadroom;
   let em = emT * I;
   return em;
 }
@@ -713,7 +719,10 @@ fn nullAccel(p: vec3<f32>, h2: f32) -> vec3<f32> {
 fn kerrRdd3D(r: f32, h2: f32, lam: f32, a: f32) -> f32 {
   if (r <= 0.1) { return 0.0; }
   let r2 = r * r;
-  let dl = r2 - 2.0 * U.uM * r + a * a;
+  // Forma factorizada (r - r_plus)*(r - r_minus) para evitar cancelación catastrófica en f32 cerca de a* -> 0.998
+  let rPlus = max(U.uHorizonR, U.uM);
+  let rMinus = max(2.0 * U.uM - rPlus, 0.0);
+  let dl = (r - rPlus) * (r - rMinus);
   if (dl <= 1e-4) { return 0.0; }
   let Q = max(h2 - lam * lam, 0.0);
   let la = lam - a;
@@ -810,6 +819,15 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
       }
     }
     var dtBase = clamp(0.040000000 * r, 0.010000000, 0.500000000);
+    // Paso adaptativo en la garganta cerca de a* -> 0.998 para evitar bandeado y cortes bruscos
+    if (abs(U.uSpin) > 0.5) {
+      let rPlusT = max(U.uHorizonR, U.uM);
+      let rIscoT = max(U.uDiskIn, rPlusT + 0.15 * U.uM);
+      if (r > rPlusT && r < rIscoT + 1.5 * U.uM) {
+        let throatSpan = max(r - rPlusT, 0.08 * (rIscoT - rPlusT));
+        dtBase = min(dtBase, clamp(0.12 * throatSpan, 0.004 * U.uM, dtBase));
+      }
+    }
     if (U.uGrmhdEnabled > 0.5 && U.uGrmhdEnabled < 1.5 && r > 8.0 * U.uM) {
       dtBase = clamp(0.08 * r, 0.02, 1.15);
     } else if (inJet && !inMedium && r > 10.0 * U.uM) {
