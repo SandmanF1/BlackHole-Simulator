@@ -1068,114 +1068,6 @@ fn cinematic_nt_profile(r: f64, r_in: f64) -> f64 {
     (nt + 0.14 * u.powf(1.85)).max(0.0)
 }
 
-const WORLEY3D_N: usize = 64;
-const WORLEY3D_MASK: usize = WORLEY3D_N - 1;
-const WORLEY_CELLS: i32 = 8;
-static WORLEY3D_TABLE: OnceLock<Vec<f32>> = OnceLock::new();
-
-#[inline]
-fn worley3_table() -> &'static [f32] {
-    WORLEY3D_TABLE.get_or_init(|| {
-        let mut pts = vec![[0.0_f64; 3]; (WORLEY_CELLS * WORLEY_CELLS * WORLEY_CELLS) as usize];
-        for cz in 0..WORLEY_CELLS {
-            for cy in 0..WORLEY_CELLS {
-                for cx in 0..WORLEY_CELLS {
-                    let idx = ((cz * WORLEY_CELLS + cy) * WORLEY_CELLS + cx) as usize;
-                    pts[idx] = [
-                        f64::from(cx) + hash3_f64(cx + 17, cy - 31, cz + 53),
-                        f64::from(cy) + hash3_f64(cx - 41, cy + 23, cz - 19),
-                        f64::from(cz) + hash3_f64(cx + 67, cy + 11, cz + 79),
-                    ];
-                }
-            }
-        }
-        let scale = f64::from(WORLEY_CELLS) / (WORLEY3D_N as f64);
-        let mut out = Vec::with_capacity(WORLEY3D_N * WORLEY3D_N * WORLEY3D_N);
-        for z in 0..WORLEY3D_N {
-            let pz = (z as f64 + 0.5) * scale;
-            let cz0 = pz.floor() as i32;
-            for y in 0..WORLEY3D_N {
-                let py = (y as f64 + 0.5) * scale;
-                let cy0 = py.floor() as i32;
-                for x in 0..WORLEY3D_N {
-                    let px = (x as f64 + 0.5) * scale;
-                    let cx0 = px.floor() as i32;
-                    let mut min_d2 = 10.0_f64;
-                    for dz in -1..=1 {
-                        let nz = (cz0 + dz).rem_euclid(WORLEY_CELLS);
-                        let oz = f64::from((cz0 + dz) - nz);
-                        for dy in -1..=1 {
-                            let ny = (cy0 + dy).rem_euclid(WORLEY_CELLS);
-                            let oy = f64::from((cy0 + dy) - ny);
-                            for dx in -1..=1 {
-                                let nx = (cx0 + dx).rem_euclid(WORLEY_CELLS);
-                                let ox = f64::from((cx0 + dx) - nx);
-                                let p = pts[((nz * WORLEY_CELLS + ny) * WORLEY_CELLS + nx) as usize];
-                                let ddx = px - (p[0] + ox);
-                                let ddy = py - (p[1] + oy);
-                                let ddz = pz - (p[2] + oz);
-                                let d2 = ddx * ddx + ddy * ddy + ddz * ddz;
-                                if d2 < min_d2 {
-                                    min_d2 = d2;
-                                }
-                            }
-                        }
-                    }
-                    let w_inv = (1.0 - min_d2.sqrt()).clamp(0.0, 1.0);
-                    out.push(w_inv as f32);
-                }
-            }
-        }
-        out
-    })
-}
-
-#[inline]
-fn worley3_lut(x: f64, y: f64, z: f64) -> f64 {
-    let tab = worley3_table();
-    let xf = (x * 8.0) as f32;
-    let yf = (y * 8.0) as f32;
-    let zf = (z * 8.0) as f32;
-    let xi = xf.floor();
-    let yi = yf.floor();
-    let zi = zf.floor();
-    let fx = xf - xi;
-    let fy = yf - yi;
-    let fz = zf - zi;
-    let ux = fx * fx * (3.0 - 2.0 * fx);
-    let uy = fy * fy * (3.0 - 2.0 * fy);
-    let uz = fz * fz * (3.0 - 2.0 * fz);
-
-    let x0 = (xi as i32).rem_euclid(WORLEY3D_N as i32) as usize;
-    let y0 = (yi as i32).rem_euclid(WORLEY3D_N as i32) as usize;
-    let z0 = (zi as i32).rem_euclid(WORLEY3D_N as i32) as usize;
-    let x1 = (x0 + 1) & WORLEY3D_MASK;
-    let y1 = (y0 + 1) & WORLEY3D_MASK;
-    let z1 = (z0 + 1) & WORLEY3D_MASK;
-
-    let z0_off = z0 << 12;
-    let z1_off = z1 << 12;
-    let y0_off = y0 << 6;
-    let y1_off = y1 << 6;
-
-    let c000 = tab[z0_off | y0_off | x0];
-    let c100 = tab[z0_off | y0_off | x1];
-    let c010 = tab[z0_off | y1_off | x0];
-    let c110 = tab[z0_off | y1_off | x1];
-    let c001 = tab[z1_off | y0_off | x0];
-    let c101 = tab[z1_off | y0_off | x1];
-    let c011 = tab[z1_off | y1_off | x0];
-    let c111 = tab[z1_off | y1_off | x1];
-
-    let x00 = c000 + (c100 - c000) * ux;
-    let x10 = c010 + (c110 - c010) * ux;
-    let x01 = c001 + (c101 - c001) * ux;
-    let x11 = c011 + (c111 - c011) * ux;
-    let xy0 = x00 + (x10 - x00) * uy;
-    let xy1 = x01 + (x11 - x01) * uy;
-    f64::from(xy0 + (xy1 - xy0) * uz)
-}
-
 /// Escalas verticales de los estratos físicos en `Cinematográfico`:
 /// `(H_core, H_cloud, H_halo)` en unidades de `M`.
 #[inline]
@@ -1224,66 +1116,43 @@ const CINE_EXT_RGB: [f64; 3] = [0.55, 1.28, 2.45];
 /// Enrojecimiento suave de la transmisión a lo largo del rayo de cámara (`gas_style == 1`).
 const CINE_DUST_TRANS_RGB: [f64; 3] = [0.82, 1.04, 1.32];
 
-/// Cúmulos volumétricos 3D tipo billow puff (`1 - worley_f1`) en 3 escalas (macro 2.5..4.0 M,
-/// media 0.8..1.5 M y volutas finas 0.25..0.45 M), evaluados en coordenadas espirales advectadas
-/// con domain warp 3D suave. Devuelve `(puff_density, gap, macro_puff)`.
+/// Turbulencia fluida cizallada FBM (cero celdas Worley): coordenadas locales periódicas
+/// alineadas al flujo espiral, doble domain warp Kelvin–Helmholtz y 3 octavas continuas
+/// (macro-volutas, detalle medio y crestas finas). Devuelve `(puff_density, gap, macro_puff)`.
 #[allow(clippy::too_many_arguments)]
 fn eval_cinematic_billows(
-    px: f64,
-    py: f64,
-    pz: f64,
+    r_cyl: f64,
+    ln_r: f64,
+    phi_flow: f64,
+    z: f64,
     mass: f64,
     cyc: f64,
 ) -> (f64, f64, f64) {
     let m = mass.max(1e-6);
     let seed = cyc.rem_euclid(CINE_CYCLE_MOD) * 3.17;
+    let u_r = ln_r * 6.2;
+    let ring = 1.6 + 0.22 * r_cyl / m;
+    let u_x = ring * phi_flow.cos();
+    let u_y = ring * phi_flow.sin();
+    let u_z = z / (0.38 * m) + seed;
 
-    // Domain warp 3D suave (~5.2 M) en las mismas coordenadas advectadas.
-    let ws = 5.2 * m;
-    let wx = noise3_lut(px / ws + 7.1 + seed * 0.23, py / ws - 3.4, pz / ws + 1.9) - 0.5;
-    let wy = noise3_lut(px / ws - 5.3, py / ws + 8.2 - seed * 0.17, pz / ws - 6.7) - 0.5;
-    let wz = noise3_lut(px / ws + 2.3, py / ws + 4.9, pz / ws + 9.1 + seed * 0.31) - 0.5;
-    let amp = 1.15 * m;
-    let qx = px + wx * amp;
-    let qy = py + wy * amp;
-    let qz = pz + wz * amp;
-    // Escala vertical ajustada al disco delgado (0.42 M), sin estiramiento radial artificial.
-    let qz_thin = qz / (0.42 * m);
+    // Primer warp (remolinos macro que curvan los brazos espirales sin romperlos).
+    let wx1 = fbm3_cine(u_x * 0.48 + 3.1, u_y * 0.48 - 2.4, u_r * 0.35 + u_z * 0.25, 2) - 0.5;
+    let wy1 = fbm3_cine(u_x * 0.48 - 5.7, u_y * 0.48 + 4.3, u_r * 0.35 - u_z * 0.25, 2) - 0.5;
+    let wr1 = fbm3_cine(u_x * 0.55 + 1.9, u_y * 0.55 + 6.1, u_r * 0.42 + u_z * 0.20, 2) - 0.5;
+    let qx = u_x + 1.15 * wx1;
+    let qy = u_y + 1.15 * wy1;
+    let qr = u_r + 1.90 * wr1;
+    let qz = u_z + 0.65 * (fbm3_cine(qx * 0.6, qy * 0.6, qr * 0.4 + 2.7, 2) - 0.5);
 
-    // 3 escalas físicas isotrópicas en x,y (M): macro 2.8, media 0.95, fina 0.28.
-    let s_macro = 2.80 * m;
-    let s_med = 0.95 * m;
-    let s_fine = 0.28 * m;
-    let macro_raw = worley3_lut(
-        qx / s_macro + 1.7 + seed * 0.37,
-        qy / s_macro - 2.9 - seed * 0.11,
-        qz_thin + 4.3,
-    );
-    let med_raw = worley3_lut(
-        qx / s_med - 6.1 + seed * 0.13,
-        qy / s_med + 3.8,
-        qz_thin - 5.4 - seed * 0.29,
-    );
-    let fine_raw = worley3_lut(
-        qx / s_fine + 9.7 - seed * 0.19,
-        qy / s_fine + 7.2,
-        qz_thin - 8.6,
-    );
-    let base_cloud = smoothstep_f64(0.24, 0.82, 0.58 * macro_raw + 0.42 * med_raw);
-    let fbm_detail = fbm3_cine(
-        qx / (0.42 * m),
-        qy / (0.42 * m),
-        qz_thin,
-        3,
-    );
-    let erode_detail = (0.55 * (1.0 - fine_raw) + 0.45 * fbm_detail).clamp(0.0, 1.0);
-    let erode_amt = 0.48 * erode_detail;
-    let denom = (1.0 - erode_amt).max(0.08);
-    let puff_density = ((base_cloud - erode_amt) / denom)
-        .clamp(0.0, 1.0)
-        .powf(1.35);
-    let gap = (1.0 - (0.58 * macro_raw + 0.42 * med_raw)).clamp(0.0, 1.0);
-    let macro_puff = smoothstep_f64(0.22, 0.88, macro_raw);
+    // 3 octavas continuas alineadas al flujo (sin burbujas ni vértices celulares).
+    let n_macro = fbm3_cine(qx * 0.55, qy * 0.55, qr * 0.85 + qz * 0.35, 3);
+    let n_med = fbm3_cine(qx * 1.35 + 7.3, qy * 1.35 - 4.1, qr * 1.95 + qz * 0.70, 3);
+    let n_wisp = ridged_fbm3_cine(qx * 2.4 - 3.9, qy * 2.4 + 5.2, qr * 3.4 + qz * 1.15, 2);
+    let turb = (0.48 * n_macro + 0.32 * n_med + 0.20 * n_wisp).clamp(0.0, 1.0);
+    let puff_density = smoothstep_f64(0.30, 0.82, turb).powf(1.45);
+    let gap = (1.0 - smoothstep_f64(0.26, 0.74, turb)).clamp(0.0, 1.0);
+    let macro_puff = smoothstep_f64(0.28, 0.80, n_macro);
     (puff_density, gap, macro_puff)
 }
 
@@ -1311,22 +1180,26 @@ fn eval_shared_fluid_macro(
     let om = omega_kerr_exact(r_cyl.max(r_in), cfg.spin, cfg.mass);
     let ln_r = (r_cyl / r_in.max(1.0)).max(0.65).ln();
     let lt_twist = 1.0 + 0.70 * cfg.spin.abs() * (-2.0 * ln_r.max(0.0)).exp();
-    let spiral_twist = 5.0 * ln_r * lt_twist;
+    // Único campo de torsión espiral MRI físico para filamentos y nubes.
+    let twist_k = (3.8
+        - 1.1 * smoothstep_f64(r_in + 2.0 * cfg.mass, r_out * 0.85, r_cyl))
+        * lt_twist;
+    let spiral_twist = twist_k * ln_r;
 
     // Advección diferencial y torsión compartidas con tiempo envuelto en ciclo corto acotado.
     let eval_macro_phase = |t_phase: f64, cyc: f64| -> (f64, f64, f64, f64, f64, f64, f64, f64) {
-        let phi_adv = phi - om * t_phase + spiral_twist;
+        let phi_flow = phi - om * t_phase + spiral_twist;
         let r_aniso = ln_r.max(0.0) * 9.5;
-        let ax_s = phi_adv.cos() * 1.45;
-        let ay_s = phi_adv.sin() * 1.45;
+        let ax_s = phi_flow.cos() * 1.45;
+        let ay_s = phi_flow.sin() * 1.45;
         let az_s = (z / h_cloud) * 0.85 + cyc * 3.17;
         // Transición radial de cizalladura: interior (<12M) fuertemente azimutal/kepleriano;
         // exterior (>12M) progresivamente isotrópico en cartesianas 3D (nubes esponjosas).
         let r_iso = smoothstep_f64(10.0 * cfg.mass, 18.0 * cfg.mass, r_cyl);
         let iso_scale = 3.6 * cfg.mass;
         let iso_z_scale = 1.8 * cfg.mass;
-        let ax_i = r_cyl * phi_adv.cos() / iso_scale;
-        let ay_i = r_cyl * phi_adv.sin() / iso_scale;
+        let ax_i = r_cyl * phi_flow.cos() / iso_scale;
+        let ay_i = r_cyl * phi_flow.sin() / iso_scale;
         let az_i = z / iso_z_scale + cyc * 1.7;
         let ax = ax_s * (1.0 - r_iso) + ax_i * r_iso;
         let ay = ay_s * (1.0 - r_iso) + ay_i * r_iso;
@@ -1343,19 +1216,16 @@ fn eval_shared_fluid_macro(
         let qy = ay + 0.52 * wy;
         let qr = ar + 1.85 * wr;
 
-        let arm_p = 0.5 + 0.5 * (2.0 * (phi - om * t_phase) + 5.2 * ln_r.max(0.0) * lt_twist + 1.4 * wr).sin();
-        let arm_s = 0.5 + 0.5 * (3.0 * (phi - om * t_phase) + 8.6 * ln_r.max(0.0) * lt_twist - 1.1 * wx).sin();
+        let arm_p = 0.5 + 0.5 * (2.0 * phi_flow + 1.4 * wr).sin();
+        let arm_s = 0.5 + 0.5 * (3.0 * phi_flow - 1.1 * wx).sin();
         let arms = 0.62 * arm_p + 0.38 * arm_s;
         let macro_n = 0.52 * fbm3_cine(qx * 1.05, qy * 1.05, qr * 0.42 + az * 0.35, 2)
-            + 0.48 * worley3_lut(qx * 0.24, qy * 0.24, qr * 0.14 + az * 0.12);
+            + 0.48 * fbm3_cine(qx * 0.48 + 9.1, qy * 0.48 - 5.3, qr * 0.28 + az * 0.24, 2);
         let arms_weight = 0.45 * (1.0 - 0.75 * r_iso);
         let f_mac = (arms_weight * arms + (1.0 - arms_weight) * macro_n).clamp(0.0, 1.0);
-        // Cúmulos 3D con torsión de marea moderada (los filamentos finos conservan spiral_twist).
-        let phi_cloud = phi - om * t_phase + 1.45 * ln_r * lt_twist;
-        let adv_x = r_cyl * phi_cloud.cos();
-        let adv_y = r_cyl * phi_cloud.sin();
+        // Cúmulos 3D advectados por el mismo campo espiral unificado phi_flow.
         let (clump_density, clump_occ, puff_macro) =
-            eval_cinematic_billows(adv_x, adv_y, z, cfg.mass, cyc);
+            eval_cinematic_billows(r_cyl, ln_r, phi_flow, z, cfg.mass, cyc);
         (f_mac, qx, qy, qr, wz, clump_density, clump_occ, puff_macro)
     };
 
@@ -1389,7 +1259,7 @@ fn eval_shared_fluid_macro(
     };
 
     // Borde exterior perturbado por el mismo campo fluido (extensión orgánica de los brazos)
-    let r_out_local = r_out * (0.82 + 0.36 * f_macro);
+    let r_out_local = r_out * (0.84 + 0.32 * f_macro);
     if r_cyl > r_out_local {
         return None;
     }
@@ -1441,25 +1311,29 @@ fn sample_cinematic_density_coarse(
         return 0.0;
     };
     let r_turb = smoothstep_f64(r_in + 1.0 * cfg.mass, r_in + 14.0 * cfg.mass, r_cyl);
-    let outer_env = (1.0 - smoothstep_f64(0.40, 1.0, m.r_norm)).powf(1.85);
+    let outer_env = (1.0 - smoothstep_f64(0.35, 1.0, m.r_norm)).powf(1.9);
     let edge_thin = 0.28 + 0.72 * m.outer_fade;
-    let h_cloud_local = m.h_cloud
-        * (1.0 + r_turb * ((0.80 + 0.38 * m.puff_macro) - 1.0))
-        * edge_thin;
-    let z_cloud_rel = m.z_rel - m.h_cloud * 0.30 * (m.puff_macro - 0.5) * r_turb;
+    let height_bulge = 0.72 + 0.52 * m.puff_macro;
+    let h_cloud_local = m.h_cloud * height_bulge * edge_thin;
+    let z_cloud_rel = m.z_rel - m.h_cloud * 0.30 * (m.puff_macro - 0.5);
     let v_core = (-0.5 * (m.z_rel / (0.88 * m.h_core)).powi(2)).exp();
     let z_norm_c = z_cloud_rel.abs() / (h_cloud_local * 1.45).max(1e-4);
     let v_cloud = (1.0 - smoothstep_f64(0.16, 1.0, z_norm_c)).powf(1.35);
     let turb_blend = 0.45 + 0.55 * r_turb;
     let cloud_density_raw = (m.clump_density * turb_blend).clamp(0.0, 1.0);
-    let cloud_density = (cloud_density_raw * outer_env.powf(0.45)).clamp(0.0, 1.0);
+    let cloud_density = (cloud_density_raw * outer_env.powf(0.45) * 1.22).clamp(0.0, 1.0);
     let cloud_local = (cloud_density * v_cloud).clamp(0.0, 1.0);
     let cloud_body = 2.15 * cloud_local.powf(1.15);
     let cloud_knot = 5.5
         * cloud_local.powf(1.35)
         * smoothstep_f64(0.55, 0.72, m.f_macro);
     let cloud_s = cloud_body + cloud_knot;
-    let core_s = 1.50 * v_core * ((m.f_macro - 0.24) / 0.76).clamp(0.0, 1.0);
+    let midplane_density = v_core
+        * (0.38 + 0.62 * smoothstep_f64(0.20, 0.85, m.f_macro))
+        * outer_env;
+    let core_s = 1.45
+        * midplane_density
+        * (0.65 + 0.35 * smoothstep_f64(0.36, 0.80, m.f_macro));
     let mut sigma = cfg.gas_opacity * outer_env * m.plunge_factor * (core_s + cloud_s);
     if m.f_macro <= 0.55 {
         sigma = sigma.min(2.40);
@@ -1534,32 +1408,34 @@ fn sample_cinematic_layers(
     // Perfil térmico continuo de todo el disco (sin corte radial en 11 M).
     let t_mid_k = (cfg.disk_temp_peak_k * f_nt.powf(0.25)).clamp(1200.0, 45_000.0);
     let r_turb = smoothstep_f64(r_in + 1.0 * cfg.mass, r_in + 14.0 * cfg.mass, r_cyl);
-    let outer_env = (1.0 - smoothstep_f64(0.40, 1.0, m.r_norm)).powf(1.85);
+    let outer_env = (1.0 - smoothstep_f64(0.35, 1.0, m.r_norm)).powf(1.9);
 
-    // Altura local abultada por macro-cúmulos billow (más turbulencia/grumos hacia afuera).
+    // Altura local abultada por macro-cúmulos (cordilleras elevadas y canales más bajos).
     let edge_thin = 0.28 + 0.72 * m.outer_fade;
-    let height_bulge = 1.0 + r_turb * ((0.80 + 0.38 * m.puff_macro) - 1.0);
-    let z_cloud_rel = m.z_rel - m.h_cloud * 0.30 * (m.puff_macro - 0.5) * r_turb;
+    let height_bulge = 0.72 + 0.52 * m.puff_macro;
+    let z_cloud_rel = m.z_rel - m.h_cloud * 0.30 * (m.puff_macro - 0.5);
     let h_cloud_local = m.h_cloud * height_bulge * edge_thin;
-    let z_halo_rel = m.z_rel - m.h_halo * 0.18 * (m.puff_macro - 0.5) * r_turb;
-    let h_halo_local = m.h_halo
-        * (1.0 + r_turb * ((0.80 + 0.38 * m.puff_macro) - 1.0))
-        * edge_thin;
+    let z_halo_rel = m.z_rel - m.h_halo * 0.18 * (m.puff_macro - 0.5);
+    let h_halo_local = m.h_halo * (0.85 + 0.35 * m.puff_macro) * edge_thin;
     let v_halo = (-0.5 * (z_halo_rel / h_halo_local.max(1e-4)).powi(2)).exp();
     let v_core = (-0.5 * (m.z_rel / (0.88 * m.h_core)).powi(2)).exp();
     let z_norm = z_cloud_rel.abs() / (h_cloud_local * 1.45).max(1e-4);
     let v_cloud = (1.0 - smoothstep_f64(0.16, 1.0, z_norm)).powf(1.35);
 
-    // Piso suave del plano medio interior (sin borde circular visible).
+    // Lámina continua de plasma ecuatorial (nunca perforada en el plano medio).
     let inner_weight = 1.0 - r_turb;
     let core_floor = v_core * 0.22 * inner_weight * m.plunge_factor;
+    let midplane_density = v_core
+        * (0.38 + 0.62 * smoothstep_f64(0.20, 0.85, m.f_macro))
+        * outer_env;
 
     // Turbulencia continua desde r_in hasta r_out con anisotropía de cizalladura suave.
     let turb_blend = 0.45 + 0.55 * r_turb;
     let cloud_density_raw = (m.clump_density * turb_blend).clamp(0.0, 1.0);
-    let cloud_density = (cloud_density_raw * outer_env.powf(0.45)).clamp(0.0, 1.0);
+    let cloud_density = (cloud_density_raw * outer_env.powf(0.45) * 1.22).clamp(0.0, 1.0);
     let detail_occ = (0.62 * m.clump_occ + 0.38 * (1.0 - m.clump_density)).clamp(0.0, 1.0);
-    if core_floor < 0.010 && cloud_density < 0.020 {
+    let cloud_vertical = (cloud_density * v_cloud).clamp(0.0, 1.0);
+    if midplane_density < 0.008 && cloud_vertical < 0.020 {
         return zero;
     }
 
@@ -1575,7 +1451,9 @@ fn sample_cinematic_layers(
     let fil_emit = 0.06 * inner_weight + 4.20 * strand.powf(3.2);
 
     let sigma_halo = 0.03 * v_halo * (0.35 + 0.65 * m.clump_density) * (0.40 + 0.60 * r_turb);
-    let sigma_core = (1.65 * v_core * core_arm * (0.60 + 0.40 * strand) + 1.50 * core_floor)
+    let sigma_core = (1.65 * v_core * core_arm * (0.60 + 0.40 * strand)
+        + 1.50 * core_floor
+        + 1.25 * midplane_density * (0.65 + 0.35 * strand))
         .clamp(0.0, 3.2);
 
     // Cuerpo nuboso opaco + nudos súper-densos en brazos altos, con disolución orgánica exterior.
@@ -1612,7 +1490,9 @@ fn sample_cinematic_layers(
     let crevice_gap = smoothstep_f64(0.25, 0.85, m.clump_occ);
     let deep_crevice = plane_gate * (0.35 + 0.65 * crevice_gap);
     let cloud_suppress = (1.0 - 0.55 * cloud_density).clamp(0.25, 1.0);
+    let midplane_emit = 0.32 * midplane_density * (0.78 + 0.38 * strand);
     let core_emit_local = (0.16 * core_floor
+        + midplane_emit
         + 1.25 * core_arm * fil_emit * cloud_suppress
         + 0.55 * deep_crevice * core_arm)
         * 1.65;
@@ -3883,10 +3763,9 @@ mod tests {
             path_bounces: 0,
             ..ExactMovieConfig::default()
         };
-        // Calentar tablas OnceLock (LUT Planck + ruido 3D 128^3 + Worley 64^3)
+        // Calentar tablas OnceLock (LUT Planck + ruido 3D 128^3)
         let _ = planck_lut_rgb(8_500.0);
         let _ = noise3_table();
-        let _ = worley3_table();
         let t0 = std::time::Instant::now();
         let f0 = render_exact_frame(0, 0.0, 0.0, &cfg);
         let dt0 = t0.elapsed();
