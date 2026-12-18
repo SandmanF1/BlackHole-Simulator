@@ -135,6 +135,48 @@ pub fn format_geom_time_physical(t_m: f64, mass_sun: f64) -> String {
     }
 }
 
+/// Resolución de captura/exportación PNG (incluye super-resolución offscreen).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum CaptureResolution {
+    /// Resolución actual de la ventana (GPU) o del frame renderizado (`Prerenderizado`).
+    #[default]
+    Current,
+    P1080,
+    P1440,
+    Uhd4K,
+    Uhd8K,
+}
+
+impl CaptureResolution {
+    pub const ALL: [Self; 5] = [
+        Self::Current,
+        Self::P1080,
+        Self::P1440,
+        Self::Uhd4K,
+        Self::Uhd8K,
+    ];
+
+    pub fn resolve(self, current_w: u32, current_h: u32) -> (u32, u32) {
+        match self {
+            Self::Current => (current_w, current_h),
+            Self::P1080 => (1920, 1080),
+            Self::P1440 => (2560, 1440),
+            Self::Uhd4K => (3840, 2160),
+            Self::Uhd8K => (7680, 4320),
+        }
+    }
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Current => "Actual",
+            Self::P1080 => "1080p",
+            Self::P1440 => "1440p",
+            Self::Uhd4K => "4K",
+            Self::Uhd8K => "8K",
+        }
+    }
+}
+
 /// Estilo de visualización espectral del gas/disco (separación explícita ciencia / arte).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum GasVisualStyle {
@@ -453,6 +495,8 @@ pub struct Settings {
     pub evolution_mode: DiskEvolutionMode,
     #[serde(default)]
     pub gas_style: GasVisualStyle,
+    #[serde(default)]
+    pub capture_resolution: CaptureResolution,
     #[serde(default = "default_time_speed")]
     pub time_speed_m_per_s: f64,
     #[serde(default)]
@@ -474,6 +518,7 @@ impl Default for Settings {
             grmhd_enabled: false,
             evolution_mode: DiskEvolutionMode::KinematicAnalytic,
             gas_style: GasVisualStyle::ScientificPlanck,
+            capture_resolution: CaptureResolution::Current,
             time_speed_m_per_s: TIME_SPEED_DEFAULT_M_PER_S,
             advanced: AdvancedParams::default(),
             overlays: false,
@@ -663,5 +708,46 @@ mod tests {
             );
             assert!((s.mass_ratio() - 1.0).abs() < 1e-9);
         }
+    }
+
+    #[test]
+    fn capture_resolution_resolve_labels_and_serde() {
+        assert_eq!(CaptureResolution::Current.resolve(1280, 720), (1280, 720));
+        assert_eq!(CaptureResolution::P1080.resolve(640, 360), (1920, 1080));
+        assert_eq!(CaptureResolution::P1440.resolve(640, 360), (2560, 1440));
+        assert_eq!(CaptureResolution::Uhd4K.resolve(640, 360), (3840, 2160));
+        assert_eq!(CaptureResolution::Uhd8K.resolve(640, 360), (7680, 4320));
+        assert_eq!(CaptureResolution::Current.label(), "Actual");
+        assert_eq!(CaptureResolution::P1080.label(), "1080p");
+        assert_eq!(CaptureResolution::P1440.label(), "1440p");
+        assert_eq!(CaptureResolution::Uhd4K.label(), "4K");
+        assert_eq!(CaptureResolution::Uhd8K.label(), "8K");
+
+        for r in CaptureResolution::ALL {
+            let json = serde_json::to_string(&r).unwrap();
+            let back: CaptureResolution = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, r);
+        }
+
+        let mut s = Settings::default();
+        s.capture_resolution = CaptureResolution::Uhd4K;
+        let json = s.to_json().unwrap();
+        let back = Settings::from_json(&json).unwrap();
+        assert_eq!(back.capture_resolution, CaptureResolution::Uhd4K);
+
+        let legacy_json = r#"{
+            "version": 1,
+            "spin": 0.9,
+            "mass_sun": 10.0,
+            "quality": "media",
+            "lens": true,
+            "grav": true,
+            "disk_view": false,
+            "overlays": false,
+            "muted": false,
+            "advanced": {}
+        }"#;
+        let legacy = Settings::from_json(legacy_json).unwrap();
+        assert_eq!(legacy.capture_resolution, CaptureResolution::Current);
     }
 }

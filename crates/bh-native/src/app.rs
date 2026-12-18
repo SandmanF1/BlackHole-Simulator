@@ -3,7 +3,7 @@
 //! Conecta `bh-physics` + `bh-render` + `bh-frontend-core` con ventana interactiva,
 //! panel científico en vivo, persistencia local de ajustes/keybindings y captura PNG.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
@@ -15,9 +15,9 @@ use bh_frontend_core::presets::{
     builtin_astrophysical_presets, AstrophysicalProfile, PresetCamera, UserProfileStore,
 };
 use bh_frontend_core::settings::{
-    format_geom_time_physical, DiskEvolutionMode, ExactMatterSource, FluidInitialState,
-    GalacticTint, GasVisualStyle, GrmhdEmissionModel, PrerenderProfile, Settings,
-    StarBackgroundMode, TonemapMode, TIME_SPEED_MAX_M_PER_S, TIME_SPEED_PRESETS,
+    format_geom_time_physical, CaptureResolution, DiskEvolutionMode, ExactMatterSource,
+    FluidInitialState, GalacticTint, GasVisualStyle, GrmhdEmissionModel, PrerenderProfile,
+    Settings, StarBackgroundMode, TonemapMode, TIME_SPEED_MAX_M_PER_S, TIME_SPEED_PRESETS,
 };
 use bh_grmhd::{generate_grmhd_preset_sequence, BhVolSequence, GrmhdPreset};
 use bh_physics::config::{
@@ -42,9 +42,7 @@ use bh_ref_cpu::exact_movie::{
 use bh_render::camera::{
     create_camera, look_at, project_to_screen, update_camera, CameraInput, CameraMode, CameraState,
 };
-use bh_render::pipeline::{
-    create_offscreen_target, encode_readback, strip_row_padding, Renderer,
-};
+use bh_render::pipeline::Renderer;
 use bh_render::uniforms::{BrightUniforms, ComposeUniforms, SceneUniforms};
 use winit::application::ApplicationHandler;
 use winit::dpi::PhysicalSize;
@@ -77,6 +75,42 @@ fn save_settings(settings: &Settings) {
         let _ = std::fs::create_dir_all(&dir);
         let _ = std::fs::write(dir.join("settings.json"), json);
     }
+}
+
+/// Devuelve una ruta libre siguiendo autonumeración correlativa (`nombre_001.ext`, ...).
+pub fn next_available_path(base_path: &Path) -> PathBuf {
+    if !base_path.exists() {
+        return base_path.to_path_buf();
+    }
+    let parent = base_path.parent().unwrap_or_else(|| Path::new(""));
+    let stem = base_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("archivo");
+    let ext = base_path.extension().and_then(|s| s.to_str());
+    let mut idx: u64 = 1;
+    loop {
+        let name = match ext {
+            Some(e) => format!("{stem}_{idx:03}.{e}"),
+            None => format!("{stem}_{idx:03}"),
+        };
+        let candidate = parent.join(name);
+        if !candidate.exists() {
+            return candidate;
+        }
+        idx += 1;
+    }
+}
+
+fn capture_resolution_selector(ui: &mut egui::Ui, value: &mut CaptureResolution) {
+    ui.horizontal_wrapped(|ui| {
+        ui.label("Captura:");
+        for r in CaptureResolution::ALL {
+            if ui.selectable_label(*value == r, r.label()).clicked() {
+                *value = r;
+            }
+        }
+    });
 }
 
 fn load_keymap() -> Keymap {
@@ -252,6 +286,14 @@ struct InteractiveApp {
     exact_progress_pixels_total: usize,
     exact_cancel: Arc<AtomicBool>,
     exact_rx: Option<mpsc::Receiver<ExactMovieSequence>>,
+    exact_export_rx: Option<mpsc::Receiver<ExactMovieSequence>>,
+    exact_export_progress_done: Arc<AtomicUsize>,
+    exact_export_progress_pixels: Arc<AtomicUsize>,
+    exact_export_progress_total: usize,
+    exact_export_progress_pixels_total: usize,
+    exact_export_cancel: Arc<AtomicBool>,
+    exact_export_base_path: Option<PathBuf>,
+    exact_export_dims: (u32, u32),
     exact_saved_probes: Vec<(usize, f64, [f32; 2], ExactPixelData)>,
 }
 
@@ -342,6 +384,14 @@ impl InteractiveApp {
             exact_progress_pixels_total: 0,
             exact_cancel: Arc::new(AtomicBool::new(false)),
             exact_rx: None,
+            exact_export_rx: None,
+            exact_export_progress_done: Arc::new(AtomicUsize::new(0)),
+            exact_export_progress_pixels: Arc::new(AtomicUsize::new(0)),
+            exact_export_progress_total: 0,
+            exact_export_progress_pixels_total: 0,
+            exact_export_cancel: Arc::new(AtomicBool::new(false)),
+            exact_export_base_path: None,
+            exact_export_dims: (0, 0),
             exact_saved_probes: Vec::new(),
         }
     }
@@ -533,10 +583,7 @@ impl InteractiveApp {
         h.finish()
     }
 
-    fn start_exact_bake(&mut self) {
-        if self.exact_baking {
-            return;
-        }
+    fn build_exact_config(&mut self) -> ExactMovieConfig {
         if self.settings.advanced.prerender_profile == PrerenderProfile::Exact
             && self.settings.gas_style == GasVisualStyle::CinematicGargantua
         {
@@ -544,10 +591,15 @@ impl InteractiveApp {
         }
         let (p, _) = self.effective_cam_pos();
         let r0 = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt().max(6.0);
-        let theta0 = (p[2] / r0).clamp(-0.999, 0.999).acos().clamp(0.05, std::f64::consts::PI - 0.05);
+        let theta0 = (p[2] / r0)
+            .clamp(-0.999, 0.999)
+            .acos()
+            .clamp(0.05, std::f64::consts::PI - 0.05);
         let phi0 = p[1].atan2(p[0]);
         let temp_scale = if self.settings.advanced.temp_mass_coupling {
-            (10.0 / self.settings.mass_sun.max(1.0)).powf(0.25).clamp(0.35, 2.5)
+            (10.0 / self.settings.mass_sun.max(1.0))
+                .powf(0.25)
+                .clamp(0.35, 2.5)
         } else {
             1.0
         };
@@ -604,6 +656,14 @@ impl InteractiveApp {
         cfg.sky_tint = self.settings.advanced.galactic_tint.as_id();
         cfg.ffx_denoise = self.settings.advanced.ffx_denoise;
         cfg.ffx_rcas = rcas;
+        cfg
+    }
+
+    fn start_exact_bake(&mut self) {
+        if self.exact_baking {
+            return;
+        }
+        let cfg = self.build_exact_config();
         self.exact_rendered_sig = Some(self.current_prerender_sig());
 
         let total = cfg.num_frames.max(1);
@@ -625,6 +685,94 @@ impl InteractiveApp {
             "Renderizando {profile_lbl} ({}×{}, {total} frames, {} spp)...",
             cfg.width, cfg.height, cfg.spp
         );
+
+        std::thread::spawn(move || {
+            let seq = bake_exact_sequence(&cfg, &prog, &prog_pixels, &cancel);
+            let _ = tx.send(seq);
+        });
+    }
+
+    fn request_exact_png_export(&mut self) {
+        if self.exact_export_rx.is_some() {
+            self.status_msg = "Exportación PNG en curso...".to_string();
+            return;
+        }
+        let active_meta = self
+            .exact_seq
+            .as_ref()
+            .and_then(|s| s.frames.get(self.exact_play_frame))
+            .map(|f| (f.index, f.t_sim_m, f.cam_phi0, f.width, f.height));
+        let (base_w, base_h) = active_meta
+            .map(|(_, _, _, w, h)| (w, h))
+            .unwrap_or((self.exact_cfg.width.max(1), self.exact_cfg.height.max(1)));
+        let (cap_w, cap_h) = self.settings.capture_resolution.resolve(base_w, base_h);
+        let cap_w = cap_w.max(1);
+        let cap_h = cap_h.max(1);
+
+        if let Some((idx, _, _, fw, fh)) = active_meta {
+            if fw == cap_w && fh == cap_h {
+                let mut frame = match self.exact_seq.as_ref().and_then(|s| s.frames.get(self.exact_play_frame)) {
+                    Some(f) => f.clone(),
+                    None => return,
+                };
+                let (exp, tm, con, sat, bl, rcas) = self.exact_post_params();
+                frame.retonemap(exp, tm, con, sat, bl, rcas);
+                let base_path = PathBuf::from(format!("exact_f64_frame_{idx:03}.png"));
+                let path = next_available_path(&base_path);
+                match frame.save_png(&path) {
+                    Ok(()) => {
+                        self.status_msg = format!(
+                            "Guardado: {} ({}×{})",
+                            path.display(),
+                            frame.width,
+                            frame.height
+                        );
+                    }
+                    Err(e) => self.status_msg = format!("Error PNG exacto: {e}"),
+                }
+                return;
+            }
+        }
+
+        let seq_cam = self
+            .exact_seq
+            .as_ref()
+            .map(|s| (s.config.cam_r0, s.config.cam_theta0));
+        let mut cfg = self.build_exact_config();
+        if let Some((_, t_sim, cam_phi, _, _)) = active_meta {
+            if let Some((cam_r0, cam_theta0)) = seq_cam {
+                cfg.cam_r0 = cam_r0;
+                cfg.cam_theta0 = cam_theta0;
+            }
+            cfg.cam_phi0 = cam_phi;
+            cfg.t_start_m = t_sim;
+        } else {
+            cfg.t_start_m = self.visual_time;
+        }
+        cfg.width = cap_w;
+        cfg.height = cap_h;
+        cfg.num_frames = 1;
+        cfg.t_end_m = cfg.t_start_m;
+        cfg.cam_orbit_sweep_rad = 0.0;
+
+        let base_path = PathBuf::from(format!(
+            "exact_f64_frame_{:03}.png",
+            active_meta.map_or(0, |(idx, _, _, _, _)| idx)
+        ));
+        let pixels_total = (cap_w as usize) * (cap_h as usize);
+        let prog = Arc::new(AtomicUsize::new(0));
+        let prog_pixels = Arc::new(AtomicUsize::new(0));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let (tx, rx) = mpsc::channel();
+        self.exact_export_progress_done = Arc::clone(&prog);
+        self.exact_export_progress_pixels = Arc::clone(&prog_pixels);
+        self.exact_export_progress_total = 1;
+        self.exact_export_progress_pixels_total = pixels_total;
+        self.exact_export_cancel = Arc::clone(&cancel);
+        self.exact_export_base_path = Some(base_path);
+        self.exact_export_dims = (cap_w, cap_h);
+        self.exact_export_rx = Some(rx);
+        self.status_msg = format!("Exportando PNG {cap_w}×{cap_h}...");
 
         std::thread::spawn(move || {
             let seq = bake_exact_sequence(&cfg, &prog, &prog_pixels, &cancel);
@@ -1003,6 +1151,36 @@ impl InteractiveApp {
                 self.status_msg = format!("Renderizado listo ({n} frames). Clic derecho para sonda f64.");
             }
         }
+        // Sondear exportación PNG asíncrona en alta resolución (sin tocar la vista previa)
+        let export_result = self
+            .exact_export_rx
+            .as_ref()
+            .and_then(|rx| rx.try_recv().ok());
+        if let Some(seq) = export_result {
+            let cancelled = self.exact_export_cancel.load(Ordering::Relaxed);
+            let base = self
+                .exact_export_base_path
+                .take()
+                .unwrap_or_else(|| PathBuf::from("exact_f64_frame_000.png"));
+            self.exact_export_rx = None;
+            if cancelled || seq.frames.is_empty() {
+                self.status_msg = "Exportación PNG cancelada".to_string();
+            } else {
+                let frame = &seq.frames[0];
+                let path = next_available_path(&base);
+                match frame.save_png(&path) {
+                    Ok(()) => {
+                        self.status_msg = format!(
+                            "Guardado: {} ({}×{})",
+                            path.display(),
+                            frame.width,
+                            frame.height
+                        );
+                    }
+                    Err(e) => self.status_msg = format!("Error PNG exacto: {e}"),
+                }
+            }
+        }
         // Avanzar reproducción de secuencia prerenderizada f64 si está activa
         if self.settings.evolution_mode == DiskEvolutionMode::ExactOffline
             && self.exact_show_baked
@@ -1087,6 +1265,12 @@ impl InteractiveApp {
         let mut exact_play_fps = self.exact_play_fps;
         let mut exact_show_baked = self.exact_show_baked;
         let exact_baking = self.exact_baking;
+        let exact_export_active = self.exact_export_rx.is_some();
+        let exact_export_done = self.exact_export_progress_done.load(Ordering::Relaxed);
+        let exact_export_pixels_done = self.exact_export_progress_pixels.load(Ordering::Relaxed);
+        let exact_export_total = self.exact_export_progress_total;
+        let exact_export_pixels_total = self.exact_export_progress_pixels_total;
+        let exact_export_dims = self.exact_export_dims;
         let exact_done = self.exact_progress_done.load(Ordering::Relaxed);
         let exact_pixels_done = self.exact_progress_pixels.load(Ordering::Relaxed);
         let exact_total = self.exact_progress_total;
@@ -1109,6 +1293,7 @@ impl InteractiveApp {
         let mut exact_start_bake_req = false;
         let mut exact_cancel_bake_req = false;
         let mut exact_export_png_req = false;
+        let mut exact_export_cancel_req = false;
         let mut exact_export_csv_req = false;
         let mut exact_save_probe_req = false;
         let mut exact_clear_probes_req = false;
@@ -1327,6 +1512,34 @@ impl InteractiveApp {
                         );
                         if ui.button("Cancelar").clicked() {
                             exact_cancel_bake_req = true;
+                        }
+                    });
+            }
+            if exact_export_active {
+                egui::Window::new("Exportando PNG (CPU f64)")
+                    .anchor(egui::Align2::CENTER_CENTER, [0.0, 0.0])
+                    .collapsible(false)
+                    .resizable(false)
+                    .show(ctx, |ui| {
+                        let frac = if exact_export_pixels_total > 0 {
+                            (exact_export_pixels_done as f32
+                                / exact_export_pixels_total as f32)
+                                .clamp(0.0, 1.0)
+                        } else if exact_export_total > 0 {
+                            (exact_export_done as f32 / exact_export_total as f32)
+                                .clamp(0.0, 1.0)
+                        } else {
+                            0.0
+                        };
+                        let pct = frac * 100.0;
+                        ui.label(format!(
+                            "Exportando PNG {}×{} · {:.1}%",
+                            exact_export_dims.0, exact_export_dims.1, pct
+                        ));
+                        ui.add(egui::ProgressBar::new(frac).text(format!("{pct:.1}%")));
+                        ui.label("Render en tiempo real pausado durante el cálculo CPU.");
+                        if ui.button("Cancelar").clicked() {
+                            exact_export_cancel_req = true;
                         }
                     });
             }
@@ -2221,6 +2434,8 @@ impl InteractiveApp {
                                     (960, 540, "540p"),
                                     (1280, 720, "720p"),
                                     (1920, 1080, "1080p"),
+                                    (2560, 1440, "1440p"),
+                                    (3840, 2160, "4K"),
                                 ] {
                                     if ui
                                         .selectable_label(
@@ -2491,6 +2706,7 @@ impl InteractiveApp {
                                 export_telemetry_req = true;
                             }
                         });
+                        capture_resolution_selector(ui, &mut settings.capture_resolution);
 
                         ui.separator();
                         ui.label("Presets orbitales [1–4]:");
@@ -2581,7 +2797,7 @@ impl InteractiveApp {
         } else {
             0.0
         };
-        let skip_gpu_scene = show_exact_frame || exact_baking;
+        let skip_gpu_scene = show_exact_frame || exact_baking || exact_export_active;
         if !skip_gpu_scene {
             gpu.renderer.render_to_view_with_post(
                 &gpu.queue,
@@ -2666,18 +2882,17 @@ impl InteractiveApp {
             self.exact_cancel.store(true, Ordering::Relaxed);
             self.status_msg = "Cancelando renderizado...".to_string();
         }
-        if exact_export_png_req {
-            if let Some(f) = self
-                .exact_seq
-                .as_ref()
-                .and_then(|s| s.frames.get(self.exact_play_frame))
-            {
-                let path = std::path::PathBuf::from(format!("exact_f64_frame_{:03}.png", f.index));
-                match f.save_png(&path) {
-                    Ok(()) => self.status_msg = format!("PNG exacto guardado: {}", path.display()),
-                    Err(e) => self.status_msg = format!("Error PNG exacto: {e}"),
-                }
-            }
+        if exact_export_cancel_req {
+            self.exact_export_cancel.store(true, Ordering::Relaxed);
+            self.status_msg = "Cancelando exportación PNG...".to_string();
+        }
+        let screenshot_or_req = screenshot_req || self.request_screenshot;
+        self.request_screenshot = false;
+        let want_exact_export = exact_export_png_req
+            || (screenshot_or_req
+                && self.settings.evolution_mode == DiskEvolutionMode::ExactOffline);
+        if want_exact_export {
+            self.request_exact_png_export();
         }
         if exact_export_csv_req {
             if let Some(f) = self
@@ -2685,7 +2900,8 @@ impl InteractiveApp {
                 .as_ref()
                 .and_then(|s| s.frames.get(self.exact_play_frame))
             {
-                let path = std::path::PathBuf::from(format!("exact_f64_frame_{:03}.csv", f.index));
+                let base = PathBuf::from(format!("exact_f64_frame_{:03}.csv", f.index));
+                let path = next_available_path(&base);
                 match f.save_telemetry_csv(&path, 2) {
                     Ok(()) => self.status_msg = format!("CSV exacto guardado: {}", path.display()),
                     Err(e) => self.status_msg = format!("Error CSV exacto: {e}"),
@@ -2816,9 +3032,8 @@ impl InteractiveApp {
             save_keymap(&self.keymap);
             self.status_msg = "Keybindings restaurados".into();
         }
-        if screenshot_req || self.request_screenshot {
-            self.request_screenshot = false;
-            self.save_screenshot_offscreen(width, height, &uniforms);
+        if screenshot_or_req && self.settings.evolution_mode != DiskEvolutionMode::ExactOffline {
+            self.save_screenshot_offscreen(width, height, &uniforms, bright_u, compose_u);
         }
         if export_telemetry_req {
             self.export_telemetry_files(tel.as_ref());
@@ -2880,14 +3095,18 @@ impl InteractiveApp {
             self.fps_smooth,
             self.frame_ms_smooth,
         );
-        let json_path = format!("telemetry-{ts}.json");
-        let csv_path = format!("telemetry-{ts}.csv");
+        let json_path = next_available_path(Path::new(&format!("telemetry-{ts}.json")));
+        let csv_path = next_available_path(Path::new(&format!("telemetry-{ts}.csv")));
         match (
             std::fs::write(&json_path, serde_json::to_string_pretty(&json).unwrap_or_default()),
             std::fs::write(&csv_path, csv),
         ) {
             (Ok(()), Ok(())) => {
-                self.status_msg = format!("Telemetría exportada: {json_path} y {csv_path}");
+                self.status_msg = format!(
+                    "Telemetría exportada: {} y {}",
+                    json_path.display(),
+                    csv_path.display()
+                );
             }
             (Err(e), _) | (_, Err(e)) => {
                 self.status_msg = format!("Error exportando telemetría: {e}");
@@ -2895,51 +3114,47 @@ impl InteractiveApp {
         }
     }
 
-    fn save_screenshot_offscreen(&mut self, width: u32, height: u32, uniforms: &SceneUniforms) {
-        let Some(gpu) = self.gpu.as_ref() else {
-            return;
+    fn save_screenshot_offscreen(
+        &mut self,
+        width: u32,
+        height: u32,
+        uniforms: &SceneUniforms,
+        bright_u: BrightUniforms,
+        compose_u: ComposeUniforms,
+    ) {
+        let (cap_w, cap_h) = self.settings.capture_resolution.resolve(width, height);
+        let result = {
+            let Some(gpu) = self.gpu.as_mut() else {
+                return;
+            };
+            let mut cap_uniforms = *uniforms;
+            cap_uniforms.u_resolution = [cap_w as f32, cap_h as f32];
+            gpu.renderer.capture_frame_rgba8(
+                &gpu.device,
+                &gpu.queue,
+                cap_w,
+                cap_h,
+                &cap_uniforms,
+                bright_u,
+                compose_u,
+            )
         };
-        let (tex, view) = create_offscreen_target(
-            &gpu.device,
-            width,
-            height,
-            wgpu::TextureFormat::Rgba8Unorm,
-            "bh-shot-tex",
-        );
-        let shot_renderer = Renderer::new(
-            &gpu.device,
-            &gpu.queue,
-            wgpu::TextureFormat::Rgba8Unorm,
-            width,
-            height,
-            1,
-        );
-        let mut enc = gpu
-            .device
-            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
-                label: Some("bh-shot-enc"),
-            });
-        shot_renderer.render_to_view(&gpu.queue, &mut enc, &view, uniforms);
-        let rb = encode_readback(&gpu.device, &mut enc, &tex, width, height, 4);
-        gpu.queue.submit(Some(enc.finish()));
-
-        let slice = rb.buffer.slice(..);
-        let (tx, rx) = std::sync::mpsc::channel();
-        slice.map_async(wgpu::MapMode::Read, move |res| {
-            let _ = tx.send(res);
-        });
-        let _ = gpu.device.poll(wgpu::PollType::wait_indefinitely());
-        if let Ok(Ok(())) = rx.recv() {
-            if let Ok(data) = slice.get_mapped_range() {
-                let rgba = strip_row_padding(&data, width, height, 4, rb.bytes_per_row);
-                drop(data);
-                rb.buffer.unmap();
-                let path = PathBuf::from("blackhole-shot.png");
-                match write_png(&path, width, height, &rgba) {
-                    Ok(()) => self.status_msg = format!("Captura guardada: {}", path.display()),
+        match result {
+            Ok(frame) => {
+                let path = next_available_path(Path::new("blackhole-shot.png"));
+                match write_png(&path, frame.width, frame.height, &frame.rgba8) {
+                    Ok(()) => {
+                        self.status_msg = format!(
+                            "Guardado: {} ({}×{})",
+                            path.display(),
+                            frame.width,
+                            frame.height
+                        );
+                    }
                     Err(e) => self.status_msg = format!("Error PNG: {e}"),
                 }
             }
+            Err(e) => self.status_msg = format!("Error captura PNG: {e}"),
         }
     }
 }
@@ -3187,6 +3402,7 @@ fn show_help_window(ctx: &egui::Context, open: &mut bool) {
                 ui.label("- Modo: Analítico (disco delgado con advección Kerr), GRMHD (.bhvol 3D/4D), Fluido 2D (solver hidrodinámico) o Prerenderizado (render CPU f64).");
                 ui.label("- Estilo: Planck (cuerpo negro), Texturizado (textura volumétrica sobre color Planck) o EHT (mapa de falso color bolométrico).");
                 ui.label("- Velocidad [M/s], presets de velocidad, t=0, Pausa [P], Overlays [O], Colocar sonda (clic derecho en el visor) y Quitar.");
+                ui.label("- Captura PNG: selector Captura (Actual, 1080p, 1440p, 4K, 8K) para capturar/super-resolución offscreen en todos los modos; guarda con autonumeración _001, _002... sin sobrescribir.");
                 ui.label("- En GRMHD: preset, emisión (Planck o sincrotrón térmico), bucle, timeline, carga .bhvol y parámetros de malla.");
                 ui.label("- En Fluido 2D: origen (supernova o disco kepleriano), viscosidad, tasa de acreción, radio de inyección, opacidad, flujo grumoso, inyectar, avanzar y reiniciar.");
                 ui.add_space(6.0);
@@ -3196,7 +3412,7 @@ fn show_help_window(ctx: &egui::Context, open: &mut bool) {
                 ui.label("- Resolución, SPP, RK45, Cielo f64, Frames, Duración [M] y Órbita [°] definen el horneado.");
                 ui.label("- Estilo, Rebotes, Espesor H/R, Opacidad, Albedo, Anisotropía y Bloom ajustan el aspecto del render.");
                 ui.label("- Renderizar inicia el cálculo; Cancelar lo detiene; Ver render, Reproducir, Pausa, FPS y Frame revisan la secuencia.");
-                ui.label("- Exportar PNG/CSV guardan imagen y telemetría; Limpiar sondas elimina puntos guardados.");
+                ui.label("- Exportar PNG/CSV guardan imagen y telemetría con autonumeración; si la resolución elegida difiere del frame actual, la exportación PNG se calcula en segundo plano sin alterar la vista previa. Limpiar sondas elimina puntos guardados.");
                 ui.add_space(6.0);
                 ui.strong("Gráficos");
                 ui.label("- Fondo estelar: catálogo real (.bhcat) o procedural; Exposición estelar, Banda galáctica, Intensidad Vía Láctea y Matiz.");
@@ -3515,6 +3731,37 @@ pub fn run_interactive() -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    use super::next_available_path;
+    use std::fs::File;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn next_available_path_autonumbers_without_overwrite() {
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        let dir = std::env::temp_dir().join(format!(
+            "bh-capture-test-{}-{nanos}",
+            std::process::id()
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        let base = dir.join("foto.png");
+
+        assert_eq!(next_available_path(&base), base);
+        File::create(&base).unwrap();
+        assert_eq!(
+            next_available_path(&base),
+            dir.join("foto_001.png")
+        );
+        File::create(dir.join("foto_001.png")).unwrap();
+        File::create(dir.join("foto_002.png")).unwrap();
+        let third = next_available_path(&base);
+        assert_eq!(third, dir.join("foto_003.png"));
+        assert_eq!(third.parent(), Some(dir.as_path()));
+        assert_eq!(third.extension().and_then(|e| e.to_str()), Some("png"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn egui_default_fonts_are_embedded() {
         let defs = egui::FontDefinitions::default();

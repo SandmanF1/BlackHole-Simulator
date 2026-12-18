@@ -25,6 +25,14 @@ pub struct ReadbackBuffer {
     pub bytes_per_row: u32,
 }
 
+/// Imagen RGBA8 capturada offscreen a resolución arbitraria.
+#[derive(Debug, Clone)]
+pub struct CapturedFrame {
+    pub width: u32,
+    pub height: u32,
+    pub rgba8: Vec<u8>,
+}
+
 /// Decodifica IEEE-754 half-float (16 bits) a `f32` (idéntico a `halfToFloat` en `gpu.js`).
 #[inline]
 pub fn half_to_f32(h: u16) -> f32 {
@@ -194,6 +202,8 @@ pub struct Renderer {
     star_records_buf: wgpu::Buffer,
     star_cat_header: BhCatHeader,
     scene_bg: wgpu::BindGroup,
+    target_format: wgpu::TextureFormat,
+    render_scale: f32,
     targets: Targets,
 }
 
@@ -450,6 +460,8 @@ impl Renderer {
             star_records_buf,
             star_cat_header,
             scene_bg,
+            target_format,
+            render_scale: 1.0,
             targets,
         }
     }
@@ -866,8 +878,22 @@ impl Renderer {
             && self.targets.scene_w == want_sw
             && self.targets.scene_h == want_sh
         {
+            self.render_scale = scale;
             return;
         }
+        self.replace_targets(device, width, height, scale, aa);
+    }
+
+    fn replace_targets(
+        &mut self,
+        device: &wgpu::Device,
+        width: u32,
+        height: u32,
+        render_scale: f32,
+        aa: u32,
+    ) {
+        let scale = render_scale.clamp(0.5, 1.0);
+        let aa = aa.clamp(1, AA_SUPERSAMPLE_MAX);
         self.targets = Self::build_targets(
             device,
             &self.ffx_denoise_pipeline,
@@ -881,11 +907,110 @@ impl Renderer {
             &self.down_bufs,
             &self.up_bufs,
             &self.compose_buf,
-            width,
-            height,
+            width.max(1),
+            height.max(1),
             scale,
             aa,
         );
+        self.render_scale = scale;
+    }
+
+    /// Captura un frame offscreen a `(target_w, target_h)` con `render_scale = 1.0`, preservando
+    /// los recursos persistentes de simulación y restaurando el estado interactivo al terminar.
+    #[allow(clippy::too_many_arguments)]
+    pub fn capture_frame_rgba8(
+        &mut self,
+        device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        target_w: u32,
+        target_h: u32,
+        scene_uniforms: &SceneUniforms,
+        bright_u: BrightUniforms,
+        mut compose_u: ComposeUniforms,
+    ) -> Result<CapturedFrame, String> {
+        let max_dim = device.limits().max_texture_dimension_2d.max(1);
+        let aa = self.targets.aa.max(1);
+        let max_out = (max_dim / aa).max(1);
+        let mut w = target_w.max(1);
+        let mut h = target_h.max(1);
+        if w > max_out || h > max_out {
+            let ratio = (f64::from(max_out) / f64::from(w))
+                .min(f64::from(max_out) / f64::from(h));
+            w = ((f64::from(w) * ratio).floor() as u32).max(1);
+            h = ((f64::from(h) * ratio).floor() as u32).max(1);
+        }
+
+        let prev_w = self.targets.width;
+        let prev_h = self.targets.height;
+        let prev_scale = self.render_scale;
+        let prev_aa = aa;
+
+        // Texturas HDR/bloom/post a resolución nativa de captura; los recursos de simulación intactos.
+        self.replace_targets(device, w, h, 1.0, aa);
+        let (tex, view) = create_offscreen_target(
+            device,
+            w,
+            h,
+            self.target_format,
+            "bh-capture-tex",
+        );
+        let mut cap_scene = *scene_uniforms;
+        cap_scene.u_resolution = [w as f32, h as f32];
+        if compose_u.u_ffx_denoise > 0.5 {
+            // Fuerza uTemporalAlpha = 0.0 en el frame de captura (sin fantasmas previos).
+            compose_u.u_ffx_denoise = 1.0;
+        }
+        let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("bh-capture-enc"),
+        });
+        self.render_to_view_with_post(
+            queue,
+            &mut encoder,
+            &view,
+            &cap_scene,
+            bright_u,
+            compose_u,
+        );
+        let rb = encode_readback(device, &mut encoder, &tex, w, h, 4);
+        queue.submit(Some(encoder.finish()));
+
+        let mapped = (|| -> Result<Vec<u8>, String> {
+            let slice = rb.buffer.slice(..);
+            let (tx, rx) = std::sync::mpsc::channel();
+            slice.map_async(wgpu::MapMode::Read, move |res| {
+                let _ = tx.send(res);
+            });
+            device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .map_err(|e| format!("device.poll falló: {e}"))?;
+            rx.recv()
+                .map_err(|e| format!("map_async channel error: {e}"))?
+                .map_err(|e| format!("map_async falló: {e}"))?;
+            let data = slice
+                .get_mapped_range()
+                .map_err(|e| format!("get_mapped_range falló: {e}"))?;
+            let mut rgba = strip_row_padding(&data, w, h, 4, rb.bytes_per_row);
+            drop(data);
+            rb.buffer.unmap();
+            if matches!(
+                self.target_format,
+                wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+            ) {
+                for px in rgba.as_chunks_mut::<4>().0 {
+                    px.swap(0, 2);
+                }
+            }
+            Ok(rgba)
+        })();
+
+        // Restauración inmediata (targets nuevos => historial temporal FFX reiniciado).
+        self.replace_targets(device, prev_w, prev_h, prev_scale, prev_aa);
+        let rgba8 = mapped?;
+        Ok(CapturedFrame {
+            width: w,
+            height: h,
+            rgba8,
+        })
     }
 
     /// Redimensiona las texturas HDR internas a escala 1.0 si cambia `(width, height, aa)`. Ignora `0`.
