@@ -1130,7 +1130,20 @@ table td { line-height: 1.55; }
 .main-wrap { min-height: 100vh; }
 .hero-card { box-shadow: 0 8px 30px rgba(0,0,0,0.22); }
 .section-heading { letter-spacing: 0.025em; }
-.toc-strip { position: sticky; top: calc(var(--topbar-h) + 8px); z-index: 20; backdrop-filter: blur(8px); }
+.toc-strip {
+  position: sticky;
+  top: calc(var(--topbar-h) + 8px);
+  z-index: 20;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  max-height: 40px;
+  padding: 6px 10px;
+  backdrop-filter: blur(8px);
+  scrollbar-width: thin;
+}
+.toc-strip::-webkit-scrollbar { height: 4px; }
+.toc-strip .toc-label { flex: 0 0 auto; }
+.toc-strip .toc-chip { flex: 0 0 auto; white-space: nowrap; padding: 2px 8px; }
 .source-chip, .symbol-chip, .pill { line-height: 1.4; }
 @media (max-width: 700px) {
   .content { padding: 18px 12px 56px; }
