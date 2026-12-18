@@ -47,6 +47,62 @@
       .replace(/"/g, '&quot;');
   }
 
+  function proseParagraphs(text, escapeHtml) {
+    const raw = String(text == null ? '' : text);
+    if (!raw.trim()) return '';
+    const blocks = raw.split(/\n\s*\n/).map(b => b.trim()).filter(Boolean);
+    const parts = [];
+    blocks.forEach(block => {
+      const plain = escapeHtml ? esc(block) : block;
+      if (plain.length <= 420) {
+        parts.push(`<p>${plain}</p>`);
+        return;
+      }
+      const sentences = plain.split(/(?<=[.!?])\s+/);
+      let buf = [];
+      let len = 0;
+      const flush = () => {
+        if (buf.length) { parts.push(`<p>${buf.join(' ')}</p>`); buf = []; len = 0; }
+      };
+      sentences.forEach(sn => {
+        if (len + sn.length > 320 && buf.length) flush();
+        buf.push(sn); len += sn.length + 1;
+      });
+      flush();
+    });
+    return parts.join('');
+  }
+
+  function renderFormulaEntry(f) {
+    if (f && typeof f === 'object') {
+      const label = f.label ? `<span class="formula-label">${esc(f.label)}</span>` : '';
+      if (f.latex) {
+        return `<div class="formula-row">${label}<span class="formula-math" data-tex="${esc(f.latex)}" data-display="1"></span></div>`;
+      }
+      return `<div class="formula-row">${label}${esc(f.expr || '')}</div>`;
+    }
+    const txt = String(f == null ? '' : f);
+    if (/\\[a-zA-Z]+|\\frac|\\sqrt|\\Omega|\\Delta/.test(txt)) {
+      return `<div class="formula-row"><span class="formula-math" data-tex="${esc(txt)}" data-display="1"></span></div>`;
+    }
+    return `<div class="formula-row">${esc(txt)}</div>`;
+  }
+
+  function hydrateMath(root) {
+    if (!window.katex) return;
+    (root || document).querySelectorAll('[data-tex]').forEach(el => {
+      if (el.getAttribute('data-tex-rendered') === '1') return;
+      try {
+        window.katex.render(el.getAttribute('data-tex'), el, {
+          displayMode: el.hasAttribute('data-display'),
+          throwOnError: false,
+          strict: 'ignore'
+        });
+        el.setAttribute('data-tex-rendered', '1');
+      } catch (_) {}
+    });
+  }
+
   function copyText(text, btn) {
     const done = () => {
       if (!btn) return;
@@ -247,11 +303,9 @@
     let formulaHtml = '';
     if (m.formula) {
       if (Array.isArray(m.formula)) {
-        formulaHtml = `<div class="formula-box">${m.formula.map(f =>
-          `<div class="formula-row">${f.label ? `<span class="formula-label">${esc(f.label)}:</span>` : ''}${esc(f.expr)}</div>`
-        ).join('')}</div>`;
+        formulaHtml = `<div class="formula-box">${m.formula.map(renderFormulaEntry).join('')}</div>`;
       } else {
-        formulaHtml = `<div class="formula-box">${esc(m.formula)}</div>`;
+        formulaHtml = `<div class="formula-box">${renderFormulaEntry(m.formula)}</div>`;
       }
     }
 
@@ -316,7 +370,7 @@
         <div class="hero-info">
           <div class="hero-kicker">${esc(OVERVIEW.kicker || '')}</div>
           <h1 class="hero-title">${esc(OVERVIEW.title || META.brandPlain || 'Visión General')}</h1>
-          <p class="hero-desc">${esc(OVERVIEW.desc || '')}</p>
+          <div class="hero-desc prose">${proseParagraphs(OVERVIEW.desc || '', true)}</div>
           ${renderPills(OVERVIEW.pills || META.pills)}
         </div>
       </section>
@@ -380,7 +434,7 @@
     if (Array.isArray(META.originalDocs) && META.originalDocs.length) {
       html += `
         <div class="card">
-          <h4>📎 Documentos Fuente Migrados (Legado Markdown)</h4>
+          <h4>📎 Archivos y referencias del proyecto</h4>
           <div class="source-bar" style="border-bottom:none;padding-bottom:0;margin-bottom:0;">
             ${META.originalDocs.map(d => `<button class="source-chip" data-copy="${esc(d)}">📄 ${esc(d)}</button>`).join('')}
           </div>
@@ -405,7 +459,7 @@
         <div class="hero-info">
           <div class="hero-kicker">${esc(sec.kicker || '')}</div>
           <h1 class="hero-title" style="color:${esc(sec.accent || 'var(--text)')}">${esc(sec.title)}</h1>
-          <p class="hero-desc">${esc(sec.desc || '')}</p>
+          <div class="hero-desc prose">${proseParagraphs(sec.desc || '', true)}</div>
           ${renderPills(sec.pills)}
         </div>
       </section>
@@ -531,8 +585,14 @@
               ${e.date ? `<span class="cl-date">${esc(e.date)}</span>` : ''}
             </div>
             <div class="cl-title">${esc(e.title)}</div>
-            <p class="cl-what"><strong>Qué cambió:</strong> ${e.what}</p>
-            <div class="cl-why"><strong>Por qué se hizo:</strong> ${e.why}</div>
+            ${(() => {
+              const rawWhat = String(e.what || '');
+              if (rawWhat.length > 430) {
+                return `<details class="cl-details"><summary><strong>Qué cambió</strong> · detalle técnico</summary><div class="cl-what prose">${proseParagraphs(rawWhat, true)}</div></details>`;
+              }
+              return `<div class="cl-what prose"><strong>Qué cambió:</strong> ${proseParagraphs(rawWhat, true)}</div>`;
+            })()}
+            <div class="cl-why prose"><strong>Por qué se hizo:</strong> ${proseParagraphs(e.why || '', true)}</div>
             ${e.impact ? `<div class="cl-impact">Impacto: ${esc(e.impact)}</div>` : ''}
             ${itemIds.length ? `
               <div class="cl-links">
@@ -567,8 +627,8 @@
             ${e.date ? `<span class="cl-date">${esc(e.date)}</span>` : ''}
           </div>
           <div class="cl-title" style="margin-bottom:6px;">${esc(e.title)}</div>
-          <p class="cl-what"><strong>Qué cambió:</strong> ${e.what}</p>
-          <div class="cl-why"><strong>Por qué:</strong> ${e.why}</div>
+          <div class="cl-what prose"><strong>Qué cambió:</strong> ${proseParagraphs(e.what || '', true)}</div>
+          <div class="cl-why prose"><strong>Por qué:</strong> ${proseParagraphs(e.why || '', true)}</div>
           <div class="cl-links">
             <button class="cl-mech-link" data-jump-cl="${esc(e.id)}">Ver en Changelog completo →</button>
           </div>
@@ -584,6 +644,7 @@
       });
     }
 
+    hydrateMath(body);
     drawer.hidden = false;
     backdrop.hidden = false;
   }
@@ -638,6 +699,7 @@
     }
 
     hydrateCanvases(main);
+    hydrateMath(main);
     wireMainEvents(main);
   }
 

@@ -35,7 +35,7 @@
 ## Compilación y ejecución
 
 ```bash
-git clone https://github.com/SandmanF1/BlackHole.git
+git clone https://github.com/SandmanF1/BlackHole-Simulator-Simulator.git
 cd BlackHole
 cargo run --release -p bh-native
 ```

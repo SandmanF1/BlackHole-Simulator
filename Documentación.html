@@ -3,10 +3,13 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="Documentación técnica, instructivo y bitácora de BlackHole Simulator: física relativista Kerr, render wgpu, Prerenderizado f64, GRMHD y captura PNG." />
   <title>BlackHole Simulator — Documentación Técnica</title>
+  <link rel="stylesheet" href="docs/vendor/katex/katex.min.css" />
   <link rel="stylesheet" href="docs/styles.css" />
 </head>
 <body>
+  <a class="skip-link" href="#mainContent">Saltar al contenido</a>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
       <div class="brand-header">
@@ -15,10 +18,10 @@
         <div class="brand-meta" id="brandMeta"></div>
       </div>
       <div class="search-box">
-        <input type="text" id="globalSearch" placeholder="Buscar..." autocomplete="off" />
+        <input type="text" id="globalSearch" placeholder="Buscar…" autocomplete="off" aria-label="Buscar en la documentación" />
         <button id="clearSearch" class="search-clear" title="Limpiar búsqueda" hidden>×</button>
       </div>
-      <nav class="sidebar-nav" id="sidebarNav"></nav>
+      <nav class="sidebar-nav" id="sidebarNav" aria-label="Navegación de la documentación"></nav>
       <div class="sidebar-footer" id="sidebarFooter"></div>
     </aside>
     <div class="main-wrap">
@@ -26,11 +29,13 @@
         <button class="menu-toggle" id="menuToggle" aria-label="Abrir navegación">☰</button>
         <div class="breadcrumb" id="breadcrumb">Visión General</div>
         <div class="topbar-actions">
-          <button class="btn-ghost" id="btnOpenChangelog" title="Ir al Changelog completo"><span class="hist-badge-icon">H</span> Changelog Completo</button>
+          <a class="btn-ghost" href="#overview" title="Ir a la portada">🏠 Inicio</a>
+          <a class="btn-ghost" href="https://github.com/SandmanF1/BlackHole-Simulator" target="_blank" rel="noopener" title="Repositorio en GitHub">GitHub ↗</a>
+          <button class="btn-ghost" id="btnOpenChangelog" title="Ir al Changelog completo"><span class="hist-badge-icon">H</span> Changelog</button>
           <button class="btn-ghost" id="btnExpandAll" title="Compactar/expandir detalles">⊟ Compactar</button>
         </div>
       </header>
-      <main class="content" id="mainContent"></main>
+      <main class="content" id="mainContent" tabindex="-1"></main>
     </div>
   </div>
   <div class="drawer-backdrop" id="drawerBackdrop" hidden></div>
@@ -47,7 +52,9 @@
   <script src="docs/data-nucleo-fisicas.js"></script>
   <script src="docs/data-interface.js"></script>
   <script src="docs/data-render-visuales.js"></script>
-    <script src="docs/data-rust.js"></script>
+  <script src="docs/data-rust.js"></script>
+  <script src="docs/data-guide.js"></script>
+  <script src="docs/vendor/katex/katex.min.js"></script>
   <script src="docs/app.js"></script>
 </body>
 </html>

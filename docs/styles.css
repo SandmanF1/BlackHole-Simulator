@@ -1,3 +1,18 @@
+@font-face {
+  font-family: "Inter";
+  src: url("vendor/fonts/inter-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "JetBrains Mono";
+  src: url("vendor/fonts/jetbrains-mono-latin-wght-normal.woff2") format("woff2");
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
 :root {
   --bg: #05070d;
   --bg-elev: #0a0f1c;
@@ -6,8 +21,8 @@
   --line: #243356;
   --line-hi: #3a5084;
   --text: #f1f5f9;
-  --dim: #94a3b8;
-  --muted: #64748b;
+  --dim: #a3b3c9;
+  --muted: #708199;
 
   --cyan: #00f0ff;
   --green: #00ff88;
@@ -25,8 +40,9 @@
   --radius-sm: 6px;
   --sidebar-w: 295px;
   --topbar-h: 54px;
-  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+  --font-sans: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, "Noto Sans Symbols 2", sans-serif;
   --font-mono: "JetBrains Mono", "Fira Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-math: "KaTeX_Main", "STIX Two Math", "Cambria Math", serif;
 }
 
 * { box-sizing: border-box; }
@@ -38,9 +54,11 @@ html, body {
   background: var(--bg);
   color: var(--text);
   font-family: var(--font-sans);
-  font-size: 14.5px;
-  line-height: 1.55;
+  font-size: 15px;
+  line-height: 1.66;
+  letter-spacing: 0.002em;
   height: 100%;
+  -webkit-font-smoothing: antialiased;
 }
 
 body {
@@ -324,8 +342,8 @@ pre {
 .btn-ghost:hover { border-color: var(--cyan); color: var(--cyan); }
 
 .content {
-  padding: 24px 28px 64px;
-  max-width: 1240px;
+  padding: 28px 32px 80px;
+  max-width: 1180px;
   width: 100%;
   margin: 0 auto;
 }
@@ -1053,3 +1071,73 @@ tr:hover td { background: rgba(255, 255, 255, 0.02); }
   code, th { color: #0f172a !important; background: #f1f5f9 !important; }
   td, .mech-list, .hero-desc, .cl-why { color: #1e293b !important; }
 }
+
+
+/* ==================== Refinamiento editorial y diagramas ==================== */
+.katex { font-size: 1.04em; }
+.katex-display { margin: 0.65em 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+.formula-math { display: block; }
+
+.prose p {
+  margin: 0 0 0.8em;
+  max-width: 86ch;
+  line-height: 1.72;
+  color: #dbe5f2;
+}
+.prose p:last-child { margin-bottom: 0; }
+.hero-desc.prose { margin: 0 0 14px; max-width: 84ch; }
+.hero-desc.prose p { margin-bottom: 0.55em; }
+.card .prose p { max-width: 88ch; }
+
+.cl-details {
+  margin: 8px 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: rgba(6, 10, 20, 0.5);
+}
+.cl-details > summary {
+  cursor: pointer;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--cyan);
+  user-select: none;
+}
+.cl-details[open] > summary { border-bottom: 1px solid var(--line); }
+.cl-details .cl-what { padding: 10px 13px 6px; }
+
+.guide-svg {
+  width: 100%;
+  height: auto;
+  display: block;
+  margin: 14px 0 4px;
+  border: 1px solid rgba(58, 80, 132, 0.55);
+  border-radius: var(--radius-sm);
+  background: #060a14;
+  padding: 12px 10px;
+}
+.guide-svg .svg-title { fill: #f1f5f9; font-size: 13px; font-weight: 700; font-family: "Inter", sans-serif; }
+.guide-svg .svg-sub { fill: #94a3b8; font-size: 10.5px; font-family: "Inter", sans-serif; }
+.guide-svg .svg-note { fill: #94a3b8; font-size: 11px; font-family: "Inter", sans-serif; }
+
+.info-card-svg-wrap { margin-top: 8px; }
+.card h4 { font-size: 15px; letter-spacing: 0.01em; }
+.mech-card { background: linear-gradient(180deg, #0e1529 0%, #0b1122 100%); box-shadow: 0 2px 10px rgba(0,0,0,0.16); }
+.mech-list li { margin-bottom: 7px; max-width: 90ch; line-height: 1.68; }
+.mech-list li:last-child { margin-bottom: 0; }
+table td { line-height: 1.55; }
+.cl-title { font-size: 15.5px; }
+.cl-impact { line-height: 1.45; }
+.main-wrap { min-height: 100vh; }
+.hero-card { box-shadow: 0 8px 30px rgba(0,0,0,0.22); }
+.section-heading { letter-spacing: 0.025em; }
+.toc-strip { position: sticky; top: calc(var(--topbar-h) + 8px); z-index: 20; backdrop-filter: blur(8px); }
+.source-chip, .symbol-chip, .pill { line-height: 1.4; }
+@media (max-width: 700px) {
+  .content { padding: 18px 12px 56px; }
+  .hero-card { padding: 16px; }
+  .hero-title { font-size: 22px; }
+  .grid-2, .grid-3 { grid-template-columns: 1fr; }
+}
+
+.skip-link { position: absolute; left: -999px; top: 8px; z-index: 999; background: var(--panel); color: var(--text); padding: 8px 12px; border: 1px solid var(--cyan); border-radius: 6px; }
+.skip-link:focus { left: 8px; }
