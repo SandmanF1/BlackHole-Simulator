@@ -2,7 +2,10 @@
 // Estado conservativo en dos pares de texturas 3D Rgba32Float:
 //   state_a = vec4(rho, mx, my, mz)
 //   state_b = vec4(E, rho*Y, 0, 0) con E = P/(gamma-1) + 0.5*rho*|v|^2
-// Eje de espín del proyecto: +Z. Unidades G = c = M = 1.
+// Eje de espín del proyecto: +Z (scene.wgsl: plano ecuatorial XY, r = length(p.xy)).
+// Contrato de ejes auditado: la textura 3D usa (u,v,w) = (x,y,z) del mundo y el empaquetado
+// conserva las componentes de velocidad en el mismo sistema (vx,vy,vz) para el Doppler real.
+// Unidades G = c = M = 1.
 
 struct Fluid3DParams {
   dims: vec4<u32>,
@@ -383,7 +386,9 @@ fn evalCloud(
   seed: f32,
 ) -> CloudOut {
   let d = pos - center;
-  let dl = length(d);
+  // Nube 3D ligeramente aplanada en el eje de espín (+Z) para conservar morfología de disco/órbita.
+  let dShape = vec3<f32>(d.x, d.y, d.z * 1.3);
+  let dl = length(dShape);
   let w1 = sin(0.75 * d.x + 0.6 * d.y - 0.9 * d.z + 1.1 + seed);
   let w2 = cos(1.1 * d.x - 0.8 * d.y + 0.7 * d.z - 0.4 + seed * 0.7);
   let w3 = sin(1.9 * d.x + 1.4 * d.y - 1.2 * d.z + 2.3 - seed * 0.5);
@@ -474,15 +479,15 @@ fn init_main(@builtin(global_invocation_id) gid: vec3<u32>) {
   } else {
     let rcyl = length(pos.xy);
     let r0 = 13.5;
-    let aT = 4.2;
-    let zS = 3.0;
+    let aT = 3.0;
+    let zS = 1.2;
     let dr = rcyl - r0;
     let d2 = (dr * dr) / (aT * aT) + (pos.z * pos.z) / (zS * zS);
-    let env = max(exp(-d2) - 0.012, 0.0);
+    let env = max(exp(-d2) - 0.05, 0.0);
     let phi = atan2(pos.y, pos.x);
-    let perturb = 1.0 + 0.20 * sin(2.0 * phi + 0.7) * cos(pos.z * 0.5)
-      + 0.14 * sin(3.0 * phi - 0.4) + 0.10 * cos(1.5 * pos.z + 2.0 * phi);
-    let rhoT = 2.2 * env * perturb;
+    let perturb = 1.0 + 0.20 * sin(2.0 * phi + 0.7) * cos(pos.z * 1.1)
+      + 0.14 * sin(3.0 * phi - 0.4) + 0.10 * cos(2.6 * pos.z + 2.0 * phi);
+    let rhoT = 2.6 * env * perturb;
     if (rhoT > RHO_FLOOR) {
       rho = max(rhoT, RHO_FLOOR);
       let vtBase = clamp(

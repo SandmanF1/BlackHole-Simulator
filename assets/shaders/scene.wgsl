@@ -1017,6 +1017,8 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
     } else if (U.uGrmhdEnabled > 2.5) {
       // Modo LiveFluid3D: medio volumétrico físico 100% muestreado de la grilla 3D simulada
       // (canal A: rho, T_eff, vx, vy; canal B: vz, tracer). Cero ruido procedural añadido.
+      // Contrato de ejes auditado: +Z es el eje de espín (plano ecuatorial XY, igual que
+      // Analítico/GRMHD); muestreo (x,y,z) -> (u,v,w) y vFluid en el mismo sistema que el mundo.
       let rxyF3 = max(select(28.0 * U.uM, U.uGrmhdParams.x, U.uGrmhdParams.x > 1.0), 1.0);
       let rzF3 = max(select(10.0 * U.uM, U.uGrmhdParams.y, U.uGrmhdParams.y > 0.1), 0.1);
       let segVec3D = pos - pPrev;
@@ -1033,7 +1035,12 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
           let voxA = textureSampleLevel(uGrmhdVolA, uGrmhdSamp, uvw, 0.0);
           let voxB = textureSampleLevel(uGrmhdVolB, uGrmhdSamp, uvw, 0.0);
           let rho = max(voxA.r, 0.0);
-          if (rho > 1.0e-4) {
+          // Umbral suave de densidad mínima: elimina niebla numérica del fondo (rho ~ 1e-5..1e-2)
+          // antes de que contribuya a emisión/absorción, preservando filamentos densos reales.
+          let rhoCut = 0.012;
+          let rhoGate = smoothstep(rhoCut * 0.75, rhoCut * 2.5, rho);
+          if (rhoGate > 0.01) {
+            let rhoEff = rho * rhoGate;
             let tSim = max(voxA.g, 300.0);
             let vFluid = vec3<f32>(voxA.b, voxA.a, voxB.r);
             let tracer = clamp(voxB.g, 0.0, 1.0);
@@ -1057,18 +1064,22 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
                 qs.z / (2.0 * rzF3) + 0.5,
               );
               if (all(uvs >= vec3<f32>(0.0)) && all(uvs <= vec3<f32>(1.0))) {
-                tauShadow += max(textureSampleLevel(uGrmhdVolA, uGrmhdSamp, uvs, 0.0).r, 0.0);
+                let rSh = max(textureSampleLevel(uGrmhdVolA, uGrmhdSamp, uvs, 0.0).r - rhoCut, 0.0);
+                tauShadow += rSh;
               }
             }
             let opac3 = clamp(U.uGrmhdParams.w, 0.02, 2.5);
-            let cold3 = clamp((4500.0 - tSim) / 3500.0, 0.0, 1.0);
-            let opacFactor = 1.0 + 2.2 * tracer * cold3;
-            let dTau = min(opac3 * rho * rho * opacFactor * 0.22 * ds3D, 8.0);
-            let shadow = mix(0.35, 1.0, exp(-tauShadow * opac3 * 0.5));
-            let thermal = clamp(tSim / 5200.0, 0.12, 4.0);
+            // Separación térmica/absorción: gas caliente comprimido emite (T ≳ 5000 K);
+            // nudos densos fríos (tracer alto, T baja) aumentan la opacidad y bloquean luz.
+            let cold3 = clamp((4200.0 - tSim) / 2800.0, 0.0, 1.0);
+            let hot3 = clamp((tSim - 1200.0) / 5000.0, 0.0, 2.5);
+            let opacFactor = 1.0 + 2.5 * cold3 + 1.4 * tracer * cold3;
+            let dTau = min(opac3 * rhoEff * rhoEff * opacFactor * 0.16 * ds3D, 8.0);
+            let shadow = mix(0.28, 1.0, exp(-tauShadow * opac3 * 0.35));
+            let thermal = 0.04 + 0.45 * hot3 + 1.1 * hot3 * hot3;
             let styleIdF3 = select(0.0, 2.0, U.uGrmhdBlend.z > 1.5);
             let em = min(
-              applyGasStyle(col, g4 * thermal * shadow * U.uDiskGain * 0.85, styleIdF3),
+              applyGasStyle(col, g4 * thermal * shadow * U.uDiskGain * 1.05, styleIdF3),
               vec3<f32>(250.0),
             );
             let absorbed = 1.0 - exp(-dTau);

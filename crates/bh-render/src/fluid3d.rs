@@ -3,6 +3,10 @@
 //! 100% agnóstico a plataforma (`wasm32`-safe): estado conservativo en pares de
 //! texturas 3D `Rgba32Float` con rotación triple para SSP-RK2 (predictor + corrector)
 //! y empaquetado en un par de texturas 3D `Rgba16Float` (`rho, T_eff, vx, vy, vz, tracer`).
+//!
+//! Contrato de ejes auditado frente a `scene.wgsl`: el plano ecuatorial es `XY`, el eje de
+//! espín es `+Z` y las texturas 3D mapean `(u,v,w)=(x,y,z)` del mundo con velocidades en el
+//! mismo sistema; la caja usa `R_xy = 28 M` en `x,y` y `R_z = 10 M` en el eje de espín.
 
 use bh_physics::kerr::{horizon_r, isco_pro};
 use bytemuck::{bytes_of, Pod, Zeroable};

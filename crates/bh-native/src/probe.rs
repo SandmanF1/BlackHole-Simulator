@@ -1085,6 +1085,13 @@ pub struct Fluid3DProbeReport {
     pub dark_sky_frac: f64,
     pub black_frac: f64,
     pub lit_pixels: usize,
+    pub horizontal_std_px: f64,
+    pub vertical_std_px: f64,
+    pub horizontal_ratio: f64,
+    pub center_shadow_mean: f64,
+    pub center_shadow_max: u8,
+    pub left_lum: f64,
+    pub right_lum: f64,
 }
 
 /// Sonda headless para `LiveFluid3D` (`Nube turbulenta`): inicializa en GPU, avanza `total_steps`
@@ -1093,6 +1100,18 @@ pub fn probe_live_fluid3d(
     width: u32,
     height: u32,
     total_steps: u32,
+    force_software: bool,
+    out_png: Option<&Path>,
+) -> Result<Fluid3DProbeReport, String> {
+    probe_live_fluid3d_scenario(width, height, total_steps, 0, force_software, out_png)
+}
+
+/// Sonda headless para `LiveFluid3D` con escenario seleccionable (`0`=Nube, `1`=Colisión, `2`=Toro).
+pub fn probe_live_fluid3d_scenario(
+    width: u32,
+    height: u32,
+    total_steps: u32,
+    scenario: u32,
     force_software: bool,
     out_png: Option<&Path>,
 ) -> Result<Fluid3DProbeReport, String> {
@@ -1110,7 +1129,7 @@ pub fn probe_live_fluid3d(
     let cooling = 0.35_f32;
     renderer
         .fluid3d_mut()
-        .reset(&gpu.device, &gpu.queue, 0, spin, gamma);
+        .reset(&gpu.device, &gpu.queue, scenario.min(2), spin, gamma);
 
     let read_state = |renderer: &Renderer| -> Result<(Vec<f32>, f64, f64, usize), String> {
         let [nx, ny, nz] = renderer.fluid3d().dims();
@@ -1209,6 +1228,13 @@ pub fn probe_live_fluid3d(
     u.u_grmhd_enabled = 3.0;
     u.u_grmhd_params = [FLUID3D_R_XY, FLUID3D_R_Z, 0.0, 0.45];
     u.u_grmhd_blend[2] = 0.0;
+    let elev = 9.0_f64.to_radians();
+    let cam_dist = 36.0_f64;
+    let cam_pos = [0.0, cam_dist * elev.cos(), cam_dist * elev.sin()];
+    let basis = look_at(cam_pos, [0.0, 0.0, 0.0], CAM_WORLD_UP)
+        .map_err(|e| format!("look_at fluid3d: {e}"))?;
+    u.u_cam_pos = [cam_pos[0] as f32, cam_pos[1] as f32, cam_pos[2] as f32];
+    u.u_cam_basis = SceneUniforms::pack_basis(&basis);
 
     let mut enc = gpu
         .device
@@ -1249,15 +1275,57 @@ pub fn probe_live_fluid3d(
     let total = (width as usize) * (height as usize);
     let mut lit = 0usize;
     let mut dark = 0usize;
-    for px in img.as_chunks::<4>().0 {
+    let mut sum_w = 0.0_f64;
+    let mut sum_xw = 0.0_f64;
+    let mut sum_yw = 0.0_f64;
+    let mut lit_pts = Vec::new();
+    let mut left_lum = 0.0_f64;
+    let mut right_lum = 0.0_f64;
+    let cxp = width as f64 * 0.5;
+    let cyp = height as f64 * 0.5;
+    let center_radius = (height as f64 * 0.05).max(8.0);
+    let mut center_mean = 0.0_f64;
+    let mut center_max = 0u8;
+    let mut center_n = 0usize;
+    for (idx, px) in img.as_chunks::<4>().0.iter().enumerate() {
         let m = px[0].max(px[1]).max(px[2]);
+        let lum = 0.2126 * f64::from(px[0])
+            + 0.7152 * f64::from(px[1])
+            + 0.0722 * f64::from(px[2]);
+        let x = (idx % width as usize) as f64;
+        let y = (idx / width as usize) as f64;
+        if x < cxp {
+            left_lum += lum;
+        } else {
+            right_lum += lum;
+        }
+        if (x - cxp).powi(2) + (y - cyp).powi(2) <= center_radius * center_radius {
+            center_mean += f64::from(m);
+            center_max = center_max.max(m);
+            center_n += 1;
+        }
         if m > 20 {
             lit += 1;
+            sum_w += lum;
+            sum_xw += x * lum;
+            sum_yw += y * lum;
+            lit_pts.push((x, y, lum));
         }
         if m < 25 {
             dark += 1;
         }
     }
+    center_mean /= center_n.max(1) as f64;
+    let cx = if sum_w > 0.0 { sum_xw / sum_w } else { width as f64 * 0.5 };
+    let cy = if sum_w > 0.0 { sum_yw / sum_w } else { height as f64 * 0.5 };
+    let mut var_x = 0.0_f64;
+    let mut var_y = 0.0_f64;
+    for (x, y, lum) in lit_pts {
+        var_x += lum * (x - cx) * (x - cx);
+        var_y += lum * (y - cy) * (y - cy);
+    }
+    let std_x = if sum_w > 0.0 { (var_x / sum_w).sqrt() } else { 0.0 };
+    let std_y = if sum_w > 0.0 { (var_y / sum_w).sqrt() } else { 0.0 };
     Ok(Fluid3DProbeReport {
         steps_executed: total_steps,
         fluid_time_m: f64::from(dt) * f64::from(total_steps),
@@ -1270,6 +1338,13 @@ pub fn probe_live_fluid3d(
         dark_sky_frac: dark as f64 / total.max(1) as f64,
         black_frac: cap as f64 / total.max(1) as f64,
         lit_pixels: lit,
+        horizontal_std_px: std_x,
+        vertical_std_px: std_y,
+        horizontal_ratio: if std_y > 1e-6 { std_x / std_y } else { 0.0 },
+        center_shadow_mean: center_mean,
+        center_shadow_max: center_max,
+        left_lum,
+        right_lum,
     })
 }
 

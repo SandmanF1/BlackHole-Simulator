@@ -430,7 +430,7 @@ fn analytic_textured_disk_out_73_keeps_full_body_without_hollow_rings() {
 fn live_fluid3d_cloud_evolves_without_nan_and_renders_disk() {
     let dump = std::env::var_os("BH_DUMP_FLUID3D_PNG").map(std::path::PathBuf::from);
     let rep = bh_native::probe::probe_live_fluid3d(640, 480, 120, false, dump.as_deref())
-        .expect("probe_live_fluid3d debe inicializar, ejecutar 120 pasos y renderizar");
+        .expect("probe_live_fluid3d debe inicializar, ejecutar 120 pasos y renderizar a elev=+9°");
     assert!(rep.steps_executed >= 120);
     assert!(
         rep.fluid_time_m > 1.0,
@@ -480,5 +480,24 @@ fn live_fluid3d_cloud_evolves_without_nan_and_renders_disk() {
         (0.01..=0.14).contains(&rep.black_frac),
         "sombra fuera de rango en LiveFluid3D: black_frac={:.4}",
         rep.black_frac
+    );
+    assert!(
+        rep.horizontal_ratio > 1.15 && rep.horizontal_std_px > rep.vertical_std_px,
+        "orientación no horizontal a elev=+9°: std_h={:.2} px, std_v={:.2} px, ratio={:.3}",
+        rep.horizontal_std_px,
+        rep.vertical_std_px,
+        rep.horizontal_ratio
+    );
+    assert!(
+        rep.center_shadow_mean < 3.0 && rep.center_shadow_max <= 8,
+        "niebla residual sobre la sombra central: mean={:.2}, max={} (0..255)",
+        rep.center_shadow_mean,
+        rep.center_shadow_max
+    );
+    assert!(
+        rep.left_lum > rep.right_lum * 1.5,
+        "beaming Doppler invertido o débil (ala izquierda acercándose): left={:.1}, right={:.1}",
+        rep.left_lum,
+        rep.right_lum
     );
 }
