@@ -619,6 +619,90 @@ fn realisticMediumFactor(sp: vec3<f32>, hr: f32, phi: f32, time: f32) -> vec2<f3
   return vec2<f32>(densityMod, emitMod);
 }
 
+// Campo de erosión de alta frecuencia para nubes 3D del disco analítico Texturizado:
+// devuelve (densidad_erosionada, oclusión_de_grietas) a partir de ruido 3D y brazos espirales.
+fn analyticErosionField(p: vec3<f32>, rIn: f32, omR: f32, tPhase: f32, seedOff: f32) -> vec2<f32> {
+  let theta = clamp(omR * tPhase * 0.30, -2.0, 2.0);
+  let cs = cos(theta);
+  let sn = sin(theta);
+  let pr = vec3<f32>(p.x * cs + p.y * sn, -p.x * sn + p.y * cs, p.z)
+    + vec3<f32>(seedOff, -seedOff * 0.73, seedOff * 0.51);
+  let n1 = vnoise3(pr * 1.15 + vec3<f32>(3.7, -6.1, 2.9));
+  let n2 = vnoise3(pr * 2.85 + vec3<f32>(-8.4, 4.9, -5.2));
+  let n3raw = vnoise3(pr * 7.5 + vec3<f32>(11.3, 7.6, -3.1));
+  let n3 = 1.0 - abs(2.0 * n3raw - 1.0);
+  let hr = max(length(p.xy), rIn);
+  let phi = atan2(p.y, p.x);
+  let phiAdv = phi - omR * tPhase;
+  let lnR = log(max(hr / max(rIn, 1.0), 1.0));
+  let arm1 = 0.5 + 0.5 * sin(2.0 * phiAdv + 5.6 * lnR + 1.7 * (n1 - 0.5));
+  let arm2 = 0.5 + 0.5 * sin(3.0 * phiAdv + 9.2 * lnR - 1.3 * (n2 - 0.5));
+  let spiral = 0.62 * arm1 + 0.38 * arm2;
+  let lobes = 0.50 * n1 + 0.32 * n2 + 0.18 * n3;
+  let base = clamp(0.10 + 0.66 * lobes + 0.34 * spiral * lobes + 0.12 * n3, 0.0, 1.0);
+  let erode = clamp(0.22 + 0.40 * (1.0 - n3) + 0.22 * (1.0 - n2), 0.0, 0.86);
+  let eroded = clamp((base - erode) / max(1.0 - erode, 0.08), 0.0, 1.0);
+  let occ = clamp(1.0 - 0.55 * (n3 + 0.7 * (1.0 - n2)), 0.0, 1.0);
+  return vec2<f32>(eroded, occ);
+}
+
+// Medio Texturizado del disco analítico: erosión de alto contraste, núcleo interior sólido,
+// separación emisión/absorción y relieve 3D por derivada direccional de 1 tap hacia el anillo caliente.
+// Devuelve (modulador_absorcion, modulador_emision, factor_relieve).
+fn analyticTexturedMedium(sp: vec3<f32>, hr: f32, phi: f32, time: f32) -> vec3<f32> {
+  let rIn = max(U.uDiskIn, 1.5 * U.uM);
+  let omR = omegaKerrDisk(hr, U.uM, U.uSpin);
+  let tCycle = 240.0;
+  let tNorm = time / tCycle;
+  let u0 = fract(tNorm);
+  let u1 = fract(tNorm + 0.5);
+  let w0 = 1.0 - abs(2.0 * u0 - 1.0);
+  let w1 = 1.0 - w0;
+  let c0 = floor(tNorm) - 8.0 * floor(floor(tNorm) / 8.0);
+  let c1 = floor(tNorm + 0.5) - 8.0 * floor(floor(tNorm + 0.5) / 8.0);
+  let seed0 = c0 * 3.7;
+  let seed1 = c1 * 3.7 + 19.3;
+  let t0 = (u0 - 0.5) * tCycle;
+  let t1 = (u1 - 0.5) * tCycle;
+
+  let f0 = analyticErosionField(sp, rIn, omR, t0, seed0);
+  let f1 = analyticErosionField(sp, rIn, omR, t1, seed1);
+  let eroded = w0 * f0.x + w1 * f1.x;
+  let occ = w0 * f0.y + w1 * f1.y;
+
+  // 1 tap extra de densidad desplazado hacia el anillo caliente interior (relieve / silver lining).
+  let rPeak = 1.361111 * rIn;
+  let coreTarget = vec3<f32>(cos(phi) * rPeak, sin(phi) * rPeak, 0.0);
+  let toCore = coreTarget - sp;
+  let distCore = max(length(toCore), 1.0e-4);
+  let dirCore = toCore / distCore;
+  let delta = min(0.90 * U.uM, max(0.30 * U.uM, 0.22 * distCore));
+  let spS = sp + dirCore * delta;
+  let hrS = max(length(spS.xy), rIn);
+  let phiS = atan2(spS.y, spS.x);
+  let omS = omegaKerrDisk(hrS, U.uM, U.uSpin);
+  let g0 = analyticErosionField(spS, rIn, omS, t0, seed0);
+  let g1 = analyticErosionField(spS, rIn, omS, t1, seed1);
+  let erodedShift = w0 * g0.x + w1 * g1.x;
+  let litEdge = clamp(eroded - erodedShift, 0.0, 1.0);
+  let shadeEdge = clamp(erodedShift - eroded, 0.0, 1.0);
+  let relief = clamp(1.0 + 1.55 * litEdge - 0.62 * shadeEdge, 0.14, 2.4);
+
+  let outerMix = smoothstep(8.0 * U.uM, 13.0 * U.uM, hr);
+  let outerAbs = clamp(0.16 + 2.15 * eroded + 0.40 * occ, 0.10, 2.6);
+  let absMod = mix(1.0 + 0.18 * eroded, outerAbs, outerMix);
+  let coreEmit = 1.05 + 0.30 * eroded;
+  let hotFilament = smoothstep(0.42, 0.92, eroded * (0.60 + 0.40 * (1.0 - occ)));
+  let outerEmit = clamp(0.08 + 1.05 * eroded * hotFilament + 0.35 * eroded, 0.0, 1.9);
+  let baseEmit = mix(coreEmit, outerEmit, outerMix);
+  let emitMod = clamp(
+    baseEmit * mix(1.0, 0.85 + 0.25 * eroded, outerMix) * relief,
+    0.06,
+    3.0,
+  );
+  return vec3<f32>(absMod, emitMod, relief);
+}
+
 // Separación ciencia / arte:
 // - styleId == 0.0: Planck científico estándar.
 // - styleId == 1.0: Medio texturizado realista (conserva 100% color físico Planck, solo añade textura/opacidad).
@@ -816,15 +900,11 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
       // Disco apagado (lente gravitacional pura / anillos de Einstein): saltar evaluación del medio
     } else if (U.uGrmhdEnabled > 0.5 && U.uGrmhdEnabled < 1.5) {
       inMedium = r >= U.uGrmhdParams.x - 1.0 && r <= U.uGrmhdParams.y + 1.0 && abs(pos.z) < 0.85 * r;
-    } else if (U.uGrmhdEnabled > 1.5 && U.uGrmhdEnabled < 2.5) {
+    } else if (U.uGrmhdEnabled > 1.5) {
       let fluidHR = clamp(select(U.uGrmhdBlend.w, 0.025, U.uGrmhdBlend.w <= 0.001), 0.008, 0.55);
       let rMinEnv = max(U.uGrmhdParams.x, U.uHorizonR * 1.02) * 0.90;
       let rMaxEnv = max(U.uGrmhdParams.y, 28.0 * U.uM) + 1.5 * U.uM;
       inMedium = abs(pos.z) < max(2.0 * U.uM, 3.6 * fluidHR * r) && r >= rMinEnv && r <= rMaxEnv;
-    } else if (U.uGrmhdEnabled > 2.5) {
-      let rxyF3 = max(select(28.0 * U.uM, U.uGrmhdParams.x, U.uGrmhdParams.x > 1.0), 1.0);
-      let rzF3 = max(select(10.0 * U.uM, U.uGrmhdParams.y, U.uGrmhdParams.y > 0.1), 0.1);
-      inMedium = abs(pos.x) <= rxyF3 && abs(pos.y) <= rxyF3 && abs(pos.z) <= rzF3;
     } else {
       inMedium = abs(pos.z) < 1.6 && r >= U.uDiskIn - 1.0 && r <= U.uDiskOut + 1.5;
     }
@@ -851,8 +931,6 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
     }
     if (U.uGrmhdEnabled > 0.5 && U.uGrmhdEnabled < 1.5 && r > 8.0 * U.uM) {
       dtBase = clamp(0.08 * r, 0.02, 1.15);
-    } else if (U.uGrmhdEnabled > 2.5) {
-      dtBase = min(dtBase, clamp(0.030 * r, 0.015, 0.42));
     } else if (inJet && !inMedium && r > 10.0 * U.uM) {
       // Embudo lejano del jet (r > 10 M): paso adaptativo más largo conservando precisión parabólica
       dtBase = clamp(0.085 * r, 0.50, 1.45);
@@ -1014,80 +1092,6 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
           }
         }
       }
-    } else if (U.uGrmhdEnabled > 2.5) {
-      // Modo LiveFluid3D: medio volumétrico físico 100% muestreado de la grilla 3D simulada
-      // (canal A: rho, T_eff, vx, vy; canal B: vz, tracer). Cero ruido procedural añadido.
-      // Contrato de ejes auditado: +Z es el eje de espín (plano ecuatorial XY, igual que
-      // Analítico/GRMHD); muestreo (x,y,z) -> (u,v,w) y vFluid en el mismo sistema que el mundo.
-      let rxyF3 = max(select(28.0 * U.uM, U.uGrmhdParams.x, U.uGrmhdParams.x > 1.0), 1.0);
-      let rzF3 = max(select(10.0 * U.uM, U.uGrmhdParams.y, U.uGrmhdParams.y > 0.1), 0.1);
-      let segVec3D = pos - pPrev;
-      let ds3D = length(segVec3D);
-      if (trans > 0.001 && ds3D > 1e-5) {
-        let jit3D = ign(glFrag + vec2<f32>(f32(i) * 1.37, 23.9));
-        let sp = mix(pPrev, pos, jit3D);
-        let uvw = vec3<f32>(
-          sp.x / (2.0 * rxyF3) + 0.5,
-          sp.y / (2.0 * rxyF3) + 0.5,
-          sp.z / (2.0 * rzF3) + 0.5,
-        );
-        if (all(uvw >= vec3<f32>(0.0)) && all(uvw <= vec3<f32>(1.0))) {
-          let voxA = textureSampleLevel(uGrmhdVolA, uGrmhdSamp, uvw, 0.0);
-          let voxB = textureSampleLevel(uGrmhdVolB, uGrmhdSamp, uvw, 0.0);
-          let rho = max(voxA.r, 0.0);
-          // Umbral suave de densidad mínima: elimina niebla numérica del fondo (rho ~ 1e-5..1e-2)
-          // antes de que contribuya a emisión/absorción, preservando filamentos densos reales.
-          let rhoCut = 0.012;
-          let rhoGate = smoothstep(rhoCut * 0.75, rhoCut * 2.5, rho);
-          if (rhoGate > 0.01) {
-            let rhoEff = rho * rhoGate;
-            let tSim = max(voxA.g, 300.0);
-            let vFluid = vec3<f32>(voxA.b, voxA.a, voxB.r);
-            let tracer = clamp(voxB.g, 0.0, 1.0);
-            let beta2 = min(dot(vFluid, vFluid), 0.85);
-            let gamma = inverseSqrt(max(1.0 - beta2, 0.05));
-            let nDir = vel / max(length(vel), 1e-6);
-            let rr3 = max(length(sp), U.uHorizonR * 1.02);
-            let gGrav3 = sqrt(max(1.0 - 2.0 * U.uM / rr3, 0.05));
-            let g3 = clamp(gGrav3 / (gamma * max(1.0 + dot(nDir, vFluid), 0.15)), 0.10, 3.8);
-            let col = planckBand(max(g3 * tSim, 300.0));
-            let g2 = g3 * g3;
-            let g4 = g2 * g2;
-            // Auto-sombreado barato: 3 muestras cortas de densidad hacia la zona caliente interior.
-            let inward = -sp / max(length(sp), 1e-4);
-            var tauShadow = 0.0;
-            for (var j: i32 = 0; j < 3; j = j + 1) {
-              let qs = sp + inward * (0.55 + 0.55 * f32(j));
-              let uvs = vec3<f32>(
-                qs.x / (2.0 * rxyF3) + 0.5,
-                qs.y / (2.0 * rxyF3) + 0.5,
-                qs.z / (2.0 * rzF3) + 0.5,
-              );
-              if (all(uvs >= vec3<f32>(0.0)) && all(uvs <= vec3<f32>(1.0))) {
-                let rSh = max(textureSampleLevel(uGrmhdVolA, uGrmhdSamp, uvs, 0.0).r - rhoCut, 0.0);
-                tauShadow += rSh;
-              }
-            }
-            let opac3 = clamp(U.uGrmhdParams.w, 0.02, 2.5);
-            // Separación térmica/absorción: gas caliente comprimido emite (T ≳ 5000 K);
-            // nudos densos fríos (tracer alto, T baja) aumentan la opacidad y bloquean luz.
-            let cold3 = clamp((4200.0 - tSim) / 2800.0, 0.0, 1.0);
-            let hot3 = clamp((tSim - 1200.0) / 5000.0, 0.0, 2.5);
-            let opacFactor = 1.0 + 2.5 * cold3 + 1.4 * tracer * cold3;
-            let dTau = min(opac3 * rhoEff * rhoEff * opacFactor * 0.16 * ds3D, 8.0);
-            let shadow = mix(0.28, 1.0, exp(-tauShadow * opac3 * 0.35));
-            let thermal = 0.04 + 0.45 * hot3 + 1.1 * hot3 * hot3;
-            let styleIdF3 = select(0.0, 2.0, U.uGrmhdBlend.z > 1.5);
-            let em = min(
-              applyGasStyle(col, g4 * thermal * shadow * U.uDiskGain * 1.05, styleIdF3),
-              vec3<f32>(250.0),
-            );
-            let absorbed = 1.0 - exp(-dTau);
-            diskAcc += em * absorbed * trans;
-            trans *= exp(-dTau);
-          }
-        }
-      }
     } else if (U.uGrmhdEnabled > 1.5) {
       // Modo LiveFluid2D: malla polar dinámica [rMinF, rMaxF] llegando hasta r_min_grid = 1.05 * r_+
       // (plunging region) sin doble desvanecimiento en ISCO y con opacidad interna recalibrada.
@@ -1207,7 +1211,11 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
         let emRaw = diskEmit(sp, vel, cv.z, U.uM, U.uDiskIn, U.uDiskOut, U.uTime, U.uDiskTemp, U.uDiskGain, ds, rho, hs);
         let styleId = U.uGrmhdBlend.z;
         let isTextured = styleId > 0.5 && styleId < 1.5;
-        let med = select(vec2<f32>(1.0, 1.0), realisticMediumFactor(sp, hr, atan2(sp.y, sp.x), U.uTime), isTextured);
+        var med = vec2<f32>(1.0, 1.0);
+        if (isTextured) {
+          let tm = analyticTexturedMedium(sp, hr, atan2(sp.y, sp.x), U.uTime);
+          med = tm.xy;
+        }
         let em = select(
           applyGasStyle(emRaw / max(length(emRaw), 1e-4), length(emRaw) * med.y, styleId),
           emRaw * med.y,

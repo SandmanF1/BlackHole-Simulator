@@ -7,7 +7,6 @@ use bh_physics::spectrum::{build_planck_lut_rgba32f, PLANCK_LUT_SIZE};
 use bytemuck::{bytes_of, cast_slice};
 
 use crate::fluid2d::Fluid2DSolver;
-use crate::fluid3d::Fluid3DSolver;
 use crate::shaders::{BLUR_WGSL, BRIGHT_WGSL, COMPOSE_WGSL, FFX_DENOISE_WGSL, SCENE_WGSL};
 use crate::star_catalog::{BhCatHeader, StarCatalog};
 use crate::uniforms::{
@@ -146,54 +145,6 @@ pub fn encode_readback(
     }
 }
 
-/// Graba `copy_texture_to_buffer` de una textura 3D hacia un staging buffer `MAP_READ`.
-pub fn encode_readback_3d(
-    device: &wgpu::Device,
-    encoder: &mut wgpu::CommandEncoder,
-    texture: &wgpu::Texture,
-    width: u32,
-    height: u32,
-    depth: u32,
-    bytes_per_texel: u32,
-) -> ReadbackBuffer {
-    let bytes_per_row = aligned_bytes_per_row(width, bytes_per_texel);
-    let size = u64::from(bytes_per_row) * u64::from(height) * u64::from(depth);
-    let buffer = device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("bh-readback3d-staging"),
-        size,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    encoder.copy_texture_to_buffer(
-        wgpu::TexelCopyTextureInfo {
-            texture,
-            mip_level: 0,
-            origin: wgpu::Origin3d::ZERO,
-            aspect: wgpu::TextureAspect::All,
-        },
-        wgpu::TexelCopyBufferInfo {
-            buffer: &buffer,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(bytes_per_row),
-                rows_per_image: Some(height),
-            },
-        },
-        wgpu::Extent3d {
-            width,
-            height,
-            depth_or_array_layers: depth,
-        },
-    );
-    ReadbackBuffer {
-        buffer,
-        width,
-        height: height * depth,
-        bytes_per_texel,
-        bytes_per_row,
-    }
-}
-
 struct Targets {
     width: u32,
     height: u32,
@@ -239,12 +190,10 @@ pub struct Renderer {
     grmhd_sampler: wgpu::Sampler,
     grmhd_header: BhVolHeader,
     fluid2d: Fluid2DSolver,
-    fluid3d: Fluid3DSolver,
     star_cells_buf: wgpu::Buffer,
     star_records_buf: wgpu::Buffer,
     star_cat_header: BhCatHeader,
     scene_bg: wgpu::BindGroup,
-    scene_bg_fluid3d: wgpu::BindGroup,
     targets: Targets,
 }
 
@@ -436,7 +385,6 @@ impl Renderer {
         let (grmhd_vol_b_tex, grmhd_vol_b_view) =
             Self::create_grmhd_texture(device, queue, &default_vol, "bh-grmhd-vol-b");
         let fluid2d = Fluid2DSolver::new(device, queue);
-        let fluid3d = Fluid3DSolver::new(device, queue);
         let default_cat = StarCatalog::builtin_fallback();
         let star_cat_header = default_cat.header;
         let (star_cells_buf, star_records_buf) =
@@ -450,20 +398,6 @@ impl Renderer {
             &grmhd_vol_a_view,
             &grmhd_vol_b_view,
             &grmhd_sampler,
-            fluid2d.view(),
-            fluid2d.sampler(),
-            &star_cells_buf,
-            &star_records_buf,
-        );
-        let (f3_vol_a, f3_vol_b) = fluid3d.packed_views();
-        let scene_bg_fluid3d = Self::build_scene_bind_group(
-            device,
-            &scene_pipeline,
-            &scene_buf,
-            &planck_lut_view,
-            f3_vol_a,
-            f3_vol_b,
-            fluid3d.sampler(),
             fluid2d.view(),
             fluid2d.sampler(),
             &star_cells_buf,
@@ -512,12 +446,10 @@ impl Renderer {
             grmhd_sampler,
             grmhd_header,
             fluid2d,
-            fluid3d,
             star_cells_buf,
             star_records_buf,
             star_cat_header,
             scene_bg,
-            scene_bg_fluid3d,
             targets,
         }
     }
@@ -658,60 +590,6 @@ impl Renderer {
         &self.fluid2d
     }
 
-    /// Acceso al solver hidrodinámico 3D en compute shaders (`LiveFluid3D`).
-    pub fn fluid3d(&self) -> &Fluid3DSolver {
-        &self.fluid3d
-    }
-
-    /// Acceso mutable al solver hidrodinámico 3D (`reset`/`step`/`pack`).
-    pub fn fluid3d_mut(&mut self) -> &mut Fluid3DSolver {
-        &mut self.fluid3d
-    }
-
-    /// Reconstruye los bind groups de escena (GRMHD y Fluido 3D) con los recursos actuales.
-    fn rebuild_scene_bind_groups(&mut self, device: &wgpu::Device) {
-        let bg = Self::build_scene_bind_group(
-            device,
-            &self.scene_pipeline,
-            &self.scene_buf,
-            &self.planck_lut_view,
-            &self.grmhd_vol_a_view,
-            &self.grmhd_vol_b_view,
-            &self.grmhd_sampler,
-            self.fluid2d.view(),
-            self.fluid2d.sampler(),
-            &self.star_cells_buf,
-            &self.star_records_buf,
-        );
-        let bg3 = {
-            let (f3_va, f3_vb) = self.fluid3d.packed_views();
-            Self::build_scene_bind_group(
-                device,
-                &self.scene_pipeline,
-                &self.scene_buf,
-                &self.planck_lut_view,
-                f3_va,
-                f3_vb,
-                self.fluid3d.sampler(),
-                self.fluid2d.view(),
-                self.fluid2d.sampler(),
-                &self.star_cells_buf,
-                &self.star_records_buf,
-            )
-        };
-        self.scene_bg = bg;
-        self.scene_bg_fluid3d = bg3;
-    }
-
-    /// Ajusta la resolución del solver de Fluido 3D si cambió, recreando sus texturas y bind group.
-    pub fn ensure_fluid3d_resolution(&mut self, device: &wgpu::Device, dims: [u32; 3]) {
-        if self.fluid3d.dims() == dims {
-            return;
-        }
-        self.fluid3d.set_resolution(device, dims);
-        self.rebuild_scene_bind_groups(device);
-    }
-
     /// Sube un par de snapshots `(vol_a, vol_b)` para interpolación advectada 4D en GPU.
     /// Solo debe invocarse cuando cambian los índices de frame `(idx_a, idx_b)`.
     pub fn upload_grmhd_pair(
@@ -723,12 +601,24 @@ impl Renderer {
     ) {
         let (tex_a, view_a) = Self::create_grmhd_texture(device, queue, vol_a, "bh-grmhd-vol-a");
         let (tex_b, view_b) = Self::create_grmhd_texture(device, queue, vol_b, "bh-grmhd-vol-b");
+        self.scene_bg = Self::build_scene_bind_group(
+            device,
+            &self.scene_pipeline,
+            &self.scene_buf,
+            &self.planck_lut_view,
+            &view_a,
+            &view_b,
+            &self.grmhd_sampler,
+            self.fluid2d.view(),
+            self.fluid2d.sampler(),
+            &self.star_cells_buf,
+            &self.star_records_buf,
+        );
         self._grmhd_vol_a_tex = tex_a;
         self.grmhd_vol_a_view = view_a;
         self._grmhd_vol_b_tex = tex_b;
         self.grmhd_vol_b_view = view_b;
         self.grmhd_header = vol_a.header;
-        self.rebuild_scene_bind_groups(device);
     }
 
     /// Sube un catálogo estelar `.bhcat` (`BHCAT001`) a GPU y reconstruye el bind group de escena.
@@ -739,10 +629,22 @@ impl Renderer {
         catalog: &StarCatalog,
     ) {
         let (cells_buf, stars_buf) = Self::create_star_catalog_buffers(device, queue, catalog);
+        self.scene_bg = Self::build_scene_bind_group(
+            device,
+            &self.scene_pipeline,
+            &self.scene_buf,
+            &self.planck_lut_view,
+            &self.grmhd_vol_a_view,
+            &self.grmhd_vol_b_view,
+            &self.grmhd_sampler,
+            self.fluid2d.view(),
+            self.fluid2d.sampler(),
+            &cells_buf,
+            &stars_buf,
+        );
         self.star_cells_buf = cells_buf;
         self.star_records_buf = stars_buf;
         self.star_cat_header = catalog.header;
-        self.rebuild_scene_bind_groups(device);
     }
 
     /// Cabecera del catálogo estelar actualmente cargado en GPU.
@@ -1073,17 +975,12 @@ impl Renderer {
         queue.write_buffer(&self.compose_buf, 0, bytes_of(&compose_u));
 
         // 1. Escena HDR (rgba16float)
-        let scene_bg = if scene_u.u_grmhd_enabled > 2.5 {
-            &self.scene_bg_fluid3d
-        } else {
-            &self.scene_bg
-        };
         Self::run_pass(
             encoder,
             "bh-pass-scene",
             &self.targets.scene_view,
             &self.scene_pipeline,
-            scene_bg,
+            &self.scene_bg,
             true,
         );
         // 1b. AMD FidelityFX™ Spatio-Temporal Ray Denoiser (o passthrough exacto si u_enable == 0)

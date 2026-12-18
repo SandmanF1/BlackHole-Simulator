@@ -424,80 +424,19 @@ fn analytic_textured_disk_out_73_keeps_full_body_without_hollow_rings() {
         rep.planck_mean_lum,
         rep.textured_mean_lum
     );
-}
-
-#[test]
-fn live_fluid3d_cloud_evolves_without_nan_and_renders_disk() {
-    let dump = std::env::var_os("BH_DUMP_FLUID3D_PNG").map(std::path::PathBuf::from);
-    let rep = bh_native::probe::probe_live_fluid3d(640, 480, 120, false, dump.as_deref())
-        .expect("probe_live_fluid3d debe inicializar, ejecutar 120 pasos y renderizar a elev=+9°");
-    assert!(rep.steps_executed >= 120);
     assert!(
-        rep.fluid_time_m > 1.0,
-        "tiempo simulado de fluido 3D demasiado bajo: {:.3} M",
-        rep.fluid_time_m
+        rep.textured_outer_contrast > 5.0 && rep.textured_dark_valley_frac > 0.20,
+        "contraste de relieve insuficiente en Analítico → Texturizado: p90/p20={:.2}, valles_oscuros={:.3}",
+        rep.textured_outer_contrast,
+        rep.textured_dark_valley_frac
     );
     assert_eq!(
-        rep.fluid_non_finite_cells, 0,
-        "celdas NaN/Inf en malla 3D del solver"
-    );
-    assert_eq!(
-        rep.scene_non_finite_pixels, 0,
-        "NaN/Inf detectados en render de LiveFluid3D"
+        rep.textured_view_non_finite, 0,
+        "NaN/Inf detectados en vista normal Analítico → Texturizado"
     );
     assert!(
-        rep.mass_initial > 10.0,
-        "masa inicial de la nube 3D demasiado baja: {:.3}",
-        rep.mass_initial
-    );
-    assert!(
-        rep.mass_final > rep.mass_initial * 0.20 && rep.mass_final < rep.mass_initial * 2.0,
-        "masa fuera de banda física tras 120 pasos: M0={:.3}, M1={:.3}",
-        rep.mass_initial,
-        rep.mass_final
-    );
-    assert!(
-        rep.mass_inner_final > 5.0,
-        "no hay masa real alrededor de la sombra tras 120 pasos: {:.3}",
-        rep.mass_inner_final
-    );
-    assert!(
-        rep.state_diff_l1 > 1.0,
-        "el estado conservativo 3D no evolucionó respecto a t=0: L1={:.4}",
-        rep.state_diff_l1
-    );
-    assert!(
-        rep.lit_pixels > 500,
-        "emisión 3D demasiado baja alrededor de la sombra: {} px",
-        rep.lit_pixels
-    );
-    assert!(
-        rep.dark_sky_frac > 0.30,
-        "fondo oscuro de cielo perdido en LiveFluid3D: dark_sky_frac={:.4}",
-        rep.dark_sky_frac
-    );
-    assert!(
-        (0.01..=0.14).contains(&rep.black_frac),
-        "sombra fuera de rango en LiveFluid3D: black_frac={:.4}",
-        rep.black_frac
-    );
-    assert!(
-        rep.horizontal_ratio > 1.15 && rep.horizontal_std_px > rep.vertical_std_px,
-        "orientación no horizontal a elev=+9°: std_h={:.2} px, std_v={:.2} px, ratio={:.3}",
-        rep.horizontal_std_px,
-        rep.vertical_std_px,
-        rep.horizontal_ratio
-    );
-    assert!(
-        rep.center_shadow_mean < 3.0 && rep.center_shadow_max <= 8,
-        "niebla residual sobre la sombra central: mean={:.2}, max={} (0..255)",
-        rep.center_shadow_mean,
-        rep.center_shadow_max
-    );
-    assert!(
-        rep.left_lum > rep.right_lum * 1.5,
-        "beaming Doppler invertido o débil (ala izquierda acercándose): left={:.1}, right={:.1}",
-        rep.left_lum,
-        rep.right_lum
+        (0.01..=0.14).contains(&rep.textured_shadow_black_frac),
+        "sombra fuera de rango en Analítico → Texturizado: black_frac={:.4}",
+        rep.textured_shadow_black_frac
     );
 }

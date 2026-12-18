@@ -115,8 +115,8 @@ mod tests {
     fn wasm_bridge_smoke_links_core_crates() {
         let (metric, cfg, n_shaders) = wasm_bridge_smoke();
         assert_eq!(metric.mass, cfg.mass);
-        assert_eq!(n_shaders, 7);
-        assert_eq!(bh_web_shader_count(), 7);
+        assert_eq!(n_shaders, 6);
+        assert_eq!(bh_web_shader_count(), 6);
         assert_eq!(bh_web_scene_uniforms_size(), 240);
     }
 
