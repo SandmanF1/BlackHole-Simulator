@@ -13,6 +13,7 @@ members = [
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
+authors = ["Favián M. Ramírez E. (SandmanF1) <favianramirez2@hotmail.com>"]
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]

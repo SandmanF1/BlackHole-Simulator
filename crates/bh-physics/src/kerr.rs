@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Núcleo analítico Kerr en Boyer–Lindquist (plano ecuatorial) — port exacto de `src/physics/kerr.js`.
 //!
 //! Unidades geométricas `G = c = 1`, `a* ∈ [0, KERR_A_STAR_MAX]`, `a = a*·M`.
@@ -122,6 +138,7 @@ pub fn disk_utau_kerr(r: f64, a_star: f64, m: f64) -> PhysicsResult<f64> {
 }
 
 /// Factor relativista completo del emisor hacia observador estático en el infinito.
+// Hecho por Favián M. Ramírez E. - 201810309
 pub fn disk_g_factor_kerr(r: f64, a_star: f64, m: f64, b: f64) -> PhysicsResult<f64> {
     assert_a_star(a_star)?;
     assert_positive_m(m)?;

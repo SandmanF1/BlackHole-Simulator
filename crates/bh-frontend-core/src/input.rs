@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Estado de entrada (teclado + ratón) y generación pura de `ControlFrame`
 //! para nave y cámara (evolución de `input` en `wasm/frontend/src/lib.rs`).
 
@@ -9,6 +25,7 @@ use crate::keymap::{AxisName, EdgeAction, Keymap};
 
 /// Frame de control consolidado para un tick (nave + cámara + acciones edge).
 #[derive(Debug, Clone, Default, PartialEq)]
+// Hecho por Favián M. Ramírez E. - 201810309
 pub struct ControlFrame {
     pub thrust_forward: f64,
     pub thrust_left: f64,

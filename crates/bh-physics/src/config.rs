@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Constantes físicas, de simulación, render, disco, audio, cámara y CODATA
 //! (port exacto de `src/physics/config.js`).
 
@@ -144,6 +160,7 @@ pub const DOPPLER_SIGMA: f64 = 0.06;
 /// `DISK_H_SCALE * sqrt(DISK_OUTER_R / DISK_INNER_R) * 3.5` = `0.3 * 2.0 * 3.5`.
 pub const DISK_ZMAX: f64 = 2.1;
 
+// Hecho por Favián M. Ramírez E. - 201810309
 pub const PARTICLE_SCALE: f64 = 2.5;
 pub const PARTICLE_OCC: f64 = 0.06;
 pub const PARTICLE_RADIUS: f64 = 0.42;

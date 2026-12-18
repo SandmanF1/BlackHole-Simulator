@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Solver hidrodinámico compresible 2D en GPU vía Compute Shaders WGSL (`LiveFluid2D`, R7.7).
 //!
 //! 100% agnóstico a plataforma (`wasm32`-safe): usa texturas `Rgba16Float` (`256×256`)
@@ -10,6 +26,7 @@ use bytemuck::{bytes_of, cast_slice, Pod, Zeroable};
 use crate::shaders::FLUID2D_STEP_WGSL;
 
 /// Resolución de la malla polar `(N_r, N_φ)` del solver 2D.
+// Hecho por Favián M. Ramírez E. - 201810309
 pub const FLUID2D_DIM: u32 = 256;
 
 /// Radio interior y exterior de la malla polar logarítmica (`r_g`).

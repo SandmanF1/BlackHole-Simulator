@@ -83,9 +83,9 @@ BlackHole/
 ├── tools/                  # Cargo wrapper and offline helpers
 ├── Documentación.html      # Interactive technical documentation portal
 ├── Cargo.toml              # Workspace manifest (GPL-3.0-or-later)
-├── LICENSE                 # GNU General Public License v3.0
 ├── README.md               # English README
-└── README.es.md            # Spanish README
+├── README.es.md            # Spanish README
+├── LICENSE                 # GNU General Public License v3.0
 ```
 
 ## Technical Documentation
@@ -94,4 +94,8 @@ Open [`Documentación.html`](./Documentación.html) directly in a browser (100% 
 
 ## License
 
-This project is free software licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)** — see [`LICENSE`](./LICENSE) for details.
+Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1).
+
+This project is free software licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)**. See [`LICENSE`](./LICENSE) for details.
+
+This program is distributed in the hope that it will be useful, but **WITHOUT ANY WARRANTY**; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details.

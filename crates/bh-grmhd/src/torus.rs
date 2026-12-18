@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Generador analítico determinista de toro magnetizado Fishbone–Moncrief (1976)
 //! en métrica de Kerr (Boyer–Lindquist) con campo magnético solenoidal (`∇·B ≈ 0`).
 //!
@@ -139,6 +155,7 @@ impl GrmhdPreset {
 
 /// Genera una secuencia determinista 4D de larga duración (`16 frames × 200 M = 3200 M`, malla `48×32×32`)
 /// para observar tanto la formación MRI como el régimen estacionario turbulento durante `> 2000 M`.
+// Hecho por Favián M. Ramírez E. - 201810309
 pub fn generate_grmhd_preset_sequence(
     preset: GrmhdPreset,
 ) -> Result<crate::sequence::BhVolSequence, String> {

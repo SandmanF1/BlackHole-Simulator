@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Sonda headless `wgpu` para paridad visual contra la baseline 780×580
 //! (`frac ≈ 0.0401`, borde `[324, 455]`, disco `0.5380`, spin ratio `3.58`) y exportación PNG.
 
@@ -53,6 +69,7 @@ pub struct HeadlessGpu {
 }
 
 /// Inicializa un dispositivo `wgpu` headless (Vulkan nativo por defecto; fallback software si se solicita o falla hardware).
+// Hecho por Favián M. Ramírez E. - 201810309
 pub fn init_headless_gpu(force_software: bool) -> Result<HeadlessGpu, String> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
     let adapter = if force_software {

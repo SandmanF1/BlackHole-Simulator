@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Aplicación nativa interactiva (`winit 0.30` + `wgpu 30` + `egui-wgpu 0.38` + `egui-winit 0.38`).
 //!
 //! Conecta `bh-physics` + `bh-render` + `bh-frontend-core` con ventana interactiva,
@@ -224,6 +240,7 @@ enum PanelTab {
     Presets,
 }
 
+// Hecho por Favián M. Ramírez E. - 201810309
 struct InteractiveApp {
     gpu: Option<GpuWindowState>,
     sim: Sim,
@@ -3449,6 +3466,12 @@ fn show_help_window(ctx: &egui::Context, open: &mut bool) {
                 ui.label("- Clic derecho en el visor: fijar sonda de parámetros locales (o exactos f64 en Prerenderizado).");
                 ui.label("- Teclas: C cambia cámara, P pausa, R reinicia, 1–4 presets, L lente, G gravedad, O overlays, F1 panel, F2 esta ayuda.");
                 ui.label("- Nave: W/S/A/D propulsión, Espacio/X vertical, flechas yaw/pitch, Shift freno. En cámara libre las flechas también orientan.");
+                ui.add_space(6.0);
+                ui.strong("Acerca de");
+                ui.label("BlackHole/Alone — Simulador relativista de agujeros negros y discos de acreción.");
+                ui.label("Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1) <favianramirez2@hotmail.com>.");
+                ui.label("Licencia: GNU General Public License v3.0 o posterior (GPL-3.0-or-later).");
+                ui.label("Este programa se entrega SIN GARANTÍA; ni siquiera la garantía implícita de COMERCIABILIDAD o IDONEIDAD PARA UN PROPÓSITO PARTICULAR. Consulta LICENSE o <https://www.gnu.org/licenses/>.");
             });
         });
 }

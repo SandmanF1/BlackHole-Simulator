@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 // Solver hidrodinámico compresible 2D de 2.º orden espacial (MUSCL + limitador MC + flujos HLLE)
 // en malla polar logarítmica (r, φ) con potencial efectivo de Kerr, α-viscosidad Shakura–Sunyaev,
 // enfriamiento radiativo físico T^4 (SIN relajación artificial a perfiles de equilibrio en el interior),
@@ -93,6 +109,7 @@ fn hlle(qL: vec3<f32>, fL: vec3<f32>, qR: vec3<f32>, fR: vec3<f32>, vL: f32, csL
   return (sR * fL - sL * fR + sL * sR * (qR - qL)) / denom;
 }
 
+// Hecho por Favián M. Ramírez E. - 201810309
 fn hlleScalar(qL: f32, fL: f32, qR: f32, fR: f32, vL: f32, csL: f32, vR: f32, csR: f32) -> f32 {
   let sL = min(min(vL - csL, vR - csR), 0.0);
   let sR = max(max(vL + csL, vR + csR), 0.0);

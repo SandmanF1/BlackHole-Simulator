@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Puente binario mínimo `wasm32-unknown-unknown` (hito R8.1).
 //!
 //! Expone contratos `#[repr(C)]` + ABI C mínima sobre `bh-physics`, `bh-render`,
@@ -44,6 +60,7 @@ pub fn metric_summary(spin_a: f64, m: f64) -> WebMetricSummary {
 }
 
 /// Serializa `SceneUniforms` (240 bytes exactos) listo para escribir en `GPUBuffer` de WebGPU.
+// Hecho por Favián M. Ramírez E. - 201810309
 pub fn scene_uniforms_bytes(width: u32, height: u32, spin_a: f32, time_m: f32) -> [u8; 240] {
     let mut u = SceneUniforms::default_for_resolution(width.max(1), height.max(1));
     let a = f64::from(spin_a.clamp(0.0, 0.998));

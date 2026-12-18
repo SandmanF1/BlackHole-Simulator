@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Geodésicas exactas 3D en métrica de Kerr en coordenadas de Boyer–Lindquist $(t, r, \theta, \phi)$
 //! con constantes de Carter $(E, L_z, Q)$ y tiempo de Mino $d\tilde{\lambda} = d\lambda / \Sigma$ (R5.1).
 //!
@@ -307,6 +323,7 @@ pub fn init_null_ray_from_tetrad(
 
 /// Conversión de Boyer–Lindquist $(r, \theta, \phi)$ a cartesianas esferoidales oblatas $(x, y, z)$.
 #[inline]
+// Hecho por Favián M. Ramírez E. - 201810309
 pub fn bl_to_cartesian(r: f64, theta: f64, phi: f64, a: f64) -> [f64; 3] {
     let rho = (r * r + a * a).sqrt();
     let sin_t = theta.sin();

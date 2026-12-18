@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Referencia física de color de cuerpo negro por banda visible
 //! (port exacto de `src/physics/spectrum.js`).
 
@@ -76,6 +92,7 @@ pub fn xyz_to_linear_srgb(xyz: [f64; 3]) -> [f64; 3] {
 }
 
 /// sRGB lineal normalizado por el máximo (hue puro; default `n = 400`).
+// Hecho por Favián M. Ramírez E. - 201810309
 pub fn planck_band_rgb(temp_k: f64, n: usize) -> [f64; 3] {
     let rgb = xyz_to_linear_srgb(planck_band_xyz(temp_k, n));
     let m = rgb[0].max(rgb[1]).max(rgb[2]).max(1e-12);

@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Suite de validación numérica de referencia (R4.2):
 //! - Orden de convergencia RK4 ($\Delta\lambda \to \Delta\lambda/2 \to \Delta\lambda/4$).
 //! - Deriva de condición nula $g_{\mu\nu}k^\mu k^\nu = 0$ ($C = \dot{r}^2 - \tilde{R}/r^4$).
@@ -88,6 +104,7 @@ pub fn photon_convergence_study() -> ConvergenceReport {
 }
 
 /// Mide la deriva máxima de la condición nula $C = \dot{r}^2 - \tilde{R}(r)/r^4$ en Kerr ecuatorial.
+// Hecho por Favián M. Ramírez E. - 201810309
 pub fn kerr_null_condition_drift(a_star: f64, lam: f64, r0: f64, dt: f64, steps: usize) -> NullDriftReport {
     let a = a_of(a_star, M).unwrap();
     let r_h = kerr_horizon_r(a_star, M).unwrap();

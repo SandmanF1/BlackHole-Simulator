@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 struct SceneUniforms {
   uCamPos: vec3<f32>,
   uCamBasis: mat3x3<f32>,
@@ -485,6 +501,7 @@ fn jetRadiusAtZ(absZ: f32, openAngle: f32) -> f32 {
 // - Embudo parabólico anclado a ~0.92 r_+ con vaina hueca (limb-brightened sheath).
 // - Rampa física de lanzamiento/aceleración (1.3 r_+ -> 4.5 r_+) + redshift gravitacional g_grav en la base.
 // - Espectro sincrotrón físico en el visible (azul-blanco frío tipo M87* -> blanco-cian con beaming alto).
+// Hecho por Favián M. Ramírez E. - 201810309
 fn evalRelativisticJet(sp: vec3<f32>, rayVel: vec3<f32>, ds: f32) -> vec4<f32> {
   let absZ = abs(sp.z);
   let zBase = max(U.uHorizonR * 1.25, 1.45 * U.uM);
@@ -1454,4 +1471,3 @@ fn traceRay(fragXY: vec2<f32>) -> vec4<f32> {
   let invN = 1.0 / f32(nSamp);
   return vec4<f32>(sumRgb * invN, select(0.0, 1.0, sumA >= 0.5 * f32(nSamp)));
 }
-

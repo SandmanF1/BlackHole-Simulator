@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Integrador adaptativo Dormand–Prince RK45 (5º orden con estimación embebida de 4º orden)
 //! y trazador geodésico Kerr 3D para resolver anillos de fotones $n \ge 2$ cerca de $b_{\text{crit}}$ (R5.2).
 //!
@@ -176,6 +192,7 @@ fn reflect_pole(state: &mut Kerr3DState) {
 
 /// Traza una geodésica nula 3D de Kerr en tiempo de Mino con paso adaptativo RK45,
 /// resolviendo anillos de fotones $n \ge 2$ cerca de $b_{\text{crit}}$ y manejando polos y $r_+$.
+// Hecho por Favián M. Ramírez E. - 201810309
 pub fn trace_kerr3d_null_rk45(
     initial: Kerr3DState,
     c: &CarterConstants,

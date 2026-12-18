@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Motor offline en CPU (`f64` + `rayon`) para el modo **Prerenderizado**:
 //! - Perfil **Exacto**: geodésicas nulas 3D exactas en Kerr (Boyer–Lindquist + Carter + RK45 `f64`),
 //!   proyección por tétrada ZAMO, caída geodésica de Cunningham (`r_+ < r < r_ISCO`) con factor `g`
@@ -164,6 +180,7 @@ impl Default for ExactMovieConfig {
 
 /// Datos físicos exactos en `f64` registrados en un píxel de un fotograma prerenderizado.
 #[derive(Debug, Clone, Copy, Default)]
+// Hecho por Favián M. Ramírez E. - 201810309
 pub struct ExactPixelData {
     pub captured: bool,
     /// Radio de Boyer–Lindquist del cruce principal con el disco (`0.0` si no cruza).

@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Marco / tétrada ortonormal completa del observador relativista y nave (R5.3):
 //! - Observador ZAMO (Zero-Angular-Momentum Observer) exacto en Kerr Boyer–Lindquist.
 //! - Boost de Lorentz a marco comóvil con 3-velocidad local $\mathbf{v}_{\text{loc}}$ ($|\mathbf{v}_{\text{loc}}| < 1$):
@@ -154,6 +170,7 @@ pub fn geodesic_deviation_accel(xi: Vec3, r: f64, m: f64) -> PhysicsResult<Vec3>
 }
 
 #[cfg(test)]
+// Hecho por Favián M. Ramírez E. - 201810309
 mod tests {
     use super::*;
     use crate::config::M;

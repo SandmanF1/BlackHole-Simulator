@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Aserciones compartidas de dominio físico (port exacto de `src/physics/checks.js`).
 //!
 //! Módulo puro, fail-fast y `wasm32`-safe.
@@ -26,6 +42,7 @@ impl std::error::Error for PhysicsError {}
 pub type PhysicsResult<T> = Result<T, PhysicsError>;
 
 /// Valida que un escalar `f64` representa un entero `uint32` en `[0, 2^32 - 1]`.
+// Hecho por Favián M. Ramírez E. - 201810309
 pub fn assert_uint32(value: f64, name: &str) -> PhysicsResult<u32> {
     if !value.is_finite() || value.fract() != 0.0 || value < 0.0 || value > f64::from(u32::MAX) {
         return Err(PhysicsError::new(format!(

@@ -23,9 +23,12 @@ window.DOC_SITE = {
       },
       {
         "label": "Kerr a* vía &spin=NNN"
+      },
+      {
+        "label": "GPL-3.0-or-later"
       }
     ],
-    "footer": "BlackHole/Alone · benchmark de agente local (OpenCode + Ollama) · CachyOS",
+    "footer": "© 2026 Favián M. Ramírez E. (SandmanF1) · GPL-3.0-or-later · CachyOS",
     "searchPlaceholder": "Buscar en Núcleo Físicas, Interface o Render y visuales...",
     "originalDocs": [
       "PLAN.md",

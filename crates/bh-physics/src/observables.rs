@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 //! Observables gravitacionales en Schwarzschild (port exacto de `src/physics/observables.js`).
 //!
 //! Módulo puro (`G = c = 1`): redshift, dilatación estática, mareas y dominios orbitales.
@@ -15,6 +31,7 @@ fn assert_radius(r: f64, name: &str) -> PhysicsResult<f64> {
     Ok(r)
 }
 
+// Hecho por Favián M. Ramírez E. - 201810309
 fn assert_non_negative_radius(r: f64, name: &str) -> PhysicsResult<f64> {
     assert_finite(r, name)?;
     if r < 0.0 {

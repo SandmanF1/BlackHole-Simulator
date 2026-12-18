@@ -1,3 +1,19 @@
+// BlackHole/Alone — Relativistic black hole and accretion disk simulator
+// Copyright (C) 2026 Favián M. Ramírez E. (SandmanF1)
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+// GNU General Public License for more details.
+//
+// You should have received a copy of the GNU General Public License
+// along with this program. If not, see <https://www.gnu.org/licenses/>.
+
 struct ComposeUniforms {
   uStrength: f32,
   uExposure: f32,
@@ -34,6 +50,7 @@ fn aces(x: vec3<f32>) -> vec3<f32> {
   return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), vec3<f32>(0.0), vec3<f32>(1.0));
 }
 
+// Hecho por Favián M. Ramírez E. - 201810309
 fn agxContrastApprox(x: vec3<f32>) -> vec3<f32> {
   let x2 = x * x;
   let x4 = x2 * x2;
@@ -126,4 +143,3 @@ fn sampleTonemappedTap(uv: vec2<f32>) -> vec3<f32> {
   let dith = fract(52.9829189 * fract(0.06711056 * in.pos.x + 0.00583715 * in.pos.y));
   return vec4<f32>(c + (dith - 0.5) * (0.5 / 255.0), 1.0);
 }
-
