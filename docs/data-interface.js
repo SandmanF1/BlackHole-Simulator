@@ -588,7 +588,7 @@ window.DOC_SITE.sections.push({
           "telemetry"
         ]
       },
-      "formula": "z_grav = 1/√(1−r_s/r) − 1      dilation = √(1−r_s/r)      tidal = 2M/r³",
+      "formula": "z_{\\rm grav}=\\frac{1}{\\sqrt{1-r_s/r}}-1,\\qquad\n\\mathrm{dilation}=\\sqrt{1-\\frac{r_s}{r}},\\qquad\n\\mathrm{tidal}=\\frac{2M}{r^3}",
       "bullets": [
         "Proyección serializable y congelada del sim para HUD/render. Campos (CA T2.6): r, v, z_grav, dilation, tidal, fuel, phase, missionTime, properTime.",
         "Anclas (órbita circular r = 10M, M = 1): observables estáticos de T1.8 evaluados en r de la nave; v = L_circ/r.",
@@ -647,7 +647,7 @@ window.DOC_SITE.sections.push({
           "formatPointerProbe"
         ]
       },
-      "formula": "g = √(1−3M/r)/(1−Ω·b)      v_orb = √(M/(r−2M))      P∞ = 2π√(r³/M)",
+      "formula": "g=\\frac{\\sqrt{1-3M/r}}{1-\\Omega b},\\qquad\nv_{\\rm orb}=\\sqrt{\\frac{M}{r-2M}},\\qquad\nP_\\infty=2\\pi\\sqrt{\\frac{r^3}{M}}",
       "related": [
         "phys-disk-g",
         "phys-disk-nt",

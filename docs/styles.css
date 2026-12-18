@@ -1154,3 +1154,19 @@ table td { line-height: 1.55; }
 
 .skip-link { position: absolute; left: -999px; top: 8px; z-index: 999; background: var(--panel); color: var(--text); padding: 8px 12px; border: 1px solid var(--cyan); border-radius: 6px; }
 .skip-link:focus { left: 8px; }
+
+
+/* ==================== Artículos extensos y glosario ==================== */
+.item-prose { margin-top: 10px; color: #dbe5f2; }
+.item-prose h4 { margin: 1.15em 0 0.45em; color: #f8fafc; font-size: 15px; letter-spacing: 0.01em; }
+.item-prose h4:first-child { margin-top: 0.2em; }
+.item-prose p { max-width: 92ch; line-height: 1.78; margin: 0.65em 0; }
+.item-prose ul, .item-prose ol { max-width: 92ch; margin: 0.55em 0 0.8em; padding-left: 1.35em; }
+.item-prose li { margin-bottom: 0.55em; line-height: 1.7; }
+.item-prose .table-wrap { margin: 12px 0 18px; }
+.item-prose table { font-size: 13.5px; }
+.item-prose td { line-height: 1.6; }
+.item-prose td:first-child { min-width: 140px; }
+.item-prose .katex-display { margin: 0.9em 0; }
+.item-prose code { white-space: nowrap; }
+.glossary-table td:first-child { white-space: nowrap; }

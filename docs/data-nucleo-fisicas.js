@@ -63,7 +63,7 @@ window.DOC_SITE.sections.push({
           "photonAccelB2"
         ]
       },
-      "formula": "b² = |r⃗ × d⃗|²      a⃗ = −3M·b²·r⃗ / r⁵",
+      "formula": "\\begin{aligned}\nb^2 &= \\left\\lVert \\vec{r}\\times\\vec{d}\\right\\rVert^2, &\n\\vec{a} &= -\\frac{3M b^2}{r^5}\\,\\vec{r}\n\\end{aligned}",
       "bullets": [
         "Parámetro de impacto al infinito b² congelado en el estado inicial durante la integración.",
         "Equivalente a la ecuación de Binet u′ + u = 3Mu²; `dir` es la dirección que define b.",
@@ -130,7 +130,7 @@ window.DOC_SITE.sections.push({
           "frameDragOmega"
         ]
       },
-      "formula": "r_h = M + √(M²−a²)      r_ph± = 2M{1+cos[(2/3)arccos(∓a/M)]}      Z1 = 1+(1−a²)^{1/3}[(1+a)^{1/3}+(1−a)^{1/3}]      Z2 = √(Z1²+3a²)      r_ISCO∓ = M(3+Z2∓√((3−Z1)(3+Z1+2Z2)))      ω = 2Ma/(r³+a²r+2Ma²)",
+      "formula": "\\begin{aligned}\nr_\\pm &= M\\pm\\sqrt{M^2-a^2}\\\\\nr_{\\rm ph}^{\\pm} &= 2M\\left\\{1+\\cos\\left[\\frac{2}{3}\\arccos\\left(\\mp\\frac{a}{M}\\right)\\right]\\right\\}\\\\\nZ_1 &= 1+(1-a^2)^{1/3}\\left[(1+a)^{1/3}+(1-a)^{1/3}\\right]\\\\\nZ_2 &= \\sqrt{Z_1^2+3a^2}\\\\\nr_{\\rm ISCO}^{\\mp} &= M\\left(3+Z_2\\mp\\sqrt{(3-Z_1)(3+Z_1+2Z_2)}\\right)\\\\\n\\omega &= \\frac{2Ma}{r^3+a^2r+2Ma^2}\n\\end{aligned}",
       "related": [
         "phys-kerr-geodesic",
         "phys-kerr-d1",
@@ -160,7 +160,7 @@ window.DOC_SITE.sections.push({
           "tracePhotonRayKerr"
         ]
       },
-      "formula": "Δ = r²−2Mr+a²      P = r²+a²−aλ      R̃ = P²−Δ(λ−a)²      φ̇ = [λ+(2M/r)(a−λ)]/Δ      ṙ² = R̃/r⁴      r̈ = R̃′/(2r⁴)−2R̃/r⁵",
+      "formula": "\\begin{aligned}\n\\Delta &= r^2-2Mr+a^2, & P &= r^2+a^2-a\\lambda\\\\\n\\tilde R &= P^2-\\Delta(\\lambda-a)^2\\\\\n\\dot\\varphi &= \\frac{\\lambda+(2M/r)(a-\\lambda)}{\\Delta}, &\n\\dot r^2 &= \\frac{\\tilde R}{r^4}, &\n\\ddot r &= \\frac{\\tilde R'}{2r^4}-\\frac{2\\tilde R}{r^5}\n\\end{aligned}",
       "related": [
         "phys-kerr-module",
         "phys-photon-trace",
@@ -400,7 +400,7 @@ window.DOC_SITE.sections.push({
           "isInsidePhotonSphere"
         ]
       },
-      "formula": "1 + z = 1/√(1 − r_s/r_emit)      dτ/dt = √(1 − r_s/r)      marea ~ 2M/r³",
+      "formula": "1+z=\\frac{1}{\\sqrt{1-r_s/r_{\\rm emit}}},\\qquad\n\\frac{d\\tau}{dt}=\\sqrt{1-\\frac{r_s}{r}},\\qquad\n\\Delta a\\sim\\frac{2M}{r^3}",
       "bullets": [
         "Observables gravitacionales (T1.8): redshift, dilatación estática, mareas y dominios. FUNCIÓN PURA (A1), sin DOM. Unidades geométricas G = c = 1 (r en unidades de M).",
         "Anclas (PLAN §especificación física / AGENTS.md): redshift emisora estática → observador en el infinito 1+z = 1/√(1−r_s/r_emit); dilatación estática dτ/dt = √(1−r_s/r); marea de referencia (espaguetización) ~2M/r³ (límite newtoniano del tensor Riemann).",
@@ -421,7 +421,7 @@ window.DOC_SITE.sections.push({
           "gravRedshift"
         ]
       },
-      "formula": "z = 1/√(1 − r_s/r) − 1      r_s = 2M",
+      "formula": "z=\\frac{1}{\\sqrt{1-r_s/r}}-1,\\qquad r_s=2M",
       "bullets": [
         "Monótono decreciente en r; para r ≫ r_s vale z ≈ M/r.",
         "En r ≤ r_s no existen emisoras estáticas: el observable satura en HUD_Z_CLAMP (nunca Infinity/NaN — robustez del HUD, CA de T1.8). Fail-fast en r ≤ 0."
@@ -440,7 +440,7 @@ window.DOC_SITE.sections.push({
           "timeDilation"
         ]
       },
-      "formula": "dτ/dt = √(1 − r_s/r)",
+      "formula": "\\frac{d\\tau}{dt}=\\sqrt{1-\\frac{r_s}{r}}",
       "bullets": [
         "Exacta para una emisora estática en r. Dominio estático r ≥ r_s: en r = r_s vale 0 (frontera, fórmula finita) y crece hacia 1 cuando r → ∞.",
         "Para 0 < r < r_s la coordenada t ya no es temporal: fail-fast (no se satura porque el CA exige el valor exacto √(1−r_s/r), y r = 0 tampoco es admisible)."
@@ -460,7 +460,7 @@ window.DOC_SITE.sections.push({
           "tidalWarning"
         ]
       },
-      "formula": "T(r) = 2M/r³      w(r) = (T(r) − T(warnR)) / (T(destroyR) − T(warnR))",
+      "formula": "T(r)=\\frac{2M}{r^3},\\qquad\nw(r)=\\frac{T(r)-T(r_{\\rm warn})}{T(r_{\\rm destroy})-T(r_{\\rm warn})}",
       "bullets": [
         "Magnitud de referencia de la marea (gradient de espaguetización): 2M/r³. Escala exactamente ∝ 1/r³ (CA) y lineal en M. Alimenta el tidalWarning de T2.4.",
         "Warning progresivo ∈ [0,1]: 0 para r ≥ warnR, 1 para r ≤ destroyR, y entre ambos umbral lineal en la magnitud de marea. Monótono estrictamente creciente al acercarse (T ∝ 1/r³).",
@@ -502,7 +502,7 @@ window.DOC_SITE.sections.push({
           "diskEmit"
         ]
       },
-      "formula": "g = √(1−3M/r) / (1−Ω·b)      Ω = √(M/r³)      b = −h_z/E      E² = v_r² + f·(h_z/r)²",
+      "formula": "g=\\frac{\\sqrt{1-3M/r}}{1-\\Omega b},\\qquad\n\\Omega=\\sqrt{\\frac{M}{r^3}},\\qquad\nb=-\\frac{h_z}{E},\\qquad\nE^2=v_r^2+f\\left(\\frac{h_z}{r}\\right)^2",
       "related": [
         "phys-disk-nt",
         "phys-photon-geodesic"
@@ -530,7 +530,7 @@ window.DOC_SITE.sections.push({
           "planckBand"
         ]
       },
-      "formula": "T⁴ ∝ r⁻³·(1−√(rIn/r))      T(r) = T_peak·(shape/shape_peak)^{1/4}      pico: r = (49/36)·rIn",
+      "formula": "T^4\\propto r^{-3}\\left(1-\\sqrt{\\frac{r_{\\rm in}}{r}}\\right),\\qquad\nT(r)=T_{\\rm peak}\\left(\\frac{s(r)}{s_{\\rm peak}}\\right)^{1/4},\\qquad\nr_{\\rm pico}=\\frac{49}{36}r_{\\rm in}",
       "related": [
         "phys-disk-g",
         "phys-planck-band-ref",
@@ -571,7 +571,7 @@ window.DOC_SITE.sections.push({
           "planckBandRGB"
         ]
       },
-      "formula": "B_λ(T) = (2hc²/λ⁵)/(exp(hc/λkT)−1)      XYZ = ∫[380,780] B_λ(T)·cmf(λ) dλ      sRGB = M_D65·XYZ",
+      "formula": "B_\\lambda(T)=\\frac{2hc^2}{\\lambda^5}\\frac{1}{\\exp(hc/\\lambda kT)-1},\\qquad\nXYZ=\\int_{380}^{780}B_\\lambda(T)\\,\\overline{\\mathrm{cmf}}(\\lambda)\\,d\\lambda,\\qquad\nsRGB=M_{D65}\\,XYZ",
       "related": [
         "phys-disk-nt",
         "phys-planck-band-glsl"
@@ -602,7 +602,7 @@ window.DOC_SITE.sections.push({
           "planckBand"
         ]
       },
-      "formula": "λ_i ∈ [380,780] nm (33 nodos Simpson, N=32)      K[c][i] = w_i·cmf_c(λ_i)·2hc²/λ_i⁵      C2L[i] = (hc/k)/λ_i",
+      "formula": "\\lambda_i\\in[380,780]\\ {\\rm nm}\\quad(33\\ {\\rm nodos\\ Simpson},\\ N=32),\\qquad\nK_{c,i}=w_i\\,\\overline{\\mathrm{cmf}}_c(\\lambda_i)\\,\\frac{2hc^2}{\\lambda_i^5},\\qquad\nC2L_i=\\frac{hc/k}{\\lambda_i}",
       "related": [
         "phys-planck-band-ref",
         "phys-disk-nt",
@@ -634,7 +634,7 @@ window.DOC_SITE.sections.push({
           "diskEmit"
         ]
       },
-      "formula": "emT(r) = Σ_q w_q·(s(r_q)/s_peak)·½·[planckBand(Tb_q·e^{−σ}) + planckBand(Tb_q·e^{+σ})]      Tb_q = g·T(r_q)      r_q = emid + ξ_q·ehalf      ξ = {−√(3/5), 0, +√(3/5)}",
+      "formula": "\\begin{aligned}\nemT(r)&=\\sum_q w_q\\,\\frac{s(r_q)}{s_{\\rm peak}}\\frac{1}{2}\\left[B(Tb_qe^{-\\sigma})+B(Tb_qe^{+\\sigma})\\right]\\\\\nTb_q&=g\\,T(r_q),\\qquad r_q={\\rm emid}+\\xi_q\\,{\\rm ehalf},\\qquad\n\\xi=\\left\\{-\\sqrt{\\frac{3}{5}},0,+\\sqrt{\\frac{3}{5}}\\right\\}\n\\end{aligned}",
       "related": [
         "phys-disk-nt",
         "phys-disk-g",
@@ -665,7 +665,7 @@ window.DOC_SITE.sections.push({
           "hash13"
         ]
       },
-      "formula": "ρ(q,z) = smoothstep(CLOUD_LO, CLOUD_HI, Σ_{o=0}^{2} 2^{−o}·ridge(n_o)² / Σ 2^{−o})      ridge(n) = 1 − |2n − 1|",
+      "formula": "\\rho(q,z)=\\mathrm{smoothstep}\\left(\\mathrm{LO},\\mathrm{HI},\n\\frac{\\sum_{o=0}^{2}2^{-o}\\,\\mathrm{ridge}(n_o)^2}{\\sum_{o=0}^{2}2^{-o}}\\right),\\qquad\n\\mathrm{ridge}(n)=1-|2n-1|",
       "related": [
         "phys-disk-nt",
         "phys-cloud-coupling",
@@ -697,7 +697,7 @@ window.DOC_SITE.sections.push({
           "diskEmit"
         ]
       },
-      "formula": "op(ρ) = CLOUD_RHO_FLOOR + (1−CLOUD_RHO_FLOOR)·ρ      w = κ·dens·op(ρ)·ds      I_em = turb·op(ρ)·CLOUD_EMIT_NORM + PARTICLE_AMP·pk + hs",
+      "formula": "\\mathrm{op}(\\rho)=\\rho_{\\rm floor}+(1-\\rho_{\\rm floor})\\rho,\\qquad\nw=\\kappa\\,\\mathrm{dens}\\,\\mathrm{op}(\\rho)\\,ds,\\qquad\nI_{\\rm em}=\\mathrm{turb}\\,\\mathrm{op}(\\rho)\\,E_{\\rm norm}+A_{\\rm part}\\,pk+hs",
       "related": [
         "phys-cloud-density",
         "phys-disk-volume",
@@ -730,7 +730,7 @@ window.DOC_SITE.sections.push({
           "diskEmit"
         ]
       },
-      "formula": "φ(r,t) = 6·rc^(−3/2)·t + W_cap·tanh(6·(r^(−3/2)−rc^(−3/2))·t / W_cap)      rc = DISK_ADV_RC·rIn = (49/36)·rIn      W_cap = π",
+      "formula": "\\begin{aligned}\n\\varphi(r,t)&=6r_c^{-3/2}t+W_{\\rm cap}\\tanh\\left(\\frac{6(r^{-3/2}-r_c^{-3/2})t}{W_{\\rm cap}}\\right)\\\\\nr_c&=\\frac{49}{36}r_{\\rm in},\\qquad W_{\\rm cap}=\\pi\n\\end{aligned}",
       "related": [
         "phys-disk-nt",
         "phys-cloud-coupling",
@@ -759,7 +759,7 @@ window.DOC_SITE.sections.push({
           "diskAdvPhase"
         ]
       },
-      "formula": "hs(q,t) = min(HOTSPOT_AMP, Σ_i A_i·exp(−|q.xy − c_i(t)|²/σ_i²))      c_i(t) = r_i·(cos(ph_i + diskAdvPhase(r_i, rIn, t)), sin(·))",
+      "formula": "\\begin{aligned}\nhs(q,t)&=\\min\\left(A_{\\max},\\sum_i A_i\\exp\\left(-\\frac{|q_{xy}-c_i(t)|^2}{\\sigma_i^2}\\right)\\right)\\\\\nc_i(t)&=r_i\\left(\\cos(\\phi_i+\\Phi(r_i,t)),\\sin(\\phi_i+\\Phi(r_i,t))\\right)\n\\end{aligned}",
       "related": [
         "phys-disk-nt",
         "phys-disk-advphase",
@@ -793,7 +793,7 @@ window.DOC_SITE.sections.push({
           "diskEmit"
         ]
       },
-      "formula": "s += |pos − pPrev|      t_ret = uTime − (sPrev + frac·segLen)      hs = hotspotField(sp, rIn, rOut, t_ret)",
+      "formula": "s\\mathrel{+}=|\\mathrm{pos}-p_{\\rm prev}|,\\qquad\nt_{\\rm ret}=u_{\\rm time}-(s_{\\rm prev}+f\\,\\mathrm{segLen}),\\qquad\nhs=\\mathrm{hotspotField}(sp,r_{\\rm in},r_{\\rm out},t_{\\rm ret})",
       "related": [
         "phys-hotspot-field",
         "phys-disk-volume",
@@ -825,7 +825,7 @@ window.DOC_SITE.sections.push({
           "diskEmit"
         ]
       },
-      "formula": "B_mix(Tb) = ½·[planckBand(Tb·e^{−σ}) + planckBand(Tb·e^{+σ})]      Tb = g·tempQ      σ = DOPPLER_SIGMA = 0.06",
+      "formula": "B_{\\rm mix}(T_b)=\\frac{1}{2}\\left[B(T_b e^{-\\sigma})+B(T_b e^{+\\sigma})\\right],\\qquad\nT_b=g\\,\\mathrm{tempQ},\\qquad \\sigma=0.06",
       "related": [
         "phys-disk-multitemp",
         "phys-planck-band-glsl",
@@ -860,7 +860,7 @@ window.DOC_SITE.sections.push({
           "DISK_T_REF_MASS_SUN"
         ]
       },
-      "formula": "r_s = 2GM/c²      T ∝ M^(−1/4)      ∅_sombra = √27·r_s",
+      "formula": "r_s=\\frac{2GM}{c^2},\\qquad T\\propto M^{-1/4},\\qquad\n\\varnothing_{\\rm sombra}=\\sqrt{27}\\,r_s",
       "related": [
         "sup-units-module",
         "obs-module"
@@ -887,7 +887,7 @@ window.DOC_SITE.sections.push({
           "shipAngMom"
         ]
       },
-      "formula": "a⃗ = −(M/r² + 3M·L²/r⁴)·r̂      r̈ = −M/r² + L²/r³ − 3M·L²/r⁴",
+      "formula": "\\vec{a}=-\\left(\\frac{M}{r^2}+\\frac{3ML^2}{r^4}\\right)\\hat{r},\\qquad\n\\ddot{r}=-\\frac{M}{r^2}+\\frac{L^2}{r^3}-\\frac{3ML^2}{r^4}",
       "bullets": [
         "Ecuación cartesiana exacta (G=c=1, d/dτ tiempo propio) con L = |r⃗×v⃗| conservado sin empuje.",
         "El término +L²/r³ es centrífugo de coordenadas polares; en la segunda derivada cartesiana d²r⃗/dτ² ya está incluido — añadirlo a a⃗ lo contaría dos veces y desplazaría periastron/ISCO.",
@@ -909,7 +909,7 @@ window.DOC_SITE.sections.push({
           "shipEnergy"
         ]
       },
-      "formula": "Ẽ² = (ṙ)² + (1−2M/r)(1+L²/r²)",
+      "formula": "\\tilde{E}^2=\\dot{r}^2+\\left(1-\\frac{2M}{r}\\right)\\left(1+\\frac{L^2}{r^2}\\right)",
       "bullets": [
         "Forma cartensiana equivalente: Ẽ² = (1−2M/r)(1+v²) + 2M(r⃗·v⃗)²/r³.",
         "Se evalúa con la forma radial (más limpia numéricamente); constante del movimiento sin empuje (invariante del oráculo a 1e-10).",
@@ -950,7 +950,7 @@ window.DOC_SITE.sections.push({
           "shipThrustBoost"
         ]
       },
-      "formula": "A⃗ = T + (γ_w−1)(T·ŵ)ŵ      γ_w = Ẽ/√f",
+      "formula": "\\vec{A}=\\vec{T}+(\\gamma_w-1)(\\vec{T}\\cdot\\hat{w})\\hat{w},\\qquad\n\\gamma_w=\\frac{\\tilde{E}}{\\sqrt{f}}",
       "related": [
         "phys-ship-geodesic",
         "phys-coord-clock"
@@ -976,7 +976,7 @@ window.DOC_SITE.sections.push({
           "propagateShip"
         ]
       },
-      "formula": "dt/dτ = Ẽ/f      f = 1 − 2M/r",
+      "formula": "\\frac{dt}{d\\tau}=\\frac{\\tilde{E}}{f},\\qquad f=1-\\frac{2M}{r}",
       "related": [
         "phys-thrust-4accel",
         "phys-ship-energy",
@@ -1004,7 +1004,7 @@ window.DOC_SITE.sections.push({
           "freeFallTau"
         ]
       },
-      "formula": "L_circ² = M·r²/(r−3M)      r(η) = (r0/2)(1+cos η),  τ(η) = √(r0³/8M)·(η+sin η)",
+      "formula": "L_{\\rm circ}^2=\\frac{Mr^2}{r-3M},\\qquad\nr(\\eta)=\\frac{r_0}{2}(1+\\cos\\eta),\\qquad\n\\tau(\\eta)=\\sqrt{\\frac{r_0^3}{8M}}(\\eta+\\sin\\eta)",
       "bullets": [
         "Órbita circular temporal: sólo existe para r > 3M (esfera de fotones); estable para r > 6M (ISCO). shipCircularL aborta en r ≤ 3M.",
         "Caída radial desde reposo: cicloidal cerrada con η = arccos(2r/r0 − 1); dominio 0 < r ≤ r0.",
@@ -1027,7 +1027,7 @@ window.DOC_SITE.sections.push({
           "localSpeed"
         ]
       },
-      "formula": "v_esc = √(2M/r)    L_circ = √(M·r²/(r−3M))    Ẽ_circ = (r−2M)/√(r(r−3M))    v_loc = √(1−f/Ẽ²)",
+      "formula": "v_{\\rm esc}=\\sqrt{\\frac{2M}{r}},\\quad\nL_{\\rm circ}=\\sqrt{\\frac{Mr^2}{r-3M}},\\quad\n\\tilde{E}_{\\rm circ}=\\frac{r-2M}{\\sqrt{r(r-3M)}},\\quad\nv_{\\rm loc}=\\sqrt{1-\\frac{f}{\\tilde{E}^2}}",
       "bullets": [
         "Cantidades EXACTAS de Schwarzschild (unidades G=c=1), anclas verificadas con sympy (MCP math-physics) antes de codificar: Ẽ_circ(4M) = 1 (circular marginalmente ligada; Ẽ=1 solo en r=4M), Ẽ_circ(6M) = 2√2/3 = √(8/9) (ISCO), v_loc(circ,6M) = 1/2, L_circ(6M) = 2√3 M, L_circ → ∞ al 3M⁺, v_loc²(circ) = M/(r−2M).",
         "Dominios exactos con abort: circulares exigen r > 3M (dentro de la esfera de fotones NO existen órbitas circulares); v_loc exige r > 2M (observador estático) y Ẽ² > f (no evanescente); v_esc = √(r_s/r) ≥ 1 en el horizonte = sin escape.",
@@ -1053,7 +1053,7 @@ window.DOC_SITE.sections.push({
           "createShip"
         ]
       },
-      "formula": "p = r·(1+e),   L² = p²·M / (p − M·(3+e²))",
+      "formula": "p=r(1+e),\\qquad L^2=\\frac{p^2M}{p-M(3+e^2)}",
       "bullets": [
         "Objeto dato puro + dinámica; capa pura (A1): la geodésica temporal la integra propagateShip (T1.6), reutilizada para los ticks con empuje.",
         "Spawn: periastro a radio r con excentricidad e e inclinación i; fase azimutal φ0 derivada de la semilla (stream \"ship\", A3).",

@@ -88,6 +88,45 @@
     return `<div class="formula-row">${esc(txt)}</div>`;
   }
 
+  function typesetMathText(root) {
+    if (!window.katex || !root) return;
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT, {
+      acceptNode(node) {
+        const parent = node.parentElement;
+        if (!parent) return NodeFilter.FILTER_REJECT;
+        if (parent.closest('pre, code, .katex, .katex-display, script, style, [data-tex]')) return NodeFilter.FILTER_REJECT;
+        return /\$\$|\\\(|\\\[|\$/.test(node.nodeValue) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      }
+    });
+    const nodes = [];
+    while (walker.nextNode()) nodes.push(walker.currentNode);
+    const re = /(\$\$[\s\S]+?\$\$|\\\[[\s\S]+?\\\]|\\\([\s\S]+?\\\)|\$[^$\n]+?\$)/g;
+    nodes.forEach(node => {
+      const text = node.nodeValue;
+      re.lastIndex = 0;
+      if (!re.test(text)) return;
+      re.lastIndex = 0;
+      const frag = document.createDocumentFragment();
+      let last = 0;
+      let m;
+      while ((m = re.exec(text)) !== null) {
+        if (m.index > last) frag.appendChild(document.createTextNode(text.slice(last, m.index)));
+        let raw = m[0];
+        let display = false;
+        if (raw.startsWith('$$')) { raw = raw.slice(2, -2); display = true; }
+        else if (raw.startsWith('\\[')) { raw = raw.slice(2, -2); display = true; }
+        else if (raw.startsWith('\\(')) { raw = raw.slice(2, -2); }
+        else { raw = raw.slice(1, -1); }
+        const span = document.createElement('span');
+        span.innerHTML = window.katex.renderToString(raw, { displayMode: display, throwOnError: false, strict: 'ignore' });
+        frag.appendChild(span);
+        last = m.index + m[0].length;
+      }
+      if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+      if (node.parentNode) node.parentNode.replaceChild(frag, node);
+    });
+  }
+
   function hydrateMath(root) {
     if (!window.katex) return;
     (root || document).querySelectorAll('[data-tex]').forEach(el => {
@@ -101,6 +140,7 @@
         el.setAttribute('data-tex-rendered', '1');
       } catch (_) {}
     });
+    typesetMathText(root || document);
   }
 
   function copyText(text, btn) {
@@ -324,6 +364,7 @@
     const bulletsHtml = (!collapseDetails && Array.isArray(m.bullets) && m.bullets.length)
       ? `<ul class="mech-list">${m.bullets.map(b => `<li>${b}</li>`).join('')}</ul>`
       : '';
+    const proseHtml = (!collapseDetails && m.html) ? `<div class="item-prose">${m.html}</div>` : '';
 
     const tableHtml = (!collapseDetails && m.table) ? renderTableCard(m.table) : '';
     const calloutHtml = (!collapseDetails && m.callout) ? renderCallout(m.callout) : '';
@@ -350,6 +391,7 @@
         </div>
         ${sourceBar}
         ${bulletsHtml}
+        ${proseHtml}
         ${!collapseDetails ? formulaHtml : ''}
         ${!collapseDetails ? codeHtml : ''}
         ${tableHtml}

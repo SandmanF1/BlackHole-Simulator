@@ -99,7 +99,7 @@ window.DOC_SITE.sections.push({
           "SCENE_FS_WGSL"
         ]
       },
-      "formula": "Δ = r²−2Mr+a²      R̃ = (r²+a²−aλ)²−Δ(λ−a)²      λ = (p×v)·ẑ      ṙ0 = ±√R̃(r0)/r0²",
+      "formula": "\\begin{aligned}\n\\Delta&=r^2-2Mr+a^2,& \\tilde R&=(r^2+a^2-a\\lambda)^2-\\Delta(\\lambda-a)^2\\\\\n\\lambda&=(p\\times v)\\cdot\\hat{z},& \\dot r_0&=\\pm\\frac{\\sqrt{\\tilde R(r_0)}}{r_0^2}\n\\end{aligned}",
       "related": [
         "phys-kerr-geodesic",
         "phys-kerr-d1",
@@ -204,7 +204,7 @@ window.DOC_SITE.sections.push({
           "kerrPhid"
         ]
       },
-      "formula": "a⃗ = −3M·b²·r⃗/r⁵      dt = clamp(0.04·r, 0.01, 0.5)",
+      "formula": "\\vec{a}=-\\frac{3Mb^2}{r^5}\\vec{r},\\qquad\ndt=\\mathrm{clamp}(0.04r,0.01,0.5)",
       "related": [
         "phys-photon-geodesic",
         "phys-photon-trace",
@@ -234,7 +234,7 @@ window.DOC_SITE.sections.push({
           "diskEmit"
         ]
       },
-      "formula": "t_j = (j + jit) / DISK_VOL_SAMPLES      jit = hash13(vec3(gl_FragCoord.xy, 7.7)) ∈ [0,1)",
+      "formula": "t_j=\\frac{j+\\mathrm{jit}}{N_{\\rm samples}},\\qquad\n\\mathrm{jit}=\\mathrm{hash13}(\\vec{p}_{xy},7.7)\\in[0,1)",
       "related": [
         "phys-disk-volume",
         "phys-disk-advphase",
@@ -263,7 +263,7 @@ window.DOC_SITE.sections.push({
           "HDR_EXPOSURE"
         ]
       },
-      "formula": "compose = aces((hdr + strength·bloom)·exposure)      threshold = 0.90      strength = 0.40      exposure = 2.0",
+      "formula": "\\mathrm{compose}=\\mathrm{aces}\\left((\\mathrm{hdr}+s\\,\\mathrm{bloom})\\,E\\right),\\qquad\n\\mathrm{threshold}=0.90,\\quad s=0.40,\\quad E=2.0",
       "related": [
         "phys-disk-nt",
         "shaders-module",
@@ -444,7 +444,7 @@ window.DOC_SITE.sections.push({
           "SCENE_UNIFORMS"
         ]
       },
-      "formula": "uGrav=1: a⃗ = −3M·b²·r⃗/r⁵ (GR)      uGrav=0: a⃗ = −M·r⃗/r³ (newtoniana/Soldner)",
+      "formula": "u_{\\rm grav}=1:\\ \\vec{a}=-\\frac{3Mb^2}{r^5}\\vec{r},\\qquad\nu_{\\rm grav}=0:\\ \\vec{a}=-\\frac{M}{r^3}\\vec{r}",
       "bullets": [
         "Uniforms `uLens`/`uGrav` (spec de escena 20→22; `drawFrame` valida 0/1 estricto, default 1 = canónico).",
         "Rama WGSL en `nullAccel` (NULL_ACCEL_WGSL: GR exacta contrato gravity.js vs newtoniana/Soldner) y en el muestreo del cielo de SCENE_FS_WGSL (`skyDir = select(normalize(vel0), normalize(vel), U.uLens > 0.5)`: uLens=1 dirección final lensada; uLens=0 dirección inicial rectilínea; sombra y disco siguen la geodésica en ambos modos).",
@@ -520,7 +520,7 @@ window.DOC_SITE.sections.push({
           "data-disk-contrast"
         ]
       },
-      "formula": "contrast = (p99 − p50) / 255      hist ∈ N^256 de luminancia max(R,G,B) de píxeles encendidos (m > 8)",
+      "formula": "\\mathrm{contrast}=\\frac{p_{99}-p_{50}}{255},\\qquad\n\\mathrm{hist}\\in\\mathbb{N}^{256}",
       "related": [
         "plat-black-bg",
         "phys-cloud-density",
