@@ -523,7 +523,6 @@ impl InteractiveApp {
         self.exact_cfg.cam_orbit_sweep_rad.to_bits().hash(&mut h);
         if adv.prerender_profile == PrerenderProfile::Cinematic {
             self.exact_cfg.path_bounces.hash(&mut h);
-            adv.cinematic_doppler_strength.to_bits().hash(&mut h);
             self.exact_cfg.disk_aspect_h_r.to_bits().hash(&mut h);
             self.exact_cfg.gas_opacity.to_bits().hash(&mut h);
             self.exact_cfg.scatter_albedo.to_bits().hash(&mut h);
@@ -588,7 +587,6 @@ impl InteractiveApp {
         cfg.contrast = contrast;
         cfg.saturation = saturation;
         cfg.bloom_strength = bloom_strength;
-        cfg.doppler_strength = self.settings.advanced.cinematic_doppler_strength.clamp(0.0, 1.0);
         cfg.gas_style = if cfg.mode == PrerenderMode::Exact
             && self.settings.gas_style == GasVisualStyle::CinematicGargantua
         {
@@ -1972,19 +1970,21 @@ impl InteractiveApp {
                             }
                         });
                         ui.small(format!("Régimen: {}", settings.evolution_mode.regime_label()));
-                        ui.horizontal_wrapped(|ui| {
-                            ui.label("Estilo gas:");
-                            for st in GasVisualStyle::ALL {
-                                if ui
-                                    .selectable_label(settings.gas_style == st, st.label())
-                                    .clicked()
-                                {
-                                    settings.gas_style = st;
+                        if settings.evolution_mode != DiskEvolutionMode::ExactOffline {
+                            ui.horizontal_wrapped(|ui| {
+                                ui.label("Estilo gas:");
+                                for st in GasVisualStyle::ALL {
+                                    if ui
+                                        .selectable_label(settings.gas_style == st, st.label())
+                                        .clicked()
+                                    {
+                                        settings.gas_style = st;
+                                    }
                                 }
+                            });
+                            if settings.gas_style == GasVisualStyle::CinematicGargantua {
+                                ui.small("Textura volumétrica multi-escala (color Planck físico intacto)");
                             }
-                        });
-                        if settings.gas_style == GasVisualStyle::CinematicGargantua {
-                            ui.small("Textura volumétrica multi-escala (color Planck físico intacto)");
                         }
                         if settings.evolution_mode == DiskEvolutionMode::Grmhd4D {
                             ui.horizontal_wrapped(|ui| {
@@ -2313,13 +2313,6 @@ impl InteractiveApp {
                             });
                             if !is_exact_profile {
                                 ui.collapsing("Parámetros de render", |ui| {
-                                    ui.add(
-                                        egui::Slider::new(
-                                            &mut settings.advanced.cinematic_doppler_strength,
-                                            0.0..=1.0,
-                                        )
-                                        .text("Intensidad Doppler"),
-                                    );
                                     ui.add(
                                         egui::Slider::new(
                                             &mut settings.advanced.bloom_strength,

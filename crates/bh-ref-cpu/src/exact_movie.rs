@@ -19,7 +19,7 @@ use bh_grmhd::f16::f16_bits_to_f32 as f16_to_f32;
 use bh_grmhd::{generate_fishbone_moncrief, BhVolVolume, FishboneMoncriefParams};
 use bh_physics::config::RENDER_FOCAL;
 use bh_physics::kerr::{
-    a_of, covariant_disk_g_kerr, disk_g_factor_kerr, horizon_r, isco_pro, nt_flux_kerr,
+    a_of, covariant_disk_g_kerr, horizon_r, isco_pro, nt_flux_kerr,
 };
 use bh_physics::kerr3d::{init_null_ray_from_tetrad, kerr3d_mino_rhs, kerr_metric_bl};
 use bh_physics::rk45::rk45_step;
@@ -80,10 +80,8 @@ pub struct ExactMovieConfig {
     pub scatter_albedo: f64,
     /// Anisotropía Henyey–Greenstein `g_HG` (perfil `Cinematográfico`).
     pub hg_anisotropy: f64,
-    /// Rebotes de dispersión indirecta en perfil `Cinematográfico` (`0..=8`).
+    /// Rebotes de dispersión indirecta en perfil `Cinematográfico` (`0..=8`, default `0`).
     pub path_bounces: u32,
-    /// Intensidad de corrimiento Doppler en `Cinematográfico` (`0.0..=1.0`, default `0.30`; `Exacto` siempre usa `1.0`).
-    pub doppler_strength: f64,
     /// Estilo espectral (`0` = Planck científico, `1` = Medio texturizado, `2` = Falso color EHT).
     pub gas_style: u8,
     /// Bloom óptico HDR lineal antes de AgX (`0.0` en `Exacto`, `~0.18` en `Cinematográfico`).
@@ -144,9 +142,8 @@ impl Default for ExactMovieConfig {
             scatter_albedo: 0.20,
             hg_anisotropy: 0.45,
             path_bounces: 0,
-            doppler_strength: 0.30,
             gas_style: 1,
-            bloom_strength: 0.10,
+            bloom_strength: 0.14,
             sky_tint: 0,
             t_start_m: 0.0,
             t_end_m: 200.0,
@@ -1071,70 +1068,49 @@ fn cinematic_nt_profile(r: f64, r_in: f64) -> f64 {
     (nt + 0.14 * u.powf(1.85)).max(0.0)
 }
 
+/// Escalas verticales de las 3 capas independientes en `Cinematográfico`:
+/// `(H_core, H_dust, H_halo)` en unidades de `M`.
 #[inline]
-fn disk_core_height(r: f64, r_in: f64, r_out: f64, aspect_h_r: f64, m: f64) -> f64 {
+fn disk_layer_heights(r: f64, r_in: f64, r_out: f64, aspect_h_r: f64, m: f64) -> (f64, f64, f64) {
     let r_norm = ((r - r_in) / (r_out - r_in).max(1.0)).clamp(0.0, 1.0);
-    let inner_taper = smoothstep_f64(0.0, 0.12, r_norm);
-    let outer_taper = 1.0 - 0.68 * smoothstep_f64(0.45, 1.0, r_norm);
-    let base_h = aspect_h_r * r * (0.35 + 0.65 * inner_taper) * outer_taper;
-    base_h.max(0.08 * m)
+    let inner_taper = smoothstep_f64(0.0, 0.14, r_norm);
+    let outer_taper = 1.0 - 0.55 * smoothstep_f64(0.45, 1.0, r_norm);
+    let user_scale = (aspect_h_r / 0.028).clamp(0.55, 2.2);
+    // Capa 1: núcleo ecuatorial delgado H_core ~ 0.018..0.032 * r
+    let h_core = ((0.018 + 0.014 * inner_taper) * r * outer_taper * user_scale).max(0.06 * m);
+    // Capa 2: venas de absorción H_dust ~ 0.042..0.065 * r
+    let h_dust = ((0.042 + 0.023 * inner_taper) * r * (0.45 + 0.55 * outer_taper) * user_scale)
+        .max(0.14 * m);
+    // Capa 3: halo/corona exterior tenue H_halo ~ 0.09..0.15 * r
+    let h_halo = ((0.090 + 0.060 * smoothstep_f64(0.0, 0.55, r_norm)) * r * user_scale)
+        .max(0.28 * m);
+    (h_core, h_dust, h_halo)
 }
 
-#[derive(Clone, Copy)]
-struct MediumSample {
+#[derive(Clone, Copy, Default)]
+struct CinematicLayerSample {
+    /// Emisión del núcleo filamentoso (Capa 1).
+    emit_core: f64,
+    t_core_k: f64,
+    /// Absorción selectiva de venas oscuras (Capa 2; 0.0 en ≥70% del volumen).
+    #[cfg_attr(not(test), allow(dead_code))]
+    sigma_a_dust: f64,
+    /// Borde cálido sutil en la transición fina de la Capa 2.
+    emit_dust_rim: f64,
+    t_dust_k: f64,
+    /// Emisión tenue del halo/corona exterior (Capa 3, ópticamente delgada).
+    emit_halo: f64,
+    t_halo_k: f64,
+    /// Extinción total `sigma_a_core + sigma_a_dust`.
     sigma_t: f64,
-    sigma_s: f64,
-    emit_scale: f64,
-    t_em_k: f64,
 }
 
-/// Muestreo rápido de densidad (envolvente + 2 octavas sobre la tabla `f32`, sin domain warping)
-/// para taps de auto-sombreado radial y early-out.
+/// Arquitectura de 3 capas emisivo-absortivas desacopladas para `Prerenderizado → Cinematográfico`:
+/// - Capa 1: núcleo ecuatorial filamentoso (alta emisión, baja absorción).
+/// - Capa 2: venas oscuras de absorción (ruido 3D independiente, ≥70% vacío, alta absorción selectiva).
+/// - Capa 3: halo/corona exterior muy tenue, ópticamente delgada con borde perturbado en 3D.
 #[allow(clippy::too_many_arguments)]
-fn sample_disk_density_coarse(
-    r_cyl: f64,
-    z: f64,
-    phi: f64,
-    r_plus: f64,
-    r_in: f64,
-    r_out: f64,
-    cfg: &ExactMovieConfig,
-) -> f64 {
-    let r_min_plunge = r_plus * 1.06;
-    if r_cyl < r_min_plunge || r_cyl > r_out * 1.24 {
-        return 0.0;
-    }
-    let h_core = disk_core_height(r_cyl.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, cfg.mass);
-    let h_env = h_core * 2.5;
-    if z.abs() > 3.0 * h_env {
-        return 0.0;
-    }
-    let r_norm = ((r_cyl - r_in) / (r_out - r_in).max(1.0)).clamp(0.0, 1.0);
-    let outer_fade = 1.0 - smoothstep_f64(0.55, 1.0, r_norm);
-    if outer_fade <= 1e-3 {
-        return 0.0;
-    }
-    let z_u = z / h_core;
-    let z_e = z / h_env;
-    let vert = (-0.5 * z_u * z_u).exp() + 0.24 * (-0.5 * z_e * z_e).exp();
-    if vert < 1e-3 {
-        return 0.0;
-    }
-    let ln_r = (r_cyl / r_in.max(1.0)).max(0.65).ln();
-    let n = fbm3_cine(phi.cos() * 2.1, phi.sin() * 2.1, ln_r * 4.5 + z_u * 0.7, 2);
-    let plunge = if r_cyl < r_in {
-        smoothstep_f64(r_min_plunge, r_in, r_cyl) * 0.42
-    } else {
-        1.0
-    };
-    cfg.gas_opacity * vert * outer_fade * plunge * (0.25 + 1.45 * n * n)
-}
-
-/// Medio volumétrico 3D de doble capa para `Prerenderizado → Cinematográfico`:
-/// - Núcleo ecuatorial delgado `H_core` + corona turbulenta contenida `H_env = 2.5 * H_core`.
-/// - Filamentos anisotrópicos cizallados con canales oscuros reales + remolinos 3D globulares.
-#[allow(clippy::too_many_arguments)]
-fn sample_cinematic_medium_f64(
+fn sample_cinematic_layers(
     r_cyl: f64,
     z: f64,
     phi: f64,
@@ -1143,190 +1119,208 @@ fn sample_cinematic_medium_f64(
     r_in: f64,
     r_out: f64,
     cfg: &ExactMovieConfig,
-) -> MediumSample {
-    let zero = MediumSample {
-        sigma_t: 0.0,
-        sigma_s: 0.0,
-        emit_scale: 0.0,
-        t_em_k: 0.0,
-    };
-    let r_min_plunge = r_plus * 1.06;
-    if r_cyl < r_min_plunge || r_cyl > r_out * 1.24 {
+) -> CinematicLayerSample {
+    let zero = CinematicLayerSample::default();
+    let r_min_plunge = r_plus * 1.05;
+    if r_cyl < r_min_plunge || r_cyl > r_out * 1.30 {
         return zero;
     }
 
-    let h_core = disk_core_height(r_cyl.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, cfg.mass);
-    let h_env = h_core * 2.5;
-    if z.abs() > 3.0 * h_env {
+    let (h_core, h_dust, h_halo) =
+        disk_layer_heights(r_cyl.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, cfg.mass);
+    if z.abs() > 3.0 * h_halo {
         return zero;
     }
 
     let om = omega_kerr_exact(r_cyl.max(r_in), cfg.spin, cfg.mass);
     let ln_r = (r_cyl / r_in.max(1.0)).max(0.65).ln();
-    let lt_twist = 1.0 + 0.72 * cfg.spin.abs() * (-2.0 * ln_r.max(0.0)).exp();
-    let spiral_twist = 5.2 * ln_r * lt_twist;
+    let lt_twist = 1.0 + 0.70 * cfg.spin.abs() * (-2.0 * ln_r.max(0.0)).exp();
 
-    let phi_edge = phi - om * t_em * 0.65;
-    let edge_turb = fbm3_cine(
-        phi_edge.cos() * 2.1 + 4.7,
-        phi_edge.sin() * 2.1 - 3.3,
-        ln_r * 1.4,
+    // Borde exterior perturbado ±25–30% para el halo y extremos deshilachados
+    let phi_edge = phi - om * t_em * 0.55;
+    let edge_n = fbm3_cine(
+        phi_edge.cos() * 2.2 + 4.7,
+        phi_edge.sin() * 2.2 - 3.3,
+        ln_r * 1.5 + (z / h_halo) * 0.65,
         3,
     );
-    let edge_fine = noise3_lut(
-        phi_edge.cos() * 5.4 - 8.1,
-        phi_edge.sin() * 5.4 + 6.2,
-        ln_r * 3.0,
-    );
-    let r_out_local = r_out * (0.76 + 0.48 * (0.68 * edge_turb + 0.32 * edge_fine));
+    let r_out_local = r_out * (0.74 + 0.54 * edge_n);
     if r_cyl > r_out_local {
         return zero;
     }
 
     let r_norm = ((r_cyl - r_in) / (r_out_local - r_in).max(1.0)).clamp(0.0, 1.0);
-    let outer_fade = 1.0 - smoothstep_f64(0.55, 1.0, r_norm);
-    if outer_fade <= 1e-3 {
+    let outer_fade = 1.0 - smoothstep_f64(0.58, 1.0, r_norm);
+    if outer_fade <= 1e-4 {
         return zero;
     }
-
-    // Ondulación 3D del plano medio z_midplane(r, φ) + perfil vertical de doble capa (núcleo + corona contenida)
-    let z_mid = h_core
-        * 0.80
-        * (fbm3_cine(
-            phi_edge.cos() * 2.3 + 1.9,
-            phi_edge.sin() * 2.3 - 5.2,
-            ln_r * 3.0,
-            3,
-        ) - 0.5);
-    let z_rel = z - z_mid;
-    let z_core_u = z_rel / h_core;
-    let z_env_u = z_rel / h_env;
-    let vert_core = (-0.5 * z_core_u * z_core_u).exp();
-    let corona_z_mod = fbm3_cine(
-        phi_edge.cos() * 3.2 - 4.1,
-        phi_edge.sin() * 3.2 + 6.5,
-        z_core_u * 1.45 + ln_r * 2.6,
-        3,
-    );
-    let vert_corona = (-0.5 * z_env_u * z_env_u).exp() * smoothstep_f64(0.42, 0.86, corona_z_mod);
-    let vert = (vert_core + 0.26 * vert_corona).clamp(0.0, 1.25);
-    if vert * outer_fade < 1e-3 {
-        return zero;
-    }
-
-    // Fase única para fotogramas estáticos (num_frames <= 1); dual-phase flow map en animaciones
-    let eval_aniso = |u_ph: f64, cyc: f64| -> (f64, f64, f64) {
-        let phi_adv = phi - om * (u_ph - 0.5) * 220.0 + spiral_twist;
-        let r_aniso = ln_r.max(0.0) * 10.5;
-        let ax = phi_adv.cos() * 1.45;
-        let ay = phi_adv.sin() * 1.45;
-        let az = z_core_u * 1.35 + cyc * 3.17;
-
-        let w1x = fbm3_cine(ax * 1.2 + 3.7, ay * 1.2 - 6.1, r_aniso * 0.22 + az * 0.45, 3) - 0.5;
-        let w1y = fbm3_cine(ax * 1.2 - 8.4, ay * 1.2 + 4.9, r_aniso * 0.22 - az * 0.45, 3) - 0.5;
-        let w2r = fbm3_cine((ax - 0.65 * w1y) * 2.0, (ay + 0.65 * w1x) * 2.0, r_aniso * 0.45 + 5.2, 2) - 0.5;
-
-        let qx = ax + 0.52 * w1x;
-        let qy = ay + 0.52 * w1y;
-        let qr = r_aniso + 1.95 * w2r;
-        // Filamentos ridged nítidos + 2 octavas de alta frecuencia radial para abrir canales oscuros
-        let ridge_base = ridged_fbm3_cine(qx * 1.15, qy * 1.15, qr * 0.90 + az * 0.50, 5);
-        let ridge_fine = ridged_fbm3_cine(qx * 2.3 + 4.2, qy * 2.3 - 3.8, qr * 1.85 + az * 0.75, 2);
-        let ridge = (0.68 * ridge_base + 0.32 * ridge_fine).clamp(0.0, 1.0);
-        // Ruptura transversal: remolinos 3D globulares
-        let billow_raw = fbm3_cine(qx * 2.6 + 9.1, qy * 2.6 - 4.7, qr * 0.65 + az * 1.55, 3);
-        let billow = (1.0 - (2.0 * billow_raw - 1.0).abs()).powf(1.65);
-        let dust_cloud = fbm3_cine(qx * 1.6 - 7.3, qy * 1.6 + 11.2, qr * 0.72 + az * 0.9, 3);
-        (ridge, billow, dust_cloud)
-    };
-
-    let (ridge_main, billow, dust_n) = if cfg.num_frames <= 1 {
-        eval_aniso(0.5, 0.0)
-    } else {
-        let t_n = t_em / 220.0;
-        let u0 = t_n.rem_euclid(1.0);
-        let u1 = (t_n + 0.5).rem_euclid(1.0);
-        let w0 = 1.0 - (2.0 * u0 - 1.0).abs();
-        let w1 = 1.0 - w0;
-        let c0 = t_n.floor();
-        let c1 = (t_n + 0.5).floor();
-        let (rm0, bl0, d0) = eval_aniso(u0, c0);
-        let (rm1, bl1, d1) = eval_aniso(u1, c1);
-        (w0 * rm0 + w1 * rm1, w0 * bl0 + w1 * bl1, w0 * d0 + w1 * d1)
-    };
-
-    let phi_orb = phi - om * t_em;
-    let arm1 = 0.5 + 0.5 * (2.0 * phi_orb + 5.6 * ln_r.max(0.0) * lt_twist).sin();
-    let arm2 = 0.5 + 0.5 * (3.0 * phi_orb + 9.6 * ln_r.max(0.0) * lt_twist).sin();
-    let arms = 0.38 + 0.92 * (0.62 * arm1 + 0.38 * arm2);
-
-    // Umbral y exponente endurecidos para canales oscuros nítidos entre hebras
-    let ridge_sharp = smoothstep_f64(0.28, 0.88, ridge_main);
-    let strand = (0.68 * ridge_sharp + 0.32 * billow).clamp(0.0, 1.0);
-    let intermittent = 0.02 + 2.85 * strand.powf(2.9) + 0.55 * billow.powf(2.8);
-    let dust_zone = smoothstep_f64(0.14, 0.38, r_norm) * (1.0 - smoothstep_f64(0.76, 0.98, r_norm));
-    let condensed_dust = dust_zone * smoothstep_f64(0.52, 0.80, dust_n) * 0.72;
 
     let plunge_factor = if r_cyl < r_in {
-        smoothstep_f64(r_min_plunge, r_in, r_cyl) * 0.42
+        smoothstep_f64(r_min_plunge, r_in, r_cyl).powi(2) * 0.35
     } else {
         1.0
     };
-
     let f_nt = cinematic_nt_profile(r_cyl.max(r_in * 1.001), r_in) * plunge_factor;
-    let temp_fil_mod = 0.62 + 0.62 * strand;
-    let t_em_k = (cfg.disk_temp_peak_k * f_nt.powf(0.25) * temp_fil_mod * (1.0 - 0.22 * condensed_dust))
-        .clamp(800.0, 48_000.0);
+    let t_nt_k = (cfg.disk_temp_peak_k * f_nt.powf(0.25)).clamp(500.0, 50_000.0);
 
-    let rho_base = vert * outer_fade * plunge_factor * intermittent * arms;
-    // Mayor contraste de absorción en filamentos densos y venas frontales
-    let sigma_t = cfg.gas_opacity * (rho_base * 1.05 + 0.85 * vert * outer_fade * condensed_dust);
-    let sigma_s = sigma_t * cfg.scatter_albedo.clamp(0.0, 0.92);
-    let emit_scale = f_nt * vert * outer_fade * intermittent * arms * (1.0 - 0.52 * condensed_dust);
+    // Variante limpia para `Planck científico` (0) o `Falso color EHT` (2)
+    if cfg.gas_style != 1 {
+        let z_u = z / h_core;
+        let z_h = z / h_halo;
+        let v_core = (-0.5 * z_u * z_u).exp();
+        let v_halo = (-0.5 * z_h * z_h).exp() * 0.08;
+        let emit_core = f_nt * v_core * outer_fade * 1.15;
+        let emit_halo = f_nt * v_halo * outer_fade * 0.35;
+        let sigma_a_core = cfg.gas_opacity * 0.45 * v_core * outer_fade * plunge_factor;
+        return CinematicLayerSample {
+            emit_core,
+            t_core_k: t_nt_k,
+            sigma_a_dust: 0.0,
+            emit_dust_rim: 0.0,
+            t_dust_k: t_nt_k,
+            emit_halo,
+            t_halo_k: (t_nt_k * 0.78).clamp(500.0, 48_000.0),
+            sigma_t: sigma_a_core,
+        };
+    }
 
-    MediumSample {
-        sigma_t,
-        sigma_s,
-        emit_scale,
-        t_em_k,
-    }
-}
+    // Fase única para fotogramas estáticos (num_frames <= 1); dual-phase flow map en animaciones
+    let eval_core_phase = |u_ph: f64, cyc: f64, z_u: f64| -> f64 {
+        let phi_adv = phi - om * (u_ph - 0.5) * 220.0 + 5.4 * ln_r * lt_twist;
+        let r_aniso = ln_r.max(0.0) * 11.5;
+        let ax = phi_adv.cos() * 1.45;
+        let ay = phi_adv.sin() * 1.45;
+        let az = z_u * 1.15 + cyc * 3.17;
+        // Domain warping 3D suave en (r, φ, z)
+        let wx = fbm3_cine(ax * 1.2 + 3.7, ay * 1.2 - 6.1, r_aniso * 0.22 + az * 0.40, 2) - 0.5;
+        let wy = fbm3_cine(ax * 1.2 - 8.4, ay * 1.2 + 4.9, r_aniso * 0.22 - az * 0.40, 2) - 0.5;
+        let wr = fbm3_cine((ax - 0.6 * wy) * 1.9, (ay + 0.6 * wx) * 1.9, r_aniso * 0.42 + 5.2, 2) - 0.5;
+        let qx = ax + 0.48 * wx;
+        let qy = ay + 0.48 * wy;
+        let qr = r_aniso + 1.75 * wr;
+        let r_main = ridged_fbm3_cine(qx * 1.15, qy * 1.15, qr * 0.92 + az * 0.45, 5);
+        let r_fine = ridged_fbm3_cine(qx * 2.2 + 4.2, qy * 2.2 - 3.8, qr * 1.85 + az * 0.65, 2);
+        (0.68 * r_main + 0.32 * r_fine).clamp(0.0, 1.0)
+    };
 
-/// Auto-sombreado radial determinista (3 taps rápidos sobre `sample_disk_density_coarse`)
-/// con efecto *powder* para esculpir crestas y siluetas frontales contra el núcleo brillante.
-#[allow(clippy::too_many_arguments)]
-fn eval_radial_self_shadow(
-    sp: [f64; 3],
-    r_cyl: f64,
-    r_plus: f64,
-    r_in: f64,
-    r_out: f64,
-    cfg: &ExactMovieConfig,
-) -> f64 {
-    let r_peak = (49.0 / 36.0) * r_in;
-    if r_cyl <= r_peak * 1.05 {
-        return 1.0;
+    // --- CAPA 1: Núcleo ecuatorial filamentoso (alta emisión, baja absorción) ---
+    let mut emit_core = 0.0;
+    let mut sigma_a_core = 0.0;
+    let mut t_core_k = t_nt_k;
+    if z.abs() < 3.2 * h_core {
+        let z_mid_core = h_core
+            * 0.55
+            * (fbm3_cine(phi_edge.cos() * 2.1 + 1.9, phi_edge.sin() * 2.1 - 5.2, ln_r * 2.8, 2)
+                - 0.5);
+        let z_u = (z - z_mid_core) / h_core;
+        let v_core = (-0.5 * z_u * z_u).exp();
+        if v_core > 1e-3 {
+            let ridge = if cfg.num_frames <= 1 {
+                eval_core_phase(0.5, 0.0, z_u)
+            } else {
+                let t_n = t_em / 220.0;
+                let u0 = t_n.rem_euclid(1.0);
+                let u1 = (t_n + 0.5).rem_euclid(1.0);
+                let w0 = 1.0 - (2.0 * u0 - 1.0).abs();
+                let w1 = 1.0 - w0;
+                w0 * eval_core_phase(u0, t_n.floor(), z_u)
+                    + w1 * eval_core_phase(u1, (t_n + 0.5).floor(), z_u)
+            };
+            let strand = smoothstep_f64(0.24, 0.88, ridge);
+            let phi_orb = phi - om * t_em;
+            let arm1 = 0.5 + 0.5 * (2.0 * phi_orb + 5.6 * ln_r.max(0.0) * lt_twist).sin();
+            let arm2 = 0.5 + 0.5 * (3.0 * phi_orb + 9.4 * ln_r.max(0.0) * lt_twist).sin();
+            let arms = 0.42 + 0.88 * (0.62 * arm1 + 0.38 * arm2);
+            // Canales oscuros reales entre hebras incandescentes
+            let fil = 0.04 + 2.65 * strand.powf(2.6);
+            // Modulación térmica moderada (±20%) acoplada a la compresión del filamento
+            let t_mod = 0.84 + 0.36 * strand;
+            t_core_k = (t_nt_k * t_mod).clamp(550.0, 50_000.0);
+            emit_core = f_nt * v_core * outer_fade * fil * arms * 0.72;
+            // Absorción baja para conservar aspecto de plasma incandescente y no sólido opaco
+            sigma_a_core = cfg.gas_opacity * 0.22 * v_core * outer_fade * plunge_factor * (0.35 + 0.65 * strand);
+        }
     }
-    let inv_r = 1.0 / r_cyl.max(1e-6);
-    let target = [sp[0] * inv_r * r_peak, sp[1] * inv_r * r_peak, 0.0];
-    let dx = target[0] - sp[0];
-    let dy = target[1] - sp[1];
-    let dz = target[2] - sp[2];
-    let total_d = (dx * dx + dy * dy + dz * dz).sqrt().min(4.5 * cfg.mass);
-    let step_d = total_d / 3.0;
-    let mut tau = 0.0;
-    for k in 1..=3 {
-        let f = (k as f64) * 0.28;
-        let sx = sp[0] + dx * f;
-        let sy = sp[1] + dy * f;
-        let sz = sp[2] + dz * f;
-        let sr = (sx * sx + sy * sy).sqrt();
-        let sphi = sy.atan2(sx);
-        tau += sample_disk_density_coarse(sr, sz, sphi, r_plus, r_in, r_out, cfg) * step_d;
+
+    // --- CAPA 2: Venas oscuras de absorción (ruido 3D independiente, ≥70% vacío) ---
+    let mut sigma_a_dust = 0.0;
+    let mut emit_dust_rim = 0.0;
+    let t_dust_k = (t_nt_k * 0.52).clamp(450.0, 24_000.0);
+    if z.abs() < 2.6 * h_dust {
+        let z_mid_dust = h_dust
+            * 0.65
+            * (fbm3_cine(
+                phi_edge.cos() * 1.7 - 9.3,
+                phi_edge.sin() * 1.7 + 12.1,
+                ln_r * 2.2 + 4.7,
+                2,
+            ) - 0.5);
+        let z_du = (z - z_mid_dust) / h_dust;
+        let v_dust = (-0.5 * z_du * z_du).exp();
+        let dust_rad_zone =
+            smoothstep_f64(0.06, 0.28, r_norm) * (1.0 - smoothstep_f64(0.76, 0.99, r_norm));
+        if v_dust * dust_rad_zone > 1e-3 {
+            // Campo de ruido 3D independiente (distinta semilla, escala y desfase espiral)
+            let phi_d = phi - om * t_em * 0.85 + 3.9 * ln_r * lt_twist + 1.83;
+            let dx0 = phi_d.cos() * 1.95 + 17.3;
+            let dy0 = phi_d.sin() * 1.95 - 13.7;
+            let dz0 = ln_r.max(0.0) * 8.4 + z_du * 1.55 + 9.1;
+            let dwx = fbm3_cine(dx0 * 0.9 + 5.1, dy0 * 0.9 - 2.9, dz0 * 0.35, 2) - 0.5;
+            let dwy = fbm3_cine(dx0 * 0.9 - 6.3, dy0 * 0.9 + 7.4, dz0 * 0.35 + 3.1, 2) - 0.5;
+            let dwz = fbm3_cine(dx0 * 0.9 + 2.2, dy0 * 0.9 + 4.8, dz0 * 0.35 - 5.4, 2) - 0.5;
+            let vein_ridge = ridged_fbm3_cine(
+                dx0 + 0.85 * dwx,
+                dy0 + 0.85 * dwy,
+                dz0 + 1.35 * dwz,
+                4,
+            );
+            let vein_clump = fbm3_cine(
+                dx0 * 1.35 - 4.2,
+                dy0 * 1.35 + 8.6,
+                dz0 * 0.55 + z_du * 1.2,
+                3,
+            );
+            let vein_raw = 0.62 * vein_ridge + 0.38 * vein_clump;
+            // Fuerte erosión: ≥70% del volumen tiene sigma_a_dust == 0.0
+            let vein_mask = ((vein_raw * v_dust - 0.44) / 0.38).clamp(0.0, 1.0);
+            if vein_mask > 0.0 {
+                sigma_a_dust = cfg.gas_opacity * 2.65 * dust_rad_zone * vein_mask.powf(1.35);
+                // Leve borde cálido solo en la transición más fina de la vena
+                let rim = (vein_mask * (1.0 - vein_mask) * 4.0).clamp(0.0, 1.0);
+                emit_dust_rim = f_nt * dust_rad_zone * rim * 0.06;
+            }
+        }
     }
-    let beer = (-tau * 1.25).exp();
-    let powder = 1.0 - (-2.2 * tau.max(0.12)).exp();
-    (0.18 + 1.32 * beer * (0.40 + 0.60 * powder)).clamp(0.15, 1.55)
+
+    // --- CAPA 3: Halo / corona emisiva exterior (muy tenue, ópticamente delgada) ---
+    let mut emit_halo = 0.0;
+    let t_halo_k = (t_nt_k * 0.68).clamp(480.0, 32_000.0);
+    let z_hu = z / h_halo;
+    let v_halo = (-0.5 * z_hu * z_hu).exp();
+    if v_halo > 1e-3 {
+        let phi_h = phi - om * t_em * 0.60 + 3.1 * ln_r * lt_twist - 2.4;
+        let h_noise = fbm3_cine(
+            phi_h.cos() * 2.6 - 7.1,
+            phi_h.sin() * 2.6 + 5.8,
+            ln_r * 4.2 + z_hu * 1.65,
+            3,
+        );
+        let h_wisps = smoothstep_f64(0.38, 0.86, h_noise);
+        if h_wisps > 1e-3 {
+            emit_halo = f_nt * v_halo * outer_fade * h_wisps * 0.055;
+        }
+    }
+
+    CinematicLayerSample {
+        emit_core,
+        t_core_k,
+        sigma_a_dust,
+        emit_dust_rim,
+        t_dust_k,
+        emit_halo,
+        t_halo_k,
+        sigma_t: sigma_a_core + sigma_a_dust,
+    }
 }
 
 #[inline]
@@ -1404,19 +1398,19 @@ fn eval_cinematic_indirect_bounces(
             break;
         }
         let phi = pos[1].atan2(pos[0]);
-        let med = sample_cinematic_medium_f64(r_cyl, pos[2], phi, t_em, r_plus, r_in, r_out, cfg);
-        if med.sigma_t <= 1e-4 {
+        let med = sample_cinematic_layers(r_cyl, pos[2], phi, t_em, r_plus, r_in, r_out, cfg);
+        if med.sigma_t <= 1e-4 && med.emit_core <= 1e-4 {
             break;
         }
-        if med.emit_scale > 1e-4 {
-            let em_rgb = planck_lut_rgb(med.t_em_k);
+        if med.emit_core > 1e-4 {
+            let em_rgb = planck_lut_rgb(med.t_core_k);
             let phase = henyey_greenstein_phase(0.25, cfg.hg_anisotropy);
             let w_em = throughput
-                * med.emit_scale
+                * med.emit_core
                 * cfg.disk_gain
                 * phase
-                * 2.2
-                * (1.0 - (-med.sigma_t * step_len).exp());
+                * 0.85
+                * (1.0 - (-med.sigma_t.max(0.05) * step_len).exp());
             acc[0] += w_em * em_rgb[0];
             acc[1] += w_em * em_rgb[1];
             acc[2] += w_em * em_rgb[2];
@@ -1529,13 +1523,14 @@ fn trace_cinematic_volumetric_ray(
             let z_prev = y_prev[1] * y_prev[2].cos();
             let z_curr = y[1] * y[2].cos();
             let r_cyl_mid = r_mid * th_mid.sin();
-            let h_core = disk_core_height(r_cyl_mid.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, m);
-            let h_env = h_core * 2.5;
+            let (_, h_dust, h_halo) =
+                disk_layer_heights(r_cyl_mid.max(r_in), r_in, r_out, cfg.disk_aspect_h_r, m);
             let crossed_eq = z_prev * z_curr <= 0.0;
             let z_min_abs = z_prev.abs().min(z_curr.abs());
-            let in_env = (crossed_eq || z_min_abs < 3.0 * h_env)
+            // Empty-space skipping fuera de la envolvente 3.0 * H_halo
+            let in_env = (crossed_eq || z_min_abs < 3.0 * h_halo)
                 && r_mid >= r_plus * 1.04
-                && r_mid <= r_out * 1.24;
+                && r_mid <= r_out * 1.30;
 
             if in_env {
                 let p0 = [
@@ -1553,20 +1548,22 @@ fn trace_cinematic_volumetric_ray(
 
                 if seg_len > 1e-6 {
                     let ray_dir = [seg[0] / seg_len, seg[1] / seg_len, seg[2] / seg_len];
-                    // Paso adaptativo coherente: 1..=4 en núcleo (< 2 H_core) y 1..=2 en corona tenue
-                    let n_sub = if crossed_eq || z_min_abs < 2.0 * h_core {
-                        ((seg_len / (0.28 * h_core).max(0.05)).ceil() as usize).clamp(1, 4)
-                    } else {
-                        ((seg_len / (0.85 * h_core).max(0.12)).ceil() as usize).clamp(1, 2)
-                    };
-                    let ds = seg_len / (n_sub as f64);
-                    let doppler_k = cfg.doppler_strength.clamp(0.0, 1.0);
-
-                    for sub in 0..n_sub {
-                        if trans <= 1e-3 {
-                            break;
+                    // Paso adaptativo anti-bandeado: fino en núcleo/venas, mayor en halo tenue
+                    let ds_base = if crossed_eq || z_min_abs < 2.2 * h_dust {
+                        if r_cyl_mid < r_in + 8.0 * m {
+                            0.10 * m
+                        } else {
+                            0.16 * m
                         }
-                        let frac = (sub as f64 + rng.next_f64()) / (n_sub as f64);
+                    } else {
+                        0.30 * m
+                    };
+                    let mut t_walk = rng.next_f64() * ds_base.min(seg_len);
+                    while t_walk < seg_len && trans > 1e-3 {
+                        let frac = (t_walk / seg_len).clamp(0.0, 1.0);
+                        let ds = ds_base.min(seg_len - t_walk).max(1e-4);
+                        t_walk += ds;
+
                         let sp = [
                             p0[0] + frac * seg[0],
                             p0[1] + frac * seg[1],
@@ -1576,59 +1573,91 @@ fn trace_cinematic_volumetric_ray(
                         let sphi = sp[1].atan2(sp[0]);
                         let t_flight = (y_prev[0] + frac * (y[0] - y_prev[0])).abs();
                         let t_em = t_sim_m - t_flight;
+                        let r_dot = y_prev[4] + frac * (y[4] - y_prev[4]);
 
-                        let med = sample_cinematic_medium_f64(
+                        let lay = sample_cinematic_layers(
                             sr_cyl, sp[2], sphi, t_em, r_plus, r_in, r_out, cfg,
                         );
-                        if med.sigma_t > 1e-3 || med.emit_scale > 1e-3 {
+                        let emit_tot = lay.emit_core + lay.emit_dust_rim + lay.emit_halo;
+                        if lay.sigma_t > 1e-5 || emit_tot > 1e-5 {
+                            // Factor g covariante completo de Kerr (sin atenuación Doppler, incluyendo k_r u^r en caída)
                             let lambda = c.lz / c.e;
-                            let g = disk_g_factor_kerr(sr_cyl.max(r_in * 1.001), a_star, m, lambda)
-                                .unwrap_or(0.5)
-                                .clamp(0.05, 4.5);
-                            let g_eff = (1.0 + (g - 1.0) * doppler_k).clamp(0.15, 4.5);
-                            let g4 = g_eff * g_eff * g_eff * g_eff;
-                            let t_obs = (g_eff * med.t_em_k).clamp(300.0, 1.0e6);
-                            let shadow_mod = if med.emit_scale > 1e-3 {
-                                eval_radial_self_shadow(sp, sr_cyl, r_plus, r_in, r_out, cfg)
-                            } else {
-                                1.0
-                            };
-                            let i_dir = g4 * med.emit_scale * shadow_mod * cfg.disk_gain * 1.45;
-                            let rgb_em = if cfg.gas_style == 2 {
-                                apply_eht_palette(i_dir)
-                            } else {
-                                let p = planck_lut_rgb(t_obs);
-                                [p[0] * i_dir, p[1] * i_dir, p[2] * i_dir]
-                            };
-                            let d_tau = (med.sigma_t * ds).clamp(0.0, 6.0);
-                            let step_trans = (-d_tau).exp();
-                            let w_emit = trans * (1.0 - step_trans) / med.sigma_t.max(0.25);
+                            let g = covariant_disk_g_kerr(
+                                sr_cyl.max(r_plus * 1.04),
+                                a_star,
+                                m,
+                                lambda,
+                                r_dot,
+                            )
+                            .unwrap_or(0.5)
+                            .clamp(0.03, 5.0);
+                            let g4 = g * g * g * g;
 
+                            let j_core = g4 * lay.emit_core * cfg.disk_gain;
+                            let j_dust = g4 * lay.emit_dust_rim * cfg.disk_gain;
+                            let j_halo = g4 * lay.emit_halo * cfg.disk_gain;
+                            let j_tot = j_core + j_dust + j_halo;
+
+                            let rgb_em = if cfg.gas_style == 2 {
+                                apply_eht_palette(j_tot)
+                            } else {
+                                let mut rgb = [0.0_f64; 3];
+                                if j_core > 1e-6 {
+                                    let p = planck_lut_rgb((g * lay.t_core_k).clamp(300.0, 1.0e6));
+                                    rgb[0] += p[0] * j_core;
+                                    rgb[1] += p[1] * j_core;
+                                    rgb[2] += p[2] * j_core;
+                                }
+                                if j_dust > 1e-6 {
+                                    let p = planck_lut_rgb((g * lay.t_dust_k).clamp(300.0, 1.0e6));
+                                    rgb[0] += p[0] * j_dust;
+                                    rgb[1] += p[1] * j_dust;
+                                    rgb[2] += p[2] * j_dust;
+                                }
+                                if j_halo > 1e-6 {
+                                    let p = planck_lut_rgb((g * lay.t_halo_k).clamp(300.0, 1.0e6));
+                                    rgb[0] += p[0] * j_halo;
+                                    rgb[1] += p[1] * j_halo;
+                                    rgb[2] += p[2] * j_halo;
+                                }
+                                rgb
+                            };
+
+                            // Transferencia radiativa pura emisión + absorción (front-to-back, estable en d_tau -> 0)
+                            let d_tau = (lay.sigma_t * ds).clamp(0.0, 8.0);
+                            let step_trans = (-d_tau).exp();
+                            let integ_ds = if d_tau > 1e-4 {
+                                (1.0 - step_trans) / lay.sigma_t
+                            } else {
+                                ds * (1.0 - 0.5 * d_tau)
+                            };
+                            let w_emit = trans * integ_ds;
                             hdr[0] += w_emit * rgb_em[0];
                             hdr[1] += w_emit * rgb_em[1];
                             hdr[2] += w_emit * rgb_em[2];
 
-                            if cfg.path_bounces >= 1 && cfg.scatter_albedo > 1e-3 && med.sigma_s > 1e-3 {
-                                let p_scat = (1.0 - (-med.sigma_s * ds).exp()).clamp(0.0, 0.85);
+                            if cfg.path_bounces >= 1 && cfg.scatter_albedo > 1e-3 && lay.sigma_t > 1e-3 {
+                                let p_scat =
+                                    (1.0 - (-lay.sigma_t * cfg.scatter_albedo * ds).exp()).clamp(0.0, 0.7);
                                 if rng.next_f64() < p_scat {
                                     let indirect = eval_cinematic_indirect_bounces(
                                         sp, ray_dir, t_em, r_plus, r_in, r_out, cfg, rng,
                                     );
-                                    let w_sc = trans * g4.min(3.0) * 0.22;
+                                    let w_sc = trans * g4.min(3.0) * 0.08;
                                     hdr[0] += w_sc * indirect[0];
                                     hdr[1] += w_sc * indirect[1];
                                     hdr[2] += w_sc * indirect[2];
                                 }
                             }
 
-                            out.i_bol += w_emit * i_dir;
-                            if out.n_crossings == 0 && d_tau > 0.02 {
+                            out.i_bol += w_emit * j_tot;
+                            if out.n_crossings == 0 && (d_tau > 0.015 || j_core * ds > 0.015) {
                                 out.r_hit = sr_cyl;
                                 out.phi_hit = sphi.rem_euclid(TAU);
                                 out.t_flight = t_flight;
                                 out.g_factor = g;
-                                out.t_em_k = med.t_em_k;
-                                out.t_obs_k = t_obs;
+                                out.t_em_k = lay.t_core_k;
+                                out.t_obs_k = (g * lay.t_core_k).clamp(300.0, 1.0e6);
                             }
                             trans *= step_trans;
                         }
@@ -1762,7 +1791,7 @@ fn agx_f64(val_in: [f64; 3]) -> [f64; 3] {
         0.042_375_654_905_705_1 * r + 0.078_433_6 * g + 0.879_142_973_793_104 * b,
     ];
     let min_ev = -12.47393;
-    let max_ev = 4.026069;
+    let max_ev = 5.50;
     for c in &mut v {
         let lv = ((*c).max(1e-10).log2().clamp(min_ev, max_ev) - min_ev) / (max_ev - min_ev);
         let x2 = lv * lv;
@@ -1953,43 +1982,34 @@ fn apply_hdr_optical_bloom_f64(hdr: &mut [[f64; 3]], w: u32, h: u32, strength: f
     let wi = w as usize;
     let hi = h as usize;
     let n = wi * hi;
-    let threshold = 1.35_f64;
-    let knee = 0.40_f64;
+    let threshold = 1.25_f64;
+    let knee = 0.45_f64;
 
-    let mut bright = vec![[0.0_f64; 3]; n];
+    // 1. Extracción de picos HDR para bloom estrecho/medio + fuente lineal para veiling flare amplio
+    let mut mip = vec![[0.0_f64; 3]; n];
     for i in 0..n {
         let c = hdr[i];
         let lum = (0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]).max(0.0);
         let soft = ((lum - threshold + knee).clamp(0.0, 2.0 * knee)).powi(2) / (4.0 * knee + 1e-6);
         let contrib = (lum - threshold).max(soft) / lum.max(1e-5);
         if contrib > 0.0 {
-            bright[i] = [c[0] * contrib, c[1] * contrib, c[2] * contrib];
+            mip[i] = [c[0] * contrib, c[1] * contrib, c[2] * contrib];
         }
     }
 
-    let mut bloom_acc = vec![[0.0_f64; 3]; n];
-    let mut tmp = vec![[0.0_f64; 3]; n];
-    let mut pass = vec![[0.0_f64; 3]; n];
-    let scale_px = (w.max(h) as f64 / 640.0).max(0.5);
-    for &(rad_base, weight) in &[(2.5_f64, 0.50_f64), (7.0, 0.32), (16.0, 0.18)] {
-        let sigma = (rad_base * scale_px).clamp(1.0, 24.0);
-        let r = (sigma * 2.5).ceil() as isize;
-        let mut kernel = Vec::with_capacity((2 * r + 1) as usize);
-        let mut ksum = 0.0;
-        for k in -r..=r {
-            let v = (-0.5 * (k as f64 / sigma).powi(2)).exp();
-            kernel.push(v);
-            ksum += v;
-        }
-        for v in &mut kernel {
-            *v /= ksum;
-        }
-        tmp.par_chunks_mut(wi).enumerate().for_each(|(y, row_out)| {
-            let row_in = &bright[y * wi..(y + 1) * wi];
+    // 2. Pirámide separable multi-escala de 5 niveles (bloom estrecho/medio + veiling flare amplio)
+    const K9: [f64; 9] = [
+        0.0162, 0.0540, 0.1216, 0.1945, 0.2274, 0.1945, 0.1216, 0.0540, 0.0162,
+    ];
+    let blur_sep = |src: &[[f64; 3]], mw: usize, mh: usize| -> Vec<[f64; 3]> {
+        let mut tmp = vec![[0.0_f64; 3]; mw * mh];
+        let mut dst = vec![[0.0_f64; 3]; mw * mh];
+        tmp.par_chunks_mut(mw).enumerate().for_each(|(y, row_out)| {
+            let row_in = &src[y * mw..(y + 1) * mw];
             for (x, out) in row_out.iter_mut().enumerate() {
                 let mut acc = [0.0_f64; 3];
-                for (ki, &kw) in kernel.iter().enumerate() {
-                    let nx = (x as isize + ki as isize - r).clamp(0, wi as isize - 1) as usize;
+                for (ki, &kw) in K9.iter().enumerate() {
+                    let nx = (x as isize + ki as isize - 4).clamp(0, mw as isize - 1) as usize;
                     let c = row_in[nx];
                     acc[0] += c[0] * kw;
                     acc[1] += c[1] * kw;
@@ -1998,12 +2018,12 @@ fn apply_hdr_optical_bloom_f64(hdr: &mut [[f64; 3]], w: u32, h: u32, strength: f
                 *out = acc;
             }
         });
-        pass.par_chunks_mut(wi).enumerate().for_each(|(y, row_out)| {
+        dst.par_chunks_mut(mw).enumerate().for_each(|(y, row_out)| {
             for (x, out) in row_out.iter_mut().enumerate() {
                 let mut acc = [0.0_f64; 3];
-                for (ki, &kw) in kernel.iter().enumerate() {
-                    let ny = (y as isize + ki as isize - r).clamp(0, hi as isize - 1) as usize;
-                    let c = tmp[ny * wi + x];
+                for (ki, &kw) in K9.iter().enumerate() {
+                    let ny = (y as isize + ki as isize - 4).clamp(0, mh as isize - 1) as usize;
+                    let c = tmp[ny * mw + x];
                     acc[0] += c[0] * kw;
                     acc[1] += c[1] * kw;
                     acc[2] += c[2] * kw;
@@ -2011,18 +2031,80 @@ fn apply_hdr_optical_bloom_f64(hdr: &mut [[f64; 3]], w: u32, h: u32, strength: f
                 *out = acc;
             }
         });
-        for i in 0..n {
-            bloom_acc[i][0] += pass[i][0] * weight;
-            bloom_acc[i][1] += pass[i][1] * weight;
-            bloom_acc[i][2] += pass[i][2] * weight;
+        dst
+    };
+
+    let downsample_2x = |src: &[[f64; 3]], sw: usize, sh: usize| -> (Vec<[f64; 3]>, usize, usize) {
+        let dw = (sw / 2).max(1);
+        let dh = (sh / 2).max(1);
+        let mut out = vec![[0.0_f64; 3]; dw * dh];
+        for y in 0..dh {
+            let sy0 = (y * 2).min(sh - 1);
+            let sy1 = (y * 2 + 1).min(sh - 1);
+            for x in 0..dw {
+                let sx0 = (x * 2).min(sw - 1);
+                let sx1 = (x * 2 + 1).min(sw - 1);
+                let a = src[sy0 * sw + sx0];
+                let b = src[sy0 * sw + sx1];
+                let c = src[sy1 * sw + sx0];
+                let d = src[sy1 * sw + sx1];
+                out[y * dw + x] = [
+                    0.25 * (a[0] + b[0] + c[0] + d[0]),
+                    0.25 * (a[1] + b[1] + c[1] + d[1]),
+                    0.25 * (a[2] + b[2] + c[2] + d[2]),
+                ];
+            }
+        }
+        (out, dw, dh)
+    };
+
+    // Pesos de 5 niveles: niveles 0-2 = bloom estrecho/medio, niveles 3-4 = veiling flare óptico amplio
+    const LEVEL_WEIGHTS: [f64; 5] = [0.34, 0.26, 0.18, 0.13, 0.09];
+    let mut mips: Vec<(Vec<[f64; 3]>, usize, usize)> = Vec::with_capacity(5);
+    let (mut cur, mut cw, mut ch) = (mip, wi, hi);
+    for lvl in 0..5 {
+        let blurred = blur_sep(&cur, cw, ch);
+        mips.push((blurred.clone(), cw, ch));
+        if lvl < 4 && cw > 4 && ch > 4 {
+            let (next, nw, nh) = downsample_2x(&blurred, cw, ch);
+            cur = next;
+            cw = nw;
+            ch = nh;
+        } else {
+            break;
         }
     }
 
-    for i in 0..n {
-        hdr[i][0] += bloom_acc[i][0] * s;
-        hdr[i][1] += bloom_acc[i][1] * s;
-        hdr[i][2] += bloom_acc[i][2] * s;
-    }
+    hdr.par_chunks_mut(wi).enumerate().for_each(|(y, row)| {
+        let v = (y as f64 + 0.5) / (hi as f64);
+        for (x, px) in row.iter_mut().enumerate() {
+            let u = (x as f64 + 0.5) / (wi as f64);
+            let mut acc = [0.0_f64; 3];
+            for (lvl, (buf, mw, mh)) in mips.iter().enumerate() {
+                let weight = LEVEL_WEIGHTS[lvl];
+                let fx = (u * (*mw as f64) - 0.5).clamp(0.0, (*mw as f64) - 1.0);
+                let fy = (v * (*mh as f64) - 0.5).clamp(0.0, (*mh as f64) - 1.0);
+                let x0 = fx.floor() as usize;
+                let y0 = fy.floor() as usize;
+                let x1 = (x0 + 1).min(mw - 1);
+                let y1 = (y0 + 1).min(mh - 1);
+                let tx = fx - (x0 as f64);
+                let ty = fy - (y0 as f64);
+                let c00 = buf[y0 * mw + x0];
+                let c10 = buf[y0 * mw + x1];
+                let c01 = buf[y1 * mw + x0];
+                let c11 = buf[y1 * mw + x1];
+                for c in 0..3 {
+                    let top = c00[c] + (c10[c] - c00[c]) * tx;
+                    let bot = c01[c] + (c11[c] - c01[c]) * tx;
+                    acc[c] += (top + (bot - top) * ty) * weight;
+                }
+            }
+            px[0] += acc[0] * s;
+            px[1] += acc[1] * s;
+            px[2] += acc[2] * s;
+        }
+    });
 }
 
 /// Renderiza un fotograma prerenderizado en `f64` en paralelo con `rayon` (muestreo QMC R2).
@@ -2323,47 +2405,70 @@ mod tests {
     }
 
     #[test]
-    fn cinematic_double_layer_has_3d_z_variation_and_coronal_density() {
+    fn cinematic_three_layers_void_veins_and_filament_contrast() {
         let cfg = ExactMovieConfig {
             mode: PrerenderMode::Cinematic,
             spin: 0.90,
             disk_in: 2.32,
             disk_out: 24.0,
-            disk_aspect_h_r: 0.030,
+            disk_aspect_h_r: 0.028,
+            gas_style: 1,
             ..ExactMovieConfig::default()
         };
         let r_plus = horizon_r(cfg.spin, cfg.mass).unwrap();
         let r_test = 10.0;
-        let h_core = disk_core_height(r_test, cfg.disk_in, cfg.disk_out, cfg.disk_aspect_h_r, cfg.mass);
+        let (h_core, h_dust, _h_halo) =
+            disk_layer_heights(r_test, cfg.disk_in, cfg.disk_out, cfg.disk_aspect_h_r, cfg.mass);
 
-        // Verificar densidad coronal no nula por encima de 1.5 * H_core
-        let mut max_corona_sigma = 0.0_f64;
-        for k in 0..24 {
-            let phi = (k as f64 / 24.0) * TAU;
-            let s = sample_cinematic_medium_f64(
-                r_test,
-                2.0 * h_core,
-                phi,
-                0.0,
-                r_plus,
-                cfg.disk_in,
-                cfg.disk_out,
-                &cfg,
-            );
-            max_corona_sigma = max_corona_sigma.max(s.sigma_t);
+        // (a) Vacío real (>= 50% de muestras) en la capa de venas de absorción + presencia de venas densas
+        let mut dust_total = 0usize;
+        let mut dust_void = 0usize;
+        let mut max_dust = 0.0_f64;
+        for ir in 0..6 {
+            let r = 6.0 + (ir as f64) * 2.2;
+            let (_, hd, _) =
+                disk_layer_heights(r, cfg.disk_in, cfg.disk_out, cfg.disk_aspect_h_r, cfg.mass);
+            for iz in -3..=3 {
+                let z = (iz as f64 / 3.0) * 1.4 * hd;
+                for k in 0..16 {
+                    let phi = (k as f64 / 16.0) * TAU;
+                    let s = sample_cinematic_layers(
+                        r, z, phi, 0.0, r_plus, cfg.disk_in, cfg.disk_out, &cfg,
+                    );
+                    dust_total += 1;
+                    if s.sigma_a_dust == 0.0 {
+                        dust_void += 1;
+                    }
+                    max_dust = max_dust.max(s.sigma_a_dust);
+                }
+            }
         }
+        let void_frac = dust_void as f64 / dust_total.max(1) as f64;
         assert!(
-            max_corona_sigma > 1e-3,
-            "densidad coronal nula por encima de 1.5*H_core: {max_corona_sigma:.5}"
+            void_frac >= 0.50,
+            "la capa de venas oscuras debe tener >= 50% de vacío real: void_frac={void_frac:.3}"
+        );
+        assert!(
+            max_dust > 0.15,
+            "la capa de venas oscuras debe tener absorción selectiva real: max_dust={max_dust:.4}"
         );
 
-        // Verificar variación 3D real en z (asimetría respecto a +z vs -z no reducible a una gaussiana única)
+        // (b) Contraste filamentoso fuerte en el núcleo + emisión tenue del halo + asimetría 3D en z
+        let mut min_core = f64::INFINITY;
+        let mut max_core = 0.0_f64;
+        let mut max_halo_hi = 0.0_f64;
         let mut max_z_asym = 0.0_f64;
-        for k in 0..16 {
-            let phi = (k as f64 / 16.0) * TAU;
-            let sp = sample_cinematic_medium_f64(
+        for k in 0..32 {
+            let phi = (k as f64 / 32.0) * TAU;
+            let sc = sample_cinematic_layers(
+                r_test, 0.0, phi, 0.0, r_plus, cfg.disk_in, cfg.disk_out, &cfg,
+            );
+            min_core = min_core.min(sc.emit_core);
+            max_core = max_core.max(sc.emit_core);
+
+            let sh = sample_cinematic_layers(
                 r_test,
-                0.8 * h_core,
+                2.4 * h_core,
                 phi,
                 0.0,
                 r_plus,
@@ -2371,9 +2476,21 @@ mod tests {
                 cfg.disk_out,
                 &cfg,
             );
-            let sm = sample_cinematic_medium_f64(
+            max_halo_hi = max_halo_hi.max(sh.emit_halo);
+
+            let sp = sample_cinematic_layers(
                 r_test,
-                -0.8 * h_core,
+                0.7 * h_dust,
+                phi,
+                0.0,
+                r_plus,
+                cfg.disk_in,
+                cfg.disk_out,
+                &cfg,
+            );
+            let sm = sample_cinematic_layers(
+                r_test,
+                -0.7 * h_dust,
                 phi,
                 0.0,
                 r_plus,
@@ -2384,8 +2501,16 @@ mod tests {
             max_z_asym = max_z_asym.max((sp.sigma_t - sm.sigma_t).abs());
         }
         assert!(
+            max_core > min_core * 5.0 && max_core > 0.05,
+            "contraste filamentoso insuficiente en núcleo: min={min_core:.4}, max={max_core:.4}"
+        );
+        assert!(
+            max_halo_hi > 1e-4,
+            "emisión nula en la capa halo exterior: max_halo_hi={max_halo_hi:.5}"
+        );
+        assert!(
             max_z_asym > 1e-2,
-            "falta variación 3D real en z (perfil demasiado simétrico/plano): {max_z_asym:.5}"
+            "falta variación 3D en z: max_z_asym={max_z_asym:.5}"
         );
     }
 
@@ -2576,7 +2701,7 @@ mod tests {
     }
 
     #[test]
-    fn cinematic_lut_and_3d_noise_table_render_cleanly_and_doppler_varies() {
+    fn cinematic_full_doppler_beaming_and_spectral_shift() {
         // Paridad de la LUT 1D de Planck contra planck_band_rgb en todo el rango logarítmico
         for &temp in &[500.0, 2_500.0, 8_500.0, 35_000.0, 250_000.0] {
             let exact = planck_band_rgb(temp, 24);
@@ -2590,78 +2715,63 @@ mod tests {
             }
         }
 
-        let base = ExactMovieConfig {
+        let cfg = ExactMovieConfig {
             mode: PrerenderMode::Cinematic,
-            width: 80,
-            height: 45,
+            width: 128,
+            height: 72,
             spin: 0.90,
             cam_r0: 36.0,
             cam_theta0: 84.0_f64.to_radians(),
             num_frames: 1,
             spp: 1,
             rtol: 1e-6,
-            max_steps: 1_800,
+            max_steps: 2_000,
             include_sky: false,
-            doppler_strength: 0.0,
+            gas_style: 1,
             ..ExactMovieConfig::default()
         };
-        let mut full_doppler = base.clone();
-        full_doppler.doppler_strength = 1.0;
+        let frame = render_exact_frame(0, 0.0, 0.0, &cfg);
+        assert!(frame.shadow_fraction() > 0.005 && frame.shadow_fraction() < 0.08);
 
-        let f0 = render_exact_frame(0, 0.0, 0.0, &base);
-        let f1 = render_exact_frame(0, 0.0, 0.0, &full_doppler);
+        let cx = (cfg.width as usize) / 2;
+        let wing_margin = (cfg.width as usize) / 10;
+        let mut left_peak = 0.0_f64;
+        let mut right_peak = 0.0_f64;
+        let mut left_r = 0.0_f64;
+        let mut left_b = 0.0_f64;
+        let mut right_r = 0.0_f64;
+        let mut right_b = 0.0_f64;
 
-        assert!(f0.shadow_fraction() > 0.005 && f0.shadow_fraction() < 0.08);
-        assert!(f1.shadow_fraction() > 0.005 && f1.shadow_fraction() < 0.08);
-
-        let side_ratio = |f: &ExactFrame| -> f64 {
-            let mut l_sum = 0.0_f64;
-            let mut r_sum = 0.0_f64;
-            for y in 0..f.height as usize {
-                for x in 0..f.width as usize {
-                    let p = f.pixels[y * f.width as usize + x];
-                    assert!(p.hdr_rgb.iter().all(|v| v.is_finite() && *v >= 0.0));
-                    let lum = 0.2126 * p.hdr_rgb[0] + 0.7152 * p.hdr_rgb[1] + 0.0722 * p.hdr_rgb[2];
-                    if x < (f.width as usize) / 2 {
-                        l_sum += lum;
-                    } else {
-                        r_sum += lum;
-                    }
+        for y in 0..cfg.height as usize {
+            for x in 0..cfg.width as usize {
+                let p = frame.pixels[y * cfg.width as usize + x];
+                assert!(
+                    p.hdr_rgb.iter().all(|v| v.is_finite() && *v >= 0.0),
+                    "NaN/Inf o negativo en Cinematográfico: {:?}",
+                    p.hdr_rgb
+                );
+                let lum = 0.2126 * p.hdr_rgb[0] + 0.7152 * p.hdr_rgb[1] + 0.0722 * p.hdr_rgb[2];
+                if x + wing_margin < cx {
+                    left_peak = left_peak.max(lum);
+                    left_r += p.hdr_rgb[0];
+                    left_b += p.hdr_rgb[2];
+                } else if x > cx + wing_margin {
+                    right_peak = right_peak.max(lum);
+                    right_r += p.hdr_rgb[0];
+                    right_b += p.hdr_rgb[2];
                 }
             }
-            l_sum / r_sum.max(1e-6)
-        };
-        let r0 = side_ratio(&f0);
-        let r1 = side_ratio(&f1);
-        assert!(
-            r1 > r0 * 1.8,
-            "doppler_strength debe modular la asimetría en Cinematográfico: r(0.0)={r0:.3}, r(1.0)={r1:.3}"
-        );
-    }
-
-    #[test]
-    fn exact_ignores_doppler_strength_and_uses_exact_planck() {
-        let mut c0 = ExactMovieConfig {
-            mode: PrerenderMode::Exact,
-            exact_source: ExactSource::NovikovThorne,
-            width: 48,
-            height: 28,
-            spin: 0.85,
-            cam_r0: 36.0,
-            cam_theta0: 84.0_f64.to_radians(),
-            spp: 1,
-            rtol: 1e-6,
-            max_steps: 1_800,
-            include_sky: false,
-            doppler_strength: 0.0,
-            ..ExactMovieConfig::default()
-        };
-        let f0 = render_exact_frame(0, 0.0, 0.0, &c0);
-        c0.doppler_strength = 1.0;
-        let f1 = render_exact_frame(0, 0.0, 0.0, &c0);
-        for (a, b) in f0.pixels.iter().zip(f1.pixels.iter()) {
-            assert_eq!(a.hdr_rgb, b.hdr_rgb, "Exacto no debe depender de doppler_strength");
         }
+        assert!(
+            left_peak > right_peak * 10.0 && right_peak > 1e-4,
+            "ratio Doppler completo insuficiente en Cinematográfico: left_peak={left_peak:.4}, right_peak={right_peak:.4}"
+        );
+        let left_br = left_b / left_r.max(1e-6);
+        let right_br = right_b / right_r.max(1e-6);
+        assert!(
+            left_br > right_br * 1.3,
+            "desplazamiento espectral Doppler (azul/rojo) insuficiente: left_b/r={left_br:.3}, right_b/r={right_br:.3}"
+        );
     }
 
     #[test]
